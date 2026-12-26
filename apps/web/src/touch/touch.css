@@ -266,6 +266,9 @@
 .viewport-container:has(.touch-menu) .transcript {
   visibility: hidden;
 }
+.viewport-container:has(.touch-controls) .cast-invite:has(.cast-intro) {
+  z-index: 8;
+}
 @media (max-width: 590px) {
   .touch-result {
     bottom: calc(var(--bottom) + var(--stick-size) + 0.5rem);

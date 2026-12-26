@@ -51,6 +51,7 @@ export class TouchDrive {
 
   cancelAction() {
     this.peerRole = undefined
+    this.cast.approach = undefined
     this.arrival = this.reach = this.cast.signals = undefined
   }
 
@@ -91,6 +92,7 @@ export class TouchDrive {
     const drive = this.take()
     drive.right = drive.forward = 0
     if (this.role === 0) {
+      if (done) this.cast.approach = point
       aimAt(point)
       direct({ do: 'there' })
     } else drive.target = point

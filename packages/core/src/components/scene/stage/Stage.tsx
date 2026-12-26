@@ -35,7 +35,7 @@ import { handTurn, hands, hold } from '../xr/link'
 import { stageAnchors } from './anchors'
 import { farthest, headroom, overFloor, retreat } from './clearance'
 import { onGrasp } from './grasp'
-import { conversationView, type Onlooker, type Place } from './onlooker'
+import { fitConversation, type Onlooker, type Place } from './onlooker'
 import { FootShadow, GoalMark, SelectionMark, StudioFloor } from './StageMarks'
 import { AvatarTouch, CastTouch, StageTouch } from './StageTouch'
 import type { TouchDrive, TouchRole } from './touchDrive'
@@ -222,6 +222,8 @@ export function Stage({
     shown: new Vector3(),
     other: new Vector3(),
     middle: new Vector3(),
+    pair: false,
+    retryAt: 0,
     back: new Vector3(),
     free: { top: 1, right: 1 },
     far: farthest,
@@ -374,14 +376,17 @@ export function Stage({
     const base = actor ? scene.floorHeight?.(actor.x, actor.z) ?? 0 : ground
     const person = actor ? scratch.shown.set(actor.x, base, actor.z).applyMatrix4(group.matrixWorld) : now
     const peer = manual && touch?.peer
-    const other = peer && distance(actor || position, peer) <= 2
+    const separation = peer ? distance(actor || position, peer) : Infinity
+    const other = peer && separation <= 2
       ? scratch.other.set(peer.x, base, peer.z).applyMatrix4(group.matrixWorld)
       : undefined
     const shared = other && touch?.peerRole
-    const subject = other ? scratch.middle.copy(other).lerp(person, 0.5) : person
+    const middle = other && scratch.middle.copy(other).lerp(person, 0.5)
     // Tilt down once when taking the controls. From then on the visitor can
     // orbit and pinch freely, with the view travelling alongside this actor.
-    const recentering = !!manual && (centered.current !== (touch?.recenter ?? 0) || sharing.current !== shared)
+    const recentering = !!manual && (
+      centered.current !== (touch?.recenter ?? 0) || sharing.current !== shared || separation < scratch.retryAt
+    )
     if (!watchingStory && (following.current !== role || recentering) && (!role || actor)) {
       const changingActor = !!following.current || !!role
       following.current = role
@@ -390,12 +395,22 @@ export function Stage({
       if (manual || changingActor) {
         const orbit = scratch.back.subVectors(camera.position, view.target).setY(0).normalize()
         if (!orbit.lengthSq()) orbit.set(0, 0, 1)
-        const pair = other && conversationView(person, other, orbit, half * aspect, life)
-        const way = pair?.way ?? orbit
         const height = base + Math.min(2.55, 2.4 * life)
+        const pair = other && middle && fitConversation(person, other, orbit, half * aspect, life, (way, wanted) => {
+          const from = { x: middle.x, y: height, z: middle.z }
+          return Math.min(
+            indoors ? indoors(middle, way) : Infinity,
+            retreat(world.current, from, { ...way, y: 0 }, wanted)
+          )
+        })
+        scratch.pair = !!pair
+        // A listener may still be approaching through a doorway. Try again
+        // only after they have come a substantial step closer.
+        scratch.retryAt = other && !pair ? separation - 0.4 : 0
+        const subject = pair ? scratch.middle : person
+        const way = pair?.way ?? orbit
         const from = { x: subject.x, y: height, z: subject.z }
-        const desired = Math.max(3.65 * Math.max(.9, life), pair?.back ?? 0)
-        const back = Math.max(0.35, retreat(world.current, from, { ...way, y: 0 }, desired))
+        const back = pair?.back ?? Math.max(0.35, Math.min(3.65 * Math.max(.9, life), room(from, way)))
         onlooker.reset(base)
         onlooker.goTo(
           [subject.x + way.x * back, height, subject.z + way.z * back],
@@ -403,9 +418,10 @@ export function Stage({
         )
       }
     }
+    const subject = scratch.pair && middle ? middle : person
     onlooker.update(
       dt,
-      actor || other ? {
+      actor || (scratch.pair && middle) ? {
         x: subject.x, z: subject.z, ground: base, head: base + 1.62 * life,
         size: life, active: !!manual?.moving
       } : {

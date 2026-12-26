@@ -4,7 +4,7 @@ import { PerspectiveCamera, Vector3 } from 'three'
 import type { Action, Point } from '@ci-avatar/engine/walk'
 
 import {
-  Onlooker, carry, conversationView, lookAngles, wasDrag, type Anchor, type Lens, type Subject
+  Onlooker, carry, conversationView, fitConversation, lookAngles, wasDrag, type Anchor, type Lens, type Subject
 } from './onlooker'
 
 const half = Math.tan((25 * Math.PI) / 180)
@@ -342,6 +342,27 @@ describe('the flat-screen camera', () => {
     return new Vector3(at.x, at.y, at.z).project(eye)
   }
   const face = { x: 0, y: 1.6, z: 0 }
+
+  it('turns around the observatory wall before centring a pair on a phone', () => {
+    const iris = { x: 1.932, z: 0.898 }
+    const finn = { x: 0.397, z: -0.382 }
+    const orbit = { x: -0.45, z: 0.893 }
+    const pair = fitConversation(iris, finn, orbit, phone.wide, 1, (way) => way.z > 0.5 ? 2.8 : 5)
+    expect(pair).toBeDefined()
+    const { way, back } = pair!
+    const aim = { x: (iris.x + finn.x) / 2, y: 0.76, z: (iris.z + finn.z) / 2 }
+    const camera = { x: aim.x + way.x * back, y: 2.4, z: aim.z + way.z * back }
+    for (const actor of [iris, finn]) {
+      expect(Math.abs(seen({ camera, target: aim }, { ...actor, y: 1.62 }, phone).x)).toBeLessThan(0.8)
+    }
+  })
+
+  it('keeps June as the subject when there is no room for both actors', () => {
+    const june = { x: -0.594, z: -0.402 }
+    const sol = { x: 1.144, z: -0.183 }
+    const pair = fitConversation(june, sol, { x: 0, z: 1 }, phone.wide, 1, () => 1.8)
+    expect(pair).toBeUndefined()
+  })
 
   it.each([
     ['Aurora Post', -1.007, -0.508],

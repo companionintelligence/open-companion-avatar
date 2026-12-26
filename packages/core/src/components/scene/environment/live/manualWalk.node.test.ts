@@ -161,3 +161,25 @@ describe('manually directing a supporting character', () => {
     }
   })
 })
+
+it('leaves Maya a place at the lamp when she walks over from the herbs', () => {
+  const { floor, things } = SCENES.find((s) => s.id === 'kitchen')!.stage
+  const herbs = things.find((t) => t.id === 'herbs')!.stand!
+  const lamp = things.find((t) => t.id === 'lamp')!.stand!
+  const walk = companionWalk(floor, herbs, 1)!
+  const input = held()
+  input.target = { x: 1.55, z: -1.22 }
+  let mark = walk(herbs, dt, undefined, undefined, input)
+  for (let i = 0; i < 90; i++) mark = walk(herbs, dt, undefined, undefined, input)
+  expect(distance(mark, lamp)).toBeLessThan(0.18)
+  let closest = Infinity
+  for (let i = 0; i < 100; i++) {
+    const u = Math.max(0, Math.min(1, (i - 10) / 32))
+    const lead = { x: herbs.x + (lamp.x - herbs.x) * u, z: herbs.z + (lamp.z - herbs.z) * u }
+    mark = walk(lead, dt, undefined, undefined, undefined, undefined, lamp)
+    closest = Math.min(distance(lead, mark), closest)
+    expect(free(mark, floor)).toBe(true)
+  }
+  expect(closest).toBeGreaterThan(0.57)
+  expect(distance(mark, lamp)).toBeGreaterThan(0.82)
+})

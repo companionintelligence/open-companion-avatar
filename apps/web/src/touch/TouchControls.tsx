@@ -53,6 +53,29 @@ export function TouchControls({ drive, scene, name, cast, company, explore, duet
   const [page, show] = useState<'actions' | 'places' | 'use' | 'story' | 'people'>('actions')
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLElement>(null)
+  // The tour console can grow an extra row (e.g. June's hairstyle controls)
+  // and wraps differently after rotation or font scaling.
+  useLayoutEffect(() => {
+    const viewport = trigger.current?.closest('.viewport-container')
+    const tour = viewport?.querySelector('.bay-console')
+    const invite = viewport?.querySelector<HTMLElement>('.cast-invite')
+    const pill = invite?.querySelector('.cast-pill')
+    if (!viewport || !tour || !invite || !pill) return
+    const place = () => {
+      const box = tour.getBoundingClientRect()
+      invite.style.top =
+        box.right + 8 > pill.getBoundingClientRect().left
+          ? box.bottom - viewport.getBoundingClientRect().top + 8 + 'px'
+          : ''
+    }
+    const observer = new ResizeObserver(place)
+    for (const node of [viewport, tour, pill]) observer.observe(node)
+    place()
+    return () => {
+      observer.disconnect()
+      invite.style.top = ''
+    }
+  }, [scene, company])
   const world = isDiorama(scene.id)
   const actors = {
     0:

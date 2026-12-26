@@ -36,6 +36,33 @@ export function conversationView(a: Point, b: Point, back: Point, wide: number, 
   return { way, back: Math.min(7, depth + width / Math.max(0.1, wide * 0.92)) }
 }
 
+/** If a wall prevents the wide shot, try to see the pair on a diagonal.
+ * Do this once on arrival. Casting through a furnished room every frame
+ * would cost more than the rest of the camera movement. */
+export function fitConversation(
+  a: Point, b: Point, orbit: Point, wide: number, size: number,
+  space: (way: Point, wanted: number) => number
+) {
+  const side = Math.atan2(orbit.x, orbit.z)
+  const axis = Math.atan2(b.x - a.x, b.z - a.z)
+  const options = [axis, axis + Math.PI]
+    .map((angle) => turnTo(side, angle))
+    .sort((a, b) => Math.abs(a) - Math.abs(b))
+  const preferred = 3.65 * Math.max(0.9, size)
+  const tried: number[] = []
+  for (const turn of [0, ...options]) {
+    // Approach each end from the visitor's side to avoid crossing through the actors.
+    const yaw = side + turn - clamp(turn, -0.01, 0.01)
+    const pair = conversationView(a, b, { x: Math.sin(yaw), z: Math.cos(yaw) }, wide, size)
+    const angle = Math.atan2(pair.way.x, pair.way.z)
+    if (Math.abs(turnTo(side, angle)) > 1.72 || tried.some((x) => Math.abs(turnTo(x, angle)) < 0.04)) continue
+    tried.push(angle)
+    const wanted = Math.max(preferred, pair.back)
+    const back = Math.min(wanted, space(pair.way, wanted))
+    if (back >= Math.max(size * 2.5, pair.back) - 0.01) return { way: pair.way, back }
+  }
+}
+
 /** What the flat-screen camera needs to know about the avatar. */
 export interface Subject extends Point {
   /** Height of the ground under the feet and of the head, in scene coordinates. */
