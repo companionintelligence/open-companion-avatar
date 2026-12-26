@@ -88,6 +88,10 @@ pnpm --filter @ci-avatar/web exec vite preview --host 127.0.0.1 --port 5191 --st
 
 Run [a server of your own](scripts/live-stories/README.md) to talk with Maya about dinner, compare bike service quotes with Theo, explore parallax with Iris or draft a record shop invitation with Felix. Select **Live stories** in Bay 07 or open `/?story=supper` on that server. Each character has a separate scene, voice and conversation. Live replies require a configured Hub pool and speech workers. The guided tour needs neither.
 
+## Live presenters
+
+On a [private presenter host](scripts/live-presenter/README.md), choose John, Jane, Jack or Sasha and open **Compare** to see local Gaussian animation alongside live video. [Playback tests](apps/web/src/presenter/session.dom.test.ts) cover microphone controls and video joining an answer already in progress. This mode requires a separate inference and speech service.
+
 ## Night Shift
 
 On a build with [Bay 07](packages/core/src/services/llm/config/bay07.node.test.ts), append `?env=retrofutura` to the web address or select **Night shift with June** in Settings. Choose **Tape drives** or **Green screen**, then ask about the room. Room sound is optional. Open **Chat** for the transcript. To leave, open another scene in the gallery or in **Settings**. A scene without a host brings back the character you chose. The tour uses scripted answers until a chat service is configured.

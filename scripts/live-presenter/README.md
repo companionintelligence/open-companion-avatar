@@ -1,0 +1,51 @@
+# Live presenters in the web app
+
+This optional mode pairs a locally rendered Gaussian avatar with a live portrait stream. The web app owns the microphone, audio timeline and display. A separate, trusted session service owns speech recognition, inference, synthesis and any GPU connection. This folder supplies the web host, **not a model server**. The static deployment needs no session service.
+
+## Connect a private service
+
+1. Run `pnpm --filter @ci-avatar/web build` at the repository root.
+2. In the same Node process as the service, import `run` from [host.mjs](host.mjs). Attach your session handler to a WebSocket server with the HTTP listener disabled. Pass that server to `run`. The example assumes the service provides the `ws` dependency and its own `serveConversation` handler.
+3. Browse to the loopback root and select **Live presenters**, or open `/?presenter=john` on that host. Choose **Compare** to view both renderers. The route and entry point require the host marker. See [main.tsx](../../apps/web/src/main.tsx), [SceneConsole.tsx](../../apps/web/src/SceneConsole.tsx) and [host.test.mjs](host.test.mjs).
+
+```js
+import { WebSocketServer } from 'ws'
+import { run } from './scripts/live-presenter/host.mjs'
+
+const port = 53859
+const host = '127.0.0.1:' + port
+const wss = new WebSocketServer({ noServer: true, maxPayload: 1100000 })
+wss.on('connection', serveConversation)
+const server = run({ host, port, origin: 'http://' + host, wss })
+```
+
+Keep the gateway on loopback. It checks Host and Origin for the session upgrade and serves the built web directory only. Browser origin checks do not authenticate other local processes. Use a single-user machine. Sign-in, account checks and key revocation belong in the trusted backend. Never put credentials or visitor recordings in the web directory. [Host tests](host.test.mjs) cover file boundaries and upgrade rejection.
+
+## Session protocol
+
+The [client](../../apps/web/src/presenter/session.ts) opens one same-origin WebSocket at `/session`. Messages are JSON except for the visitor's PCM. See the [session tests](../../apps/web/src/presenter/session.dom.test.ts) for simulated exchanges.
+
+| Sender | Operation | Required fields or behavior |
+| --- | --- | --- |
+| App | `op: boot` | `name` is john, jane, jack or sasha. A random private run ID, `flash: true` and `progressive: true` request optional video. |
+| Service | `event: intro` and `event: ready` | Confirm `via: pool` and return a per-turn `id`. Set `renderer: gaussian` while the worker is unavailable. Either event can arrive first. |
+| App | Send question | One binary message of signed 16-bit mono PCM at 16 kHz. For later questions, `op: next` precedes PCM and waits for a new ready ID. Keep the conversation alive. |
+| Service | `heard`, `speech`, `spoken` | Transcribed text, then sequential phrases with `seq`, sample `offset`, `rate: 24000`, `text`, base64 `pcm` and [timings](../live-stories/timedSpeech.mjs). Finish with `spoken`. |
+| Service | Optional `frame` and `end` | Use the current `id`. Supply sequential base64 JPEGs at 25 fps with `pts_ms = seq * 40`, an optional normalized mouth aperture and an end frame count. Finish the stream even if the client stops displaying it. |
+| Either | End session | Send `failure` on service errors. On disconnect, cancel outstanding work and release session resources. |
+
+Ask opens the microphone. Discard, leaving the page and the 19-second recording limit drop unsent audio. Stop and reset ends the conversation. The [session tests](../../apps/web/src/presenter/session.dom.test.ts) cover late permissions, timeout, disposal, malformed speech and follow-up turns.
+
+## Startup and playback
+
+The service can accept a Gaussian-only turn during renderer startup. When video is offered, the app budgets up to 630 ms after first PCM, shortened by time already spent since Send. An overdue stream can join the current speech timestamp after twelve contiguous frames of lead, or sooner if fully decoded. Starvation returns the remaining turn to local rendering. The audio clock continues. These are scheduling rules, **not a latency guarantee**. See [turn tests](../../apps/web/src/presenter/turn.node.test.ts) and [session tests](../../apps/web/src/presenter/session.dom.test.ts).
+
+Run the checks from the repository root.
+
+```sh
+node --test scripts/live-presenter/host.test.mjs
+pnpm exec vitest run --maxWorkers=1 apps/web/src/presenter apps/web/src/duet/audio.node.test.ts apps/web/src/SceneConsole.dom.test.tsx
+pnpm --filter @ci-avatar/web build
+```
+
+For performance runs report launch to controls, microphone readiness, last visitor audio to first audible answer, and first live image separately. Record which models and network sessions were resident. A WebSocket event alone cannot establish when speech was audible.

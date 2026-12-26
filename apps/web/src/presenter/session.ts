@@ -1,0 +1,424 @@
+import type { LineTimings } from '@ci-avatar/core/components/duet'
+import { opening, pick } from './clock'
+import { PictureTurn, pictureBudget, type ActorName } from './turn'
+
+export type Phase = 'Connecting' | 'Ready' | 'Opening mic' | 'Listening' | 'Thinking' | 'Speaking' | 'Offline'
+type State = { phase: Phase; caption: string; video: boolean; error: string }
+type Speech = {
+  text: string
+  rate: number
+  seq: number
+  pcm: string
+  offset: number
+  timings: Required<LineTimings>
+}
+type Line = {
+  text: string
+  start: number
+  offset: number
+  duration: number
+  timings: Required<LineTimings> & { revision: number }
+}
+type Packet = Speech & {
+  event: string
+  id: string
+  renderer?: string
+  via?: string
+  jpeg: string
+  pts_ms: number
+  aperture: number
+  frames: number
+}
+
+function bytes(data: string) {
+  if (!data || data.length > 3000000) throw Error('Invalid media')
+  const raw = atob(data),
+    result = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) result[i] = raw.charCodeAt(i)
+  return result
+}
+const message = 'Connect to the presenter service to start a new conversation.'
+export class PresenterSession {
+  private socket: WebSocket
+  private context: AudioContext
+  private analyser: AnalyserNode
+  private current = { phase: 'Connecting', caption: '', video: false, error: '' } as State
+  private sink: (s: State) => void
+  private actor: ActorName
+  private image: HTMLCanvasElement
+  private id = ''
+  private primed = false
+  private sent = false
+  private waiting = false
+  private disposed = false
+  private complete = false
+  private rendered = false
+  private revision = 0
+  private video = new PictureTurn(false)
+  private frames: ImageBitmap[] = []
+  private gaps: number[] = []
+  private buffered = 0
+  private line: Line[] = []
+  private queue: Speech[] = []
+  private framesIn = 0
+  private samples = 0
+  private previous = -1
+  private index = -1
+  private held = false
+  private animate = 0
+  private submitted = 0
+  private budget = 0
+  private retired = 0
+  private first = 0
+  private until = 0
+  private release = 0
+  private deadline = 0
+  private micTimer = 0
+  private mic?: MediaStream
+  private recorder?: AudioContext
+  private node?: AudioWorkletNode
+
+  constructor(actor: ActorName, image: HTMLCanvasElement, sink: (s: State) => void) {
+    this.actor = actor
+    this.image = image
+    this.sink = sink
+    this.socket = new WebSocket(
+      (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/session',
+    )
+    this.context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
+    this.analyser = this.context.createAnalyser()
+    this.analyser.connect(this.context.destination)
+    this.socket.onopen = () =>
+      this.socket.send(
+        JSON.stringify({
+          op: 'boot',
+          name: actor,
+          run: 'private-' + crypto.randomUUID(),
+          flash: true,
+          progressive: true,
+        }),
+      )
+    this.socket.onmessage = (e) => {
+      try {
+        this.receive(JSON.parse(e.data))
+      } catch {
+        this.fail()
+      }
+    }
+    this.socket.onclose = this.socket.onerror = () => this.fail()
+    this.arm()
+  }
+  private arm() {
+    clearTimeout(this.deadline)
+    this.deadline = window.setTimeout(() => this.fail(), 30000)
+  }
+  private update(fields: Partial<State>) {
+    if (this.disposed) return
+    this.current = { ...this.current, ...fields }
+    this.sink(this.current)
+  }
+  private cue() {
+    const t = this.context.currentTime
+    return this.line.find((row) => row.start <= t && t < row.start + row.duration)
+  }
+  get active(): 0 | undefined {
+    return this.cue() ? 0 : undefined
+  }
+  speech() {
+    return {
+      actions: {
+        getAnalyser: () => this.analyser,
+        getCurrentSpeechInfo: () => {
+          const c = this.cue()
+          return {
+            text: c?.text ?? '',
+            duration: c?.duration ?? 0,
+            startTime: c?.start ?? 0,
+            audioContext: this.context,
+          }
+        },
+        getSpeechTimings: () => this.cue()?.timings ?? null,
+      },
+    }
+  }
+  private ready() {
+    if (this.primed && this.id) {
+      clearTimeout(this.deadline)
+      this.update({ phase: 'Ready' })
+    }
+  }
+  private receive(p: Packet) {
+    if (this.disposed) return
+    if (p.event === 'failure') throw Error()
+    if (p.event === 'intro') {
+      if (p.via !== 'pool') throw Error()
+      this.primed = true
+      this.ready()
+      return
+    }
+    if (p.event === 'ready') {
+      if (!p.id || this.id) throw Error()
+      this.id = p.id
+      this.video = new PictureTurn(p.renderer !== 'gaussian')
+      if (this.pending) {
+        const pcm = this.pending
+        this.pending = undefined
+        this.send(pcm)
+      } else this.ready()
+      return
+    }
+    if (p.event === 'idle' || (p.id && p.id !== this.id && (p.event === 'frame' || p.event === 'end'))) return
+    if (!this.sent) throw Error()
+    if (p.event === 'heard') {
+      this.update({ caption: p.text })
+      return
+    }
+    if (p.event === 'frame') {
+      if (p.seq !== this.framesIn++ || p.pts_ms !== 40 * p.seq || p.seq > 1500) throw Error()
+      if (this.video.mode === 'gaussian') return
+      const frames = this.frames
+      this.gaps[p.seq] = opening(p.aperture, this.actor)
+      void createImageBitmap(new Blob([bytes(p.jpeg)], { type: 'image/jpeg' }))
+        .then((bitmap) => {
+          if (this.disposed || this.frames !== frames || this.video.mode === 'gaussian') {
+            bitmap.close()
+            return
+          }
+          frames[p.seq] = bitmap
+          while (frames[this.buffered]) this.buffered++
+          if (p.seq === 0) this.play()
+        })
+        .catch(() => {
+          if (this.frames === frames && !this.disposed) {
+            this.video.mode = 'gaussian'
+            this.play()
+          }
+        })
+      return
+    }
+    if (p.event === 'end') {
+      if (p.frames !== this.framesIn) throw Error()
+      this.rendered = true
+      return
+    }
+    if (p.event === 'speech') {
+      if (
+        this.complete ||
+        p.seq !== this.line.length + this.queue.length ||
+        p.rate !== 24000 ||
+        !Array.isArray(p.timings?.visemes)
+      )
+        throw Error()
+      this.queue.push(p)
+      if (!p.seq) {
+        this.first = this.context.currentTime
+        this.budget = pictureBudget(performance.now() - this.submitted)
+        this.release = window.setTimeout(() => {
+          this.video.choose(this.buffered, this.budget, this.budget)
+          this.play()
+        }, this.budget)
+      }
+      this.play()
+      return
+    }
+    if (p.event === 'spoken') {
+      this.complete = true
+      return
+    }
+    throw Error()
+  }
+  private play() {
+    if (this.disposed) return
+    // Playback can run from a timer or an image decoder as well as the socket.
+    // All three must fail closed on invalid PCM or a rejected audio schedule.
+    try {
+      this.schedule()
+    } catch {
+      this.fail()
+    }
+  }
+  private schedule() {
+    const ctx = this.context
+    if (
+      !this.queue.length ||
+      this.video.choose(this.buffered, 1000 * (ctx.currentTime - this.first), this.budget) === 'pending'
+    )
+      return
+    clearTimeout(this.release)
+    if (!this.line.length) {
+      this.until =
+        this.video.mode === 'video'
+          ? Math.max(ctx.currentTime + 0.065, this.first + Math.min(0.6, this.budget / 1000))
+          : ctx.currentTime + 0.025
+      this.animate = requestAnimationFrame(this.tick)
+    }
+    while (this.queue.length) {
+      const p = this.queue.shift()!
+      const raw = new Int16Array(bytes(p.pcm).buffer)
+      if (p.offset !== this.samples || !raw.length || this.samples + raw.length > 24000 * 60) throw Error()
+      const audio = ctx.createBuffer(1, raw.length, 24000)
+      const channel = audio.getChannelData(0)
+      for (let i = 0; i < raw.length; i++) channel[i] = raw[i] / 32768
+      const source = ctx.createBufferSource()
+      source.buffer = audio
+      source.connect(this.analyser)
+      const start = Math.max(this.until, ctx.currentTime + 0.012)
+      this.line.push({
+        text: p.text,
+        start,
+        duration: audio.duration,
+        offset: this.samples / 24000,
+        timings: { ...p.timings, revision: ++this.revision },
+      })
+      source.start(start)
+      this.samples += raw.length
+      this.until = start + audio.duration
+      this.arm()
+    }
+  }
+  private tick = () => {
+    if (this.disposed) return
+    const c = this.cue()
+    if (c) {
+      const i = Math.floor((c.offset + this.context.currentTime - c.start) * 25)
+      const show = this.video.tick(i, this.buffered, this.rendered && this.buffered === this.framesIn)
+      // Audio never seeks backwards. Release decoded images outside the
+      // two-frame lip correction window as soon as they are behind us.
+      while (this.retired < Math.min(i - 2, this.buffered)) {
+        this.frames[this.retired++].close()
+      }
+      if (show && i !== this.index) {
+        const j = pick(i, this.buffered, this.gaps, this.line, this.previous, this.index, this.held)
+        const frame = this.frames[j]
+        if (frame && this.previous !== j) {
+          if (this.image.width !== frame.width) this.image.width = frame.width
+          if (this.image.height !== frame.height) this.image.height = frame.height
+          this.image.getContext('2d')?.drawImage(frame, 0, 0)
+        }
+        this.held = j === this.previous
+        this.previous = j
+        this.index = i
+      }
+      if (this.current.caption !== c.text || this.current.phase !== 'Speaking' || this.current.video !== show)
+        this.update({ phase: 'Speaking', caption: c.text, video: show })
+    }
+    if (this.complete && this.rendered && this.context.currentTime >= this.until) {
+      this.reset()
+      this.update({ phase: 'Ready', video: false })
+      return
+    }
+    this.animate = requestAnimationFrame(this.tick)
+  }
+  private reset() {
+    this.frames.slice(this.retired).forEach((f) => f?.close())
+    this.retired = 0
+    this.frames = []
+    this.gaps = []
+    this.framesIn = this.samples = this.buffered = 0
+    this.line = []
+    this.queue = []
+    this.held = this.sent = this.complete = this.rendered = false
+    this.index = this.previous = -1
+    this.id = ''
+    this.waiting = true
+    clearTimeout(this.deadline)
+  }
+  async listen() {
+    if (this.current.phase !== 'Ready' || this.disposed) return
+    this.update({ phase: 'Opening mic', error: '', caption: '' })
+    let capture: AudioContext | undefined
+    try {
+      capture = this.recorder = new AudioContext({ sampleRate: 16000 })
+      const permission = navigator.mediaDevices.getUserMedia({ audio: true })
+      const init = Promise.all([
+        this.context.resume(),
+        capture.resume(),
+        capture.audioWorklet.addModule('/story-mic.js'),
+      ])
+      const [stream] = await Promise.all([
+        permission.then((s) => {
+          if (this.disposed || this.recorder !== capture) s.getTracks().forEach((t) => t.stop())
+          else this.mic = s
+          return s
+        }),
+        init,
+      ])
+      if (this.disposed || this.recorder !== capture) return
+      const node = (this.node = new AudioWorkletNode(capture, 'story-mic'))
+      capture.createMediaStreamSource(stream).connect(node)
+      node.connect(capture.destination)
+      node.port.onmessage = ({ data }) => {
+        if (this.disposed || this.node !== node) return
+        this.releaseMic()
+        if (!(data instanceof Int16Array) || data.length < 4000 || data.length > 320000) {
+          this.update({ phase: 'Ready', error: 'Ask a question between one and nineteen seconds long.' })
+          return
+        }
+        this.send(data)
+      }
+      this.update({ phase: 'Listening' })
+      this.micTimer = window.setTimeout(() => {
+        this.discard()
+        this.update({ error: 'Recording discarded after 19 seconds. Ask a shorter question.' })
+      }, 19000)
+    } catch {
+      if (this.recorder !== capture) return
+      this.releaseMic()
+      this.update({ phase: 'Ready', error: 'Check microphone access and try again.' })
+    }
+  }
+  sendMic() {
+    if (this.current.phase !== 'Listening') return
+    clearTimeout(this.micTimer)
+    this.submitted = performance.now()
+    this.update({ phase: 'Thinking' })
+    this.arm()
+    this.node?.port.postMessage('finish')
+  }
+  discard() {
+    if (!this.mic && !this.recorder) return
+    this.releaseMic()
+    if (!this.sent) {
+      clearTimeout(this.deadline)
+      this.update({ phase: 'Ready' })
+    }
+  }
+  private send(pcm: Int16Array) {
+    if (this.waiting) {
+      this.waiting = false
+      this.socket.send(JSON.stringify({ op: 'next' }))
+      this.pending = pcm
+      return
+    }
+    this.sent = true
+    this.rendered = this.video.mode === 'gaussian'
+    this.socket.send(pcm)
+  }
+  private pending?: Int16Array
+  private releaseMic() {
+    clearTimeout(this.micTimer)
+    this.mic?.getTracks().forEach((t) => t.stop())
+    this.mic = undefined
+    this.node?.disconnect()
+    this.node = undefined
+    void this.recorder?.close()
+    this.recorder = undefined
+  }
+  private fail() {
+    if (this.disposed) return
+    this.update({ phase: 'Offline', caption: '', error: message, video: false })
+    this.close()
+  }
+  close() {
+    if (this.disposed) return
+    this.disposed = true
+    clearTimeout(this.release)
+    clearTimeout(this.deadline)
+    cancelAnimationFrame(this.animate)
+    this.releaseMic()
+    this.reset()
+    this.pending = undefined
+    this.socket.close()
+    void this.context.close()
+  }
+}

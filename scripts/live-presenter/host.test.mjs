@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { connect, createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { run } from './host.mjs'
+
+test('rejects non-loopback or inconsistent supplied hosts before reading files', () => {
+  const host = '127.0.0.1:53859',
+    origin = 'http://' + host
+  for (const options of [
+    { host, origin: 'https://invalid.example', port: 53859 },
+    { host, origin, port: 53857 },
+    { host: 'localhost:53859', origin: 'http://localhost:53859', port: 53859 },
+  ]) {
+    assert.throws(() => run(options), /loopback/)
+  }
+})
+
+test('local presenter build and socket boundary', { timeout: 15000 }, async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'avatar-host-'))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  const dir = join(tmp, 'dist')
+  mkdirSync(join(dir, 'assets'), { recursive: true })
+  const index =
+    '<html><head><title>Avatar</title><script>window.app=true</script></head><body>✓</body></html>'
+  writeFileSync(join(dir, 'index.html'), index)
+  writeFileSync(join(dir, 'assets', 'main.js'), 'export default true')
+  writeFileSync(join(dir, 'assets', 'model.glb'), Buffer.from([0, 1, 2, 255]))
+  writeFileSync(join(tmp, 'outside'), 'private')
+  symlinkSync(join(tmp, 'outside'), join(dir, 'escape'))
+  writeFileSync(join(dir, '.env'), 'private')
+  writeFileSync(join(dir, 'main.js.map'), 'private')
+  const addr = '127.0.0.1'
+  const reserve = createServer().listen(0, addr)
+  await once(reserve, 'listening')
+  const { port } = reserve.address()
+  await new Promise((resolve) => reserve.close(resolve))
+  const host = addr + ':' + port,
+    origin = 'http://' + host
+  const upgrades = []
+  const wss = {
+    handleUpgrade(req, socket, head, accept) {
+      accept({ socket, head })
+    },
+    emit(event, device, req) {
+      upgrades.push([event, req.url, device.head.toString()])
+      device.socket.end('accepted')
+    },
+  }
+  const server = run({ origin, host, port, wss }, dir)
+  await once(server, 'listening')
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const get = (path, headers = {}, method = 'GET') =>
+    new Promise((resolve, reject) => {
+      request({ host: addr, port, path, headers, method, agent: false }, (res) => {
+        const chunks = []
+        res.on('data', (chunk) => chunks.push(chunk))
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            body: Buffer.concat(chunks),
+          }),
+        )
+      })
+        .on('error', reject)
+        .end()
+    })
+  await t.test('marks the in-memory index only, preserving built files', async () => {
+    for (const path of ['/', '/index.html', '/studio?actor=john']) {
+      const { body, headers, status } = await get(path)
+      assert.equal(status, 200)
+      assert.match(body.toString(), /<head><meta name="avatar-live-presenter" content="enabled">/)
+      assert.equal(headers['cache-control'], 'no-store')
+      assert.equal(headers['cross-origin-resource-policy'], 'same-origin')
+      assert.equal(headers['content-length'], String(body.length))
+      const [, nonce] = body.toString().match(/<script nonce="([^"]+)">/)
+      assert.ok(headers['content-security-policy'].includes("'nonce-" + nonce + "'"))
+      assert.equal(headers['x-frame-options'], 'DENY')
+    }
+    assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), index)
+  })
+  await t.test('serves modules and binary assets with GET and HEAD', async () => {
+    const js = await get('/assets/main.js?v=2', { Origin: origin })
+    assert.equal(js.headers['content-type'], 'text/javascript')
+    assert.equal(js.body.toString(), 'export default true')
+    const model = await get('/assets/model.glb')
+    assert.deepEqual(model.body, Buffer.from([0, 1, 2, 255]))
+    const head = await get('/assets/model.glb', {}, 'HEAD')
+    assert.equal(head.headers['content-length'], '4')
+    assert.equal(head.body.length, 0)
+  })
+  await t.test('rejects off-origin requests, unsupported methods and escapes', async () => {
+    assert.equal((await get('/', { Host: 'elsewhere.invalid' })).status, 403)
+    assert.equal((await get('/', { Origin: 'null' })).status, 403)
+    assert.equal((await get('/', { Origin: [origin, origin] })).status, 403)
+    assert.equal((await get('/', {}, 'POST')).status, 405)
+    for (const path of [
+      '/session',
+      '//outside',
+      '/../outside',
+      '/%2e%2e%2foutside',
+      '/%5coutside',
+      '/escape',
+      '/.env',
+      '/main.js.map',
+      '/bad%',
+      '/missing',
+    ]) {
+      const response = await get(path)
+      assert.ok([403, 404].includes(response.status), path)
+      assert.equal(response.body.length, 0)
+    }
+  })
+  await t.test('hands only an exact same-origin /session upgrade to wss', async () => {
+    const upgrade = (path, from, authority = host) =>
+      new Promise((resolve, reject) => {
+        const socket = connect(port, addr, () => {
+          socket.write(
+            'GET ' +
+              path +
+              ' HTTP/1.1\r\nHost: ' +
+              authority +
+              '\r\n' +
+              (from ? 'Origin: ' + from + '\r\n' : '') +
+              'Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n',
+          )
+        })
+        let data = ''
+        socket.on('data', (chunk) => (data += chunk))
+        socket.on('close', () => resolve(data))
+        socket.on('error', (error) => {
+          if (error.code !== 'ECONNRESET') reject(error)
+        })
+      })
+    for (const args of [
+      ['/session'],
+      ['/session', 'https://elsewhere.invalid'],
+      ['/session', origin, 'wrong.invalid'],
+      ['/session?x', origin],
+      ['/other', origin],
+    ]) {
+      assert.equal(await upgrade(...args), '')
+    }
+    assert.equal(await upgrade('/session', origin), 'accepted')
+    assert.deepEqual(upgrades, [['connection', '/session', '']])
+  })
+})
