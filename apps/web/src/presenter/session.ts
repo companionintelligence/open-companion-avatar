@@ -1,6 +1,6 @@
 import type { LineTimings } from '@ci-avatar/core/components/duet'
 import { opening, pictureAt } from './clock'
-import { PictureTurn, pictureBudget, type ActorName } from './turn'
+import { MAX_WAIT, PictureTurn, videoLead, type ActorName } from './turn'
 
 export type Phase = 'Connecting' | 'Ready' | 'Opening mic' | 'Listening' | 'Thinking' | 'Speaking' | 'Offline'
 type State = { phase: Phase; caption: string; video: boolean; error: string }
@@ -75,10 +75,7 @@ export class PresenterSession {
   private samples = 0
   private previous = -1
   private animate = 0
-  private submitted = 0
-  private budget = 0
   private retired = 0
-  private first = 0
   private until = 0
   private release = 0
   private deadline = 0
@@ -195,7 +192,7 @@ export class PresenterSession {
           }
           frames[p.seq] = bitmap
           while (frames[this.buffered]) this.buffered++
-          if (p.seq === 0) this.play()
+          if (this.video.mode === 'pending') this.play()
         })
         .catch(() => {
           if (this.frames === frames && !this.disposed && p.seq >= this.retired) {
@@ -208,6 +205,7 @@ export class PresenterSession {
     if (p.event === 'end') {
       if (p.frames !== this.framesIn) throw Error()
       this.rendered = true
+      this.play()
       return
     }
     if (p.event === 'speech') {
@@ -219,14 +217,8 @@ export class PresenterSession {
       )
         throw Error()
       this.queue.push(p)
-      if (!p.seq) {
-        this.first = this.context.currentTime
-        this.budget = pictureBudget(performance.now() - this.submitted)
-        this.release = window.setTimeout(() => {
-          this.video.choose(this.buffered, this.budget, this.budget)
-          this.play()
-        }, this.budget)
-      }
+      if (!p.seq && this.video.mode === 'pending')
+        this.release = window.setTimeout(() => this.play(true), MAX_WAIT)
       this.play()
       return
     }
@@ -236,31 +228,34 @@ export class PresenterSession {
     }
     throw Error()
   }
-  private play() {
+  private play(expired = false) {
     if (this.disposed) return
     // Playback can run from a timer or an image decoder as well as the socket.
     // All three must fail closed on invalid PCM or a rejected audio schedule.
     try {
-      this.schedule()
+      this.schedule(expired)
     } catch {
       this.fail()
     }
   }
-  private schedule() {
-    const ctx = this.context
-    if (
-      !this.queue.length ||
-      this.video.choose(this.buffered, 1000 * (ctx.currentTime - this.first), this.budget) === 'pending'
-    )
+  private draw(index: number) {
+    const frame = this.frames[index]
+    if (!frame || this.previous === index) return
+    if (this.image.width !== frame.width) this.image.width = frame.width
+    if (this.image.height !== frame.height) this.image.height = frame.height
+    const canvas = this.image.getContext('2d')
+    if (!canvas) {
+      this.video.mode = 'gaussian'
       return
-    clearTimeout(this.release)
-    if (!this.line.length) {
-      this.until =
-        this.video.mode === 'video'
-          ? Math.max(ctx.currentTime + 0.065, this.first + Math.min(0.6, this.budget / 1000))
-          : ctx.currentTime + 0.025
-      this.animate = requestAnimationFrame(this.tick)
     }
+    canvas.drawImage(frame, 0, 0)
+    this.previous = index
+  }
+  private schedule(expired: boolean) {
+    const ctx = this.context
+    const decoded = this.rendered && this.buffered === this.framesIn
+    if (!this.queue.length || this.video.choose(this.buffered, expired, decoded) === 'pending') return
+    clearTimeout(this.release)
     while (this.queue.length) {
       const p = this.queue.shift()!
       const raw = new Int16Array(bytes(p.pcm).buffer)
@@ -271,6 +266,17 @@ export class PresenterSession {
       const source = ctx.createBufferSource()
       source.buffer = audio
       source.connect(this.analyser)
+      if (!this.line.length) {
+        // Paint frame zero and expose the canvas before setting the audio
+        // clock. A delayed first animation callback must not skip the opening.
+        if (this.video.mode === 'video') this.draw(0)
+        if (this.video.mode === 'video') {
+          this.update({ video: true })
+          if (this.disposed) return
+          this.until = ctx.currentTime + videoLead(raw.length, !this.complete && !this.queue.length)
+        } else this.until = ctx.currentTime + 0.025
+        this.animate = requestAnimationFrame(this.tick)
+      }
       const start = Math.max(this.until, ctx.currentTime + 0.012)
       this.line.push({
         text: p.text,
@@ -298,16 +304,11 @@ export class PresenterSession {
       while (this.retired < i - 2) this.frames[this.retired++]?.close()
       this.buffered = Math.max(this.buffered, Math.min(this.retired, this.framesIn))
       while (this.frames[this.buffered]) this.buffered++
-      const show = this.video.tick(i, this.buffered, this.rendered && this.buffered === this.framesIn)
+      let show = this.video.tick(i, this.buffered, this.rendered && this.buffered === this.framesIn)
       if (show) {
         const j = pictureAt(elapsed, this.buffered, this.gaps, this.line, this.previous)
-        const frame = this.frames[j]
-        if (frame && this.previous !== j) {
-          if (this.image.width !== frame.width) this.image.width = frame.width
-          if (this.image.height !== frame.height) this.image.height = frame.height
-          this.image.getContext('2d')?.drawImage(frame, 0, 0)
-        }
-        this.previous = j
+        this.draw(j)
+        show = this.video.mode === 'video'
       }
       if (this.current.caption !== c.text || this.current.phase !== 'Speaking' || this.current.video !== show)
         this.update({ phase: 'Speaking', caption: c.text, video: show })
@@ -380,7 +381,6 @@ export class PresenterSession {
   sendMic() {
     if (this.current.phase !== 'Listening') return
     clearTimeout(this.micTimer)
-    this.submitted = performance.now()
     this.update({ phase: 'Thinking' })
     this.arm()
     this.node?.port.postMessage('finish')

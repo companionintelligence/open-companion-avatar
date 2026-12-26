@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, Suspense, lazy } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowLeft, ArrowUp, Mic, Square, X, Columns2, ScanFace } from 'lucide-react'
 import { PresenterSession, presenterRoute, type Phase } from './session'
 import { actors, actorName } from './turn'
@@ -26,7 +27,11 @@ export function Presenter({ actor }: { actor: string }) {
   useEffect(() => {
     let stream: PresenterSession
     try {
-      stream = new PresenterSession(id, live.current!, setState)
+      stream = new PresenterSession(id, live.current!, (next) => {
+        // Commit the opening canvas before the audio thread gets a start time.
+        if (next.phase === 'Thinking' && next.video) flushSync(() => setState(next))
+        else setState(next)
+      })
     } catch {
       setState({
         phase: 'Offline',

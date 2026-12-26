@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { PresenterSession } from './session'
+import { MAX_WAIT } from './turn'
 
 function microphone() {
   const track = { stop: vi.fn() }
@@ -247,17 +248,17 @@ test('closing during capture is idempotent and suppresses callbacks, socket even
   expect(s.starts).toHaveLength(0)
 })
 
-test('slow first speech uses the remaining picture budget without waiting for a frame', async () => {
+test('waiting for frame zero is bounded even if the service never sends a frame', async () => {
   const s = studio()
   s.ready('both')
   await s.submit()
   vi.advanceTimersByTime(1538)
   s.socket.receive(phrase)
-  vi.advanceTimersByTime(76)
+  vi.advanceTimersByTime(MAX_WAIT - 1)
   expect(s.starts).toHaveLength(0)
   vi.advanceTimersByTime(1)
   expect(s.starts).toHaveLength(1)
-  expect(s.starts[0]).toBeCloseTo(1.64)
+  expect(s.starts[0]).toBeCloseTo(1.538 + MAX_WAIT / 1000 + 0.025)
   s.socket.receive({ event: 'spoken' })
   vi.advanceTimersByTime(40)
   expect(s.state()).toMatchObject({ phase: 'Speaking', video: false })
@@ -265,6 +266,105 @@ test('slow first speech uses the remaining picture budget without waiting for a 
   vi.advanceTimersByTime(110)
   expect(s.state()?.phase).toBe('Ready')
   s.session.close()
+})
+
+test('an explicit empty video stream falls back immediately without missing audio', async () => {
+  const s = studio()
+  s.ready('both')
+  await s.submit()
+  s.socket.receive(phrase)
+  s.socket.receive({ event: 'spoken' })
+  s.socket.receive({ event: 'end', id: 'one', frames: 0 })
+  expect(s.starts).toEqual([0.025])
+  vi.advanceTimersByTime(40)
+  expect(s.state()).toMatchObject({ phase: 'Speaking', video: false })
+  vi.advanceTimersByTime(MAX_WAIT)
+  expect(s.state()).toMatchObject({ phase: 'Ready', video: false })
+  expect(s.starts).toHaveLength(1)
+  s.session.close()
+})
+
+test('a slow Hub turn paints frame zero before scheduling speech and plays subsequent audio continuously', async () => {
+  const s = studio()
+  const drawImage = vi.fn()
+  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+  const frames = Array.from({ length: 5 }, (_, seq) => ({ seq, width: 448, height: 448, close: vi.fn() }))
+  let decoded = 0
+  let finish!: () => void
+  vi.stubGlobal('createImageBitmap', async () => {
+    const frame = frames[decoded++]
+    if (frame.seq === 1) await new Promise<void>((resolve) => (finish = resolve))
+    return frame
+  })
+  s.ready('both')
+  await s.submit()
+  vi.advanceTimersByTime(1538)
+  s.socket.receive(phrase)
+  vi.advanceTimersByTime(520)
+  s.socket.receive({ ...phrase, seq: 1, offset: 2400, text: 'Next.' })
+  s.socket.receive({ event: 'spoken' })
+  for (const { seq } of frames)
+    s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: seq * 40, jpeg: 'AQ==' })
+  s.socket.receive({ event: 'end', id: 'one', frames: frames.length })
+  await vi.advanceTimersByTimeAsync(15)
+  expect(s.starts).toHaveLength(0)
+  expect(drawImage).not.toHaveBeenCalled()
+  finish()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(s.state()).toMatchObject({ phase: 'Thinking', video: true })
+  expect(drawImage.mock.calls.map(([frame]) => frame.seq)).toEqual([0])
+  expect(s.starts[0] - s.contexts[0].currentTime).toBeGreaterThan(0.03)
+  expect(s.starts[1]).toBeCloseTo(s.starts[0] + 0.1)
+  expect(s.session.active).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(320)
+  expect(drawImage.mock.calls.map(([frame]) => frame.seq)).toEqual([0, 1, 2, 3, 4])
+  expect(s.state()).toMatchObject({ phase: 'Ready', video: false })
+  for (const bitmap of frames) expect(bitmap.close).toHaveBeenCalledOnce()
+  s.session.close()
+})
+
+test('a reset during visible preroll stops audio and releases every queued image', async () => {
+  const s = studio()
+  const drawImage = vi.fn()
+  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+  const frames = Array.from({ length: 3 }, () => ({ width: 448, height: 448, close: vi.fn() }))
+  let decoded = 0
+  vi.stubGlobal('createImageBitmap', async () => frames[decoded++])
+  s.ready('both')
+  await s.submit()
+  s.socket.receive(phrase)
+  for (const seq of frames.keys())
+    s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: seq * 40, jpeg: 'AQ==' })
+  await vi.advanceTimersByTimeAsync(10)
+  expect(s.state()).toMatchObject({ phase: 'Thinking', video: true })
+  expect(s.starts).toEqual([0.15])
+  expect(s.session.active).toBeUndefined()
+  s.session.close()
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(s.contexts[0].close).toHaveBeenCalledOnce()
+  expect(s.changes.some((state) => state.phase === 'Speaking')).toBe(false)
+  expect(drawImage).toHaveBeenCalledOnce()
+  for (const bitmap of frames) expect(bitmap.close).toHaveBeenCalledOnce()
+})
+
+test('stopping while the first picture decodes cancels the delayed voice and releases the image', async () => {
+  const s = studio()
+  const bitmap = { width: 448, height: 448, close: vi.fn() }
+  let finish!: () => void
+  vi.stubGlobal('createImageBitmap', async () => {
+    await new Promise<void>((resolve) => (finish = resolve))
+    return bitmap
+  })
+  s.ready('both')
+  await s.submit()
+  s.socket.receive(phrase)
+  s.socket.receive({ event: 'frame', id: 'one', seq: 0, pts_ms: 0, jpeg: 'AQ==' })
+  s.session.close()
+  finish()
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(s.starts).toHaveLength(0)
+  expect(bitmap.close).toHaveBeenCalledOnce()
+  expect(s.contexts[0].close).toHaveBeenCalledOnce()
 })
 
 test('a superseded permission request cannot replace a newer microphone', async () => {
@@ -346,7 +446,7 @@ test('a malformed speech offset fails safely when the first frame times out', as
   s.ready('both')
   await s.submit()
   s.socket.receive({ ...phrase, offset: 1 })
-  expect(() => vi.advanceTimersByTime(650)).not.toThrow()
+  expect(() => vi.advanceTimersByTime(MAX_WAIT + 20)).not.toThrow()
   expect(s.state()?.phase).toBe('Offline')
   expect(s.socket.close).toHaveBeenCalledOnce()
   expect(s.starts).toHaveLength(0)
@@ -363,7 +463,7 @@ test('late video joins an active Gaussian turn only after twelve frames and is r
   s.ready('both')
   await s.submit()
   s.socket.receive({ ...phrase, pcm: btoa('\0'.repeat(24000)) })
-  vi.advanceTimersByTime(670)
+  vi.advanceTimersByTime(MAX_WAIT + 40)
   expect(s.state()).toMatchObject({ phase: 'Speaking', video: false })
   const frame = (seq: number) =>
     s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: 40 * seq, jpeg: 'AQ==', aperture: 0.1 })
@@ -423,8 +523,8 @@ test('a stalled decoder cannot block later images or replay old frames once audi
   s.socket.receive({ event: 'spoken' })
   for (const frame of frames)
     s.socket.receive({ event: 'frame', id: 'one', seq: frame.seq, pts_ms: 40 * frame.seq, jpeg: 'AQ==' })
-  await vi.advanceTimersByTimeAsync(920)
-  expect(s.starts).toEqual([0.6])
+  await vi.advanceTimersByTimeAsync(365)
+  expect(s.starts).toEqual([0.045])
   expect(s.state()?.video).toBe(true)
   await vi.advanceTimersByTimeAsync(140)
   expect(s.state()).toMatchObject({ phase: 'Speaking', video: false })
@@ -439,7 +539,7 @@ test('a stalled decoder cannot block later images or replay old frames once audi
   const draws = drawImage.mock.calls.map(([frame]) => frame.seq)
   expect(draws).toEqual([...new Set(draws)].sort((a, b) => a - b))
   expect(draws).not.toContain(8)
-  expect(s.starts).toEqual([0.6])
+  expect(s.starts).toEqual([0.045])
   s.session.close()
   for (const frame of frames) expect(frame.close).toHaveBeenCalledOnce()
 })

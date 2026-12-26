@@ -3,11 +3,14 @@
 export const actors = ['john', 'jane', 'jack', 'sasha'] as const
 export type ActorName = (typeof actors)[number]
 export const actorName = (name: string) => actors.find((x) => x === name) ?? 'john'
-export const MAX_WAIT = 630
-// Reserve time for the audio device, onset silence and UI dispatch.
-// Count from Send, including the renderer handshake on follow-up turns.
-export function pictureBudget(elapsedMs: number) {
-  return Math.max(0, Math.min(MAX_WAIT, 1680 - elapsedMs - 65))
+// FlashHead can only start inference once the first PCM exists. A slow
+// transcription or text response must not spend the renderer's entire window.
+export const MAX_WAIT = 850
+
+// Two 16-frame blocks plus four frames of lookahead at 25 Hz. If the
+// second block still needs PCM, allow extra time for the next phrase.
+export function videoLead(samples: number, waitingForSpeech: boolean) {
+  return waitingForSpeech && samples < (36 * 24000) / 25 ? 0.15 : 0.045
 }
 export class PictureTurn {
   mode: 'pending' | 'gaussian' | 'video' | 'joining'
@@ -15,10 +18,11 @@ export class PictureTurn {
   constructor(hasVideo: boolean) {
     this.mode = hasVideo ? 'pending' : 'gaussian'
   }
-  choose(available: number, elapsedMs: number, budget = MAX_WAIT) {
+  choose(available: number, expired = false, complete = false) {
     if (this.mode === 'pending') {
-      if (elapsedMs >= budget) this.mode = 'joining'
-      else if (available > 0) this.mode = 'video'
+      if (complete) this.mode = available ? 'video' : 'gaussian'
+      else if (available >= (expired ? 2 : 3)) this.mode = 'video'
+      else if (expired) this.mode = 'joining'
     }
     return this.mode
   }
@@ -33,7 +37,7 @@ export class PictureTurn {
     if (this.mode === 'joining' && target >= this.recoverAt && available - target >= reserve) {
       this.mode = 'video'
     }
-    // An isolated first JPEG may schedule audio, but must not flash onscreen.
+    // Never flash an orphaned JPEG from an incomplete stream.
     return this.mode === 'video' && available >= (complete ? 1 : 2)
   }
 }

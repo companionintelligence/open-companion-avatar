@@ -1,21 +1,21 @@
 import { test, expect } from 'vitest'
-import { PictureTurn, actorName, MAX_WAIT, pictureBudget } from './turn'
+import { PictureTurn, actorName, videoLead } from './turn'
 import { opening, pictureAt } from './clock'
 test('no GPU on the first turn, warm GPU on the next', () => {
   const a = new PictureTurn(false)
-  expect(a.choose(0, 0)).toBe('gaussian')
-  expect(a.choose(12, 25)).toBe('gaussian')
+  expect(a.choose(0)).toBe('gaussian')
+  expect(a.choose(12)).toBe('gaussian')
   const b = new PictureTurn(true)
-  expect(b.choose(0, 30)).toBe('pending')
-  expect(b.choose(3, 300)).toBe('video')
+  expect(b.choose(0)).toBe('pending')
+  expect(b.choose(3)).toBe('video')
   expect(b.tick(2, 3)).toBe(true)
 })
 test('late opening and mid-sentence starvation recover without changing the voice clock', () => {
   const a = new PictureTurn(true)
-  expect(a.choose(2, MAX_WAIT)).toBe('joining')
-  expect(a.choose(100, MAX_WAIT + 200)).toBe('joining')
+  expect(a.choose(1, true)).toBe('joining')
+  expect(a.choose(100)).toBe('joining')
   const b = new PictureTurn(true)
-  b.choose(8, 225)
+  b.choose(8)
   expect(b.tick(8, 8)).toBe(true)
   expect(b.tick(10, 8)).toBe(false)
   expect(b.tick(11, 60)).toBe(false)
@@ -76,38 +76,40 @@ test('a mouth opening changes the boundary without dropping an image', () => {
 
 test('speech starts on deadline, late video can join only with sufficient lead', () => {
   const a = new PictureTurn(true)
-  // A slow transcription and first phrase together cost 1.538s.
-  const budget = pictureBudget(1538)
-  expect(budget).toBe(77)
-  expect(a.choose(0, 76, budget)).toBe('pending')
-  expect(a.choose(0, 77, budget)).toBe('joining')
+  expect(a.choose(0)).toBe('pending')
+  expect(a.choose(0, true)).toBe('joining')
   expect(a.tick(16, 15)).toBe(false)
   expect(a.tick(24, 35)).toBe(false)
   expect(a.tick(32, 44)).toBe(true)
   expect(a.tick(46, 44)).toBe(false)
   expect(a.tick(47, 70)).toBe(false)
-  expect(pictureBudget(2100)).toBe(0)
-  expect(pictureBudget(700)).toBe(MAX_WAIT)
+})
+test('a short opening phrase gets a small reserve only when the second block still needs PCM', () => {
+  expect(videoLead(34559, true)).toBe(0.15)
+  expect(videoLead(34560, true)).toBe(0.045)
+  expect(videoLead(24000, false)).toBe(0.045)
 })
 test('a complete short clip can join without a 12-frame reserve', () => {
   const a = new PictureTurn(true)
-  expect(a.choose(0, 0, 0)).toBe('joining')
+  expect(a.choose(0, true)).toBe('joining')
   expect(a.tick(5, 5, true)).toBe(false)
   expect(a.tick(6, 7, true)).toBe(true)
 })
 
 test('one orphaned frame cannot flash a frozen face before the next block arrives', () => {
   const video = new PictureTurn(true)
-  expect(video.choose(1, 500)).toBe('video')
+  expect(video.choose(1)).toBe('pending')
   expect(video.tick(0, 1)).toBe(false)
   expect(video.tick(1, 1)).toBe(false)
+  expect(video.choose(2)).toBe('pending')
+  expect(video.choose(2, true)).toBe('video')
   expect(video.tick(1, 2)).toBe(true)
   expect(video.tick(1, 6)).toBe(true)
 })
 
 test('recovered video needs both time on the local rig and a contiguous runway', () => {
   const video = new PictureTurn(true)
-  video.choose(8, 210)
+  video.choose(8)
   expect(video.tick(7, 8)).toBe(true)
   expect(video.tick(10, 8)).toBe(false)
   expect(video.tick(11, 24)).toBe(false)
