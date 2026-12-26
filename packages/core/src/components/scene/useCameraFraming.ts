@@ -94,7 +94,7 @@ export function useCameraFraming(
     const same = prior?.camera === camera
     const asked = prior?.shot !== shot || (prior.view !== view && view.glide !== undefined)
     // Turning a phone changes what the opening view is, and not what the visitor is watching.
-    if (same && !ensemble && !asked && onlooker?.watching) return
+    if (same && !asked && (onlooker?.tracking || (!ensemble && onlooker?.watching))) return
     const controls = controlsRef.current
     if (controls) {
       // Damping still owes the rest of the last drag, and would carry it on from the new view.

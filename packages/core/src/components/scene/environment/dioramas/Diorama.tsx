@@ -204,7 +204,7 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
         const voice = live.voice?.()
         actors.current.forEach((actor,i) => {
           const mark = i ? b : a
-          actor.pose({ ...frame, visitor, fixture, live: live.speaking !== undefined, ground: floorHeight?.(mark.x,mark.z) }, undefined, voice)
+          actor.pose({ ...frame, visitor, fixture, live: live.speaking !== undefined, ground: floorHeight?.(mark.x,mark.z) }, undefined, voice, live.signals?.[i ? 1 : 3])
         })
       } else if (residents && cast) {
         // Start both actors on their last visible marks when taking over mid-scene.
@@ -215,7 +215,7 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
         frame = { ...frame, a, b }
         actors.current.forEach((actor, i) => {
           const mark = i ? b : a
-          actor.pose({ ...frame, ground: floorHeight?.(mark.x, mark.z) }, stage.focus.position, articulation)
+          actor.pose({ ...frame, ground: floorHeight?.(mark.x, mark.z) }, stage.focus.position, articulation, cast.signals?.[i ? 1 : 3])
         })
       } else {
         for (const actor of actors.current) actor.pose(frame, stage.focus.position, articulation)

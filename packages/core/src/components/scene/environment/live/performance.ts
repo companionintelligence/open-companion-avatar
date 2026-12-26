@@ -1,11 +1,14 @@
-import { Walker, distance, nearestFree, type Area, type Point } from '@ci-avatar/engine/walk'
+import { Walker, distance, nearestFree, type Area, type Point, type Vec3 } from '@ci-avatar/engine/walk'
 import type { Articulation } from '../dioramas/voices'
 import type { Role } from './sceneCast'
 import { manualMotion, poseOf, type ManualWalk } from './manualWalk'
 
 export type { ManualWalk }
 
+export type Signal = { kind: 'wave' | 'nod' | 'inspect' | 'use'; at: Vec3; start: number }
+
 export type Performance = {
+  signals?: Partial<Record<0 | 1 | 2 | 3, Signal>>
   /** Partner, host and (in dioramas) the first resident. The visitor's avatar has its own director. */
   manual?: Partial<Record<1 | 2 | 3, ManualWalk>>
   firstAt?: Point

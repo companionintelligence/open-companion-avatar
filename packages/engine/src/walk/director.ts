@@ -1485,7 +1485,7 @@ export class Director {
     this.note = on ? thing.use.on : thing.use.off
     yield* this.reachFor(thing.use.hand ?? thing.at)
     yield* this.wait(reach)
-    this.using = on ? [...this.using, id] : this.using.filter((other) => other !== id)
+    this.switchFixture(id, on)
     // Said now, because it is about what is to be seen and heard from here on.
     if (on) this.onEvent({ type: 'say', line: thing.use.line })
     yield* this.wait(0.5)
@@ -1493,6 +1493,22 @@ export class Director {
     // A moment to watch it start.
     yield* this.wait(on ? 1.4 : 0.6)
     yield* this.sayOn()
+  }
+
+  private switchFixture(id: string, on: boolean) {
+    this.using = on ? [...this.using, id] : this.using.filter((other) => other !== id)
+  }
+
+  /** A supporting performer has finished reaching for the same switch as the lead.
+   * Recheck the approach and the current state before committing the action. */
+  operateAt(id: string, on: boolean, position: Point) {
+    const thing = this.stage.things.find((item) => item.id === id)
+    if (!thing?.use || !thing.stand || !(distance(thing.stand, position) <= 0.22)) return false
+    if (this.using.includes(id) === on || this.current?.do === 'use') return false
+    if (id === 'receiver' && on && this.placements.get('parcel') !== id) return false
+    this.switchFixture(id, on)
+    this.onEvent({ type: 'done', action: { do: 'use', what: id, on } })
+    return true
   }
 
   private *there(): Task {

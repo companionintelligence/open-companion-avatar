@@ -86,7 +86,8 @@ export default function RoomPartner({
         asideTime: 0
       },
       undefined,
-      speaking ? show.voice?.() : undefined
+      speaking ? show.voice?.() : undefined,
+      show.signals?.[role ? 1 : 3]
     )
   })
   return <group ref={stage} name="scene-partner" />

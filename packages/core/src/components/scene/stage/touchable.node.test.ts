@@ -31,6 +31,19 @@ const stopped = (group: Group, eyes: Vector3, to: Vector3) => {
 const lab = SCENES.find(({ id }) => id === 'datacenter-1970s')!.stage
 const place = (stage: Stage, id: string) => new Vector3(...stage.things.find((thing) => thing.id === id)!.at)
 
+describe('Tidewatch pier', () => {
+  const pier = SCENES.find(({ id }) => id === 'tidewatch')!.stage
+  it.each([
+    ['phone', new Vector3(-1.826, 1.963, 4.673), new Vector3(-1.3, 0, 1.963)],
+    ['tablet', new Vector3(-2.829, 1.966, 4.365), new Vector3(-1.297, 0, 1.854)]
+  ])('lets a %s tap reach the planks visible above the coil of rope', (_, eyes, planks) => {
+    const group = furnished(pier)
+    expect(stopped(group, eyes, planks)).toBe(false)
+    // Cast through both cylinder caps. A ray ending inside it has no exit.
+    expect(stopped(group, eyes, new Vector3(-1.82, -0.02, 2.85))).toBe(true)
+  })
+})
+
 describe('a tap past a desk', () => {
   const eyes = new Vector3(0, 1.45, 2.4)
 

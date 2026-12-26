@@ -196,16 +196,20 @@ export const App = () => {
   const [museum] = useSimpleStore(MuseumView)
   const outing=performance?.progress.away ? company?.location : undefined
   const touchKey = [selectedModel, company ? 'live' : 'solo', outing?.label, story.playback?.replay].join('/')
-  const touch = useMemo(() => touchscreen ? new TouchDrive(company?.show) : undefined,
-    [touchscreen, company])
+  const [duet, setDuet] = useState(false)
+  const touch = useMemo(() => touchscreen ? new TouchDrive(
+    company?.show ?? { since: 0, partner: cast?.people[1].model }
+  ) : undefined, [touchscreen, company, cast])
   const driving = stage.ready && !immersive && !galleryOpen && !controlsOpen && !moveOpen && !showOnboarding && !inRoom &&
     !(museum.exhibit && museum.room === scene?.id) ? touch : undefined
   const playback = useMemo(() => company && story.playback
     ? { ...story.playback, exploring: true, paused: false, field: undefined, exchange: undefined, liveCast: company.show }
     : touch && story.playback ? { ...story.playback, touchCast: touch.cast } : story.playback, [company, story.playback, touch])
+  // A local story partner needs a body, but no voice service or online session.
+  const performers = company?.show ?? (duet && !world ? driving?.cast : undefined)
   const activeSceneConfig = useMemo(
-    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: company?.show, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : sceneConfig,
-    [scene, framing, playback, company, outing, performance, stage, driving]
+    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : sceneConfig,
+    [scene, framing, playback, company, outing, performance, stage, driving, performers]
   )
   // Why voice input last failed to start, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
@@ -466,6 +470,7 @@ export const App = () => {
         />
         {scene && driving && <TouchControls key={touchKey} drive={driving} scene={outing ?? scene}
           name={avatarName || 'Companion'} cast={cast} company={company}
+          duet={duet} setDuet={!world && !company && cast?.people[1].model ? setDuet : undefined}
           explore={world && !company && !story.exploring ? story.explore : undefined} />}
         {cast && !galleryOpen && !inRoom && !showOnboarding && !moveOpen && (!controlsOpen || (!tour && !world)) && (
           <CastPanel xr={xrStore} cast={cast} company={company} state={performance} room={!tour && !world}
@@ -492,7 +497,7 @@ export const App = () => {
         <div className="transcript">
           <ChatPanel
             characterName={avatarName}
-            startCollapsed={tour || !!world}
+            startCollapsed={tour || !!world || !!touch}
             // Beside a gallery or a keyboard the chat would cover the avatar.
             makeRoom={galleryOpen || !!company}
             low={low}

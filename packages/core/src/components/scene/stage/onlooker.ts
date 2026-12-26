@@ -19,6 +19,23 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 /** How far a seat brings the head down, and behind the feet, for a body of life size, metres. */
 export const seatDrop = 0.42
 
+/** Look between two people at talking distance. Keep the visitor's side
+ * unless one would hide the other. Leave room for both shoulders. */
+export function conversationView(a: Point, b: Point, back: Point, wide: number, size: number) {
+  const dx = b.x - a.x
+  const dz = b.z - a.z
+  const span = Math.hypot(dx, dz)
+  const along = dx * back.x + dz * back.z
+  const across = dx * back.z - dz * back.x
+  const separation = Math.asin(Math.min(0.72, 0.76 / Math.max(span, 0.01)))
+  const turn = separation - Math.atan2(Math.abs(across), Math.abs(along))
+  const yaw = Math.atan2(back.x, back.z) - Math.sign(across * along || 1) * Math.max(0, turn)
+  const way = { x: Math.sin(yaw), z: Math.cos(yaw) }
+  const depth = Math.abs(dx * way.x + dz * way.z) / 2
+  const width = Math.abs(dx * way.z - dz * way.x) / 2 + 0.31 * size
+  return { way, back: Math.min(7, depth + width / Math.max(0.1, wide * 0.92)) }
+}
+
 /** What the flat-screen camera needs to know about the avatar. */
 export interface Subject extends Point {
   /** Height of the ground under the feet and of the head, in scene coordinates. */
@@ -99,6 +116,8 @@ const least = 0.35
 /** How eagerly the camera goes to where it should be, a second, and the most it walks, metres a second. */
 const eager = 3.4
 const pace = 1.7
+/** A touch handoff should cover 99% of the distance in under half a second. */
+const handoff = 15
 
 /** Moves a point as a hand would: it sets off gently, settles gently and never swings past. */
 class Easing {
@@ -136,6 +155,8 @@ interface View {
  */
 export class Onlooker {
   private last?: Point
+  /** The visitor is steering a specific person, even after taking the orbit by hand. */
+  tracking = false
   private ground = 0
   /** How large the avatar was a frame ago. */
   private size?: number
@@ -159,6 +180,7 @@ export class Onlooker {
   /** A new scene or a new character: nothing to carry over. */
   reset(ground = 0) {
     this.last = undefined
+    this.tracking = false
     this.ground = ground
     this.size = undefined
     this.letGo()
@@ -281,6 +303,7 @@ export class Onlooker {
   update(dt: number, avatar: Subject, camera: Place, target: Place, lens: Lens) {
     const { half, wide, top = 0.88, floor, jump = false } = lens
     const { easing } = this
+    this.tracking = !!lens.track
     const ground = avatar.ground ?? 0
     const rise = ground - this.ground
     this.ground = ground
@@ -304,17 +327,22 @@ export class Onlooker {
     camera.y -= this.lift
     this.lift = 0
     this.held = undefined
+    // Match the walker even during the first frames of a handoff. Otherwise
+    // the camera's yaw changes and a steady push on the stick steers in an arc.
+    if (this.tracking) {
+      camera.x += dx
+      camera.z += dz
+    }
     if (!this.view) {
-      if (lens.track) {
-        camera.x += dx
-        camera.z += dz
-      }
       // Two fingers push the whole view along, and with it what it looks at. The avatar goes no further than to the
       // edge of the picture, or it would soon be lost. Nor does the look go off a floor that it has to stay over.
       const away = gap(camera, target)
       const [x, z] = [target.x - avatar.x, target.z - avatar.z]
       const off = Math.hypot(x, z)
-      const most = Math.min(wide * away, floor?.(avatar, { x, z }) ?? off)
+      // A two-finger zoom also pans. Keep the walker in the middle of the
+      // picture between the pad and the action buttons, including at rest.
+      const width = this.tracking ? Math.min(wide * 0.4, half * 0.6) : wide
+      const most = Math.min(width * away, floor?.(avatar, { x, z }) ?? off)
       const beside = Math.max(0, 1 - most / (off || 1))
       const above = Math.max(0, target.y - avatar.head - half * away * 0.8)
       for (const place of [camera, target]) {
@@ -323,6 +351,17 @@ export class Onlooker {
         place.z -= z * beside
       }
       if (floor) this.hold(dt, avatar, camera, target, { floor, over: lens.over })
+      if (this.tracking) {
+        // A close pinch can put a stationary face behind the phone header.
+        // Lift the whole orbit temporarily so reversing the zoom returns
+        // to the same floor framing, without changing the stick's heading.
+        const crown = (avatar.head - ground) * 0.14
+        const aboveFace = Math.max(0, half * top * 0.84 * gap(camera, target) - crown)
+        const shift = clamp(target.y, avatar.head - aboveFace, avatar.head) - target.y
+        target.y += shift
+        camera.y += shift
+        this.lift += shift
+      }
     } else this.tether.drop()
     const ease = (easing: Easing, point: Place, goal: Place, rate: number, most?: number) => {
       if (jump) [point.x, point.y, point.z] = [goal.x, goal.y, goal.z]
@@ -346,7 +385,16 @@ export class Onlooker {
     const blend = t * t * (3 - 2 * t)
     const extra = building ? Math.max(0, .66 * building.height / half - lens.far) : 0
     const through = blend ? { ...lens, far: lens.far + extra * blend } : lens
-    ease(easing.camera, camera, this.stand(avatar, camera, through), eager, pace)
+    // Ease eye and aim together. The slower walking-speed limit is for
+    // scripted shots, where the camera can let the actor go ahead of it.
+    const switching = this.tracking && returning
+    ease(
+      easing.camera,
+      camera,
+      this.stand(avatar, camera, through),
+      switching ? handoff : eager,
+      switching ? Infinity : pace
+    )
 
     // From afar the whole body is the picture. Up close it is the face, which must never leave the frame:
     // look no lower than leaves the head just inside the top edge. It is round, and of a tall avatar close by the
@@ -367,7 +415,7 @@ export class Onlooker {
       at.y += (building.y - at.y) * blend * .83
       at.z += (building.z - at.z) * blend * .45
     }
-    ease(easing.target, target, at, low ? 8 : 4)
+    ease(easing.target, target, at, switching ? handoff : low ? 8 : 4)
 
     const { aside } = this
     const beside = watching && avatar.shows ? turned(avatar, avatar.shows, camera, target, lens) : ahead

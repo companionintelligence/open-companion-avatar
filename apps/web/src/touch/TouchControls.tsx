@@ -1,7 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  BookOpen,
   ChevronDown,
+  Crosshair,
+  UsersRound,
+  Power,
   Footprints,
   Hand,
   LocateFixed,
@@ -14,6 +18,7 @@ import {
 import {
   availableBeats,
   direct,
+  director,
   guestFor,
   isDiorama,
   StageState,
@@ -25,6 +30,8 @@ import {
 import type { Action, Point } from '@ci-avatar/engine/walk'
 import type { Ensemble } from '../ensemble/ensemble'
 import { Thumbstick } from './Thumbstick'
+import { useActivities } from './useActivities'
+import { nextStep } from './storyProgress'
 import './touch.css'
 
 type Props = {
@@ -33,15 +40,17 @@ type Props = {
   name: string
   cast?: Cast
   company?: Ensemble
+  duet?: boolean
+  setDuet?: (enabled: boolean) => void
   explore?: () => void
 }
 
-export function TouchControls({ drive, scene, name, cast, company, explore }: Props) {
+export function TouchControls({ drive, scene, name, cast, company, explore, duet, setDuet }: Props) {
   const [role, choose] = useState<TouchRole>(0)
   const [menu, open] = useState(false)
   const [manual, setManual] = useState(false)
   const [grip, resetGrip] = useState(0)
-  const [places, showPlaces] = useState(false)
+  const [page, show] = useState<'actions' | 'places' | 'use' | 'story' | 'people'>('actions')
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLElement>(null)
   const world = isDiorama(scene.id)
@@ -58,9 +67,10 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
 
   const close = () => {
     open(false)
-    showPlaces(false)
+    show('actions')
   }
   const release = () => {
+    dismiss()
     if (drive.manual) resetGrip((n) => n + 1)
     drive.release()
     setManual(false)
@@ -73,7 +83,7 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
       drive.role = next
       choose(next)
     }
-    showPlaces(false)
+    show('actions')
     open(true)
   }
 
@@ -90,15 +100,39 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
     }
     return drive.take()
   }
+  const start = () => {
+    take()
+    drive.stop()
+    dismiss()
+  }
+  const others = ([0, 3, 1, 2] as const).filter((id) => actors[id] && drive.position(id))
+  const { story, progress, result, dismiss, play, visit, together } = useActivities({
+    scene,
+    drive,
+    company,
+    actors,
+    others,
+    start
+  })
+  const showStory = () => {
+    setDuet?.(true)
+    show('story')
+    open(true)
+  }
   const walk = (at: Point) => {
     take()
+    dismiss()
     drive.go(at)
   }
   const steer = (right: number, forward: number) => {
     if (drive.role !== role) return
     const input = right || forward ? (drive.manual ?? take()) : drive.manual
     if (!input) return
-    if (right || forward) input.target = undefined
+    if (right || forward) {
+      input.target = undefined
+      drive.cancelAction()
+      dismiss()
+    }
     input.right = right
     input.forward = forward
   }
@@ -107,27 +141,20 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
     company?.pause()
     direct(actions)
   }
-  const visit = (id: string, at: Point) => {
-    if (role === 1 && company) {
-      const inspection = company.directions.inspect.find((item) => item.id === 'inspect-' + id)
-      if (inspection) {
-        release()
-        inspection.run()
-        return
-      }
-    }
-    walk(at)
-  }
+  const usable = scene.stage.things.filter(
+    (item) =>
+      item.use &&
+      item.stand &&
+      (item.id !== 'receiver' || director.placements.get('parcel') === item.id || director.using.includes(item.id))
+  )
   const interact = (action: Action) => {
     if (!role) return cue(action)
-    // Supporting actors walk to the item's standing point. Only the lead
-    // has hands wired to collect, use and hand over story props.
-    if ('what' in action) {
-      const thing = scene.stage.things.find((item) => item.id === action.what)
-      if (thing?.stand) return visit(thing.id, thing.stand)
+    if ('what' in action && action.what && director.item(action.what)?.stand) {
+      const use = result?.prop === action.what && usable.some((item) => item.id === action.what)
+      return visit(action.what, use)
     }
     select(role)
-    showPlaces(true)
+    show('places')
   }
 
   useLayoutEffect(() => {
@@ -143,6 +170,7 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
   useLayoutEffect(() => {
     const stop = () => {
       if (drive.manual) drive.stop()
+      dismiss()
     }
     const visibility = () => {
       if (document.hidden) stop()
@@ -156,7 +184,7 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
       drive.release()
       drive.role = 0
     }
-  }, [drive])
+  }, [drive, dismiss])
 
   useEffect(() => {
     if (!menu) return
@@ -173,10 +201,18 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
     return () => window.removeEventListener('keydown', dismiss, true)
   }, [menu])
 
-  const others = ([0, 3, 1, 2] as const).filter((id) => actors[id] && drive.position(id))
+  useLayoutEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0
+  }, [page, role])
+
   const targets = scene.stage.things.flatMap(({ id, label, stand }) =>
-    stand ? [{ id, label, run: () => visit(id, stand) }] : []
+    stand ? [{ id, label, run: () => visit(id) }] : []
   )
+  const switches = usable.map((item) => ({
+    id: item.id,
+    label: director.using.includes(item.id) ? item.use!.off : item.use!.on,
+    run: () => visit(item.id, true)
+  }))
   // A manual cue can interrupt a walk or greeting.
   const actions = role
     ? targets
@@ -193,11 +229,23 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
         {manual && (
           <button
             type="button"
+            aria-label="Recenter camera"
+            onClick={() => {
+              drive.recenter++
+            }}
+          >
+            <Crosshair size={18} aria-hidden />
+          </button>
+        )}
+        {manual && (
+          <button
+            type="button"
             className="touch-stop"
             aria-label={`Stop ${person.name}`}
             onClick={() => {
               resetGrip((n) => n + 1)
               drive.stop()
+              dismiss()
             }}
           >
             <Square size={15} fill="currentColor" aria-hidden />
@@ -217,6 +265,40 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
           <ChevronDown size={15} aria-hidden />
         </button>
       </div>
+      {result && !menu && (
+        <section
+          className="touch-result"
+          data-step={result.step}
+          data-walking={result.walking || undefined}
+          aria-live="polite"
+        >
+          <button type="button" className="touch-hide" aria-label="Dismiss message" onClick={dismiss}>
+            <X size={16} />
+          </button>
+          <strong>{result.title}</strong>
+          <div>{result.text}</div>
+          {result.reply && (
+            <div>
+              <b>{result.reply.name}</b> {result.reply.text}
+            </div>
+          )}
+          {result.step === 1 && progress.started !== undefined && (
+            <button type="button" aria-label="Continue story" onClick={() => play(progress.started!)}>
+              {story.choices[progress.started].then.label} →
+            </button>
+          )}
+          {result.step === 2 && (
+            <button type="button" onClick={showStory}>
+              Explore another ending
+            </button>
+          )}
+          {result.prop && switches.find((item) => item.id === result.prop) && (
+            <button type="button" onClick={() => visit(result.prop!, true)}>
+              {switches.find((item) => item.id === result.prop)?.label}
+            </button>
+          )}
+        </section>
+      )}
       {menu && (
         <section
           className="touch-menu"
@@ -226,8 +308,8 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
           aria-label={`Actions for ${person.name}`}
         >
           <header>
-            {places && (
-              <button type="button" onClick={() => showPlaces(false)} aria-label="Back to actions">
+            {page !== 'actions' && (
+              <button type="button" onClick={() => show('actions')} aria-label="Back to actions">
                 <ArrowLeft size={18} />
               </button>
             )}
@@ -246,9 +328,39 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
               <X size={19} />
             </button>
           </header>
-          {places ? (
+          {page === 'story' ? (
+            <div className="touch-places touch-story">
+              <strong>{story.title}</strong>
+              <p>{story.hook}</p>
+              {([0, 1] as const).map((path) => (
+                <button key={path} type="button" data-path={path} onClick={() => play(path)}>
+                  <span>{nextStep(story, progress, path).label}</span>{' '}
+                  {progress.started === path ? (
+                    <small>Continue</small>
+                  ) : (
+                    !!(progress.finished & (1 << path)) && <small>Replay</small>
+                  )}
+                </button>
+              ))}
+            </div>
+          ) : page === 'people' ? (
+            <div className="touch-options">
+              {others.flatMap((id) => {
+                const actor = actors[id]
+                if (!actor || id === role) return []
+                return [
+                  <button type="button" key={'meet-' + id} onClick={() => together(id, true)}>
+                    Meet {actor.name}
+                  </button>,
+                  <button type="button" key={'wave-' + id} onClick={() => together(id, false)}>
+                    Wave to {actor.name}
+                  </button>
+                ]
+              })}
+            </div>
+          ) : page === 'places' || page === 'use' ? (
             <div className="touch-places">
-              {actions.map((item) => (
+              {(page === 'use' ? switches : actions).map((item) => (
                 <button type="button" key={item.id} onClick={item.run}>
                   <MapPin size={16} aria-hidden />
                   {item.label}
@@ -276,14 +388,50 @@ export function TouchControls({ drive, scene, name, cast, company, explore }: Pr
                   <Footprints size={18} aria-hidden />
                   Manual move
                 </button>
-                {role === 0 && (
-                  <button type="button" onClick={() => cue({ do: 'perform', move: 'wave' })}>
-                    <Hand size={17} aria-hidden />
-                    Wave
+                {story && (
+                  <button type="button" onClick={showStory}>
+                    <BookOpen size={17} aria-hidden />
+                    Play story
                   </button>
                 )}
+                {others.length > 1 && (
+                  <button type="button" onClick={() => show('people')}>
+                    <UsersRound size={17} aria-hidden />
+                    With someone
+                  </button>
+                )}
+                {setDuet && cast && role === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDuet(!duet)
+                      close()
+                    }}
+                  >
+                    <UsersRound size={17} aria-hidden />
+                    {duet ? 'Solo mode' : 'Invite ' + cast.people[1].name}
+                  </button>
+                )}
+                {!!role && switches.length > 0 && (
+                  <button type="button" onClick={() => show('use')}>
+                    <Power size={17} aria-hidden />
+                    Use a prop
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!role) return cue({ do: 'perform', move: 'wave' })
+                    start()
+                    const here = drive.position(role)!
+                    drive.signal(role, 'wave', [here.x, 1.5, here.z + 1])
+                  }}
+                >
+                  <Hand size={17} aria-hidden />
+                  Wave
+                </button>
                 {actions.length > 0 && (
-                  <button type="button" onClick={() => showPlaces(true)}>
+                  <button type="button" onClick={() => show('places')}>
                     <MapPin size={17} aria-hidden />
                     {role ? 'Visit a spot' : 'Scene actions'}
                   </button>

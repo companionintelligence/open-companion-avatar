@@ -51,7 +51,8 @@ export function SelectionMark({
   floorHeight?: (x: number, z: number) => number
 }) {
   const circle = useRef<Mesh>(null)
-  useFrame(() => {
+  useFrame((_, dt) => {
+    touch.tick(dt)
     const mark = circle.current
     if (!mark) return
     const point = touch.position(touch.role)
