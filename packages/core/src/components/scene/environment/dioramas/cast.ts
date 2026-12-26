@@ -3,6 +3,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { AvatarOptions, isFeminineAvatar } from '../../avatar/AvatarOptions'
 import { bipedBodyTracks } from '../../avatar/animationTrackBinding'
 import { bindClip } from '../../avatar/motionLibrary'
+import { strideInPlace } from './stride'
 import { turnToFront } from '../../avatar/headLocate'
 import type { DioramaId } from '../environmentTypes'
 import { fade, pulse, radialMap, type V } from './kit'
@@ -142,7 +143,7 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
   const female = isFeminineAvatar(typeof part === 'string' ? AvatarOptions[stories[part].cast[index].model] : part.model)
   const bundle = moves[female ? 1 : 0]
   const walkClip = makeClip(bundle,body,'walk')
-  const stride = female ? 1.29 : 1.4
+  const stride = strideInPlace(walkClip)
   // Give every performer a stable idle and blink phase. Several supporting
   // actors can share the same source clips without moving in unison.
   const identity = typeof part === 'string' ? stories[part].cast[index].name : part.model

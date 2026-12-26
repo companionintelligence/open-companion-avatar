@@ -333,6 +333,7 @@ const SceneContent = ({
             portrait={isPortrait}
             watchingStory={watchingStory}
             liveCast={sceneConfig.liveCast}
+            touch={sceneConfig.touch}
             world={worldGroupRef}
             controls={controlsRef}
             onlooker={onlooker}

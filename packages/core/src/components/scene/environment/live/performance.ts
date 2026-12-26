@@ -1,8 +1,14 @@
 import { Walker, distance, nearestFree, type Area, type Point } from '@ci-avatar/engine/walk'
 import type { Articulation } from '../dioramas/voices'
 import type { Role } from './sceneCast'
+import { manualMotion, poseOf, type ManualWalk } from './manualWalk'
+
+export type { ManualWalk }
 
 export type Performance = {
+  /** Partner, host and (in dioramas) the first resident. The visitor's avatar has its own director. */
+  manual?: Partial<Record<1 | 2 | 3, ManualWalk>>
+  firstAt?: Point
   partner?: string
   station?: Point
   reportPosition?: (point: Point) => void
@@ -31,9 +37,18 @@ export function companionWalk(floor: Area, start: Point, side: number) {
   let last = { ...start }
   let previous: Point | undefined
   let cooldown = 0
-  return (lead: Point, step: number, other?: Point, station?: Point) => {
+  const steer = manualMotion(walker, floor)
+  let held = false
+  return (lead: Point, step: number, other?: Point, station?: Point, manual?: ManualWalk, guest?: Point) => {
     const dt = Math.min(0.08, step)
-    if (previous !== station) {
+    if (manual) {
+      if (!held) walker.stop()
+      held = true
+      return steer(manual, dt, lead, other, guest)
+    }
+    if (held || previous !== station) {
+      if (held) walker.stop()
+      held = false
       previous = station
       cooldown = 0
       last = { x: Infinity, z: Infinity }
@@ -62,6 +77,6 @@ export function companionWalk(floor: Area, start: Point, side: number) {
     }
     walker.facing = station && distance(station, walker.position) < 0.32 ? { x: station.x, z: station.z - 1 } : lead
     walker.tick(dt, area, lead, 0)
-    return { ...walker.position, yaw: walker.yaw, distance: walker.travelled, weight: Math.min(1, walker.speed / 0.82) }
+    return poseOf(walker)
   }
 }

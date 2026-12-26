@@ -2,16 +2,33 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { CanvasTexture, SRGBColorSpace, type Mesh, type MeshBasicMaterial } from 'three'
 import { StageState, director } from '../../../services/stage'
+import type { TouchDrive } from './touchDrive'
 
 /** A ring on the floor where a walk is going, so a tap is answered before the first step. */
-export function GoalMark() {
+export function GoalMark({
+  touch,
+  floorHeight
+}: {
+  touch?: TouchDrive
+  floorHeight?: (x: number, z: number) => number
+}) {
   const ring = useRef<Mesh>(null)
   const shown = useRef(0)
   useFrame(({ clock }, dt) => {
     const mark = ring.current
     if (!mark) return
-    const { goal } = director
-    if (goal) mark.position.set(goal.x, 0.012, goal.z)
+    const goal = touch?.role && touch.manual ? touch.manual.target : director.goal
+    if (goal) {
+      mark.position.set(goal.x, (floorHeight?.(goal.x, goal.z) ?? 0) + 0.022, goal.z)
+      if (floorHeight) {
+        const { x, z } = goal
+        mark.rotation.set(
+          -Math.PI / 2 - Math.atan2(floorHeight(x, z + 0.2) - floorHeight(x, z - 0.2), 0.4),
+          -Math.atan2(floorHeight(x + 0.2, z) - floorHeight(x - 0.2, z), 0.4),
+          0
+        )
+      }
+    }
     shown.current += ((goal ? 1 : 0) - shown.current) * Math.min(1, dt * 9)
     mark.visible = shown.current > 0.02
     mark.scale.setScalar(0.8 + 0.2 * shown.current + 0.04 * Math.sin(clock.elapsedTime * 5))
@@ -21,6 +38,30 @@ export function GoalMark() {
     <mesh ref={ring} rotation-x={-Math.PI / 2} visible={false} renderOrder={2} raycast={() => null}>
       <ringGeometry args={[0.2, 0.245, 48]} />
       <meshBasicMaterial color="#5fd6c4" transparent opacity={0} depthWrite={false} toneMapped={false} />
+    </mesh>
+  )
+}
+
+/** The same colour as the target, with a thinner stroke under the selected character. */
+export function SelectionMark({
+  touch,
+  floorHeight
+}: {
+  touch: TouchDrive
+  floorHeight?: (x: number, z: number) => number
+}) {
+  const circle = useRef<Mesh>(null)
+  useFrame(() => {
+    const mark = circle.current
+    if (!mark) return
+    const point = touch.position(touch.role)
+    mark.visible = !!point && (!!touch.manual || touch.role !== 0)
+    if (point) mark.position.set(point.x, (floorHeight?.(point.x, point.z) ?? 0) + 0.026, point.z)
+  })
+  return (
+    <mesh ref={circle} rotation-x={-Math.PI / 2} visible={false} renderOrder={2} raycast={() => null}>
+      <ringGeometry args={[0.32, 0.34, 64]} />
+      <meshBasicMaterial color="#9affdb" transparent opacity={0.87} depthWrite={false} toneMapped={false} />
     </mesh>
   )
 }

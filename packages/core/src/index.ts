@@ -181,6 +181,7 @@ export { MuseumView, exhibitNames } from './components/scene/environment/scenes/
 export * from './components/scene/environment/live/sceneCast'
 export { articulation } from './components/scene/environment/dioramas/voices'
 export type { Performance as CastPerformance } from './components/scene/environment/live/performance'
+export { TouchDrive, type TouchRole } from './components/scene/stage/touchDrive'
 export type { LLMState as CastLLMState } from './services/llm/llmTypes'
 export { SCENES, sceneFor, type SceneSpec } from './components/scene/environment/scenes'
 

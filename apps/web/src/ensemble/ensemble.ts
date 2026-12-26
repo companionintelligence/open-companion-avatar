@@ -46,6 +46,8 @@ export type Display = {
 
 export class Ensemble {
   readonly show: CastPerformance
+  /** Story cues reclaim the camera and any actor held by the touch controls. */
+  releaseTouch?: () => void
   private state: Display
   private take: { location: string; step: number; actor: string; text: string }[] = []
   private memory: ReturnType<typeof recall>
@@ -168,6 +170,7 @@ export class Ensemble {
       label: item.label,
       run: () => {
         if (this.ended || this.scene !== scene || !item.stand) return
+          this.releaseTouch?.()
         clearTimeout(this.next)
         this.show.station = item.stand
         this.update({ inspection: { label: item.label }, automatic: false })
@@ -207,6 +210,7 @@ export class Ensemble {
       id: 'cast-follow',
       label: 'Regroup',
       run: () => {
+        this.releaseTouch?.()
         this.stopInspection()
         this.note('Director', 'Regroup')
       }
@@ -257,6 +261,7 @@ export class Ensemble {
   }
 
   private async guestLines(question: string, response?: string) {
+    this.releaseTouch?.()
     this.interrupt()
     const controller = (this.pending = new AbortController())
     const { signal } = controller
@@ -428,6 +433,7 @@ export class Ensemble {
   }
 
   pause() {
+    this.releaseTouch?.()
     this.interrupt()
     if (StageState.get().busy || StageState.get().gesturing) direct({ do: 'stop' })
     this.update({ phase: 'Paused', action: '' })
@@ -507,6 +513,7 @@ export class Ensemble {
 
   async act(reason: Reason, text = '', commanded = false) {
     if (this.ended) return
+    this.releaseTouch?.()
     this.interrupt()
     if (reason !== 'continue' && this.state.watching) this.update({ watching: false })
     this.show.addressing = reason !== 'continue'
