@@ -8,9 +8,8 @@ import {
   ThemeProvider,
   keepPageVisible,
   loadRuntimeConfig,
-  resolveLLMConfig,
-  resolveSTTConfig,
-  resolveTTSConfig,
+  hostedJune,
+  visitSettings,
   xrDiagnostics
 } from '@ci-avatar/core'
 
@@ -62,10 +61,24 @@ async function page(): Promise<ReactElement> {
     const { LiveStories } = await import('./live/LiveStories')
     return <LiveStories />
   }
-  const runtime = await loadRuntimeConfig()
-  LLMSettingsState.set(resolveLLMConfig(runtime))
-  TTSSettingsState.set(resolveTTSConfig(runtime))
-  STTSettingsState.set(resolveSTTConfig(runtime))
+  const visit = visitSettings(await loadRuntimeConfig())
+  LLMSettingsState.set(visit.llm)
+  TTSSettingsState.set(visit.tts)
+  STTSettingsState.set(visit.stt)
+  // Back after sign-out must not restore the previous account's conversation from the page cache.
+  if (hostedJune() !== 'outside') {
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) location.reload()
+    })
+    // A different account can sign in from another tab. Drop the old visit instead of reusing its chat.
+    if (hostedJune() === 'live' && typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel('june-auth')
+      channel.onmessage = (event) => {
+        if (event.data === 'changed') location.replace('/live')
+      }
+      window.addEventListener('pagehide', () => channel.close(), { once: true })
+    }
+  }
 
   return (
     <StrictMode>

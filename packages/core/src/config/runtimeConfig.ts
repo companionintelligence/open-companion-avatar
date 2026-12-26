@@ -29,17 +29,33 @@ declare global {
 
 let cached: RuntimeAppConfig | null = null
 
+/** Presentation only. The same-origin gateway authenticates every request using its HttpOnly cookie. */
+export function hostedJune(runtime = cached) {
+  if (typeof location === 'undefined' || location.origin !== 'https://opencompanion.org') return 'outside'
+  const visit = new URLSearchParams(location.search).get('live') === 'june'
+  const live = runtime?.llm?.llm_provider === 'proxy' && runtime.llm.proxy_url === '/api/chat' &&
+    runtime.llm.proxy_model === 'qwen4:35b-a3b' && runtime.tts?.mode === 'headtts' &&
+    runtime.tts.voice === 'bf_emma' && runtime.stt?.remote === false
+  if (visit) return live ? 'live' : 'unavailable'
+  return live ? 'available' : 'guest'
+}
+
+/** A signed-in visitor still gets their usual settings outside the explicit live visit, even on Reset. */
+function forPage(runtime: RuntimeAppConfig) {
+  return hostedJune(runtime) === 'available' ? {} : runtime
+}
+
 /**
  * Load runtime config. Never rejects: a missing/invalid/HTML response (e.g. the
  * dev server's index.html 404) resolves to `{}` so the app falls back to
  * build-time defaults. Guards on content-type so HTML is not parsed as JSON.
  */
 export async function loadRuntimeConfig(url = '/config.json'): Promise<RuntimeAppConfig> {
-  if (cached) return cached
+  if (cached) return forPage(cached)
 
   if (typeof window !== 'undefined' && window.__APP_CONFIG__) {
     cached = window.__APP_CONFIG__
-    return cached
+    return forPage(cached)
   }
 
   // The mobile store payload explicitly excludes config.json. A missing local
@@ -62,7 +78,7 @@ export async function loadRuntimeConfig(url = '/config.json'): Promise<RuntimeAp
   } finally {
     clearTimeout(timeout)
   }
-  return cached
+  return forPage(cached)
 }
 
 /** Test hook — clears the module cache so a fresh load can be exercised. */

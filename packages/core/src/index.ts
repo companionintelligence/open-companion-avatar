@@ -254,10 +254,10 @@ export type { AppConfig } from './app/appConfig'
 export { useResponsiveLayout } from './app/layoutService'
 
 // Runtime configuration
-export { loadRuntimeConfig, __resetRuntimeConfigCache } from './config/runtimeConfig'
+export { hostedJune, loadRuntimeConfig, __resetRuntimeConfigCache } from './config/runtimeConfig'
 export { apiUrl } from './config/apiBase'
 export { xrDiagnostics } from './services/telemetry/xrDiagnostics'
-export { resolveSTTConfig, resolveTTSConfig } from './config/appConfigService'
+export { resolveSTTConfig, resolveTTSConfig, visitSettings } from './config/appConfigService'
 export { transcribeRemote } from './services/stt/remoteStt'
 export { getAudioGraph, resumeAudioGraph, setVoicePosition, wakeAudioOnFirstGesture } from './services/tts/audioGraph'
 export { STTSettingsState, TTSSettingsState } from './config/settingsStore'

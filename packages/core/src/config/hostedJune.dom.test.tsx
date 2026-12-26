@@ -1,0 +1,89 @@
+// @vitest-environment-options {"url":"https://opencompanion.org/"}
+import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { SettingsPanel } from '../components/control/SettingsPanel'
+import {
+  readLocalOverrides,
+  readTTSLocalOverrides,
+  visitSettings,
+  writeLocalOverrides,
+  writeTTSLocalOverrides
+} from './appConfigService'
+import { __resetRuntimeConfigCache, hostedJune, loadRuntimeConfig } from './runtimeConfig'
+import { LLMSettingsState, STTSettingsState, TTSSettingsState } from './settingsStore'
+
+const live = {
+  llm: { llm_provider: 'proxy', proxy_url: '/api/chat', proxy_model: 'qwen4:35b-a3b' },
+  tts: { mode: 'headtts', voice: 'bf_emma' },
+  stt: { remote: false }
+}
+const saved = { llm_provider: 'proxy', proxy_url: 'https://my.example/api/chat', proxy_model: 'mine' } as const
+const speech = { mode: 'browser', voice: 'personal' } as const
+const original = [LLMSettingsState.get(), STTSettingsState.get(), TTSSettingsState.get()] as const
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  window.history.replaceState({}, '', '/')
+  window.localStorage.clear()
+  __resetRuntimeConfigCache()
+  LLMSettingsState.set(original[0])
+  STTSettingsState.set(original[1])
+  TTSSettingsState.set(original[2])
+})
+
+async function boot(query: string, config: unknown) {
+  window.history.replaceState({}, '', '/' + query)
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(config)))
+  const settings = visitSettings(await loadRuntimeConfig())
+  LLMSettingsState.set(settings.llm)
+  TTSSettingsState.set(settings.tts)
+  STTSettingsState.set(settings.stt)
+  return settings
+}
+
+it('offers a full-page sign-in to a guest and leaves the default tour scripted', async () => {
+  const visit = await boot('', {})
+  expect(visit.llm.llm_provider).toBe('script')
+  expect(hostedJune()).toBe('guest')
+  render(<SettingsPanel isOpen onClose={vi.fn()} />)
+  expect(screen.getByRole('link', { name: 'Sign in for live chat' }).getAttribute('href')).toBe('/live')
+})
+
+it('isolates live chat and voice from saved endpoints even when saving unrelated settings', async () => {
+  writeLocalOverrides(saved)
+  writeTTSLocalOverrides(speech)
+  const visit = await boot('?live=june&env=retrofutura', live)
+  expect(hostedJune()).toBe('live')
+  expect(visit).toMatchObject(live)
+  render(<SettingsPanel isOpen onClose={vi.fn()} />)
+  expect(screen.getByRole('link', { name: 'Manage live chat or sign out' }).getAttribute('href')).toBe('/live')
+  expect(screen.queryByRole('combobox', { name: 'Replies come from' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Reset to defaults' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(readLocalOverrides()).toEqual(saved)
+  expect(readTTSLocalOverrides()).toEqual(speech)
+})
+
+it('preserves a personal setup on ordinary visits even for a signed-in user', async () => {
+  writeLocalOverrides(saved)
+  writeTTSLocalOverrides(speech)
+  expect(await boot('', live)).toMatchObject({ llm: saved, tts: speech })
+  expect(hostedJune()).toBe('available')
+  expect(await loadRuntimeConfig()).toEqual({})
+})
+
+it.each([{}, { ...live, llm: saved }])('never falls through to a personal server from an expired link', async (config) => {
+  writeLocalOverrides(saved)
+  expect(await boot('?live=june', config)).toMatchObject({
+    llm: { llm_provider: 'script' }, tts: { mode: 'browser' }, stt: { remote: false }
+  })
+  expect(hostedJune()).toBe('unavailable')
+  expect(readLocalOverrides()).toEqual(saved)
+})
+
+it('does not offer managed sessions on custom deployments or lookalike hosts', async () => {
+  await boot('?live=june', live)
+  vi.stubGlobal('location', { origin: 'https://opencompanion.org.example', search: '?live=june' })
+  expect(hostedJune()).toBe('outside')
+  expect(visitSettings(await loadRuntimeConfig())).toMatchObject(live)
+})
