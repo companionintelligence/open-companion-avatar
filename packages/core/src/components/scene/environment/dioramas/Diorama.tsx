@@ -15,6 +15,8 @@ import { isCaptureMode } from '../../../../services/capture/captureMode'
 import type { SceneConfig } from '../../sceneTypes'
 import { DIORAMAS, type DioramaId } from '../environmentTypes'
 import { companionWalk } from '../live/performance'
+import { residentFloor, residentWalk } from '../live/manualWalk'
+import { worldPlans } from '../scenes/worlds'
 import { sceneFor } from '../scenes'
 import { buildStage } from './stage'
 import { AvatarBoundary } from '../../avatar/AvatarBoundary'
@@ -70,6 +72,19 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
   const actors = useRef<ReturnType<typeof makeActor>[]>([])
   const previous = useRef<StoryFrame | undefined>(undefined)
   const live = playback?.liveCast
+  const cast = live ?? playback?.touchCast
+  const residents = useMemo(() => {
+    if (!playback?.touchCast || !playback.exploring || live) return
+    const floor = residentFloor(sceneFor(id).stage.floor, worldPlans[id].residents)
+    return [residentWalk(floor), residentWalk(floor)]
+  }, [id, live, playback?.touchCast, playback?.exploring])
+  useLayoutEffect(() => {
+    if (!cast) return
+    return () => {
+      cast.firstAt = undefined
+      cast.listeningTo = undefined
+    }
+  }, [cast, id])
   const company = useMemo(() => {
     if (!live) return
     const { floor, start } = sceneFor(id).stage
@@ -180,8 +195,8 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
     if (previous.current !== frame) {
       if (live && exploring && company) {
         const { floorHeight } = sceneFor(id)
-        const a = company[0]?.(director.position, delta, previous.current?.b) ?? frame.a
-        const b = company[1]?.(director.position, delta, a, live.station) ?? frame.b
+        const a = company[0]?.(director.position, delta, previous.current?.b, undefined, live.manual?.[3]) ?? frame.a
+        const b = company[1]?.(director.position, delta, a, live.station, live.manual?.[1]) ?? frame.b
         live.reportPosition?.(b)
         frame = { ...frame, t: performance.now()/1000, a, b, speaker: live.speaking ?? 0, speaking: live.speaking === undefined ? 100 : (performance.now()-live.since)/1000 }
         const fixture = director.showing ?? (frame.effect > 0 && frame.effect < 6 ? frame.prop : undefined)
@@ -191,6 +206,17 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
           const mark = i ? b : a
           actor.pose({ ...frame, visitor, fixture, live: live.speaking !== undefined, ground: floorHeight?.(mark.x,mark.z) }, undefined, voice)
         })
+      } else if (residents && cast) {
+        // Start both actors on their last visible marks when taking over mid-scene.
+        const from = cast.manual && !previous.current?.exploring ? previous.current : undefined
+        const a = residents[0](frame.a, dt, cast.manual?.[3], director.position, [cast.listeningTo], from?.a)
+        const b = residents[1](frame.b, dt, cast.manual?.[1], director.position, [a], from?.b)
+        const { floorHeight } = sceneFor(id)
+        frame = { ...frame, a, b }
+        actors.current.forEach((actor, i) => {
+          const mark = i ? b : a
+          actor.pose({ ...frame, ground: floorHeight?.(mark.x, mark.z) }, stage.focus.position, articulation)
+        })
       } else {
         for (const actor of actors.current) actor.pose(frame, stage.focus.position, articulation)
       }
@@ -198,6 +224,10 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
       if (!exploring && (!last || last.index !== frame.line.index || last.id !== id ||
           last.turn !== frame.line.turn || last.reply !== frame.line.reply)) playback?.onLine?.(frame.line)
       previous.current = frame
+    }
+    if (cast && actors.current.length) {
+      cast.firstAt = frame.a
+      cast.listeningTo = frame.b
     }
     // Once per joined performance the two characters get an unscripted
     // exchange before the return to their marks. A visitor can interrupt it.

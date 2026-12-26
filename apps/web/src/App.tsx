@@ -3,6 +3,8 @@ import { Ensemble, type Display } from './ensemble/ensemble'
 import { source } from './ensemble/inference'
 import { DioramaControls } from './DioramaControls'
 import { useWorldStory } from './useWorldStory'
+import { useTouchscreen } from './touch/useTouchscreen'
+import { TouchControls } from './touch/TouchControls'
 import { SceneConsole } from './SceneConsole'
 import type { XRStore } from '@react-three/xr'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -27,6 +29,8 @@ import {
   RealRoomState,
   type RealRoomStatus,
   StageState,
+  MuseumView,
+  TouchDrive,
   direct,
   tourPlayback,
   useJuneTalk,
@@ -107,6 +111,7 @@ const config = {
 
 export const App = () => {
   const { isMobile } = useResponsiveLayout()
+  const touchscreen = useTouchscreen()
 
   const [transcriptOpen, setTranscriptOpen] = useState(false)
   const [portrait, setPortrait] = useState(isUpright)
@@ -149,13 +154,21 @@ export const App = () => {
   const inRoom = room.state !== 'off'
   // A host's console has the top of the page, so on a phone the chat stands on the message box.
   const dockTranscript = tour && isMobile && portrait && !galleryOpen
-  const xrStore = useRef<XRStore | null>(null)
+  const [xrStore, setXRStore] = useState<XRStore | null>(null)
+  const [immersive, setImmersive] = useState(false)
+  useEffect(() => {
+    if (!xrStore) return
+    setImmersive(!!xrStore.getState().session)
+    return xrStore.subscribe((next, prev) => {
+      if (next.session !== prev.session) setImmersive(!!next.session)
+    })
+  }, [xrStore])
   const appState = useAppConfig()
   // Phones start with the controls collapsed, so the voice status pill has room beside the Controls toggle. The
   // open control bar covers that corner at every width, so the pill hides while the bar is open. Once the user
   // toggles the bar, their choice wins over the default.
   const [controlsOverride, setControlsOverride] = useState<boolean | null>(null)
-  const controlsOpen = controlsOverride ?? (!isMobile && !tour && !world)
+  const controlsOpen = controlsOverride ?? (!isMobile && !touchscreen && !tour && !world)
   // The strip of moves and the control bar have the same place on the page.
   const openControls = (open: boolean) => {
     setControlsOverride(open)
@@ -180,13 +193,19 @@ export const App = () => {
   const [company, setCompany] = useState<Ensemble>()
   const [performance, setPerformance] = useState<Display>()
   const [stage] = useSimpleStore(StageState)
+  const [museum] = useSimpleStore(MuseumView)
+  const outing=performance?.progress.away ? company?.location : undefined
+  const touchKey = [selectedModel, company ? 'live' : 'solo', outing?.label, story.playback?.replay].join('/')
+  const touch = useMemo(() => touchscreen ? new TouchDrive(company?.show) : undefined,
+    [touchscreen, company])
+  const driving = stage.ready && !immersive && !galleryOpen && !controlsOpen && !moveOpen && !showOnboarding && !inRoom &&
+    !(museum.exhibit && museum.room === scene?.id) ? touch : undefined
   const playback = useMemo(() => company && story.playback
     ? { ...story.playback, exploring: true, paused: false, field: undefined, exchange: undefined, liveCast: company.show }
-    : story.playback, [company, story.playback])
-  const outing=performance?.progress.away ? company?.location : undefined
+    : touch && story.playback ? { ...story.playback, touchCast: touch.cast } : story.playback, [company, story.playback, touch])
   const activeSceneConfig = useMemo(
-    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: company?.show, castMenu: performance && stage.ready ? company?.headset : undefined, outing } : sceneConfig,
-    [scene, framing, playback, company, outing, performance, stage]
+    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: company?.show, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : sceneConfig,
+    [scene, framing, playback, company, outing, performance, stage, driving]
   )
   // Why voice input last failed to start, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
@@ -198,9 +217,6 @@ export const App = () => {
   const museumGuide = Boolean(scene?.id.startsWith('museum-')) &&
     typeof document !== 'undefined' && !!document.querySelector('meta[name="avatar-live-museum"]')
   useRememberedConnection(llmSettings, setActivationState, localGuide || museumGuide)
-  const setXRStore = useCallback((store: XRStore) => {
-    xrStore.current = store
-  }, [])
   // The WebXR emulator that comes with localhost puts its button over the logo. June's tour has no logo there, and its own
   // controls where the button would go.
   useEffect(() => (tour ? undefined : moveXREmulatorButton()), [tour])
@@ -448,8 +464,11 @@ export const App = () => {
           setXRStore={setXRStore}
           onSceneActionsReady={setSceneActions}
         />
+        {scene && driving && <TouchControls key={touchKey} drive={driving} scene={outing ?? scene}
+          name={avatarName || 'Companion'} cast={cast} company={company}
+          explore={world && !company && !story.exploring ? story.explore : undefined} />}
         {cast && !galleryOpen && !inRoom && !showOnboarding && !moveOpen && (!controlsOpen || (!tour && !world)) && (
-          <CastPanel xr={xrStore.current} cast={cast} company={company} state={performance} room={!tour && !world}
+          <CastPanel xr={xrStore} cast={cast} company={company} state={performance} room={!tour && !world}
             source={source(engine)} loading={!stage.ready || agent.state.llmLoading} start={startCast} leave={leaveCast} />
         )}
         {!company && (scene && tour ? !controlsOpen && <SceneConsole
@@ -494,7 +513,7 @@ export const App = () => {
             config={appState}
             handleAppStateChange={handleAppStateChange}
             agent={agent}
-            xrStore={xrStore.current}
+            xrStore={xrStore}
             sceneActions={sceneActions}
             activationState={activationState}
             controlsOpen={controlsOpen}

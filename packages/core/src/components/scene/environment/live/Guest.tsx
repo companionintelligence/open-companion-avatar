@@ -9,6 +9,7 @@ import { isDiorama } from '../environmentTypes'
 import type { SceneSpec } from '../scenes/sceneSpec'
 import { guestModels } from './guestModels'
 import { guestMotion } from './guestMotion'
+import { guestFloor, residentWalk } from './manualWalk'
 import type { Performance } from './performance'
 
 type GuestProps = {
@@ -34,6 +35,8 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
   const assets = useGLTF(files) as unknown as Asset[]
   const table = scene.stage.things.find((t) => t.id === 'guest')!
   const perform = useMemo(() => guestMotion(table.at, scene.id), [table, scene.id])
+  const walk = useMemo(() => residentWalk(guestFloor(scene.stage.floor, table.at)), [scene, table])
+  const away = useRef(false)
 
   useLayoutEffect(() => {
     if (!stage.current) return
@@ -50,13 +53,16 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
     const player = attendant.current
     if (!player) return
     const speaking = !!show.guestSpeaking
-    const { mark, visitor, prop, grip } = perform(
-      dt,
+    const input = show.manual?.[2]
+    const { mark: home, visitor, prop, grip } = perform(
+      input || away.current ? 0 : dt,
       director.position,
       show.listeningTo,
       director.using.includes('guest'),
       speaking
     )
+    const mark = walk(home, dt, input, director.position, [show.listeningTo, show.firstAt])
+    away.current = mark !== home
     show.guestAt = mark
     player.pose(
       {
@@ -67,10 +73,10 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
         speaker: speaking ? 0 : 1,
         speaking: speaking ? (performance.now() - show.since) / 1000 : 100,
         live: speaking,
-        fixture: grip > 0.18 ? prop : undefined,
+        fixture: !away.current && grip > 0.18 ? prop : undefined,
         exploring: true,
         line: {},
-        firstGrip: grip,
+        firstGrip: away.current ? 0 : grip,
         secondGrip: 0,
         prop,
         effect: 0,

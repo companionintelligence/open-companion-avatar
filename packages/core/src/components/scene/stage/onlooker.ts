@@ -37,6 +37,8 @@ export interface Subject extends Point {
 }
 
 export interface Lens {
+  /** Carry a touch orbit with the walker to keep a held stick's heading stable. */
+  track?: boolean
   /** Tangent of half the vertical field of view. */
   half: number
   /** Tangent of half the horizontal one. */
@@ -155,9 +157,9 @@ export class Onlooker {
   held?: { near: number; far: number }
 
   /** A new scene or a new character: nothing to carry over. */
-  reset() {
+  reset(ground = 0) {
     this.last = undefined
-    this.ground = 0
+    this.ground = ground
     this.size = undefined
     this.letGo()
   }
@@ -303,6 +305,10 @@ export class Onlooker {
     this.lift = 0
     this.held = undefined
     if (!this.view) {
+      if (lens.track) {
+        camera.x += dx
+        camera.z += dz
+      }
       // Two fingers push the whole view along, and with it what it looks at. The avatar goes no further than to the
       // edge of the picture, or it would soon be lost. Nor does the look go off a floor that it has to stay over.
       const away = gap(camera, target)

@@ -482,6 +482,27 @@ export class Walker {
     const wanted = Math.max(this.visitor.speed + (place.ahead - along), aside * 1.5)
     return Math.max(0, Math.min(brisk, this.pace * 1.5, wanted))
   }
+  /** One analog input frame. Share turn limits, stride and wall sliding across the entire cast. */
+  steer(right: number, forward: number, look: number, dt: number, area: Area, view?: { eye: Point; near: number }) {
+    // Yaw grows to the avatar's left, so the visitor's right is a smaller one.
+    const way = look - Math.atan2(right, forward)
+    const push = Math.min(1, Math.hypot(right, forward))
+    dt = Math.min(0.05, Math.max(0, dt))
+    const turn = delta(this.yaw, way)
+    this.yaw += Math.sign(turn) * Math.min(Math.abs(turn), dt * 5.2)
+    const speed = this.pace * push * Math.max(0, Math.cos(turn))
+    this.speed += Math.max(-dt * 5, Math.min(dt * 4, speed - this.speed))
+    const stride = this.speed * dt
+    for (const slide of [0, 0.5, -0.5, 1, -1, 1.35, -1.35]) {
+      const next = step(this.position, way + slide, stride * Math.cos(slide))
+      if (view && distance(next, view.eye) < Math.min(view.near, distance(this.position, view.eye))) continue
+      if (!clear(this.position, next, area)) continue
+      this.travelled += distance(this.position, next)
+      this.position = next
+      return
+    }
+    this.speed = 0
+  }
   /** Toward a point without turning, as somebody does to make room, on legs that step. */
   shuffle(goal: Point, pace: number, dt: number) {
     const way = heading(this.position, goal)

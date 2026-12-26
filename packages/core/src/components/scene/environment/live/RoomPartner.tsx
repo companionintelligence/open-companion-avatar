@@ -37,20 +37,30 @@ export default function RoomPartner({
     const person = makeActor(stage.current, assets[0], assets.slice(1), role, { model, scale })
     companion.current = person
     return () => {
+      if (role === 1) show.listeningTo = undefined
+      else show.firstAt = undefined
       companion.current = undefined
       person.dispose()
     }
-  }, [assets, model, scale, walk, role])
+  }, [assets, model, scale, walk, role, show])
   useFrame(({ clock, camera }, dt) => {
     const lead = director.position
-    const mark = walk?.(lead, dt, undefined, role === 1 ? show.station : undefined)
+    const mark = walk?.(
+      lead,
+      dt,
+      role ? show.firstAt : show.listeningTo,
+      role ? show.station : undefined,
+      show.manual?.[role ? 1 : 3],
+      show.guestAt
+    )
     if (!mark || !companion.current) return
     if (role === 1) {
       show.listeningTo = mark
       show.reportPosition?.(mark)
-    }
+    } else show.firstAt = mark
     const guide = { ...lead, yaw: director.yaw, weight: 0, distance: 0 }
     const speaking = !show.guestSpeaking && show.speaking !== undefined
+    const guest = show.guestAt
     companion.current.pose(
       {
         t: clock.elapsedTime,
@@ -60,7 +70,10 @@ export default function RoomPartner({
         speaker: show.speaking ?? 0,
         speaking: speaking ? (performance.now() - show.since) / 1000 : 100,
         live: speaking,
-        fixture: show.guestSpeaking && table ? [table[0], 1.57, table[2] - 1.02] : director.showing,
+        fixture:
+          show.guestSpeaking && table
+            ? [guest?.x ?? table[0], 1.57, guest?.z ?? table[2] - 1.02]
+            : director.showing,
         visitor:
           show.addressing && !director.showing ? stage.current?.worldToLocal(camera.position.clone()) : undefined,
         exploring: true,

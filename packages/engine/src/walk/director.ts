@@ -1809,24 +1809,7 @@ export class Director {
     }
     this.steering = true
     this.note = 'Walking'
-    dt = Math.min(0.05, Math.max(0, dt))
-    // Yaw grows to the avatar's left, so the visitor's right is a smaller one.
-    const way = look - Math.atan2(right, forward)
-    const turn = delta(this.yaw, way)
-    this.walker.yaw += Math.sign(turn) * Math.min(Math.abs(turn), dt * 5.2)
-    const speed = this.walker.pace * push * Math.max(0, Math.cos(turn))
-    this.walker.speed += Math.max(-dt * 5, Math.min(dt * 4, speed - this.walker.speed))
-    const stride = this.walker.speed * dt
-    for (const slide of [0, 0.5, -0.5, 1, -1, 1.35, -1.35]) {
-      const next = step(this.position, way + slide, stride * Math.cos(slide))
-      const near = distance(next, viewer)
-      if (!this.solid && near < closeUp && near < distance(this.position, viewer)) continue
-      if (!clear(this.position, next, area)) continue
-      this.walker.travelled += distance(this.position, next)
-      this.walker.position = next
-      return
-    }
-    this.walker.speed = 0
+    this.walker.steer(right, forward, look, dt, area, this.solid ? undefined : { eye: viewer, near: closeUp })
   }
   /** Whether the visitor is steering by hand. */
   steering = false
