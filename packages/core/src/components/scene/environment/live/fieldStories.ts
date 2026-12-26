@@ -1,4 +1,4 @@
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 
 // These are authored facts, not generated outcomes. A discovery only enters
 // dialogue once its corresponding action has actually finished.
@@ -20,7 +20,7 @@ function scene(
 ): FieldStory {
   return { device, finish, contact, hook, bench, outreach }
 }
-export const fieldStories: Record<EnvironmentPreset, FieldStory> = {
+export const fieldStories: Record<JourneyId, FieldStory> = {
   kitchen: scene(
     'Dinner bell',
     'Ring the crew in',

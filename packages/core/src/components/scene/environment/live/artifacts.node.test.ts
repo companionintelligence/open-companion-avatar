@@ -5,9 +5,9 @@ import { expect, it } from 'vitest'
 import { Kit } from '../dioramas/kit'
 import { SCENES } from '../scenes'
 import { artifact, artifacts } from './artifacts'
-import { fieldScene } from './episodes'
+import { fieldScene, hasJourney } from './episodes'
 
-it.each(SCENES)('fits the inspection mark in $label without modifying the cached model', async ({ id }) => {
+it.each(SCENES.filter(hasJourney))('fits the inspection mark in $label without modifying the cached model', async ({ id }) => {
   const path = artifacts[id]
   const bytes = readFileSync(new URL('../../../../../../..' + path, import.meta.url))
   const { scene } = await new GLTFLoader().parseAsync(

@@ -3,13 +3,16 @@ import { describe, expect, it, vi } from 'vitest'
 import { Kit } from '../dioramas/kit'
 import { SCENES } from '../scenes'
 import { bankHeight, bankNames, banks } from './banks'
+import { hasJourney } from './episodes'
+
+const journeys = SCENES.filter(hasJourney)
 
 describe('Field edges', () => {
   it('assigns distinct landforms to all destinations', () => {
-    expect(new Set(SCENES.map(({ id }) => bankNames[id])).size).toBe(SCENES.length)
+    expect(new Set(journeys.map(({ id }) => bankNames[id])).size).toBe(journeys.length)
   })
 
-  it.each(SCENES)('keeps $label walkable, with planted banks, bounded draws and disposable maps', ({ id }) => {
+  it.each(journeys)('keeps $label walkable, with planted banks, bounded draws and disposable maps', ({ id }) => {
     const k = new Kit()
     banks(k, id)
     k.finish()

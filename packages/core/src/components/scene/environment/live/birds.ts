@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { tau, type V, type Kit } from '../dioramas/kit'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { surveys } from './places'
 
 type Outline = 'pointed' | 'fan' | 'round' | 'kite' | 'tern' | 'owl' | 'magpie'
@@ -21,7 +21,7 @@ type Flight = ReturnType<typeof flight>
 
 // Span in metres, beats per second during powered flight. The orbital dock
 // only has life in its enclosed growing stations.
-const flights: Record<EnvironmentPreset, Flight | undefined> = {
+const flights: Record<JourneyId, Flight | undefined> = {
   kitchen: flight('rock dove', 'round', 0.69, 5, 6.4, '#555970', '#a9a7a3', '#302f38'),
   workshop: flight('red kite', 'kite', 1.73, 1, 2.8, '#894f32', '#b97d51', '#302522', '#e3b05a'),
   observatory: flight('barn owl', 'owl', 1.04, 1, 3.1, '#ad7742', '#fff8e6', '#856348'),
@@ -41,7 +41,7 @@ const flights: Record<EnvironmentPreset, Flight | undefined> = {
   'star-ferry': undefined
 }
 
-export function birdSpecies(id: EnvironmentPreset) {
+export function birdSpecies(id: JourneyId) {
   return flights[id]?.name
 }
 
@@ -204,7 +204,7 @@ function wing(f: Flight, side: number, outer: boolean) {
   return geometry
 }
 
-export function birds(k: Kit, id: EnvironmentPreset, clock: 'live' | 'story' = 'live') {
+export function birds(k: Kit, id: JourneyId, clock: 'live' | 'story' = 'live') {
   const f = flights[id]
   if (!f) return
   const { count, span, beats } = f

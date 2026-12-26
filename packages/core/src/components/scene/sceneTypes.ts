@@ -19,7 +19,7 @@ export interface SceneConfig {
     status: string
     commands: { id: string; label: string; run: () => void }[]
   }
-  outing?: import('./environment/scenes/sceneSpec').SceneSpec
+  outing?: import('./environment/live/episodes').JourneyScene
   /** Stage transport is independent of the chat companion and orbit. */
   liveCast?: import('./environment/live/performance').Performance
   touch?: TouchDrive

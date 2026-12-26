@@ -199,6 +199,7 @@ describe('a view of an avatar that has gone somewhere', () => {
     sight.size = 1
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   const mount = () => {
@@ -218,7 +219,7 @@ describe('a view of an avatar that has gone somewhere', () => {
       for (let i = 0; i < seconds * 60; i++) {
         const { size } = sight
         sight.size += (StageState.get().size - size) / 12
-        const at = { ...director.position, head: 1.6 * size, size, active: false }
+        const at = { ...director.position, head: 1.6 * size, size, active: false, same: true }
         onlooker.update(1 / 60, at, camera.position, orbit.target, lens)
         vi.advanceTimersByTime(1000 / 60)
       }
@@ -284,6 +285,48 @@ describe('a view of an avatar that has gone somewhere', () => {
     run(6)
     camera.position.toArray().forEach((value, i) => expect(value).toBeCloseTo([0, 1.6, 3][i], 2))
     expect(onlooker.managing).toBe(false)
+  })
+
+  it('is left alone from too far round, where it is to glide or to stay', () => {
+    const { camera, result, run } = mount()
+    camera.position.set(1.6, 1.6, -1.8)
+    act(() => result.current.recenter('or stay'))
+    run(6)
+    expect(camera.position.distanceTo(new THREE.Vector3(1.6, 1.6, -1.8))).toBeLessThan(1e-6)
+
+    camera.position.set(1.6, 1.6, 1.8)
+    act(() => result.current.recenter('or stay'))
+    expect(camera.position.x).toBeCloseTo(1.6, 6)
+    run(6)
+    camera.position.toArray().forEach((value, i) => expect(value).toBeCloseTo([0, 1.6, 2.4][i], 2))
+  })
+
+  it.each([false, true])('is there before an avatar that is on its way back, with less motion: %s', (matches) => {
+    vi.stubGlobal('matchMedia', () => ({ matches }))
+    const { camera, orbit, onlooker, result, run } = mount()
+    onlooker.heed({ do: 'stroll' }, camera.position, orbit.target, () => 4)
+    director.place(atTheCounter)
+    run(3)
+    expect(orbit.target.x).toBeCloseTo(-1, 1)
+
+    act(() => result.current.recenter('ahead'))
+    run(3)
+    const opening = () => [...camera.position.toArray(), ...orbit.target.toArray()]
+    opening().forEach((value, i) => expect(value).toBeCloseTo([0, 1.6, 2.4, 0, 1.4, 0][i], 2))
+    // A phone that is turned meanwhile has another opening view, and that is where it waits then.
+    act(() => result.current.frameHead([-1, 1.4, -1.2], [-1, 1.6, -4.2]))
+    run(3)
+    opening().forEach((value, i) => expect(value).toBeCloseTo([0, 1.6, 3, 0, 1.4, 0][i], 2))
+    expect(onlooker.leading).toBe(true)
+  })
+
+  it('is left alone from too far round, where it is to go ahead of the avatar', () => {
+    const { camera, onlooker, result, run } = mount()
+    camera.position.set(1.6, 1.6, -1.8)
+    act(() => result.current.recenter('ahead'))
+    run(1)
+    expect(onlooker.leading).toBe(false)
+    expect(camera.position.distanceTo(new THREE.Vector3(1.6, 1.6, -1.8))).toBeLessThan(1e-6)
   })
 
   it('is from the place for the size that the avatar has been told to be, and may still be growing to', () => {

@@ -20,7 +20,7 @@ import {
   type Cast,
   type CastPerformance,
   type Reason,
-  type SceneSpec,
+  type JourneyScene,
   type Role,
   type takeOrders
 } from '@ci-avatar/core'
@@ -59,15 +59,15 @@ export class Ensemble {
   private finale = false
   private sequence = 0
   private unsubscribe: () => void
-  private home: SceneSpec
-  private scene: SceneSpec
+  private home: JourneyScene
+  private scene: JourneyScene
   private journal: string
   private cast: Cast
   private agent: AgentService
   private engine: Engine
   private publish: (state: Display) => void
 
-  constructor(scene: SceneSpec, cast: Cast, agent: AgentService, engine: Engine, publish: (state: Display) => void) {
+  constructor(scene: JourneyScene, cast: Cast, agent: AgentService, engine: Engine, publish: (state: Display) => void) {
     this.home = scene
     this.journal = 'ci.scene.journey.1.' + scene.id
     let progress = beginning()
@@ -432,10 +432,11 @@ export class Ensemble {
     void this.act(watching ? 'continue' : 'join')
   }
 
-  pause() {
+  /** `ordered` where the visitor's own words stop the host and go on, as "stop everything" does. A second stop drops the rest. */
+  pause(ordered = false) {
     this.releaseTouch?.()
     this.interrupt()
-    if (StageState.get().busy || StageState.get().gesturing) direct({ do: 'stop' })
+    if (!ordered && (StageState.get().busy || StageState.get().gesturing)) direct({ do: 'stop' })
     this.update({ phase: 'Paused', action: '' })
   }
 
@@ -494,7 +495,8 @@ export class Ensemble {
       this.pause()
       return false
     }
-    if (order && !order.question && order.actions.some((a) => ['stop', 'stay', 'quiet'].includes(a.do))) this.pause()
+    if (order && !order.question && order.actions.some((a) => ['stop', 'stay', 'quiet'].includes(a.do)))
+      this.pause(order.actions.length > 1)
     else if (
       !order &&
       this.state.progress.away &&

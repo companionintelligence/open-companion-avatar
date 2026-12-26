@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Photographs every scene for its card in the gallery: as it opens, with its host, and without the page's controls. It
- * takes the pictures in the app itself, so it needs a dev server (`pnpm dev:web`), and it needs cwebp.
+ * Photographs every scene for its card in the gallery: as it opens, or after what the scene's `card` asks for, with its
+ * host, and without the page's controls. It takes the pictures in the app itself, so it needs a dev server
+ * (`pnpm dev:web`), and it needs cwebp.
  *
  *   node scripts/rooms/cards.mjs [address of the server] [scene …]
  *
@@ -23,13 +24,16 @@ const height = 400
 /** The most a card may weigh, bytes. */
 const heaviest = 36_000
 
-const browser = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--mute-audio'] })
+const graphics = process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=vulkan', '--enable-features=Vulkan']
+const browser = await chromium.launch({
+  args: [...graphics, '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio']
+})
 const scratch = mkdtempSync(join(tmpdir(), 'cards-'))
 
-/** Nothing but the picture, out to its corners, and at once: the page's own buttons fade. */
+/** Nothing but the picture, out to its corners, and at once: the page's own buttons fade, and a voice is drawn too. */
 const bare = `
   #root * { border: 0 !important; border-radius: 0 !important; transition: none !important }
-  #root *:not(:has(canvas), canvas) { visibility: hidden !important }
+  #root *:not(:has(canvas[data-engine]), canvas[data-engine]) { visibility: hidden !important }
 `
 
 /** Opens the page at a scene, once its room and somebody in it can be seen. */
@@ -88,18 +92,26 @@ try {
   const first = await open({ id: 'none' })
   const scenes = await first.evaluate(async (file) => {
     const { SCENES } = await import(file)
-    return SCENES.map(({ id, room }) => ({ id, room }))
+    return SCENES.map(({ id, room, card }) => ({ id, room, card }))
   }, `/@fs${root}packages/core/src/components/scene/environment/scenes/index.ts`)
   await first.close()
 
-  for (const { id, room } of scenes) {
+  for (const { id, room, card: order } of scenes) {
     if (only.length && !only.includes(id)) continue
     const page = await open({ id, room })
     // Long enough for the wave they greet with to be over.
     await page.evaluate(wait, 9)
-    const message = page.getByPlaceholder('Type your message here...')
-    await message.fill('Look at me')
-    await message.press('Enter')
+    const say = async (text) => {
+      const message = page.getByPlaceholder('Type your message here...')
+      await message.fill(text)
+      await message.press('Enter')
+    }
+    if (order) {
+      await say(order)
+      // The walk there, the hand, the walk back, and what it started.
+      await page.evaluate(wait, 14)
+    }
+    await say('Look at me')
     await page.addStyleTag({ content: bare })
     // The hands may answer that first. The eyes stay for longer.
     await page.evaluate(wait, 4)

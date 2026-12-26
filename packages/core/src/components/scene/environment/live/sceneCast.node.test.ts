@@ -4,6 +4,7 @@ import {
   addressed,
   availableBeats,
   castFor,
+  hasJourney,
   keepTurns,
   prepareTurn,
   readTurn,
@@ -14,14 +15,22 @@ import {
 import { companionWalk } from './performance'
 import { free } from '@ci-avatar/engine/walk'
 
+const casts = SCENES.filter(hasJourney)
 const quiet = { using: [], seated: false, carrying: undefined, busy: false, gesturing: false }
 const empty = (): Memory => ({ notes: ['', ''], turns: [] })
 
 describe('live gallery', () => {
-  it('covers every scene with two speaking parts and gives recurring characters consistent voices', () => {
+  // A scene that is new here needs a cast, or a reason to stand in this list.
+  it('covers every scene but those whose host puts on a show', () => {
+    const without = SCENES.filter((scene) => !castFor(scene.id))
+    expect(without.map(({ id }) => id)).toEqual(['old-gate', 'northern-lights', 'star-deck', 'concert-stage'])
+    expect(without.filter(hasJourney)).toEqual([])
+    expect(casts).toHaveLength(17)
+  })
+
+  it('has two speaking parts in each and gives recurring characters consistent voices', () => {
     const roles = new Map<string, string>()
-    expect(SCENES).toHaveLength(17)
-    for (const scene of SCENES) {
+    for (const scene of casts) {
       const cast = castFor(scene.id)!
       expect(cast.people).toHaveLength(2)
       expect(cast.people[0].name).not.toBe(cast.people[1].name)
@@ -35,7 +44,7 @@ describe('live gallery', () => {
     expect(castFor('constructor')).toBeUndefined()
   })
 
-  it.each(SCENES)('has grounded actions and a second walker on clear floor in $id', (scene) => {
+  it.each(casts)('has grounded actions and a second walker on clear floor in $id', (scene) => {
     const cast = castFor(scene.id)!
     const { start, floor, things } = scene.stage
     const walk = companionWalk(floor, start, 1)
@@ -78,7 +87,7 @@ describe('live gallery', () => {
       removeItem: (k: string) => store.delete(k)
     })
     try {
-      const scene = SCENES.find((s) => s.id === 'tidewatch')!
+      const scene = casts.find((s) => s.id === 'tidewatch')!
       const cast = castFor(scene.id)!
       expect(addressed(cast.people, 'the kitchen')).toBeUndefined()
       const turn = {
@@ -107,7 +116,7 @@ describe('live gallery', () => {
   })
 
   it('answers a question about a shared task from the stage, without leaking unrelated personal notes', () => {
-    const scene = SCENES.find((s) => s.id === 'tidewatch')!
+    const scene = casts.find((s) => s.id === 'tidewatch')!
     const cast = castFor(scene.id)!
     const memory = remember(
       empty(),
@@ -131,7 +140,7 @@ describe('live gallery', () => {
   })
 
   it('keeps visitor orders authoritative and rejects unknown commands, labels and markup', () => {
-    const scene = SCENES.find((s) => s.id === 'kitchen')!
+    const scene = casts.find((s) => s.id === 'kitchen')!
     const request = prepareTurn(
       scene,
       castFor(scene.id)!,

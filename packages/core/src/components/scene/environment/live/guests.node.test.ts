@@ -9,12 +9,13 @@ import {
   beginning,
   advance,
   guestFor,
+  hasJourney,
   validProgress,
   speakingCast,
   prepareTurn
 } from './sceneCast'
 
-describe.each(SCENES)('workbench in $label', ({ id }) => {
+describe.each(SCENES.filter(hasJourney))('workbench in $label', ({ id }) => {
   it('permits a visit from the main objective and continues the story after both guest answers', () => {
     const scene = fieldScene(id)
     const cast = castFor(id)!

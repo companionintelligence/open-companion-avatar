@@ -1,4 +1,4 @@
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { bankHeight } from './banks'
 import { bedsFor, habitats } from './planting'
 import { grade } from './places'
@@ -8,7 +8,7 @@ type Palette = [TreeSite['kind'], string, TreeSite['kind'], string]
 
 // The second canopy rises above the local dominant tree. The understory
 // is also used around its roots, so these colours repeat at walking height.
-const companions: Record<EnvironmentPreset, Palette> = {
+const companions: Record<JourneyId, Palette> = {
   kitchen: ['cypress', '#3c6741', 'lemon', '#649333'],
   workshop: ['poplar', '#638032', 'dogwood', '#a94027'],
   observatory: ['cedar', '#407573', 'juniper', '#708d7a'],
@@ -28,7 +28,7 @@ const companions: Record<EnvironmentPreset, Palette> = {
   'star-ferry': ['lemon', '#6a9229', 'hazel', '#8cad53']
 }
 
-export function woodland(id: EnvironmentPreset): TreeSite[] {
+export function woodland(id: JourneyId): TreeSite[] {
   const { grove, vessel } = habitats[id]
   const [canopy, tall, bush, low] = companions[id]
   const sites: TreeSite[] = []

@@ -5,7 +5,7 @@ import { SCENES } from '../scenes'
 import { worldPlans, worlds } from '../scenes/worlds'
 import { isDiorama } from '../environmentTypes'
 import { guestMotion } from './guestMotion'
-import { fieldScene } from './episodes'
+import { fieldScene, hasJourney } from './episodes'
 import { guestFloor, residentFloor, residentWalk } from './manualWalk'
 import { companionWalk, type ManualWalk } from './performance'
 
@@ -96,7 +96,7 @@ describe('manually directing a supporting character', () => {
     expect(input.moving).toBe(false)
   })
 
-  it.each(SCENES)('lets the guest leave and return behind the counter in $id', ({ id }) => {
+  it.each(SCENES.filter(hasJourney))('lets the guest leave and return behind the counter in $id', ({ id }) => {
     const { stage } = fieldScene(id)
     const table = stage.things.find((t) => t.id === 'guest')!
     const { mark: home } = guestMotion(table.at, id)(0, stage.start, undefined, false, false)

@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { type Kit, type V, tau } from '../dioramas/kit'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { assemble, box, cyl, group, label, lamp, luminous, motion, ring, wire } from '../museum/kit'
 
 type Bench = 'trestle' | 'drawer' | 'cart' | 'pedestal' | 'folding'
@@ -773,7 +773,7 @@ function oscilloscope(g: T.Group): Play {
 
 // Each guest brings the tool that can settle their part of the story.
 // Width only changes the support, never the size of a handheld tool.
-const setups: Record<EnvironmentPreset, [Bench, string, number, Builder]> = {
+const setups: Record<JourneyId, [Bench, string, number, Builder]> = {
   kitchen: ['cart', sea, 1.41, kettle],
   workshop: ['folding', silver, 1.28, pannier],
   observatory: ['trestle', wine, 1.36, safeLight],
@@ -793,7 +793,7 @@ const setups: Record<EnvironmentPreset, [Bench, string, number, Builder]> = {
   'star-ferry': ['pedestal', iron, 1.37, oscilloscope]
 }
 
-export function guestProp(k: Kit, id: EnvironmentPreset, at: V) {
+export function guestProp(k: Kit, id: JourneyId, at: V) {
   const root = k.add(new T.Group(), at)
   root.name = 'guest-prop-' + id
   const bench = group(root, 0, 0.82, 0)

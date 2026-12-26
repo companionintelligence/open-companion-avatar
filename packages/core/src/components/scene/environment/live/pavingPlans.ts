@@ -1,10 +1,10 @@
-import type { SceneSpec } from '../scenes/sceneSpec'
+import type { JourneyId } from '../environmentTypes'
 import { stalls, surveys } from './places'
 import { tau } from '../dioramas/kit'
 
 // Plan coordinates are metres on the same survey as the walkers. Draw once
 // per visit, never on animation frames. No dependence on downloaded fonts.
-type Site = SceneSpec['id']
+type Site = JourneyId
 type XY = [number, number]
 const chalk = '#eae2c9'
 const amber = '#e6aa44'

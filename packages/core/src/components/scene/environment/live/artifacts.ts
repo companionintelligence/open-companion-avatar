@@ -1,9 +1,9 @@
 import * as T from 'three'
 import type { Kit } from '../dioramas/kit'
-import type { SceneSpec } from '../scenes/sceneSpec'
+import type { JourneyId } from '../environmentTypes'
 
 // Keep literal URLs here for the build's asset catalog check.
-export const artifacts: Record<SceneSpec['id'], string> = {
+export const artifacts: Record<JourneyId, string> = {
   retrofutura: '/assets/environments/artifacts/retrofutura.glb',
   kitchen: '/assets/environments/artifacts/kitchen.glb',
   workshop: '/assets/environments/artifacts/workshop.glb',
@@ -23,7 +23,7 @@ export const artifacts: Record<SceneSpec['id'], string> = {
   none: '/assets/environments/artifacts/none.glb'
 }
 
-export function artifact(k: Kit, id: SceneSpec['id'], x: number, z: number, model?: T.Group) {
+export function artifact(k: Kit, id: JourneyId, x: number, z: number, model?: T.Group) {
   const finishes: T.MeshStandardMaterial[] = []
   // The director can build a navigation-only field with no media loaded.
   if (model) {

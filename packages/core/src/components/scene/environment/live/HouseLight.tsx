@@ -1,12 +1,14 @@
 import * as T from 'three'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { useLayoutEffect, useRef } from 'react'
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import { LocalRoomState } from '../../splats/localRoomState'
 import { director } from '../../../../services/stage'
-import type { SceneSpec } from '../scenes/sceneSpec'
+import { sendToGraphicsCard } from '../../avatar/sendToGraphicsCard'
+import { useContextReturns } from '../../rendering/useContextReturns'
+import { roomName } from '../scenes/sceneSpec'
 import { Kit, fract } from '../dioramas/kit'
-import { episodes } from './episodes'
+import { episodes, type JourneyScene } from './episodes'
 import { entryPlants } from './entryPlants'
 import { surveys } from './places'
 
@@ -55,7 +57,7 @@ function rehearsal(k: Kit) {
   k.box([0, 4.51, 0], [9, 0.1, 10], iron)
 }
 
-function stageLighting(k: Kit, scene: SceneSpec) {
+function stageLighting(k: Kit, scene: JourneyScene) {
   const studio = scene.id === 'none'
   if (studio) rehearsal(k)
   const device = episodes[scene.id].first.replace(/^(show|start)-/, '')
@@ -83,30 +85,57 @@ function stageLighting(k: Kit, scene: SceneSpec) {
   })
 }
 
+// Whether anything of the room is to be seen. Its files are far larger than a
+// potted plant, which would hang in empty space until they are there.
+function standing(node?: T.Object3D): boolean {
+  return !!node?.visible && ('isMesh' in node || 'isPoints' in node || node.children.some(standing))
+}
+
 // Raking colour from the active appliance and motes lit only inside its cone.
-// Keep a stable light count while the actor opens and closes switches.
-export default function HouseLight({ scene, live }: { scene: SceneSpec; live: boolean }) {
+// Keep a stable light count while the actor opens and closes switches, and
+// while the plants wait: every shader of the page is built for that count.
+export default function HouseLight({ scene, live }: { scene: JourneyScene; live: boolean }) {
   const [{ data }] = useSimpleStore(LocalRoomState)
   const target = useRef<T.Group>(null)
-  const current = useRef<Kit | null>(null)
+  const current = useRef<{ k: Kit; solid: T.Group } | null>(null)
+  const get = useThree((state) => state.get)
+  // What the graphics card has to have before it is shown. One that was lost comes back empty.
+  const wanted = scene.id + useContextReturns()
+  const sent = useRef('')
   useLayoutEffect(() => {
     if (scene.id === 'none' && data) return
     const k = new Kit(),
+      solid = new T.Group(),
       parent = target.current!
-    current.current = k
+    current.current = { k, solid }
     if (live) stageLighting(k, scene)
     entryPlants(k, scene.id)
     k.finish()
+    for (const part of [...k.root.children]) if (!('isLight' in part)) solid.add(part)
+    k.root.add(solid)
     parent.add(k.root)
+    const { gl, camera, scene: page, internal } = get()
+    const gone = new AbortController()
+    const view = { renderer: gl, camera, scene: page, intoBuffer: internal.priority > 0, signal: gone.signal }
+    // Only WebGL can be asked whether its programs are ready.
+    const ready = 'isWebGPURenderer' in gl ? Promise.resolve() : sendToGraphicsCard(solid, view)
+    void ready.then(() => {
+      if (!gone.signal.aborted) sent.current = wanted
+    })
     return () => {
+      gone.abort()
       current.current = null
       parent.remove(k.root)
       k.dispose()
     }
-  }, [scene, data, live])
+  }, [scene, data, live, wanted, get])
   useFrame(({ clock }) => {
+    if (!current.current) return
+    const { k, solid } = current.current
+    const room = scene.id === 'none' || standing(target.current!.parent?.getObjectByName(roomName))
+    solid.visible = room && sent.current === wanted
     const phase = director.using.length || director.showing ? 1 : 0
-    for (const tick of current.current?.ticks ?? []) tick(clock.elapsedTime, phase)
+    for (const tick of k.ticks) tick(clock.elapsedTime, phase)
   })
   return <group ref={target} name="Practical lights" />
 }

@@ -20,11 +20,13 @@ import { resolveAvatarScale } from '../avatar/avatarSizing'
 import { characterName } from '../../services/characters'
 import { StageState, awaitAvatar, direct, enterStage, leaveStage } from '../../services/stage'
 import { MachineRoomLight } from './environment/MachineRoomLight'
+import { hasJourney } from './environment/live/episodes'
 import { sceneFor } from './environment/scenes'
 import { dioramaView } from './environment/dioramas/view'
 import { useWorldTravel } from './environment/dioramas/useWorldTravel'
 import { isDiorama } from './environment/environmentTypes'
 import { Room } from './environment/scenes/rooms'
+import { twice } from './environment/twice'
 import { EnvironmentBoundary, StudioEnvironment } from './environment/StudioEnvironment'
 import { GraphicsFallback } from './GraphicsFallback'
 import { Scene3DNotice } from './Scene3DNotice'
@@ -51,10 +53,10 @@ import { createHeadsetStore, useHeadset } from './xr/headsetStore'
 installToneCurve()
 installSoftShadows()
 
-const Guest = lazy(() => import('./environment/live/Guest'))
-const HouseLight = lazy(()=>import('./environment/live/HouseLight'))
-const Field = lazy(()=>import('./environment/live/Field'))
-const RoomPartner = lazy(() => import('./environment/live/RoomPartner'))
+const Guest = lazy(() => twice(() => import('./environment/live/Guest')))
+const HouseLight = lazy(() => twice(() => import('./environment/live/HouseLight')))
+const Field = lazy(() => twice(() => import('./environment/live/Field')))
+const RoomPartner = lazy(() => twice(() => import('./environment/live/RoomPartner')))
 
 interface Scene3DProps {
   talk?: JuneTalk
@@ -298,14 +300,17 @@ const SceneContent = ({
 
       <group ref={worldGroupRef}>
         {/* Each waits for its own files. A file of the room that is missing takes nobody along, and while
-            another avatar is on its way the room stays, as somebody in a headset is standing in it. */}
-        <EnvironmentBoundary fallback={null}>
+            another avatar is on its way the room stays, as somebody in a headset is standing in it. A second
+            location that does not come leaves the way back to the first one open. */}
+        <EnvironmentBoundary key={outing ? 'away' : 'home'} fallback={null}>
           <Suspense fallback={null}>
             {outing ? <Field scene={outing}/> : <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />}
           </Suspense>
         </EnvironmentBoundary>
-        {!outing && !real && !world && (scene.id !== 'none' || sceneConfig.liveCast) && (
-          <Suspense fallback={null}><HouseLight scene={scene} live={!!sceneConfig.liveCast} /></Suspense>
+        {!outing && !real && !world && hasJourney(scene) && (scene.id !== 'none' || sceneConfig.liveCast) && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}><HouseLight scene={scene} live={!!sceneConfig.liveCast} /></Suspense>
+          </EnvironmentBoundary>
         )}
         {outing && sceneConfig.liveCast && (
           <EnvironmentBoundary fallback={null}>
@@ -314,10 +319,14 @@ const SceneContent = ({
             </Suspense>
           </EnvironmentBoundary>
         )}
-        {outing && world && sceneConfig.liveCast && <Suspense fallback={null}>
-          <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={0}/>
-          <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={1}/>
-        </Suspense>}
+        {outing && world && sceneConfig.liveCast && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={0} />
+              <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={1} />
+            </Suspense>
+          </EnvironmentBoundary>
+        )}
         {sceneConfig.liveCast?.partner && !world && !real && (
           <EnvironmentBoundary fallback={null}>
             <Suspense fallback={null}>

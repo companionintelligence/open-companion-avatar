@@ -1,4 +1,4 @@
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 
 // The survey and the render share metre coordinates. The approach, counter,
 // skyline and crest vary independently, keeping safe landings for prop reaches.
@@ -50,7 +50,7 @@ function place(
     surface
   }
 }
-export const surveys: Record<EnvironmentPreset, Survey> = {
+export const surveys: Record<JourneyId, Survey> = {
   kitchen: place(
     'Butterfly market hall',
     'Kitchen steam',
@@ -308,7 +308,7 @@ export const surveys: Record<EnvironmentPreset, Survey> = {
   )
 }
 
-export function grade(id: EnvironmentPreset, x: number, z: number) {
+export function grade(id: JourneyId, x: number, z: number) {
   const { crest, bend } = surveys[id]
   const u = Math.min(1, Math.max(0, (-z - 1) / 10))
   // Shift the contour lines across the width, easing into two level landings.
@@ -316,7 +316,7 @@ export function grade(id: EnvironmentPreset, x: number, z: number) {
   return crest * slope * slope * (3 - 2 * slope)
 }
 
-export function stalls(id: EnvironmentPreset): [number, number][] {
+export function stalls(id: JourneyId): [number, number][] {
   const { counter: c, bend, summit } = surveys[id]
   const work: [number, number] = [c, -4]
   const second: [number, number] = [-Math.sign(c) * 9.5, -7 + bend]

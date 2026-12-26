@@ -6,7 +6,7 @@ import { director } from '../../../../services/stage'
 import { AvatarOptions } from '../../avatar/AvatarOptions'
 import { castFiles, castMoves, ensembleSkin, makeActor, type Asset } from '../dioramas/cast'
 import { isDiorama } from '../environmentTypes'
-import type { SceneSpec } from '../scenes/sceneSpec'
+import type { JourneyScene } from './episodes'
 import { guestModels } from './guestModels'
 import { guestMotion } from './guestMotion'
 import { guestFloor, residentWalk } from './manualWalk'
@@ -14,7 +14,7 @@ import type { Performance } from './performance'
 
 type GuestProps = {
   show: Performance
-  scene: SceneSpec
+  scene: JourneyScene
   selected: string
   scale: number
 }

@@ -20,6 +20,7 @@ import { defaultVadConfig, type VADConfig, type VADResult } from './vad/vadConfi
 import { defaultTTSConfig, type TTSConfig, type WhisperData } from './tts/ttsConfig'
 import { defaultSTTConfig, type STTConfig } from './stt/sttConfig'
 import { defaultLLMConfig, type LLMConfig } from './llm/config/llmConfig'
+import { takenUp } from './llm/config/guide'
 import { dangersIn } from './llm/config/urgentReply'
 import { resetActiveFace } from './face/faceCompositorRegistry'
 import { beginTurn, mark as markLatency } from './telemetry/latency'
@@ -82,6 +83,8 @@ export interface AgentConfig {
 export interface AgentCallbacks {
   /** A visitor can explicitly address a story cast while ordinary stage orders remain available. */
   onStoryTurn?: (text: string) => boolean
+  /** Whether an ensemble has joined. A yes is then for them, and no longer for the host's greeting. */
+  castHere?: () => boolean
   /** A joined ensemble hears the visitor after direct orders have been applied. */
   castSpeaking?: () => boolean
   onCastInterrupt?: () => void
@@ -636,12 +639,14 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     cancelTurn()
     // An order to the avatar's body is carried out here, and never waits for a model. What is left of the
     // sentence is conversation.
-    const heard = takeOrders(text, characterName(avatar))
-    // "I cut myself, please stop" stops the avatar, and is answered all the same (llmService.ts).
+    const name = characterName(avatar)
     const danger = dangersIn(text).length > 0
+    const offered = takenUp(text, name)
+    const heard = takeOrders((!callbacks.castHere?.() && offered) || text, name, danger)
     if (callbacks.onCastTurn?.(text, heard, danger) && !danger) return
     if (!danger && !heard && callbacks.onStoryTurn?.(text)) return
     conversation.actions.addMessage(text, true)
+    // "I cut myself, please stop" stops the avatar, and is answered all the same (llmService.ts).
     if (heard && !heard.question && !danger) {
       const { actions } = heard
       const answer = StageState.get().ready ? acknowledge(actions, floatsWithoutBody(avatar)) : putOff(actions)
@@ -696,6 +701,8 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
         else if (event.type === 'toured') turns.sayLine(TOURED)
         else if (event.type === 'help') turns.sayLine(helpLine(director.stage))
         else if (event.type === 'refused') {
+          // "Light the fires and open the gate", with the fires burning: the gate is the answer.
+          if (event.partly) return
           assentRef.current = ''
           const { trouble, at } = refusalRef.current
           const now = Date.now()

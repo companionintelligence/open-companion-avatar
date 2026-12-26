@@ -527,6 +527,34 @@ export const ASSET_GROUPS = [
     ].map((file) => 'environments/' + file)
   },
   {
+    title: 'The old gate, the frozen lake, the star deck and the concert stage',
+    author: 'Companion Intelligence',
+    source:
+      'Each place is modelled and lit by the script of its name in scripts/rooms and baked by scripts/rooms/build.py. ' +
+      'Its sounds and its music are computed by the script of its name in scripts/rooms/sounds, and the pictures that ' +
+      'its moving light, smoke and sky are made of (show-*.webp) by the scripts in scripts/rooms/pictures.',
+    license: 'PolyForm Noncommercial License 1.0.0, as the rest of the app',
+    notes: [
+      'No outside model, picture or recording went into them. Some of the code behind what moves in them is adapted from VFX Forge (MIT), whose notice is in credits/vfx-forge.txt.'
+    ],
+    files: [
+      'old-gate.glb',
+      ...['far', 'light-fire', 'light-gate', 'show-world'].map((name) => `old-gate/${name}.webp`),
+      'old-gate/fire.mp3', 'old-gate/gate.mp3',
+      'northern-lights.glb',
+      ...['far', 'far-aurora', 'light-aurora', 'light-crystals'].map((name) => `northern-lights/${name}.webp`),
+      'northern-lights/aurora.mp3', 'northern-lights/bell.mp3', 'northern-lights/crystals.mp3',
+      'star-deck.glb',
+      ...['light-helm', 'light-hole', 'light-shield', 'show-clouds', 'show-clouds-blue', 'show-gas', 'show-giant'].map(
+        (name) => `star-deck/${name}.webp`
+      ),
+      'star-deck/jump.mp3', 'star-deck/shield.mp3',
+      'concert-stage.glb',
+      ...['light-lights', 'light-sparks', 'light-work', 'show-smoke'].map((name) => `concert-stage/${name}.webp`),
+      'concert-stage/lights.mp3', 'concert-stage/smoke.mp3', 'concert-stage/sparks.mp3'
+    ].map((file) => 'environments/' + file)
+  },
+  {
     title: 'Interactive exhibits for the seventeen destinations',
     author: 'Companion Intelligence',
     source: 'Original field props modelled in Blender by scripts/story-artifacts.py. The script exports one mesh per destination with baked vertex colours.',
@@ -565,9 +593,13 @@ export const ASSET_GROUPS = [
       'PolyForm Noncommercial License 1.0.0, as the rest of the app, for what is our own in them. ' +
       'The avatars in them, and the machines in the machine room, keep the terms they have in this list.',
     notes: [
-      'Night Shift (retrofutura), the kitchen, the workshop, the observatory, the record shop and the four computer history galleries are rooms of our own, each with a Microsoft Rocketbox avatar (MIT) in it. The studio (none) and the machine room (datacenter-1970s) have a Companion avatar of our own in them. The machines in the machine room are made from models by museudocomputador and maxdragon (CC BY 4.0), which this list names one by one.'
+      'Night Shift (retrofutura), the kitchen, the workshop, the observatory, the record shop, the old gate, the frozen lake (northern-lights), the star deck, the concert stage and the four computer history galleries are places of our own, each with a Microsoft Rocketbox avatar (MIT) in it. The studio (none) and the machine room (datacenter-1970s) have a Companion avatar of our own in them. The machines in the machine room are made from models by museudocomputador and maxdragon (CC BY 4.0), which this list names one by one.'
     ],
-    files: ['retrofutura', 'kitchen', 'workshop', 'observatory', 'record-shop', 'none', 'datacenter-1970s', 'museum-1960s', 'museum-1970s', 'museum-1980s', 'museum-1990s'].map(
+    files: [
+      'retrofutura', 'kitchen', 'workshop', 'observatory', 'record-shop',
+      'old-gate', 'northern-lights', 'star-deck', 'concert-stage', 'none', 'datacenter-1970s',
+      'museum-1960s', 'museum-1970s', 'museum-1980s', 'museum-1990s'
+    ].map(
       (scene) => 'environments/' + scene + '/card.webp'
     )
   },

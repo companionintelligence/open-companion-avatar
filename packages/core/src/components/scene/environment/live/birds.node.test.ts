@@ -1,12 +1,12 @@
 import { InstancedMesh, Matrix4, Vector3 } from 'three'
 import { expect, it, vi } from 'vitest'
 import { Kit } from '../dioramas/kit'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { birdSpecies, birds } from './birds'
 import { grade, surveys } from './places'
 
-const worlds = Object.keys(surveys) as EnvironmentPreset[]
-function flock(id: EnvironmentPreset) {
+const worlds = Object.keys(surveys) as JourneyId[]
+function flock(id: JourneyId) {
   const kit = new Kit()
   birds(kit, id)
   const root = kit.root.getObjectByName('birds-' + id)!

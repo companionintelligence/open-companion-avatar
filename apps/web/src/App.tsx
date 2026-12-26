@@ -20,6 +20,7 @@ import {
   AvatarState,
   sceneVoice,
   castFor,
+  hasJourney,
   characterFor,
   characterName,
   MovePanel,
@@ -262,6 +263,7 @@ export const App = () => {
     setMicProblem(problem)
   }
   const agent = useAgent(agentConfig, {
+    castHere: () => !!company,
     castSpeaking: () => !!company?.speaking,
     onCastInterrupt: () => company?.pause(),
     onCastTurn: (text, order, danger) => company?.hear(text, order, danger) ?? false,
@@ -321,7 +323,7 @@ export const App = () => {
 
   const engine = llmSettings.llm_provider === 'mlc' ? agent.services.llm.state.engine : null
   const startCast = (watching: boolean) => {
-    if (!scene || !cast || !source(engine) || !stage.ready || company) return
+    if (!scene || !hasJourney(scene) || !cast || !source(engine) || !stage.ready || company) return
     stopAvatar()
     openControls(false)
     openMoves(false)

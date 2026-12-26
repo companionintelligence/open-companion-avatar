@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StageEvent } from '@ci-avatar/engine/walk'
 import type { AgentService, StageStatus } from '@ci-avatar/core'
 import { SCENES } from '../../../../packages/core/src/components/scene/environment/scenes'
-import { castFor, recall } from '../../../../packages/core/src/components/scene/environment/live/sceneCast'
+import { castFor, hasJourney, recall } from '../../../../packages/core/src/components/scene/environment/live/sceneCast'
 import { Ensemble, type Display } from './ensemble'
 import { browserReady, source, studioHere, type Engine } from './inference'
 
@@ -21,7 +21,7 @@ vi.mock('@ci-avatar/core', async () => ({
 }))
 vi.mock('./speech', () => ({ perform: stage.spoken, delay: vi.fn() }))
 
-const kitchen = SCENES.find((s) => s.id === 'kitchen')!
+const kitchen = SCENES.filter(hasJourney).find((s) => s.id === 'kitchen')!
 const cast = castFor(kitchen.id)!
 const response = (action = 'talk') => ({
   choices: [
@@ -142,6 +142,17 @@ describe('live cast session', () => {
     expect(stage.spoken).not.toHaveBeenCalled()
   })
 
+  it('leaves the rest of “stop everything” to a host on the move, and stops them itself for a plain “be quiet”', () => {
+    stage.get.mockReturnValue({ ...local, busy: true })
+    const words = (...actions: object[]) => ({ question: false, actions }) as unknown as Parameters<Ensemble['hear']>[1]
+    expect(company.hear('Stop everything', words({ do: 'stop' }, { do: 'use', what: 'stove', on: false }), false)).toBe(true)
+    expect(last.phase).toBe('Paused')
+    expect(stage.direct).not.toHaveBeenCalled()
+    company.hear('Be quiet', words({ do: 'quiet' }), false)
+    expect(stage.direct).toHaveBeenCalledWith({ do: 'stop' })
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('bounds each generation and leaves a retry after a timeout', async () => {
     create.mockReturnValueOnce(new Promise(() => {}))
     company.start()
@@ -206,7 +217,7 @@ describe('directing an ensemble', () => {
     expect(stage.direct).toHaveBeenCalledTimes(1)
   })
   it('offers one independent inspection target per field object with clear names', () => {
-    for (const scene of SCENES) {
+    for (const scene of SCENES.filter(hasJourney)) {
       const cast = castFor(scene.id)!
       const group = new Ensemble(scene, cast, {} as AgentService, model, () => {})
       group.travel(true)

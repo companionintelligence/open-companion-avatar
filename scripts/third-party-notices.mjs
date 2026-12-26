@@ -566,17 +566,23 @@ function collectNpm(part, problems) {
   }
   // Adapted source has no npm dependency edge. Use the same MIT text that the site serves.
   if (part === 'web') {
-    const file = 'react-ai-voice-avatar.txt'
-    components.push({
-      part,
-      kind: 'bundled',
-      name: 'react-ai-voice-avatar',
-      version: '(lip sync and motion source)',
-      license: 'MIT',
-      url: 'https://github.com/927tanmay/react-ai-voice-avatar',
-      templated: false,
-      texts: [{ file, text: cleanText(readFileSync(path.join(ROOT, 'apps/web/public/credits', file), 'utf8')) }]
-    })
+    for (const [name, of, url] of [
+      ['react-ai-voice-avatar', 'lip sync and motion source', 'https://github.com/927tanmay/react-ai-voice-avatar'],
+      ['vfx-forge', 'source of effects in the scenes', 'https://github.com/vibegameengine/vfx-forge'],
+      ['hash-without-sine', 'noise in the shaders of the scenes', 'https://www.shadertoy.com/view/4djSRW']
+    ]) {
+      const file = name + '.txt'
+      components.push({
+        part,
+        kind: 'bundled',
+        name,
+        version: `(${of})`,
+        license: 'MIT',
+        url,
+        templated: false,
+        texts: [{ file, text: cleanText(readFileSync(path.join(ROOT, 'apps/web/public/credits', file), 'utf8')) }]
+      })
+    }
   }
   return components
 }

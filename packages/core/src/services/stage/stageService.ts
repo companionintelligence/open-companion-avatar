@@ -4,6 +4,7 @@ import {
   emptyStage,
   hear,
   isStop,
+  onlyStops,
   type Action,
   type Area,
   type Stage,
@@ -39,9 +40,14 @@ export interface StageStatus {
   placements?: ReadonlyMap<string, string>
   carrying?: string
   using: readonly string[]
+  /**
+   * Counts up with each scene, each avatar and each way of looking at them, because every one of them begins a new visit.
+   * What is on or off from its beginning was switched by nobody.
+   */
+  visit: number
 }
 
-const atRest: StageStatus = {
+const atRest: Omit<StageStatus, 'visit'> = {
   ready: false,
   text: 'Ready',
   busy: false,
@@ -56,7 +62,7 @@ const atRest: StageStatus = {
   using: []
 }
 
-export const StageState = createSimpleStore<StageStatus>({ ...atRest })
+export const StageState = createSimpleStore<StageStatus>({ ...atRest, visit: 0 })
 
 type Listener = (event: StageEvent) => void
 const listeners = new Set<Listener>()
@@ -128,7 +134,8 @@ export function enterStage(stage: Stage): void {
   director.enter(stage)
   sight.ground = 0
   growing = false
-  setStageStatus({ ...atRest, ready: StageState.get().ready, size: StageState.get().size })
+  const { ready, size, visit } = StageState.get()
+  setStageStatus({ ...atRest, ready, size, visit: visit + 1, using: director.using })
 }
 
 /** The scene has gone, or could not be drawn. */
@@ -170,9 +177,9 @@ export const sight = {
 /** Steering by hand, in the visitor's own view, each from -1 to 1: arrow keys or a thumbstick. */
 export const stick = { right: 0, forward: 0 }
 
-let aim: { x: number; z: number } | undefined
-/** The last floor point the visitor pointed at, which "over there" means. */
-export function aimAt(point: { x: number; z: number } | undefined): void {
+let aim: { x: number; z: number; thing?: string } | undefined
+/** The last floor point the visitor pointed at, which "over there" means, and the thing there that "that" means. */
+export function aimAt(point: { x: number; z: number; thing?: string } | undefined): void {
   aim = point
 }
 export const aimed = () => aim
@@ -204,22 +211,30 @@ export interface Heard {
 /** Whether the visitor said to stop, wait or be quiet, and nothing else. That is of no use a moment later. */
 export function asksToStop(text: string, name?: string): boolean {
   const { actions, question } = hear(text, director.vocabulary(name))
-  return !question && actions.length > 0 && actions.every(isStop)
+  return !question && onlyStops(actions)
 }
 
 /**
  * Carry out the orders in something the visitor said or typed. Undefined when there were none, so the
  * words are only conversation. Give it what the visitor has finished saying, and nothing else: a reply or
  * a half-heard sentence must never move the avatar.
+ *
+ * From somebody in `danger`, "stop everything" is a stop alone, or the avatar would leave them to put out the lamps.
  */
-export function takeOrders(text: string, name?: string): Heard | undefined {
+export function takeOrders(text: string, name?: string, danger = false): Heard | undefined {
   const { ready } = StageState.get()
   if (!ready && !awaited) return undefined
-  const { actions, question } = hear(text, director.vocabulary(name))
+  const heard = hear(text, director.vocabulary(name))
+  const { question } = heard
+  const actions = danger && onlyStops(heard.actions) ? heard.actions.filter(isStop) : heard.actions
   if (ready) {
     director.order(actions)
     // The reply engine answers what is left. The avatar turns to whoever is asking, and a tour waits for the answer.
     if (question) director.listen()
-  } else if (actions.length) early = unplaced() || actions.every(isStop) ? undefined : actions
+  } else if (actions.length) {
+    // There is nothing to stop yet, but there may be a fire to put out.
+    const rest = actions.filter((action) => !isStop(action))
+    early = unplaced() || !rest.length ? undefined : rest
+  }
   return actions.length ? { actions, question } : undefined
 }

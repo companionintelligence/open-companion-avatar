@@ -8,8 +8,9 @@ assets/
 ├── avatars/       # .glb (RPM/CI, rocketbox/, the Companion), .vrm (HumGen, vrm/), drawn/*.bin (the Hologram's points)
 │                  # and portraits-02/ with a picture of each
 ├── animations/    # shared body-animation clips (.glb / .vrma)
-├── environments/  # the rooms (.glb), a folder for each with its sounds and its picture for the
-│                  # gallery, and the studio's HDRI (.hdr), the image most scenes are lit by
+├── environments/  # the rooms (.glb), a folder for each with its sounds, its picture for the gallery and,
+│                  # for some, pictures of their light (light-*), of what is far off (far*) and for their
+│                  # effects (show-*), and the studio's HDRI (.hdr), the image most scenes are lit by
 ├── voices/        # what the hosts of the scenes are recorded saying, a folder for each host
 └── props/         # models of old machines, from which the machine room is built. No app carries them
 ```

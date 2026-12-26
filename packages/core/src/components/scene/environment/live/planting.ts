@@ -1,4 +1,4 @@
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import type { Plant } from './botany'
 import type { TreeSite } from './trees'
 import { surveys, stalls } from './places'
@@ -18,7 +18,7 @@ function habitat(
 
 // The first specimen is an inspectable story object with a clear standing mark.
 // Markers are in metres, in the same coordinate system as the walking floor.
-export const habitats: Record<EnvironmentPreset, ReturnType<typeof habitat>> = {
+export const habitats: Record<JourneyId, ReturnType<typeof habitat>> = {
   kitchen: habitat(
     'Market basil',
     'Nell pinched off the flowering tips this morning. The seed packet still has Dad’s handwriting.',
@@ -156,7 +156,7 @@ export const habitats: Record<EnvironmentPreset, ReturnType<typeof habitat>> = {
 
 export type Bed = { x: number; z: number; radius: number; plant: Plant; tree?: number }
 
-export function bedsFor(id: EnvironmentPreset) {
+export function bedsFor(id: JourneyId) {
   const {
     focus: [x, z],
     greens,

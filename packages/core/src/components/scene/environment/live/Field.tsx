@@ -5,12 +5,11 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { FogExp2, type Group } from 'three'
 import { director } from '../../../../services/stage'
 import { worldAssets, worldFiles } from '../dioramas/worldAssets'
-import type { SceneSpec } from '../scenes/sceneSpec'
-import { episodes } from './episodes'
+import { episodes, type JourneyScene } from './episodes'
 import { artifacts } from './artifacts'
 import { buildField } from './fieldSet'
 
-export default function Field({ scene }: { scene: SceneSpec }) {
+export default function Field({ scene }: { scene: JourneyScene }) {
   const id = episodes[scene.id].terrain
   const files = useMemo(() => worldFiles(id), [id])
   const maps = useTexture(files.maps)

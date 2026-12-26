@@ -4,7 +4,7 @@ import { isDiorama } from '../environmentTypes'
 import type { SceneSpec } from '../scenes/sceneSpec'
 import stories from '../dioramas/dialogue.json'
 import players from './players.json'
-import { chapter, type Progress } from './episodes'
+import { chapter, type JourneyScene, type Progress } from './episodes'
 import { encounters } from './guests'
 export * from './episodes'
 export { guestFor, speakingCast, encounters } from './guests'
@@ -167,7 +167,7 @@ function recallLine(note: string, question: string) {
 export type TurnRequest = {
   guest?: string
   anchor?: string
-  id: string
+  id: JourneyScene['id']
   first: Role
   system: string
   context: string
@@ -175,7 +175,7 @@ export type TurnRequest = {
 }
 export type Reason = 'join' | 'visitor' | 'continue'
 export function prepareTurn(
-  scene: SceneSpec,
+  scene: JourneyScene,
   cast: Cast,
   state: Props,
   memory: Memory,

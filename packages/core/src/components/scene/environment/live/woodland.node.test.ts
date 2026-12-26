@@ -1,13 +1,13 @@
 import { InstancedMesh, Matrix4, MeshStandardMaterial, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { Kit } from '../dioramas/kit'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { bankHeight } from './banks'
 import { bedsFor, habitats } from './planting'
 import { trees } from './trees'
 import { woodland } from './woodland'
 
-const ids = Object.keys(habitats) as EnvironmentPreset[]
+const ids = Object.keys(habitats) as JourneyId[]
 describe.each(ids)('woodland in %s', (id) => {
   it('plants on dry banks, the far lip or blocked beds, away from the story specimen', () => {
     const sites = woodland(id)

@@ -3,9 +3,9 @@ import { it, expect } from 'vitest'
 import { Kit, type V } from '../dioramas/kit'
 import { guestProp } from './guestProps'
 import { surveys } from './places'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 
-const ids = Object.keys(surveys) as EnvironmentPreset[]
+const ids = Object.keys(surveys) as JourneyId[]
 const at: V = [-3.9, 1.83, 4.2]
 const hand = new T.Vector3(...at).add(new T.Vector3(0, 1.03, 0.36))
 

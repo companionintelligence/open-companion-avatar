@@ -4,12 +4,12 @@ import { landscape } from '../dioramas/landscape'
 import { scatter } from '../dioramas/terrain'
 import { sea } from '../dioramas/tidewatch'
 import type { WorldAssets } from '../dioramas/worldAssets'
-import type { SceneSpec } from '../scenes/sceneSpec'
+import type { JourneyId } from '../environmentTypes'
 import { artifact } from './artifacts'
 import { paving } from './surfaces'
 import { counter, station } from './stations'
 import { daylight } from './daylight'
-import { episodes } from './episodes'
+import { episodes, type JourneyScene } from './episodes'
 import { grade, stalls, surveys } from './places'
 import { instrument, weather } from './weather'
 import { guestProp } from './guestProps'
@@ -21,7 +21,7 @@ import { landmark } from './landmarks'
 
 const brass = '#b98849',
   iron = '#354550'
-function signal(k: Kit, x: number, z: number, tint: string, id: SceneSpec['id']) {
+function signal(k: Kit, x: number, z: number, tint: string, id: JourneyId) {
   const fieldHeight = (x: number, z: number) => grade(id, x, z)
   const tower = k.add(new T.Group(), [x, fieldHeight(x, z), z])
   tower.name = 'Signal tower'
@@ -40,7 +40,7 @@ function signal(k: Kit, x: number, z: number, tint: string, id: SceneSpec['id'])
   }
 }
 
-export function buildField(scene: SceneSpec, assets?: WorldAssets, model?: T.Group) {
+export function buildField(scene: JourneyScene, assets?: WorldAssets, model?: T.Group) {
   const e = episodes[scene.id],
     id = e.terrain
   const k = new Kit(assets)

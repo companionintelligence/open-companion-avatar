@@ -1,4 +1,4 @@
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { guestModels } from './guestModels'
 import type { Cast } from './sceneCast'
 
@@ -19,7 +19,7 @@ function encounter(
   return { person: { name, voice, role, personality }, object, action, question, options: [left, right] as const }
 }
 
-export const encounters: Record<EnvironmentPreset, ReturnType<typeof encounter>> = {
+export const encounters: Record<JourneyId, ReturnType<typeof encounter>> = {
   kitchen: encounter(
     'Hugo',
     'Edwin',
@@ -379,13 +379,13 @@ export const encounters: Record<EnvironmentPreset, ReturnType<typeof encounter>>
   )
 }
 
-export function guestFor(id: EnvironmentPreset) {
+export function guestFor(id: JourneyId) {
   return { ...encounters[id].person, model: guestModels[id] }
 }
 
 // Both the browser and the hosted endpoint select the speaker from the
 // same cast list. A visitor can't supply a voice path or a new persona.
-export function speakingCast(id: EnvironmentPreset, cast: Cast, away: boolean, visitor: string): Cast {
+export function speakingCast(id: JourneyId, cast: Cast, away: boolean, visitor: string): Cast {
   const person = guestFor(id)
   if (
     !away ||

@@ -281,6 +281,11 @@ describe('talking', () => {
     expect(after).toBeLessThan(talking / 4)
   })
 
+  it('leaves the hands alone while they are at a fire', () => {
+    vi.spyOn(stage, 'minding', 'get').mockReturnValue(true)
+    expect(handling(8, { occasion: 'speaking', left: 8 })).toBeLessThan(0.3)
+  })
+
   it('has quieter hands for a sad line', () => {
     const mean = (sad: boolean) => {
       let sum = 0

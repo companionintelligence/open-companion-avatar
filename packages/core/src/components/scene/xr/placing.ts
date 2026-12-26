@@ -183,24 +183,30 @@ export class Taps {
   }
 }
 
-/** How still a pointing hand has to be, and for how long, to mean the spot, metres and milliseconds. */
-const steady = { within: 0.25, long: 350 }
+/**
+ * How still a pointing hand has to be, and for how long, to mean the spot, metres and milliseconds. One that has been
+ * on nothing for longer than `away` no longer counts.
+ */
+const steady = { within: 0.25, long: 350, away: 200 }
 
 /**
  * What a hand points at while somebody says "over there". It has to be held there, so the way up to a spot
- * and down from it again are not taken for one.
+ * and down from it again are not taken for one. The other hand is on something as well, as a controller on a lap is:
+ * of two that are held still, the one that came to rest last is meant.
  */
 export class Pointing {
-  private at?: Point
-  private since = 0
+  private hands = new Map<number, { at: Point; since: number; seen: number }>()
 
-  /** A pointer is on this part of the floor. Returns the spot once that is where it is meant to be. */
-  hold(spot: Point, now: number): Point | undefined {
-    if (!this.at || distance(this.at, spot) > steady.within) {
-      this.at = spot
-      this.since = now
-    }
-    return now - this.since >= steady.long ? spot : undefined
+  /** This hand's pointer is on this part of the floor. Returns the spot once that is where it is meant to be. */
+  hold(spot: Point, now: number, hand = 0): Point | undefined {
+    const before = this.hands.get(hand)
+    const mine = before && distance(before.at, spot) <= steady.within ? before : { at: spot, since: now, seen: now }
+    mine.seen = now
+    this.hands.set(hand, mine)
+    if (now - mine.since < steady.long) return undefined
+    for (const { since, seen } of this.hands.values())
+      if (since > mine.since && now - since >= steady.long && now - seen < steady.away) return undefined
+    return spot
   }
 }
 

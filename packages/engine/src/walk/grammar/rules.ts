@@ -119,7 +119,8 @@ const determiner = '(?:the|this|that|my|our|your)'
 /** Rooms as people call them, for "walk around the shop" and "come to the kitchen". */
 const aRoom =
   `${determiner} (?:\\w+ )?(?:(?:bed|bath)?room|place|space|house|home|flat|apartment|garden|yard|balcony|` +
-  'shop|store|kitchen|workshop|garage|office|studio|lab|hall(?:way)?|study|terrace|observatory|bay)'
+  'shop|store|kitchen|workshop|garage|office|studio|lab|hall(?:way)?|study|terrace|observatory|bay|' +
+  'courtyard|ruins|jetty|dock|pier|lounge|star deck|ship|stage)'
 const seats = '(?:(?:arm)?chair|seat|bench|stool|sofa|couch|settee|cushion)'
 /** What stands in most homes. In the visitor's own the avatar knows none of it by name. */
 const furniture =
@@ -143,7 +144,8 @@ const somebody =
   '(?:me|us|him|her|them|everyone|everybody|(?:my|our) (?:(?:little|big|best|old|baby) )?\\w+|the (?:camera|crowd|audience|kids|children|family|baby|queen|king)|grand(?:ma|pa|mother|father|dad)|gran(?:ny)?|nana?|m[uo]m(?:my)?|dad(?:dy)?)'
 const here = '(?: (?:here|in here|there|around here))?'
 /** The rooms there are, for "show me your kitchen". */
-const place = '(?:the|this|your) (?:room|place|shop|store|kitchen|workshop|studio|lab|observatory|bay)'
+const place =
+  '(?:the|this|your) (?:room|place|shop|store|kitchen|workshop|studio|lab|observatory|bay|courtyard|jetty|lounge|star deck|stage)'
 const tour = '(?:(?:quick|little|short|full|grand|guided) )*tour'
 
 /** Whether there is anything here to be shown. */
@@ -203,6 +205,18 @@ const act = `(?:(?:the|this|that|your|our|a) )?(?:${tour}s?|touring|walk|danc(?:
 /** Where it ends. "Stop the tour of Paris" is about another one. */
 const ending = '(?: (?:right )?here| at once)?(?! (?:of|through|to|in|on|with|for|from)\\b)'
 
+/**
+ * "Can I see the light show?" is "see the light show", if that is one of the ways to start it, and "can we have some
+ * sparks?" is "sparks". Never "can I have the lamp?", which asks to be handed it.
+ */
+const wishes = [
+  /^(?:(?:can|could|may) (?:i|we)|let (?:me|us)|(?:i|we)(?:'d| would) (?:like|love) to|(?:i|we) want to) (?=(?:see|hear|watch)\b)/i,
+  /^(?:(?:(?:can|could|may|shall) (?:i|we)|let(?:'s| us| me)|(?:i|we)(?:'d| would) (?:like|love) to) have|(?:i|we)(?:'d| would) (?:like|love)|(?:i|we) (?:want|need)|give (?:me|us)|how about)(?: (?:some|an?|another|a (?:bit|little) of))? (?!the\b)/i,
+  /^(?:bring on|(?:it's |it is )?time for)(?: (?:the|some|an?))? /i,
+  // "The light show, please."
+  /^the (?=[^,.;!?]+,? please[\s.!]*$)/i
+]
+
 // The first match wins, so stops come first and longer phrases come before the shorter ones they contain.
 export const rules: readonly Rule[] = [
   // "Don't walk so fast" is no stop, and neither is "don't run".
@@ -228,7 +242,11 @@ export const rules: readonly Rule[] = [
       '(?:stop|quit) (?:guiding(?: (?:me|us))?|(?:showing|taking|walking|leading) (?:me|us) (?:around|round|things|everything))',
       `(?:no more|(?:(?:that(?:'s| is)|i(?:'ve| have) had) )?enough)(?: of)? (?:(?:the|this|that|your) )?(?:${tour}s?|touring)(?: for (?:me|us|now|today))?(?! of\\b)`
     ),
-    to: say({ do: 'stop' }),
+    // A light show is a thing here, and "stop the show" stops that while it is on.
+    to: ([said], { things = [] }) =>
+      things.some(({ on, use }) => on && use?.off.some((way) => said.toLowerCase().endsWith(way.toLowerCase())))
+        ? undefined
+        : { action: { do: 'stop' } },
     stop: true
   },
   {
@@ -276,10 +294,26 @@ export const rules: readonly Rule[] = [
     to: say({ do: 'stay' }),
     stop: true
   },
+  // "Stop everything!" is for the avatar, and then for the music and the fire as well. "End it all" is not: whoever says
+  // that may be in despair, and is not to be left standing there while the avatar puts the fire out. What is excepted is
+  // not looked up here, so then only the avatar stops.
+  {
+    re: from(
+      '(?:stop[,!. ]+)*stop (?:everything|it all|all of (?:it|them|this|that))' +
+        '(?![,.]* (?:you|except|but|(?:just )?not|(?:and )?(?:leave|keep))\\b)'
+    ),
+    to: (_, { things = [] }) => {
+      const others = things
+        .filter(({ use, on }) => use && on)
+        .map(({ id }): Action => ({ do: 'use', what: id, on: false }))
+      return others.length ? { action: { do: 'stop' }, others } : undefined
+    },
+    cried: true
+  },
   {
     re: from(
       `(?:stop|quit) ${doing}(?: (?:at me|around))?${tooMuch}`,
-      "stop(?:[,!. ]+stop)*(?: (?:it|that|this(?: (?:instant|second|minute))?|now|right now|at once|immediately|(?:doing|saying) (?:that|this|it)|(?:what|everything) you(?:'re| are) (?:doing|saying)|everything))?",
+      "stop(?:[,!. ]+stop)*(?: (?:it all|all of (?:it|them|this|that)|it|that|this(?: (?:instant|second|minute))?|now|right now|at once|immediately|(?:doing|saying) (?:that|this|it)|(?:what|everything) you(?:'re| are) (?:doing|saying)|everything))?",
       `freeze|halt|abort|cease|make it stop|(?:that's )?enough(?: (?:${doing}|of that))?`,
       // "Whoa!" to somebody who walks up. "Whoa, nice kitchen!" is delight.
       `(?:whoah?|woah)(?:[ ,!]+(?:whoah?|woah))*(?: there)?${alone}`,
@@ -366,7 +400,8 @@ export const rules: readonly Rule[] = [
   {
     re: /^(.+)$/,
     to: (hit, scene) => {
-      const found = findUse(hit[1], scene)
+      const wished = wishes.find((wish) => wish.test(hit[1]))
+      const found = findUse(hit[1], scene) ?? (wished && findUse(hit[1].replace(wished, ''), scene))
       if (!found) return undefined
       const use = (on: boolean): Action => ({ do: 'use', what: found.what, on })
       // "Turn it off and on again." Not "and on the radio", nor "and off you go".
@@ -460,8 +495,9 @@ export const rules: readonly Rule[] = [
       `(?:tell me (?:more |something )?about|explain|describe|and|what about) ${those}(?: to (?:me|us))?${ended}`
     ),
     // "It" is what was spoken of last, if anything was.
-    to: ([words], { it, that }) =>
-      that && (!it || it === that || !/\bit\b/i.test(words))
+    // A seat needs no showing.
+    to: ([words], { it, that, things }) =>
+      that && !things?.some(({ id, seat }) => seat && id === that) && (!it || it === that || !/\bit\b/i.test(words))
         ? { action: { do: 'show', what: that } }
         : undefined,
     cried: true

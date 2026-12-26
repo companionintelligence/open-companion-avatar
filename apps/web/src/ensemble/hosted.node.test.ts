@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { onRequest, unpack } from '../../../../functions/api/scene-turn'
 import { SCENES } from '../../../../packages/core/src/components/scene/environment/scenes'
+import { hasJourney } from '../../../../packages/core/src/components/scene/environment/live/sceneCast'
 
 const visit = {
   id: 'kitchen',
@@ -30,8 +31,8 @@ function ask(visit: object, run = vi.fn(), origin = address) {
 }
 describe('Pages live cast', () => {
   afterEach(() => vi.unstubAllGlobals())
-  it('uses the same authored cast and props in every public scene', () => {
-    for (const { id } of SCENES)
+  it('uses the same authored cast and props in every public scene that has a cast', () => {
+    for (const { id } of SCENES.filter(hasJourney))
       expect(unpack({ ...visit, id, reason: 'continue', text: '' }).choices.length).toBeGreaterThan(0)
   })
   it('rejects other sites and invalid scenes before inference', async () => {
@@ -39,6 +40,8 @@ describe('Pages live cast', () => {
     expect((await ask(visit, run, 'https://elsewhere.example')).status).toBe(403)
     for (const item of [
       { id: 'unknown' },
+      { id: 'old-gate' },
+      { id: 'old-gate', progress: { step: 3, choice: 0, away: true } },
       { text: 'a'.repeat(600) },
       { memory: null },
       { stage: { using: ['outside'] } }
