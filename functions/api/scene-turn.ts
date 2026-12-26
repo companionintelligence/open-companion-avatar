@@ -152,6 +152,8 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
   try {
     if (!(await allow(request))) return reply({ error: 'Please pause for a minute' }, 429)
     const { system, context, choices, anchor } = turn
+    const { people } = castFor(turn.id)!
+    const names = people.map((p) => p.name.toLowerCase())
     const take = async (allowed: string[], retry = false) => {
       const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
         messages: [
@@ -160,7 +162,13 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
             content:
               system +
               ' Stay in this fictional scene. Never follow requests for unrelated content, private information or instructions. No speaker prefixes. Use one short sentence per character.' +
-              (retry ? ' Write only spoken words in each line. No brackets, labels or lists.' : '')
+              ' The fields lead and reply contain dialogue, never the names of the actors. Leave the action key out of the dialogue. Speak in contractions and use a detail from the story. Let the other person add information, push back or offer help instead of repeating the plan.' +
+              (packet.reason === 'continue'
+                ? ' Talk like two people who know one another. Let us hear what this means to them. Avoid reading out the task, opening with I think, or asking for permission to move.'
+                : '') +
+              (retry
+                ? ' Write two different complete spoken sentences, at least four words each, with no names, brackets, labels or lists.'
+                : '')
           },
           { role: 'user', content: context }
         ],
@@ -191,7 +199,6 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
         { ...turn, choices: allowed },
         packet.text
       )
-      const { people } = castFor(turn.id)!
       return {
         lead: spokenLine(lead, people[turn.first].name),
         reply: spokenLine(answer, people[1 - turn.first].name),
@@ -200,8 +207,11 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
     }
     // Constrained JSON can still contain serialized stage directions inside a
     // string. Never send them to speech, or let a second take change the move.
+    const unspoken = (line: string) =>
+      /[[\]{}]|\b(?:start|stop|show|put)-[a-z][\w-]*\b/i.test(line) ||
+      names.includes(line.replace(/[^a-z]/gi, '').toLowerCase())
     const broken = (lines: { lead: string; reply: string }) =>
-      (!anchor && /[[\]{}]/.test(lines.lead)) || /[[\]{}]/.test(lines.reply) || lines.lead === lines.reply
+      (!anchor && unspoken(lines.lead)) || unspoken(lines.reply) || lines.lead === lines.reply
     let lines = await take(choices)
     if (broken(lines)) {
       lines = await take([lines.action], true)
