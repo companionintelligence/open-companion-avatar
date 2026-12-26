@@ -47,7 +47,7 @@ export default function RoomPartner({
   }, [assets, model, scale, walk, role])
   useFrame(({ clock, camera }, dt) => {
     const lead = director.position
-    const mark = walk?.(lead, dt)
+    const mark = walk?.(lead, dt, undefined, role === 1 ? show.station : undefined)
     if (!mark || !companion.current) return
     if (role === 1) show.listeningTo = mark
     const guide = { ...lead, yaw: director.yaw, weight: 0, distance: 0 }

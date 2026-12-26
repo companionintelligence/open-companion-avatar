@@ -1,15 +1,20 @@
 import * as T from 'three'
 import { Kit, type V } from '../dioramas/kit'
-import { landscape, noise } from '../dioramas/landscape'
+import { landscape } from '../dioramas/landscape'
 import { scatter } from '../dioramas/terrain'
 import { sea } from '../dioramas/tidewatch'
 import type { WorldAssets } from '../dioramas/worldAssets'
 import type { SceneSpec } from '../scenes/sceneSpec'
-import { booths, episodes, fieldHeight } from './episodes'
+import { episodes } from './episodes'
+import { grade, stalls, surveys } from './places'
+import { instrument, weather } from './weather'
+import { landmark } from './landmarks'
 
 const brass = '#b98849',
   iron = '#354550'
-function paving(k: Kit, marine: boolean, orbit: boolean) {
+function paving(k: Kit, marine: boolean, orbit: boolean, id: SceneSpec['id']) {
+  const fieldHeight = (x: number, z: number) => grade(id, x, z)
+  const site = surveys[id]
   const surface = new T.PlaneGeometry(31, 32, 40, 96)
   surface.rotateX(-Math.PI / 2)
   const { position: p, uv } = surface.attributes
@@ -17,7 +22,7 @@ function paving(k: Kit, marine: boolean, orbit: boolean) {
     const x = p.getX(i),
       z = p.getZ(i) - 3.5
     p.setXYZ(i, x, fieldHeight(x, z), z)
-    uv.setXY(i, x / 3.2, z / 3.2)
+    uv.setXY(i, (x + site.bend * z * 0.28) / (3 + site.bend * 0.4), (z - site.bend * x * 0.28) / (3 + site.bend * 0.4))
   }
   surface.computeVertexNormals()
   const ground = k.add(
@@ -26,15 +31,66 @@ function paving(k: Kit, marine: boolean, orbit: boolean) {
       new T.MeshStandardMaterial({
         map: k.assets?.map,
         normalMap: k.assets?.normalMap,
-        roughness: marine ? 0.45 : 0.84,
+        roughness: marine ? 0.74 : 0.84,
         metalness: orbit ? 0.55 : 0.02,
-        color: orbit ? '#8399b4' : '#d1d1cf'
+        color: site.surface
       })
     ),
     [0, 0, 0]
   )
   ground.receiveShadow = true
   ground.name = 'Terraces'
+  // A narrow timber, stone or metal route crosses the worn ground and
+  // bends into the equipment landing. Use the same analytic surface for
+  // each edge so the boards still follow the grade on a cross slope.
+  const deck = marine || id === 'none' || id === 'storm-orchard'
+  const width = orbit ? 2.35 : deck ? 1.38 : 1.19
+  const centre = (z: number) => {
+    const u = T.MathUtils.smoothstep(-z, -4, 12)
+    return site.summit * u + site.bend * Math.sin(u * Math.PI) * 0.54
+  }
+  const way = new T.PlaneGeometry(2, 2, 10, 106)
+  const a = way.attributes.position
+  for (let i = 0; i < a.count; i++) {
+    const z = -a.getY(i) * 14.5 - 3.5,
+      x = centre(z) + a.getX(i) * width
+    way.attributes.uv.setXY(i, a.getX(i) * 0.55, z * 0.36)
+    a.setXYZ(i, x, fieldHeight(x, z) + 0.011, z)
+  }
+  way.computeVertexNormals()
+  const path = k.add(
+    new T.Mesh(
+      way,
+      new T.MeshStandardMaterial({
+        color: orbit ? '#617488' : deck ? '#c5af99' : '#aeada3',
+        map: deck ? k.assets?.timber : k.assets?.stone,
+        normalMap: deck ? k.assets?.grain : k.assets?.relief,
+        metalness: orbit ? 0.66 : 0.08,
+        roughness: orbit ? 0.47 : 0.8,
+        side: T.DoubleSide
+      })
+    ),
+    [0, 0, 0]
+  )
+  path.receiveShadow = true
+  for (const side of [-1, 1]) {
+    const edge = (z: number): V => {
+      const x = centre(z) + side * width
+      return [x, fieldHeight(x, z) + 0.023, z]
+    }
+    for (let i = 0; i < 58; i++) {
+      const z = 11 - i * 0.5
+      const q = edge(z)
+      k.beam(q, edge(z - 0.5), 0.033, orbit ? iron : brass)
+      if (i % 5 === 0) {
+        k.drum(q, 0.099, 0.121, 0.029, iron, 12)
+        q[1] += 0.019
+        k.drum(q, 0.061, 0.061, 0.018, site.accent, 12, undefined, true)
+        k.halo(q, 0.51, site.accent, 0.39)
+      }
+      if (orbit && side === 1 && i % 3 === 0) k.beam(q, edge(z - 0.4), 0.05, site.accent, undefined, 1, true)
+    }
+  }
   // Safety rails climb the same grade as the path. Long connections bridge
   // the expansion joints and the local lights sit just below the handrail.
   function fence(a: V, b: V, count: number) {
@@ -67,120 +123,35 @@ function paving(k: Kit, marine: boolean, orbit: boolean) {
   }
 }
 
-// A run of workshops with recessed, individually glazed windows, eaves,
-// purlins and working lamps. All the solid details share instance batches.
-function arcade(k: Kit, x: number, z: number, heading: number, roof: string, floors: number) {
-  const wing = k.add(new T.Group(), [x, fieldHeight(x, z), z])
-  wing.rotation.y = heading
-  const h = floors * 3.15
-  k.box([0, h / 2 - 1, 0], [8.8, h + 2, 5.5], '#745747', undefined, wing)
-  for (let i = 0; i < 5; i++) {
-    const a = i * 2.15 - 4.3
-    k.box([a, h / 2, 2.86], [0.17, h, 0.23], iron, undefined, wing)
-    k.beam([a, h - 1.1, 2.96], [a, h - 0.21, 3.6], 0.063, iron, wing)
-    for (let j = 0; j < floors && i < 4; j++) {
-      const u = a + 1.075,
-        y = 3.15 * j + 1.66
-      const lit = k.random() > 0.38
-      k.box([u, y, 2.81], [1.65, 1.97, 0.13], '#222731', undefined, wing)
-      k.box(
-        [u, y, 2.89],
-        [1.46, 1.78, 0.045],
-        lit ? k.pick(['#cc8f59', '#b27e52', '#906242']) : '#425668',
-        undefined,
-        wing,
-        lit
-      )
-      for (const d of [-0.76, 0, 0.76]) k.box([u + d, y, 2.94], [0.051, 1.87, 0.05], iron, undefined, wing)
-      for (const d of [-0.89, 0.31, 0.89]) k.box([u, y + d, 2.94], [1.55, 0.055, 0.06], iron, undefined, wing)
-      k.box([u, y - 1, 2.97], [1.84, 0.11, 0.35], '#b29f85', undefined, wing)
-    }
-  }
-  for (const s of [-1, 1]) {
-    k.box([0, h + 0.46, s * 1.81], [9.54, 0.17, 3.88], roof, [s * 0.32, 0, 0], wing)
-    for (let i = 0; i < 23; i++)
-      k.box([i * 0.42 - 4.62, h + 0.56, s * 1.81], [0.036, 0.064, 3.86], iron, [s * 0.32, 0, 0], wing)
-  }
-  k.box([0, h - 0.13, 3.55], [9.6, 0.18, 0.15], iron, undefined, wing)
-  k.box([-2.83, h + 0.92, -1.13], [0.69, 2.74, 0.85], iron, undefined, wing)
-  k.box([-2.83, h + 2.3, -1.13], [0.81, 0.12, 0.98], brass, undefined, wing)
-}
-
-function signal(k: Kit, x: number, z: number, tint: string) {
+function signal(k: Kit, x: number, z: number, tint: string, id: SceneSpec['id']) {
+  const fieldHeight = (x: number, z: number) => grade(id, x, z)
   const tower = k.add(new T.Group(), [x, fieldHeight(x, z), z])
   tower.name = 'Signal tower'
   k.drum([0, 0.12, 0], 0.53, 0.64, 0.24, iron, 24, tower)
-  k.drum([0, 1.46, 0], 0.22, 0.34, 2.55, iron, 18, tower)
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2 + Math.PI / 4
-    k.beam(
-      [0.51 * Math.sin(a), 0.16, 0.51 * Math.cos(a)],
-      [0.24 * Math.sin(a), 2.65, 0.24 * Math.cos(a)],
-      0.037,
-      brass,
-      tower
-    )
-  }
-  k.box([0, 1, 0.33], [0.44, 0.34, 0.23], iron, undefined, tower)
-  k.box([0, 1, 0.455], [0.21, 0.13, 0.04], tint, undefined, tower, true)
-  for (const y of [0.37, 1.37, 2.59, 3.28])
-    k.drum([0, y, 0], y > 2 ? 0.55 : 0.355, y > 2 ? 0.55 : 0.355, 0.085, brass, 32, tower)
-  k.drum([0, 3.5, 0], 0.078, 0.64, 0.36, iron, 32, tower)
-  for (let i = 0; i < 10; i++)
-    k.beam(
-      [0.44 * Math.cos(i * 0.628), 2.62, 0.44 * Math.sin(i * 0.628)],
-      [0.44 * Math.cos(i * 0.628), 3.26, 0.44 * Math.sin(i * 0.628)],
-      0.019,
-      iron,
-      tower
-    )
-  const optical = k.add(new T.Group(), [0, 2.93, 0], tower)
-  const lamp = k.add(new T.PointLight(tint, 14, 7), [0, 0, 0.47], optical)
-  k.halo([0, 0, 0], 4, tint, 1, optical)
-  k.drum([0, 0, 0], 0.27, 0.27, 0.49, tint, 36, optical, true)
-  // Shade a noisy light shaft across the cone. Fade both ends and soften
-  // its silhouette so the air catches the light without a hard polygon edge.
-  const material = new T.ShaderMaterial({
-    uniforms: { tint: { value: new T.Color(tint) }, time: { value: 0 } },
-    vertexShader: `varying float dist; varying vec3 v; varying vec3 n;
-   void main(){dist=11.-position.y; vec4 p=modelViewMatrix*vec4(position,1.); v=p.xyz; n=normalMatrix*normal; gl_Position=projectionMatrix*p;}`,
-    fragmentShader: `varying float dist; varying vec3 v; varying vec3 n; uniform float time; uniform vec3 tint;
-   ${noise}
-   void main(){float facing=abs(dot(normalize(v),normalize(n)));
-     float veil=mist(vec2(dist*.48-time*.22,v.y*.98+time*.13));
-     float glow=smoothstep(0.,.22,facing)*(1.-smoothstep(1.,22.,dist))*(.36+.72*veil);
-     gl_FragColor=vec4(tint,.31*glow);
-     #include <colorspace_fragment>
-   }`,
-    transparent: true,
-    depthWrite: false,
-    side: T.DoubleSide,
-    blending: T.AdditiveBlending
-  })
-  const cone = k.add(
-    new T.Mesh(new T.CylinderGeometry(0.17, 2.65, 22, 42, 1, true), material),
-    [0, 1.32, 10.92],
-    optical
-  )
-  cone.rotation.x = -Math.PI / 2 - 0.12
-  cone.raycast = () => {}
+  k.drum([0, 0.72, 0], 0.226, 0.39, 1.08, iron, 24, tower)
+  k.box([0, 1, 0.26], [0.55, 0.34, 0.33], iron, undefined, tower)
+  k.box([0, 1, 0.43], [0.44, 0.25, 0.023], brass, undefined, tower)
+  for (let i = -2; i <= 2; i++)
+    k.drum([i * 0.081, 1, 0.47], 0.028, 0.03, 0.055, i === 0 ? tint : iron, 12, tower, i === 0, [Math.PI / 2, 0, 0])
+  instrument(k, tower, id)
+  const lamp = k.add(new T.PointLight(tint, 0, 6), [0, 1.8, 0.37], tower)
+  const glow = k.halo([0, 1.68, 0.36], 2.5, tint, 0.86, tower)
   return (t: number, active: boolean) => {
-    optical.visible = active
-    lamp.intensity = active ? 15 : 0
-    optical.rotation.y = t * 0.64
-    material.uniforms.time.value = t
+    glow.visible = active
+    lamp.intensity = active ? 7 + Math.sin(t * 3) : 0
   }
 }
 
-function booth(k: Kit, at: V, theme: string, goods: string, working: boolean) {
+function booth(k: Kit, at: V, theme: string, goods: string, working: boolean, open: boolean) {
   const group = k.add(new T.Group(), at)
   group.name = working ? 'Work counter' : 'Arcade booth'
   const base = '#695440'
-  for (const x of [-1.38, 1.38]) {
-    for (const z of [-0.5, 0.5]) k.box([x, 1.24, z], [0.085, 3.12, 0.085], base, undefined, group)
-    k.beam([x, 2.74, -0.58], [x, 2.34, 0.95], 0.044, brass, group)
-    k.beam([x, 0.19, -0.53], [x, 1.51, 0.56], 0.047, base, group)
-  }
+  if (!open)
+    for (const x of [-1.38, 1.38]) {
+      for (const z of [-0.5, 0.5]) k.box([x, 1.24, z], [0.085, 3.12, 0.085], base, undefined, group)
+      k.beam([x, 2.74, -0.58], [x, 2.34, 0.95], 0.044, brass, group)
+      k.beam([x, 0.19, -0.53], [x, 1.51, 0.56], 0.047, base, group)
+    }
   k.box([0, 0.32, 0], [2.68, 1.05, 0.94], base, undefined, group)
   for (let i = 0; i < 17; i++)
     k.box(
@@ -191,10 +162,15 @@ function booth(k: Kit, at: V, theme: string, goods: string, working: boolean) {
       group
     )
   k.box([0, 0.87, 0], [2.9, 0.102, 1.17], '#bc9864', undefined, group)
-  for (let i = 0; i < 13; i++) {
-    const color = i % 2 ? '#d4c49a' : theme
-    k.box([i * 0.245 - 1.47, 2.61, 0.12], [0.25, 0.059, 1.89], color, [0.251, 0, 0], group)
-    k.box([i * 0.245 - 1.47, 2.265, 1.021], [0.243, 0.23, 0.034], color, undefined, group)
+  if (!open)
+    for (let i = 0; i < 13; i++) {
+      const color = i % 2 ? '#d4c49a' : theme
+      k.box([i * 0.245 - 1.47, 2.61, 0.12], [0.25, 0.059, 1.89], color, [0.251, 0, 0], group)
+      k.box([i * 0.245 - 1.47, 2.265, 1.021], [0.243, 0.23, 0.034], color, undefined, group)
+    }
+  if (open) {
+    k.beam([-1.18, 0.67, -0.34], [-1.18, 2.39, -0.34], 0.052, iron, group)
+    k.beam([-1.18, 2.39, -0.34], [0, 2.39, 0.46], 0.052, iron, group)
   }
   const glow = k.halo([0, 2.24, 0.46], 1.87, '#ffb45d', 0.91, group)
   k.drum([0, 2.26, 0.46], 0.086, 0.25, 0.147, iron, 16, group)
@@ -262,23 +238,34 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets) {
   const e = episodes[scene.id],
     id = e.terrain
   const k = new Kit(assets)
+  const info = surveys[scene.id]
+  const booths = stalls(scene.id)
+  const fieldHeight = (x: number, z: number) => grade(scene.id, x, z)
+  const market = ['kitchen', 'storm-orchard', 'record-shop'].includes(scene.id)
   k.root.name = 'field-' + scene.id
   const orbit = id === 'star-ferry',
     ice = id === 'aurora-post',
     marine = id === 'tidewatch'
   landscape(k, id, false)
   const key = k.root.children.find((n) => n instanceof T.DirectionalLight) as T.DirectionalLight
-  key.position.set(-17, 24, -14)
+  key.position.set(...info.sun)
+  key.color.set(info.warmth)
+  key.intensity = orbit ? 3.4 : 1.36 + info.crest * 0.31
+  const hemisphere = k.root.children.find((n) => n instanceof T.HemisphereLight) as T.HemisphereLight
+  hemisphere.color.set(info.haze).lerp(new T.Color('#e3e9ff'), 0.52)
+  hemisphere.groundColor.set(info.surface).multiplyScalar(0.43)
+  const sky = k.root.getObjectByName('Horizon') as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
+  sky.material.uniforms.yaw.value += info.bend * 0.21
+  sky.material.uniforms.exposure.value.multiplyScalar(1 + info.ridge * 0.038)
   Object.assign(key.shadow.camera, { near: 1, far: 75, left: -24, right: 24, top: 22, bottom: -22 })
   key.shadow.camera.updateProjectionMatrix()
-  paving(k, marine, orbit)
+  paving(k, marine, orbit, scene.id)
+  landmark(k, scene.id)
+  weather(k, scene.id)
   if (marine) sea(k).position.y = -1.1
-  const tint = orbit ? '#5ee9ff' : ice ? '#75ffda' : marine ? '#ffc779' : id === 'cinder-gate' ? '#ff9751' : '#ffdc8a'
-  const roof = k.pick(ice ? ['#734333', '#5f4035'] : ['#434d53', '#4a5d63'])
-  const offset = e.place.length
+  const tint = info.accent
+  const offset = info.bend * 2.9
   if (!orbit) {
-    for (let i = 0; i < 3; i++) arcade(k, 18.6, 7 - 11 * i, -Math.PI / 2, roof, 1 + ((i + offset) % 2))
-    for (let i = 0; i < (marine ? 1 : 3); i++) arcade(k, -18.7, 6 - i * 10, Math.PI / 2, roof, 1 + ((offset + i) % 3))
     if (!marine) {
       // The drop beyond the gallery falls to a ring of folded foothills.
       const g = new T.PlaneGeometry(160, 160, 108, 108)
@@ -287,7 +274,9 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets) {
       const slope = (x: number, z: number) =>
         -3.1 +
         T.MathUtils.smoothstep(Math.hypot(x, z), 24, 50) *
-          (6 + 3 * Math.cos(0.19 * x + 0.11 * z) + 3 * Math.sin(0.23 * z + offset) + Math.sin(z * 0.77 + x * 0.54))
+          (info.ridge * (0.61 + 0.48 * Math.cos(0.128 * x + 0.157 * z + offset) + 0.39 * Math.sin(z * 0.24 + offset)) +
+            1.6 * Math.sin(z * 0.77 + x * 0.54) +
+            0.44 * Math.cos(x * 2.11 - z))
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i),
           z = p.getZ(i)
@@ -296,7 +285,10 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets) {
       }
       g.computeVertexNormals()
       k.add(
-        new T.Mesh(g, new T.MeshStandardMaterial({ map: assets?.map, normalMap: assets?.normalMap, color: '#a3a5a5' })),
+        new T.Mesh(
+          g,
+          new T.MeshStandardMaterial({ map: assets?.map, normalMap: assets?.normalMap, color: info.surface })
+        ),
         [0, 0, 0]
       )
       const group: Parameters<typeof scatter>[2] = []
@@ -308,17 +300,16 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets) {
         group.push([x, slope(x, z) - 0.38, z, ice ? 3 + k.random() * 6 : 3 + k.random() * 4, a])
       }
       scatter(k, ice ? 'boulder_01' : 'shrub_01', group)
-    } else
-      scatter(k, 'coast_rocks_01', [
-        [-23, -2, -21, 19, 1],
-        [22, -3, -26, 21, 2],
-        [-33, -3, 4, 18, 3]
-      ])
-  } else {
-    for (let i = 0; i < 11; i++) {
-      const a = i * 0.42
-      k.ring([0, -8, -33 - i * 4], 24 - i * 0.8, 0.49, '#5d6a7f', [Math.PI * 0.17, 0, a])
-      k.ring([0, -8, -33 - i * 4], 23.4 - i * 0.8, 0.046, tint, [Math.PI * 0.17, 0, a], undefined, true)
+    } else {
+      for (const side of [-1, 1]) {
+        const rocks: Parameters<typeof scatter>[2] = []
+        for (let j = 0; j < 12; j++) {
+          const x = side * (21 + 6 * k.random()),
+            z = 19 - j * 4
+          rocks.push([x, -2.25, z, (7 + info.ridge * 0.82) * (1 + 0.24 * Math.sin(j + offset)), j * 0.65 + offset])
+        }
+        scatter(k, 'coast_rocks_01', rocks)
+      }
     }
   }
   const [[cx, , cz], [rx, , rz], [tx, , tz]] = scene.stage.things.map((o) => o.at)
@@ -329,6 +320,20 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets) {
   }
   scatter(k, ice || orbit ? 'old_military_crate' : 'wooden_crate_01', [[cx, 0.87, cz, 0.75, 0.18]])
   k.shadow([cx, 0.009, cz], 3.9, 3.7)
+  // Cargo spill and packing straps carry the material of the trade.
+  if (scene.id === 'storm-orchard' || scene.id === 'kitchen') {
+    for (let i = 0; i < 28; i++)
+      k.drum(
+        [cx + ((i % 7) - 3) * 0.123, 1.01 + Math.sin(i) * 0.045, cz + 0.126 * (Math.floor(i / 7) - 1.5)],
+        0.061,
+        0.075,
+        0.114,
+        k.pick(['#b8592f', '#d79a46', '#b3a23e']),
+        10
+      )
+  } else if (marine) {
+    for (let i = 0; i < 7; i++) k.ring([cx, 0.92 + i * 0.055, cz], 0.457, 0.036, i % 2 ? '#a27a46' : '#ba975b')
+  }
   const radio = k.add(new T.Group(), [rx, 0, rz])
   radio.name = 'Relay radio'
   k.box([0, 0.54, 0], [0.86, 1.08, 0.69], iron, undefined, radio)
@@ -339,7 +344,7 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets) {
   k.beam([0.29, 1.46, -0.18], [0.29, 2.74, -0.18], 0.019, iron, radio)
   const led = k.halo([0.29, 2.75, -0.18], 1.4, tint, 0.7, radio)
   k.shadow([rx, 0.009, rz], 3, 2.5)
-  const tower = signal(k, tx, tz, tint)
+  const tower = signal(k, tx, tz, tint, scene.id)
   const desk = scene.stage.things.find((o) => o.id === 'desk')!.at[0]
   const goods = ['kitchen', 'storm-orchard'].includes(scene.id)
     ? 'harvest'
@@ -352,34 +357,26 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets) {
     booth(
       k,
       [x, fieldHeight(x, z), z],
-      ['#813924', '#1d4e51', '#835529', '#465066'][(i + offset) % 4],
+      ['#813924', '#1d4e51', '#835529', '#465066'][Math.abs(Math.floor(i + offset)) % 4],
       goods,
-      x === desk && z === -4
+      x === desk && z === -4,
+      !market
     )
   )
-  const hanging = k.add(new T.Group(), [0, 4.2, -4])
-  for (let i = 0; i <= 32; i++) {
-    const point = (v: number): V => [v * 0.42 - 6.72, 1.22 * ((v - 16) / 16) ** 2 - 1.54, 0]
-    if (i) k.beam(point(i - 1), point(i), 0.013, iron, hanging)
-    if (i % 2 === 0) {
-      k.drum(point(i), 0.051, 0.061, 0.143, '#ffce89', 10, hanging, true)
-      k.halo(point(i), 0.85, tint, 0.84, hanging)
-    }
-  }
-  for (const s of [-1, 1]) k.beam([s * 6.72, fieldHeight(s * 6.72, -4), -4], [s * 6.72, 3.93, -4], 0.051, iron)
-
-  // The lookout roof cantilevers over the safety rail.
-  arcade(k, -10, -22.2, 0, roof, 2)
+  const roof = ice ? '#856955' : iron
+  // The lookout has an unobstructed view past the retaining wall.
+  const h = info.crest
   for (const s of [-1, 1]) {
-    k.beam([-14.87, 1.67, -15 + s * 1.4], [-14.87, 5.1, -15 + s * 1.4], 0.109, iron)
-    k.beam([-14.87, 4.83, -15 + s * 1.4], [-13.47, 5.06, -15 + s * 1.4], 0.069, brass)
+    k.beam([-14.87, h, -15 + s * 1.4], [-14.87, h + 3.4, -15 + s * 1.4], 0.109, iron)
+    k.beam([-14.87, h + 3.13, -15 + s * 1.4], [-13.47, h + 3.36, -15 + s * 1.4], 0.069, brass)
   }
-  k.box([-14.29, 5.16, -15], [2.04, 0.13, 3.4], roof, [0, 0, 0.1])
+  k.box([-14.29, h + 3.46, -15], [2.04, 0.13, 3.4], roof, [0, 0, 0.1])
   // Catenary festoons lead uphill to the lens. The bulbs come on in sequence
   // once a reply is received, following the character up the grade.
   const points: T.Sprite[] = []
   for (const s of [-1, 1]) {
-    const x = s * 11.9
+    if (!market && s * info.side > 0) continue
+    const x = s * (market ? 11.9 : 14.22)
     for (let i = 0; i < 4; i++) {
       const z = 8 - i * 8
       k.beam([s * 14.83, fieldHeight(x, z), z], [s * 14.83, fieldHeight(x, z) + 5, z], 0.06, iron)
@@ -397,7 +394,18 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets) {
       }
     }
   }
+  if (!orbit) {
+    const group: Parameters<typeof scatter>[2] = []
+    for (const side of [-1, 1])
+      for (let j = 0; j < 49; j++) {
+        const x = side * (15.67 + 1.6 * k.random()),
+          z = 10.6 - j * 0.599
+        group.push([x, fieldHeight(x, z) - 0.73, z, 1.43 + 1.9 * k.random(), j])
+      }
+    scatter(k, ice ? 'boulder_01' : marine ? 'coast_rocks_01' : 'shrub_01', group)
+  }
   k.finish()
+  tower(0, false)
   let powered: number | undefined
   return {
     root: k.root,
@@ -414,7 +422,7 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets) {
         glow.material.opacity = powered !== undefined && t - powered > (i % 30) * 0.095 ? 0.83 : 0.07
       })
       tower(t, active)
-      for (const tick of k.ticks) tick(t, active ? 5 : enabled ? 1 : 0)
+      for (const tick of k.ticks) tick(t, active ? 5 : connected || enabled ? 1 : 0)
     }
   }
 }

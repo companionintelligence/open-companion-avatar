@@ -105,7 +105,7 @@ export function CastPanel({
       </div>
     )
 
-  const { episode, route, narrative, fork, travel } = company.story
+  const { episode, route, narrative, fork, travel, assignment, plans, discovery } = company.story
   const { step, away } = state.progress
   const objective = company.objective
   const paused = state.phase === 'Paused' || state.phase === 'Retry'
@@ -144,15 +144,16 @@ export function CastPanel({
                 {route} · {company.location.label}
               </span>
             )}
+            {step === 6 && discovery && <p>{discovery}</p>}
             {narrative && <p>{narrative}</p>}
             {travel ? (
               <button onClick={() => company.travel(!away)}>
                 {away ? 'Return to the start' : 'Travel to ' + episode.place}
               </button>
-            ) : fork ? (
+            ) : fork || assignment ? (
               <div className="cast-choices">
-                {episode.routes.map(([label], i) => (
-                  <button key={label} onClick={() => company.pursue(i as 0 | 1)}>
+                {(assignment ? plans : episode.routes.map(([label]) => label)).map((label, i) => (
+                  <button key={label} disabled={state.phase === 'Thinking'} onClick={() => company.pursue(i as 0 | 1)}>
                     {label}
                   </button>
                 ))}

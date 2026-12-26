@@ -4,6 +4,7 @@ import type { Role } from './sceneCast'
 
 export type Performance = {
   partner?: string
+  station?: Point
   listeningTo?: Point
   addressing?: boolean
   speaking?: Role
@@ -25,16 +26,27 @@ export function companionWalk(floor: Area, start: Point, side: number) {
   walker.yields = true
   walker.pace = 1.03
   let last = { ...start }
+  let previous: Point | undefined
   let cooldown = 0
-  return (lead: Point, step: number, other?: Point) => {
+  return (lead: Point, step: number, other?: Point, station?: Point) => {
     const dt = Math.min(0.08, step)
+    if (previous !== station) {
+      previous = station
+      cooldown = 0
+      last = { x: Infinity, z: Infinity }
+    }
     cooldown -= dt
     const area =
       other && distance(other, walker.position) > 0.7
         ? { ...floor, circles: [...floor.circles, { ...other, radius: 0.32 }] }
         : floor
     const gap = distance(lead, walker.position)
-    if (cooldown <= 0 && (distance(last, lead) > 0.47 || gap < 0.68 || gap > 1.98)) {
+    if (station && distance(station, lead) > 0.88) {
+      if (cooldown <= 0 && distance(station, walker.position) > 0.18) {
+        walker.command('Walk', station)
+        cooldown = 1.2
+      }
+    } else if (cooldown <= 0 && (distance(last, lead) > 0.47 || gap < 0.68 || gap > 1.98)) {
       last = { ...lead }
       cooldown = 0.65
       const target = nearestFree(
@@ -45,7 +57,7 @@ export function companionWalk(floor: Area, start: Point, side: number) {
       )
       if (target && distance(target, walker.position) > 0.3) walker.command('Walk', target)
     }
-    walker.facing = lead
+    walker.facing = station && distance(station, walker.position) < 0.32 ? { x: station.x, z: station.z - 1 } : lead
     walker.tick(dt, area, lead, 0)
     return { ...walker.position, yaw: walker.yaw, distance: walker.travelled, weight: Math.min(1, walker.speed / 0.82) }
   }

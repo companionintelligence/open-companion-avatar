@@ -65,7 +65,8 @@ export class Ensemble {
     let progress = beginning()
     try {
       const saved = JSON.parse(sessionStorage.getItem(this.journal) ?? 'null')
-      if (validProgress(saved)) progress = { step: saved.step, choice: saved.choice, away: saved.away }
+      if (validProgress(saved))
+        progress = { step: saved.step, choice: saved.choice, plan: saved.plan, away: saved.away }
     } catch {
       /* storage is optional */
     }
@@ -87,6 +88,7 @@ export class Ensemble {
       remembered: this.memory.turns.length > 0,
       automatic: !matchMedia('(prefers-reduced-motion: reduce)').matches
     }
+    this.assign(progress)
     this.unsubscribe = onStageEvent((event) => {
       if (event.type === 'say') this.stageEvent = event.line
       if (event.type === 'refused') this.stageEvent = 'Could not complete that movement. ' + event.trouble
@@ -118,7 +120,18 @@ export class Ensemble {
     return action?.label
   }
 
+  // Dispatch the partner to the complementary workstation. The actor
+  // steers there on the same floor graph and rejoins for the last action.
+  private assign(progress: Progress) {
+    const id = progress.plan === 0 ? (progress.choice ? 'cargo' : 'radio-post') : 'desk'
+    this.show.station =
+      progress.away && progress.step === 4 && progress.plan !== undefined
+        ? this.scene.stage.things.find((t) => t.id === id)?.stand
+        : undefined
+  }
+
   private record(progress: Progress) {
+    this.assign(progress)
     try {
       if (!progress.step && !progress.away && progress.choice === undefined) sessionStorage.removeItem(this.journal)
       else sessionStorage.setItem(this.journal, JSON.stringify(progress))
@@ -139,7 +152,10 @@ export class Ensemble {
 
   pursue(choice?: 0 | 1) {
     if (this.ended) return
-    if (choice !== undefined && this.story.fork) {
+    if (choice !== undefined && this.story.assignment) {
+      this.stageEvent = 'The visitor picked ' + this.story.plans[choice]
+      this.record({ ...this.state.progress, plan: choice })
+    } else if (choice !== undefined && this.story.fork) {
       this.record({ ...this.state.progress, choice })
       this.stageEvent = 'The visitor chose ' + this.story.route
     }
@@ -220,7 +236,8 @@ export class Ensemble {
       } else if (this.finale) {
         this.finale = false
         void this.act('continue')
-      } else if (this.state.progress.step < 6 && (!this.story.fork || this.state.watching)) void this.act('continue')
+      } else if (this.state.progress.step < 6 && (!(this.story.fork || this.story.assignment) || this.state.watching))
+        void this.act('continue')
     }, 5800)
   }
 
@@ -234,8 +251,9 @@ export class Ensemble {
       return false
     }
     if (order && !order.question && order.actions.some((a) => ['stop', 'stay', 'quiet'].includes(a.do))) this.pause()
-    else if (!order && this.story.fork && !this.story.travel) {
-      const option = this.story.episode.routes.findIndex(([label]) => text.toLowerCase().includes(label.toLowerCase()))
+    else if (!order && (this.story.fork || this.story.assignment) && !this.story.travel) {
+      const labels = this.story.assignment ? this.story.plans : this.story.episode.routes.map(([label]) => label)
+      const option = labels.findIndex((label) => text.toLowerCase().includes(label.toLowerCase()))
       if (option === 0 || option === 1) this.pursue(option)
       else void this.act('visitor', text)
     } else void this.act('visitor', text, !!order)
@@ -295,6 +313,10 @@ export class Ensemble {
       signal.throwIfAborted()
       this.sequence++
       const now = StageState.get()
+      if (this.story.assignment && !commanded) {
+        const plan = this.story.tasks.indexOf(turn.action)
+        if (plan === 0 || plan === 1) this.record({ ...this.state.progress, plan })
+      }
       const beat = availableBeats(this.scene, now).find((b) => b.key === turn.action)
       let action = 'talk'
       // A newer user order or a changed fixture wins over a slow turn.
