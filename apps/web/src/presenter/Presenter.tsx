@@ -1,13 +1,10 @@
-import { useEffect, useRef, useState, Suspense } from 'react'
-import { Canvas } from '@react-three/fiber'
-import { useGLTF } from '@react-three/drei'
+import { useEffect, useRef, useState, Suspense, lazy } from 'react'
 import { ArrowLeft, ArrowUp, Mic, Square, X, Columns2, ScanFace } from 'lucide-react'
-import { DatacenterDiorama, MachineRoomLight } from '@ci-avatar/core'
-import { neuralBodyFor } from '@ci-avatar/core/components/duet'
-import { Actor } from '../duet/Stage'
-import { PresenterSession, type Phase } from './session'
+import { PresenterSession, presenterRoute, type Phase } from './session'
 import { actors, actorName } from './turn'
 import './presenter.css'
+
+const PresenterRoom = lazy(() => import('./PresenterRoom'))
 
 const title = (id: string) => id[0].toUpperCase() + id.slice(1)
 const voices = { john: 'George', jane: 'Heart', jack: 'Michael', sasha: 'Emma' }
@@ -15,7 +12,7 @@ const voices = { john: 'George', jane: 'Heart', jack: 'Michael', sasha: 'Emma' }
 export function Presenter({ actor }: { actor: string }) {
   const id = actorName(actor)
   const source = 'orb:' + id
-  const female = neuralBodyFor(source)!.includes('Female_')
+  const route = presenterRoute()
   const live = useRef<HTMLCanvasElement>(null)
   const [session, setSession] = useState<PresenterSession>()
   const [compare, setCompare] = useState(false)
@@ -26,12 +23,6 @@ export function Presenter({ actor }: { actor: string }) {
     error: '',
   })
   useEffect(() => {
-    useGLTF.preload(neuralBodyFor(source)!, false)
-    useGLTF.preload(
-      '/assets/animations/rocketbox/rocketbox-anims-' + (female ? 'female' : 'male') + '.glb',
-      false,
-    )
-    useGLTF.preload('/assets/environments/machine-room-02.small.glb', false)
     let stream: PresenterSession
     try {
       stream = new PresenterSession(id, live.current!, setState)
@@ -56,7 +47,7 @@ export function Presenter({ actor }: { actor: string }) {
       window.removeEventListener('pagehide', leave)
       leave()
     }
-  }, [id, female, source])
+  }, [id])
   const listening = phase === 'Listening'
   const cancellable = listening || phase === 'Opening mic'
   const interrupt = phase === 'Speaking' || phase === 'Thinking'
@@ -83,26 +74,9 @@ export function Presenter({ actor }: { actor: string }) {
       <div className={'pr-views' + (compare ? ' pr-split' : '')}>
         <div className="pr-local" data-visible={!video || compare}>
           {session && (
-            <Canvas
-              dpr={[1, 1.5]}
-              camera={{
-                position: [0, female ? 1.575 : 1.604, 2.4],
-                rotation: [0, 0, 0],
-                fov: 13,
-                near: 0.1,
-                far: 60,
-              }}
-              gl={{ antialias: true, alpha: false }}
-            >
-              <color attach="background" args={['#113d40']} />
-              <MachineRoomLight castShadow={false} mapSize={512} figure={1} toon={false} />
-              <Suspense fallback={null}>
-                <DatacenterDiorama small />
-              </Suspense>
-              <Suspense fallback={null}>
-                <Actor part={0} player={session} source={source} solo />
-              </Suspense>
-            </Canvas>
+            <Suspense fallback={null}>
+              <PresenterRoom source={source} session={session} />
+            </Suspense>
           )}
           <span>Gaussian · Local</span>
         </div>
@@ -162,8 +136,9 @@ export function Presenter({ actor }: { actor: string }) {
         </div>
         <p>
           AI presenter · Your microphone opens only when you ask. Unsent recordings expire after 19 seconds.
-          Send shares your recording with the local speech service. The Hub receives text and the video
-          renderer receives the AI voice.
+          Send shares your recording with the local speech service.{' '}
+          {route === 'dedicated' ? 'The dedicated worker' : 'The Hub'} receives text and the video renderer
+          receives the AI voice.
         </p>
       </footer>
     </main>

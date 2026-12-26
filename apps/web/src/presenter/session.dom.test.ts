@@ -378,3 +378,29 @@ test('late video joins an active Gaussian turn only after twelve frames and is r
   s.session.close()
   for (const bitmap of frames) expect(bitmap.close).toHaveBeenCalledOnce()
 })
+
+test.each(['pool', 'direct', 'dedicated'])('only an explicitly configured worker can use %s', async (via) => {
+  const enable = document.createElement('meta')
+  enable.name = 'avatar-live-presenter'
+  enable.content = 'enabled'
+  const route = document.createElement('meta')
+  route.name = 'avatar-inference'
+  route.content = 'dedicated'
+  vi.stubGlobal('location', new URL('http://127.0.0.1:53535/?presenter=john'))
+  document.head.append(enable, route)
+  try {
+    const s = studio()
+    s.socket.receive({ event: 'intro', via })
+    s.socket.receive({ event: 'ready', id: 'one', renderer: 'gaussian' })
+    expect(s.state()?.phase).toBe(via === 'dedicated' ? 'Ready' : 'Offline')
+    if (via === 'dedicated') {
+      s.socket.receive({ event: 'intro', via: 'pool' })
+      expect(s.state()?.phase).toBe('Offline')
+    }
+    expect(s.getUserMedia).not.toHaveBeenCalled()
+    s.session.close()
+  } finally {
+    enable.remove()
+    route.remove()
+  }
+})

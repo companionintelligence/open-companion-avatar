@@ -38,7 +38,18 @@ function bytes(data: string) {
   return result
 }
 const message = 'Connect to the presenter service to start a new conversation.'
+// Only the private loopback host may select a dedicated inference worker.
+// A query string, a service packet or browser storage cannot change routes.
+export function presenterRoute(): 'pool' | 'dedicated' {
+  return location.hostname === '127.0.0.1' &&
+    document.head.querySelector('meta[name="avatar-live-presenter"][content="enabled"]') &&
+    document.head.querySelector('meta[name="avatar-inference"][content="dedicated"]')
+    ? 'dedicated'
+    : 'pool'
+}
+
 export class PresenterSession {
+  private readonly route = presenterRoute()
   private socket: WebSocket
   private context: AudioContext
   private analyser: AnalyserNode
@@ -149,7 +160,7 @@ export class PresenterSession {
     if (this.disposed) return
     if (p.event === 'failure') throw Error()
     if (p.event === 'intro') {
-      if (p.via !== 'pool') throw Error()
+      if (this.primed || p.via !== this.route) throw Error()
       this.primed = true
       this.ready()
       return

@@ -21,6 +21,12 @@ const server = run({ host, port, origin: 'http://' + host, wss })
 
 Keep the gateway on loopback. It checks Host and Origin for the session upgrade and serves the built web directory only. Browser origin checks do not authenticate other local processes. Use a single-user machine. Sign-in, account checks and key revocation belong in the trusted backend. Never put credentials or visitor recordings in the web directory. [Host tests](host.test.mjs) cover file boundaries and upgrade rejection.
 
+## Dedicated inference on a private host
+
+The host defaults to the Hub pool. For a service that already owns a dedicated worker, set `inference: 'dedicated'` in the options passed to `run` and confirm `via: 'dedicated'` in the intro. The host declares this choice in the loopback page. Keep credentials in the service. The app rejects a mismatched or repeated intro before accepting another question. A dedicated session does not provide a Hub grant. See the [host tests](host.test.mjs) and [session tests](../../apps/web/src/presenter/session.dom.test.ts).
+
+Before admitting callers, the service should verify the intended model and device and check that speech recognition and synthesis are responsive. Start speech preparation in parallel with the app. Keep any synthetic readiness exchange separate from visitor history. If a resident worker is unavailable, fail the connection and let the user reconnect. The [presenter](../../apps/web/src/presenter/Presenter.tsx) loads the room separately so the audio controls can initialize first.
+
 ## Session protocol
 
 The [client](../../apps/web/src/presenter/session.ts) opens one same-origin WebSocket at `/session`. Messages are JSON except for the visitor's PCM. See the [session tests](../../apps/web/src/presenter/session.dom.test.ts) for simulated exchanges.
@@ -28,7 +34,7 @@ The [client](../../apps/web/src/presenter/session.ts) opens one same-origin WebS
 | Sender | Operation | Required fields or behavior |
 | --- | --- | --- |
 | App | `op: boot` | `name` is john, jane, jack or sasha. A random private run ID, `flash: true` and `progressive: true` request optional video. |
-| Service | `event: intro` and `event: ready` | Confirm `via: pool` and return a per-turn `id`. Set `renderer: gaussian` while the worker is unavailable. Either event can arrive first. |
+| Service | `event: intro` and `event: ready` | Confirm the configured `via` route (default `pool`) and return a per-turn `id`. Set `renderer: gaussian` while the worker is unavailable. Either event can arrive first. |
 | App | Send question | One binary message of signed 16-bit mono PCM at 16 kHz. For later questions, `op: next` precedes PCM and waits for a new ready ID. Keep the conversation alive. |
 | Service | `heard`, `speech`, `spoken` | Transcribed text, then sequential phrases with `seq`, sample `offset`, `rate: 24000`, `text`, base64 `pcm` and [timings](../live-stories/timedSpeech.mjs). Finish with `spoken`. |
 | Service | Optional `frame` and `end` | Use the current `id`. Supply sequential base64 JPEGs at 25 fps with `pts_ms = seq * 40`, an optional normalized mouth aperture and an end frame count. Finish the stream even if the client stops displaying it. |

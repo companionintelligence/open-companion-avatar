@@ -49,7 +49,7 @@ function asset(root, route) {
   return file
 }
 
-export function run({ origin, host, wss, port }, directory = dist) {
+export function run({ origin, host, wss, port, inference = 'pool' }, directory = dist) {
   if (
     !Number.isInteger(port) ||
     port < 1 ||
@@ -58,6 +58,9 @@ export function run({ origin, host, wss, port }, directory = dist) {
     origin !== 'http://' + host
   )
     throw Error('Expected a loopback origin')
+  if (inference !== 'pool' && inference !== 'dedicated') throw Error('Unexpected presenter route')
+  const markers =
+    marker + (inference === 'dedicated' ? '<meta name="avatar-inference" content="dedicated">' : '')
   const root = realpathSync(directory)
   const index = readFileSync(asset(root, 'index.html'), 'utf8')
   if (!/<head\b[^>]*>/i.test(index)) throw Error('Invalid web build')
@@ -86,7 +89,7 @@ export function run({ origin, host, wss, port }, directory = dist) {
         // Keep the app's inline startup script without permitting arbitrary inline JS.
         const nonce = randomBytes(18).toString('base64')
         const html = index
-          .replace(/<head\b[^>]*>/i, '$&' + marker)
+          .replace(/<head\b[^>]*>/i, '$&' + markers)
           .replace(/<script\b/gi, '$& nonce="' + nonce + '"')
         res.setHeader(
           'Content-Security-Policy',

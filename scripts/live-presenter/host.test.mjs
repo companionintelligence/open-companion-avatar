@@ -20,7 +20,13 @@ test('rejects non-loopback or inconsistent supplied hosts before reading files',
   }
 })
 
-test('local presenter build and socket boundary', { timeout: 15000 }, async (t) => {
+for (const inference of [undefined, 'dedicated']) {
+  test('local presenter build and socket boundary ' + (inference ?? 'pool'), { timeout: 15000 }, (t) =>
+    checkHost(t, inference),
+  )
+}
+
+async function checkHost(t, inference) {
   const tmp = mkdtempSync(join(tmpdir(), 'avatar-host-'))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
   const dir = join(tmp, 'dist')
@@ -51,7 +57,8 @@ test('local presenter build and socket boundary', { timeout: 15000 }, async (t) 
       device.socket.end('accepted')
     },
   }
-  const server = run({ origin, host, port, wss }, dir)
+  assert.throws(() => run({ origin, host, port, wss, inference: 'unknown' }, dir), /route/)
+  const server = run({ origin, host, port, wss, inference }, dir)
   await once(server, 'listening')
   t.after(() => new Promise((resolve) => server.close(resolve)))
   const get = (path, headers = {}, method = 'GET') =>
@@ -74,6 +81,10 @@ test('local presenter build and socket boundary', { timeout: 15000 }, async (t) 
     for (const path of ['/', '/index.html', '/studio?actor=john']) {
       const { body, headers, status } = await get(path)
       assert.equal(status, 200)
+      assert.equal(
+        body.toString().includes('<meta name="avatar-inference" content="dedicated">'),
+        inference === 'dedicated',
+      )
       assert.match(body.toString(), /<head><meta name="avatar-live-presenter" content="enabled">/)
       assert.equal(headers['cache-control'], 'no-store')
       assert.equal(headers['cross-origin-resource-policy'], 'same-origin')
@@ -149,4 +160,4 @@ test('local presenter build and socket boundary', { timeout: 15000 }, async (t) 
     assert.equal(await upgrade('/session', origin), 'accepted')
     assert.deepEqual(upgrades, [['connection', '/session', '']])
   })
-})
+}
