@@ -30,13 +30,14 @@ const REPLACED_MODELS = new Map<string, string>([
 ])
 
 function readSelectedModel(): string {
+  const fallback = typeof window === 'undefined' ? AvatarOptions.Greg : AvatarOptions['Rocketbox Male 07']
   try {
     const value = typeof localStorage === 'undefined' ? null : localStorage.getItem(AVATAR_SELECTION_STORAGE_KEY)
-    const stored = value?.trim() || AvatarOptions.Greg
-    if (stored.startsWith('orb:local-') || retired.has(stored)) return AvatarOptions.Greg
+    const stored = value?.trim() || fallback
+    if (stored.startsWith('orb:local-') || retired.has(stored)) return fallback
     return REPLACED_MODELS.get(stored) ?? stored
   } catch {
-    return AvatarOptions.Greg
+    return fallback
   }
 }
 
@@ -50,8 +51,8 @@ function readSelectedModel(): string {
  */
 export const AvatarState = createSimpleStore({
   /**
-   * A catalog path or any user-supplied GLB/VRM URL. See resolveAvatarSource. A scene opens with its host, and the
-   * stored choice waits for a scene without one.
+   * A catalog path or any user-supplied GLB/VRM URL. See resolveAvatarSource. Scene links open with the cast.
+   * The default app remembers a personal choice.
    */
   selectedModel: (openScene()?.host ??
     (typeof window !== 'undefined' && sceneInUrl(window.location?.search ?? '')
