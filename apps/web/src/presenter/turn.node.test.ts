@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest'
 import { PictureTurn, actorName, MAX_WAIT, pictureBudget } from './turn'
-import { opening, pick } from './clock'
+import { opening, pictureAt } from './clock'
 test('no GPU on the first turn, warm GPU on the next', () => {
   const a = new PictureTurn(false)
   expect(a.choose(0, 0)).toBe('gaussian')
@@ -24,8 +24,8 @@ test('invalid names, missing landmarks and absent frames', () => {
   expect(actorName('../john')).toBe('john')
   expect(actorName('jane')).toBe('jane')
   expect(opening(-1, 'john')).toBeNaN()
-  expect(pick(0, 0, [], [], -1, -1, false)).toBe(-1)
-  expect(pick(4, 6, [], [], 5, 3, false)).toBe(5)
+  expect(pictureAt(0, 0, [], [], -1)).toBe(-1)
+  expect(pictureAt(160, 6, [], [], 5)).toBe(5)
 })
 test('bounded lip retiming neither reverses nor seeks beyond available frames', () => {
   const c = [
@@ -42,22 +42,36 @@ test('bounded lip retiming neither reverses nor seeks beyond available frames', 
       },
     },
   ]
-  let last = -1,
-    held = false
-  for (let i = 0; i < 60; i++) {
-    const n = pick(
-      i,
-      i + 4,
-      Array.from({ length: 64 }, (_, j) => Math.abs(Math.sin(j))),
-      c,
-      last,
-      i - 1,
-      held,
-    )
-    expect(n >= last && n < i + 4 && Math.abs(n - i) <= 2).toBe(true)
-    held = n === last
-    last = n
+  for (const hz of [50, 60, 72, 90, 120]) {
+    const gaps = Array.from({ length: 100 }, (_, j) => Math.abs(Math.sin(j)))
+    const displayed: number[] = []
+    let last = -1
+    for (let t = 0; t < 4000; t += 1000 / hz) {
+      const n = pictureAt(t, gaps.length, gaps, c, last)
+      if (n !== last) displayed.push(n)
+      last = n
+    }
+    expect(displayed).toEqual(gaps.map((_, i) => i))
   }
+})
+test('a delayed paint recovers in order, while resuming a hidden tab seeks to the live frame', () => {
+  expect(pictureAt(126, 50, [], [], 1)).toBe(2)
+  expect(pictureAt(142, 50, [], [], 2)).toBe(3)
+  expect(pictureAt(900, 50, [], [], 3)).toBe(22)
+  expect(pictureAt(901, 23, [], [], 22)).toBe(22)
+})
+test('a mouth opening changes the boundary without dropping an image', () => {
+  const c = [
+    {
+      offset: 0,
+      duration: 1,
+      timings: { visemes: ['aa'], vtimes: [0], vdurations: [900], words: [], wtimes: [], wdurations: [] },
+    },
+  ]
+  expect(pictureAt(36, 2, [0, 1], c, 0)).toBe(1)
+  expect(pictureAt(36, 1, [0, 1], c, 0)).toBe(0)
+  expect(pictureAt(42, 2, [1, 0], c, 0)).toBe(0)
+  expect(pictureAt(50, 2, [1, 0], c, 0)).toBe(1)
 })
 
 test('speech starts on deadline, late video can join only with sufficient lead', () => {

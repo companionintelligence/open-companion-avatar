@@ -5,7 +5,6 @@ export interface Cue {
   duration: number
   timings: Required<LineTimings>
 }
-type Path = { n: number; cost: number; held: boolean; first: number }
 const shapes: Record<string, number> = {
   sil: 0,
   PP: 0.02,
@@ -32,56 +31,30 @@ function targetAt(cues: Cue[], ms: number) {
   while (j >= 0 && vtimes[j] > t) j--
   return j < 0 || t > vtimes[j] + vdurations[j] ? 0 : (shapes[visemes[j]] ?? 0.38)
 }
-export function shape(cues: Cue[], i: number) {
-  const t = i * 40 + 20
-  return 0.2 * targetAt(cues, t - 26) + 0.55 * targetAt(cues, t) + 0.25 * targetAt(cues, t + 26)
+// Move the boundary between two images, not the image sequence. A frame
+// whose mouth better matches a phoneme can arrive up to 8 ms earlier. This
+// leaves at least 24 ms per image on an uninterrupted 25 Hz stream.
+const period = 40
+const advance = 8
+function boundary(n: number, gaps: number[], cues: Cue[]) {
+  const a = gaps[n - 1],
+    b = gaps[n]
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return n * period
+  const target = targetAt(cues, n * period)
+  const advantage = Math.abs(a - target) - Math.abs(b - target)
+  return n * period - advance * Math.max(-1, Math.min(1, 2 * advantage))
 }
-export function pick(
-  i: number,
-  available: number,
-  gaps: number[],
-  cues: Cue[],
-  prior: number,
-  priorTime: number,
-  held: boolean,
-) {
-  if (i === priorTime) return prior
-  if (
-    i < 1 ||
-    i >= available ||
-    i - priorTime !== 1 ||
-    Math.abs(prior - priorTime) > 2 ||
-    !Number.isFinite(gaps[i])
-  )
-    return Math.max(prior, Math.min(i, available - 1))
-  // Never spend latency for new frames. Look only at the short portion already decoded.
-  const limit = Math.min(i + 6, available - 1)
-  let parents = [{ n: prior, cost: 0, held, first: -1 }]
-  for (let k = i; k <= limit; k++) {
-    const goal = shape(cues, k),
-      next = new Map<number, Path>()
-    for (const path of parents)
-      for (const step of [1, 0, 2]) {
-        const j = path.n + step,
-          diff = j - k
-        if (Math.abs(diff) > 2 || j < 0 || j >= available || !Number.isFinite(gaps[j])) continue
-        if (step === 0 && path.held) continue
-        const loss = (gaps[j] - goal) ** 2 * (goal < 0.11 ? 1.35 : 1)
-        const cost =
-          path.cost +
-          loss +
-          0.012 * diff ** 2 +
-          (step === 1 ? 0 : 0.11) +
-          (k === limit ? 0.048 * diff ** 2 : 0)
-        const key = 2 * j + (step === 0 ? 1 : 0)
-        if (!next.has(key) || next.get(key)!.cost > cost)
-          next.set(key, { cost, n: j, held: step === 0, first: path.first === -1 ? j : path.first })
-      }
-    if (!next.size) break
-    parents = [...next.values()]
-  }
-  const chosen = parents.reduce((a, b) => (a.cost < b.cost ? a : b)).first
-  return chosen < 0 ? Math.max(prior, i) : chosen
+
+// Call on every paint, even within one 40 ms audio interval. A second paint
+// can recover a short stall, while a long stall must seek to the live clock.
+export function pictureAt(ms: number, available: number, gaps: number[], cues: Cue[], prior: number) {
+  if (!available) return -1
+  const now = Math.max(0, Math.floor(ms / period))
+  let next = Math.min(now, available - 1)
+  if (next > 0 && ms < boundary(next, gaps, cues)) next--
+  else if (next + 1 < available && ms >= boundary(next + 1, gaps, cues)) next++
+  if (prior >= 0 && next > prior + 1 && now - prior <= 3) next = Math.min(prior + 1, now + 1)
+  return Math.max(prior, next)
 }
 
 // Detector units are lip separation / mouth width. Allow for the smaller

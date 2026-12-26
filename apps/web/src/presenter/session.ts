@@ -1,5 +1,5 @@
 import type { LineTimings } from '@ci-avatar/core/components/duet'
-import { opening, pick } from './clock'
+import { opening, pictureAt } from './clock'
 import { PictureTurn, pictureBudget, type ActorName } from './turn'
 
 export type Phase = 'Connecting' | 'Ready' | 'Opening mic' | 'Listening' | 'Thinking' | 'Speaking' | 'Offline'
@@ -63,8 +63,6 @@ export class PresenterSession {
   private framesIn = 0
   private samples = 0
   private previous = -1
-  private index = -1
-  private held = false
   private animate = 0
   private submitted = 0
   private budget = 0
@@ -280,24 +278,23 @@ export class PresenterSession {
     if (this.disposed) return
     const c = this.cue()
     if (c) {
-      const i = Math.floor((c.offset + this.context.currentTime - c.start) * 25)
+      const elapsed = 1000 * (c.offset + this.context.currentTime - c.start)
+      const i = Math.floor(elapsed / 40)
       const show = this.video.tick(i, this.buffered, this.rendered && this.buffered === this.framesIn)
       // Audio never seeks backwards. Release decoded images outside the
       // two-frame lip correction window as soon as they are behind us.
       while (this.retired < Math.min(i - 2, this.buffered)) {
         this.frames[this.retired++].close()
       }
-      if (show && i !== this.index) {
-        const j = pick(i, this.buffered, this.gaps, this.line, this.previous, this.index, this.held)
+      if (show) {
+        const j = pictureAt(elapsed, this.buffered, this.gaps, this.line, this.previous)
         const frame = this.frames[j]
         if (frame && this.previous !== j) {
           if (this.image.width !== frame.width) this.image.width = frame.width
           if (this.image.height !== frame.height) this.image.height = frame.height
           this.image.getContext('2d')?.drawImage(frame, 0, 0)
         }
-        this.held = j === this.previous
         this.previous = j
-        this.index = i
       }
       if (this.current.caption !== c.text || this.current.phase !== 'Speaking' || this.current.video !== show)
         this.update({ phase: 'Speaking', caption: c.text, video: show })
@@ -317,8 +314,8 @@ export class PresenterSession {
     this.framesIn = this.samples = this.buffered = 0
     this.line = []
     this.queue = []
-    this.held = this.sent = this.complete = this.rendered = false
-    this.index = this.previous = -1
+    this.sent = this.complete = this.rendered = false
+    this.previous = -1
     this.id = ''
     this.waiting = true
     clearTimeout(this.deadline)

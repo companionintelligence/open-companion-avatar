@@ -40,6 +40,10 @@ Ask opens the microphone. Discard, leaving the page and the 19-second recording 
 
 The service can accept a Gaussian-only turn during renderer startup. When video is offered, the app budgets up to 630 ms after first PCM, shortened by time already spent since Send. An overdue stream can join the current speech timestamp after twelve contiguous frames of lead, or sooner if fully decoded. Starvation returns the remaining turn to local rendering. The audio clock continues. These are scheduling rules, **not a latency guarantee**. See [turn tests](../../apps/web/src/presenter/turn.node.test.ts) and [session tests](../../apps/web/src/presenter/session.dom.test.ts).
 
+At 25 fps each source image spans 40 ms. When mouth landmarks are available, the player can adjust the transition to the next frame by up to 8 ms. It advances in order through brief delays. A late stream joins at the current audio time, and a long pause can still require a seek. The [cadence tests](../../apps/web/src/presenter/turn.node.test.ts) cover 50, 60, 72, 90 and 120 Hz presentation, delayed paints, unavailable images and a resumed tab.
+
+For capture QA compare the source sequence, actual canvas draws and decoded video separately. A recorder can sample the same display refresh twice even if the app submitted every image. Label any replay assembled from the native stream separately from screen footage.
+
 Run the checks from the repository root.
 
 ```sh
