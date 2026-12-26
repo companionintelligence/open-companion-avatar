@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import { LocalRoomState } from '../../splats/localRoomState'
 import { director } from '../../../../services/stage'
+import { roomName } from '../scenes/sceneSpec'
 import { Kit, fract } from '../dioramas/kit'
 import { episodes, type JourneyScene } from './episodes'
 import { entryPlants } from './entryPlants'
@@ -82,6 +83,12 @@ function stageLighting(k: Kit, scene: JourneyScene) {
   })
 }
 
+// Whether anything of the room is to be seen. Its files are far larger than a
+// potted plant, which would hang in empty space until they are there.
+function standing(node?: T.Object3D): boolean {
+  return !!node?.visible && ('isMesh' in node || 'isPoints' in node || node.children.some(standing))
+}
+
 // Raking colour from the active appliance and motes lit only inside its cone.
 // Keep a stable light count while the actor opens and closes switches.
 export default function HouseLight({ scene, live }: { scene: JourneyScene; live: boolean }) {
@@ -104,6 +111,8 @@ export default function HouseLight({ scene, live }: { scene: JourneyScene; live:
     }
   }, [scene, data, live])
   useFrame(({ clock }) => {
+    const group = target.current!
+    group.visible = scene.id === 'none' || standing(group.parent?.getObjectByName(roomName))
     const phase = director.using.length || director.showing ? 1 : 0
     for (const tick of current.current?.ticks ?? []) tick(clock.elapsedTime, phase)
   })

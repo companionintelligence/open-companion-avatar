@@ -305,7 +305,9 @@ const SceneContent = ({
           </Suspense>
         </EnvironmentBoundary>
         {!outing && !real && !world && hasJourney(scene) && (scene.id !== 'none' || sceneConfig.liveCast) && (
-          <Suspense fallback={null}><HouseLight scene={scene} live={!!sceneConfig.liveCast} /></Suspense>
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}><HouseLight scene={scene} live={!!sceneConfig.liveCast} /></Suspense>
+          </EnvironmentBoundary>
         )}
         {outing && world && sceneConfig.liveCast && <Suspense fallback={null}>
           <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={0}/>
