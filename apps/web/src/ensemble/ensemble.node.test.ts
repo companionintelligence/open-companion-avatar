@@ -207,7 +207,8 @@ describe('directing an ensemble', () => {
       group.travel(true)
       const cues = group.headset.commands
       expect(new Set(cues.map((c) => c.id)).size).toBe(cues.length)
-      expect(cues.filter((c) => c.id.startsWith('inspect-'))).toHaveLength(5)
+      expect(cues.filter((c) => c.id.startsWith('inspect-'))).toHaveLength(6)
+      expect(cues.some((c) => c.id === 'inspect-garden')).toBe(true)
       for (const cue of group.directions.inspect) {
         cue.run()
         expect(group.show.station).toBeDefined()

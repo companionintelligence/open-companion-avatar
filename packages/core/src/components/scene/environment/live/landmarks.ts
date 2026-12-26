@@ -336,19 +336,6 @@ export function landmark(k: Kit, id: EnvironmentPreset) {
       k.ticks.push((t, phase) => {
         rot.rotation.z = t * 0.32 + 0.22 * phase
       })
-      for (const s of [-1, 1])
-        for (let j = 0; j < 7; j++) {
-          const x = s * (5 + j * 1.9)
-          post(x, -1, 2.2, 0.24, '#5f4937')
-          for (let m = 0; m < 5; m++)
-            k.rock(
-              [x + Math.cos(m * 6.8), 2.7 + k.random() * 1.4, Math.sin(m * 6.8)],
-              [1.55, 1.62, 1.8],
-              k.pick(['#545938', '#45543a', '#956c3c']),
-              [m, 0, m],
-              g
-            )
-        }
       break
     }
     case 'star-ferry':

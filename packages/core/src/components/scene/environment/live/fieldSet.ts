@@ -12,6 +12,7 @@ import { daylight } from './daylight'
 import { episodes } from './episodes'
 import { grade, stalls, surveys } from './places'
 import { instrument, weather } from './weather'
+import { garden } from './garden'
 import { landmark } from './landmarks'
 
 const brass = '#b98849',
@@ -143,6 +144,7 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets, model?: T.Gro
       }
     }
   }
+  garden(k, scene.id)
   k.finish()
   tower(0, false)
   let powered: number | undefined

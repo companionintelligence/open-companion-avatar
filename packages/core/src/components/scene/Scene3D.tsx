@@ -303,8 +303,8 @@ const SceneContent = ({
             {outing ? <Field scene={outing}/> : <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />}
           </Suspense>
         </EnvironmentBoundary>
-        {sceneConfig.liveCast && !outing && !real && !world && (
-          <Suspense fallback={null}><HouseLight scene={scene}/></Suspense>
+        {!outing && !real && !world && (scene.id !== 'none' || sceneConfig.liveCast) && (
+          <Suspense fallback={null}><HouseLight scene={scene} live={!!sceneConfig.liveCast} /></Suspense>
         )}
         {outing && world && sceneConfig.liveCast && <Suspense fallback={null}>
           <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={0}/>
