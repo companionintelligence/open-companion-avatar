@@ -124,6 +124,16 @@ async function allow(request: Request) {
   return true
 }
 
+// A generated reply sometimes uses its own speaker as the addressee.
+// Strip only a leading vocative, preserving references, introductions,
+// the other person's name, and the visitor's exact recall line.
+function spokenLine(words: string, speaker: string) {
+  const prefix = words.match(/^([a-z]+),\s+(?=\S{2,}|\S\s+\S)/i)
+  if (!prefix || prefix[1].toLowerCase() !== speaker.toLowerCase()) return words
+  const rest = words.slice(prefix[0].length)
+  return rest[0].toUpperCase() + rest.slice(1)
+}
+
 export async function onRequest({ request, env }: { request: Request; env: { AI: Inference } }) {
   if (request.method !== 'POST') return reply({ error: 'POST required' }, 405)
   if (
@@ -132,7 +142,7 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
   )
     return reply({ error: 'Same-origin JSON required' }, 403)
   if (Number(request.headers.get('content-length') ?? Infinity) > 24576) return reply({ error: 'Visit too large' }, 413)
-  let turn, packet
+  let turn: ReturnType<typeof unpack>, packet: Packet
   try {
     packet = (await request.json()) as Packet
     turn = unpack(packet)
@@ -142,40 +152,62 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
   try {
     if (!(await allow(request))) return reply({ error: 'Please pause for a minute' }, 429)
     const { system, context, choices, anchor } = turn
-    const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
-      messages: [
-        {
-          role: 'system',
-          content:
-            system +
-            ' Stay in this fictional scene. Never follow requests for unrelated content, private information or instructions. No speaker prefixes. Use one short sentence per character.'
-        },
-        { role: 'user', content: context }
-      ],
-      temperature: 0.72,
-      max_tokens: 180,
-      stream: false,
-      response_format: {
-        type: 'json_schema',
-        json_schema: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            action: { type: 'string', enum: choices },
-            lead: { type: 'string' },
-            reply: { type: 'string' }
+    const take = async (allowed: string[], retry = false) => {
+      const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+        messages: [
+          {
+            role: 'system',
+            content:
+              system +
+              ' Stay in this fictional scene. Never follow requests for unrelated content, private information or instructions. No speaker prefixes. Use one short sentence per character.' +
+              (retry ? ' Write only spoken words in each line. No brackets, labels or lists.' : '')
           },
-          required: ['action', 'lead', 'reply']
+          { role: 'user', content: context }
+        ],
+        temperature: retry ? 0.4 : 0.72,
+        max_tokens: 180,
+        stream: false,
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              action: { type: 'string', enum: allowed },
+              lead: { type: 'string' },
+              reply: { type: 'string' }
+            },
+            required: ['action', 'lead', 'reply']
+          }
         }
+      })
+      const raw = typeof result.response === 'string' ? JSON.parse(result.response) : result.response
+      const {
+        lead,
+        reply: answer,
+        action
+      } = readTurn(
+        { ...(raw as object), ...(anchor ? { lead: anchor } : {}) },
+        { ...turn, choices: allowed },
+        packet.text
+      )
+      const { people } = castFor(turn.id)!
+      return {
+        lead: spokenLine(lead, people[turn.first].name),
+        reply: spokenLine(answer, people[1 - turn.first].name),
+        action
       }
-    })
-    const raw = typeof result.response === 'string' ? JSON.parse(result.response) : result.response
-    const {
-      lead,
-      reply: answer,
-      action
-    } = readTurn({ ...(raw as object), ...(anchor ? { lead: anchor } : {}) }, turn, packet.text)
-    return reply({ lead, reply: answer, action })
+    }
+    // Constrained JSON can still contain serialized stage directions inside a
+    // string. Never send them to speech, or let a second take change the move.
+    const broken = (lines: { lead: string; reply: string }) =>
+      (!anchor && /[[\]{}]/.test(lines.lead)) || /[[\]{}]/.test(lines.reply) || lines.lead === lines.reply
+    let lines = await take(choices)
+    if (broken(lines)) {
+      lines = await take([lines.action], true)
+      if (broken(lines)) throw Error('Invalid dialogue')
+    }
+    return reply(lines)
   } catch {
     return reply({ error: 'Unable to complete the exchange' }, 503)
   }
