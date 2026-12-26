@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MuseumView, SCENES, sceneFor, type SceneSpec } from '@ci-avatar/core'
+import { AvatarState, JUNE, JuneHair, MuseumView, SCENES, sceneFor, type SceneSpec } from '@ci-avatar/core'
 import { guideReply } from '../../../packages/core/src/services/llm/config/guide'
 import { SceneConsole } from './SceneConsole'
 
@@ -33,6 +33,27 @@ function show(scene: SceneSpec) {
 const choose = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 
 describe('Museum tour controls', () => {
+  it('offers June three moving styles and keeps the original available', () => {
+    const before = AvatarState.get()
+    const hair = JuneHair.get()
+    try {
+      AvatarState.set({ ...before, selectedModel: JUNE })
+      show(SCENES.find((scene) => scene.id === 'museum-1960s')!)
+      const menu = screen.getByRole('combobox', { name: 'June’s hairstyle' }) as HTMLSelectElement
+      expect(Array.from(menu.options, (o) => o.value)).toEqual(['original', 'bob', 'pony', 'waves'])
+      fireEvent.change(menu, { target: { value: 'waves' } })
+      expect(JuneHair.get().style).toBe('waves')
+      choose('Breeze')
+      expect(JuneHair.get().breeze).toBe(!hair.breeze)
+      fireEvent.change(menu, { target: { value: 'original' } })
+      expect(screen.queryByRole('button', { name: 'Breeze' })).toBeNull()
+    } finally {
+      cleanup()
+      AvatarState.set(before)
+      JuneHair.set(hair)
+    }
+  })
+
   it.each(SCENES.filter((s) => s.id.startsWith('museum-')))(
     '$label has four close-ups with matching explanations and a working quiz',
     (scene) => {

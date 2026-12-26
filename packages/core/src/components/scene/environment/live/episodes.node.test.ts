@@ -35,7 +35,7 @@ describe.each(journeys)('journey in $label', (home) => {
       const data = surveys[home.id]
       expect(set.root.getObjectByName(data.structure)).toBeDefined()
       expect(set.root.getObjectByName(data.effect)).toBeDefined()
-      expect(field.stage.floor.objects).toHaveLength(stalls(home.id).length)
+      expect(field.stage.floor.objects).toHaveLength(stalls(home.id).length + 1)
       expect(field.floorHeight!(data.summit, -13)).toBeCloseTo(data.crest)
       for (const t of field.stage.things) expect(free(t.stand!, field.stage.floor), t.id).toBe(true)
       set.tick(3, ['radio-post', 'beacon'])

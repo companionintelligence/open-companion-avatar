@@ -27,6 +27,14 @@ export function CastPanel({
   leave: () => void
   room: boolean
 }) {
+  const [compact, setCompact] = useState(false)
+  useEffect(() => {
+    const portrait = window.matchMedia('(max-width: 640px) and (orientation: portrait)')
+    const sync = () => setCompact(portrait.matches)
+    sync()
+    portrait.addEventListener('change', sync)
+    return () => portrait.removeEventListener('change', sync)
+  }, [])
   const [intro, setIntro] = useState(false)
   const [directing, direct] = useState(false)
   const [folded, fold] = useState(false)
@@ -101,13 +109,13 @@ export function CastPanel({
                     </p>
                     <p>
                       Voices play on this device after a one-time download of about 70 MB. Your tab keeps six exchanges
-                      and a note per person. Clear them with Forget.
+                      per pairing and their notes. Clear them with Forget.
                     </p>
                   </>
                 ) : (
                   <p>
-                    {source} generates both roles. Replies can be wrong. This tab keeps six exchanges and one note per
-                    person for this scene. Clear them with Forget.
+                    {source} generates both roles. Replies can be wrong. This tab keeps six exchanges per pairing and
+                    their notes. Clear them with Forget.
                   </p>
                 )}
                 {source === 'Browser AI' && <p>Your browser may need to download its on-device model.</p>}
@@ -146,7 +154,38 @@ export function CastPanel({
 
   const { episode, route, narrative, fork, travel, assignment, plans, discovery } = company.story
   const { step, away } = state.progress
+  const { encounter, outcome } = company.story
+  const guest = encounter.person
+  const guestCues = company.guestCues
   const objective = company.objective
+  const guestPanel = away && !folded && (
+    <div className="cast-guest">
+      <strong>
+        {guest.name} · {guest.role}
+      </strong>
+      <p>
+        {outcome ||
+          (state.progress.guest === 'asked'
+            ? encounter.question
+            : 'Say “' + guest.name + '” in chat or visit the ' + encounter.object.toLowerCase() + '.')}
+      </p>
+      {!!guestCues.length && (
+        <div className="cast-choices">
+          {guestCues.map((cue) => (
+            <button
+              key={cue.id}
+              disabled={state.phase === 'Thinking' || (cue.id === 'meet-guest' && state.action === cue.label)}
+              onClick={cue.run}
+            >
+              {cue.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+  const questionInPanel =
+    compact && !folded && away && state.progress.guest === 'asked' && state.lines.at(-1)?.text === encounter.question
   const paused = state.phase === 'Paused' || state.phase === 'Retry'
   return (
     <>
@@ -201,7 +240,7 @@ export function CastPanel({
         )}
         {directing && <Rehearsal xr={xr} company={company} state={state} cast={cast} />}
         {!history && !directing && !folded && (
-          <div className="cast-chapter">
+          <div className={'cast-chapter' + (away ? ' cast-away' : '')} hidden={questionInPanel}>
             <div className="cast-title">
               <b>{episode.title}</b>
               <span>{step} / 6</span>
@@ -235,6 +274,16 @@ export function CastPanel({
                 </button>
               )
             )}
+            {!away && step < 3 && (
+              <button
+                className="cast-detour"
+                disabled={state.phase === 'Thinking'}
+                onClick={() => company.travel(true)}
+              >
+                Meet {guest.name} · {episode.place}
+              </button>
+            )}
+            {!compact && guestPanel}
           </div>
         )}
         {state.watching && <button onClick={() => void company.act('join')}>Join conversation</button>}
@@ -248,6 +297,19 @@ export function CastPanel({
                     <b>{cast.people[i].name} remembers</b> {note}
                   </p>
                 )
+            )}
+            {(away || state.progress.guest !== undefined) && (
+              <p>
+                <b>
+                  {guest.name} · {guest.role}
+                </b>{' '}
+                {outcome || guest.personality}
+              </p>
+            )}
+            {state.guestNote && (
+              <p>
+                <b>{guest.name} remembers</b> {state.guestNote}
+              </p>
             )}
             {state.lines.map((l, i) => (
               <p key={i}>
@@ -278,7 +340,7 @@ export function CastPanel({
       </section>
       {!history && !directing && (
         <aside className="cast-line" aria-label="Live dialogue" aria-live="polite" aria-atomic="true">
-          {state.phase === 'Retry' ? (
+          {questionInPanel && !paused && state.phase !== 'Thinking' ? null : state.phase === 'Retry' ? (
             <p>
               {state.limited
                 ? 'Give the cast a minute before resuming.'
@@ -300,6 +362,7 @@ export function CastPanel({
               <p>{state.lines.at(-1)?.text}</p>
             </>
           )}
+          {compact && guestPanel}
         </aside>
       )}
     </>

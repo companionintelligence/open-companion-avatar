@@ -555,6 +555,17 @@ export const ASSET_GROUPS = [
     ].map((file) => 'environments/' + file)
   },
   {
+    title: 'Interactive exhibits for the seventeen destinations',
+    author: 'Companion Intelligence',
+    source: 'Original field props modelled in Blender by scripts/story-artifacts.py. The script exports one mesh per destination with baked vertex colours.',
+    license: 'PolyForm Noncommercial License 1.0.0, as the rest of the app',
+    files: [
+      'kitchen', 'workshop', 'observatory', 'record-shop', 'retrofutura', 'datacenter-1970s',
+      'museum-1960s', 'museum-1970s', 'museum-1980s', 'museum-1990s', 'gaussian-workshop', 'none',
+      'cinder-gate', 'tidewatch', 'aurora-post', 'storm-orchard', 'star-ferry'
+    ].map((name) => 'environments/artifacts/' + name + '.glb')
+  },
+  {
     title: 'Night Shift tour recordings',
     author: 'Companion Intelligence',
     source: 'Original tour script in packages/core/src/services/llm/config/bay07.ts, rendered with https://huggingface.co/hexgrad/Kokoro-82M using bf_emma.',
@@ -672,17 +683,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`,
     notes: ['Generated from the portal, water, frost, lightning and warp mesh builders. Converted to glTF with baked vertex colours, normalised normals, selective simplification and new materials.'],
     files: ['portal', 'water', 'frost', 'lightning', 'warp'].map(name => 'environments/worlds/forge_' + name + '.glb')
-  },
-  {
-    title: 'Story props of the second locations',
-    author: 'Companion Intelligence',
-    source: 'Built in Blender by scripts/story-artifacts.py, which loads no other files.',
-    license: 'PolyForm Noncommercial License 1.0.0, as the rest of the app',
-    files: [
-      'retrofutura', 'kitchen', 'workshop', 'observatory', 'record-shop', 'gaussian-workshop', 'none',
-      'datacenter-1970s', 'museum-1960s', 'museum-1970s', 'museum-1980s', 'museum-1990s',
-      'cinder-gate', 'tidewatch', 'aurora-post', 'storm-orchard', 'star-ferry'
-    ].map(id => 'environments/artifacts/' + id + '.glb')
   },
   {
     title: 'Interactive world gallery previews',

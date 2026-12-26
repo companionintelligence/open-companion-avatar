@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { Group, MeshStandardMaterial, Vector3 } from 'three'
+import { Group, MeshStandardMaterial, SkinnedMesh, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { describe, expect, it } from 'vitest'
@@ -21,7 +21,7 @@ function load(path: string) {
 it('keeps ten distinct supporting models across the five worlds', () => {
   const models = ids.flatMap(id => castFiles(id, '').slice(0, 2))
   expect(new Set(models).size).toBe(10)
-  for (const path of models) expect(path).toMatch(/rocketbox\/.*\.hd\.glb$/)
+  for (const path of models) expect(path).toMatch(/rocketbox\/.*\.(hd|low)\.glb$/)
 })
 
 describe.each(ids)('%s story', id => {
@@ -119,6 +119,24 @@ describe.each(ids)('%s story', id => {
     const hand = (t: number) => {
       player.pose(at(t))
       return position(wrist)
+    }
+    // A uniform from the extended catalog still needs animated eyes and
+    // visible vowel articulation on the actual shipped actor.
+    const faces: SkinnedMesh[] = []
+    player.actor.traverse(node => {
+      if (node instanceof SkinnedMesh && node.morphTargetDictionary?.AA_VI_10_aa !== undefined) faces.push(node)
+    })
+    expect(faces.length).toBeGreaterThan(0)
+    for (const face of faces) {
+      expect(face.geometry.morphAttributes.position).toHaveLength(67)
+      expect(face.morphTargetDictionary).toHaveProperty('AK_09_EyeBlinkLeft')
+      expect(face.morphTargetDictionary).toHaveProperty('AK_10_EyeBlinkRight')
+      const vowel = () => face.morphTargetInfluences![face.morphTargetDictionary!.AA_VI_10_aa]
+      const frame = { ...at(1), speaker: index }
+      player.pose(frame, undefined, { amplitude: 1, round: 0, fricative: 0 })
+      expect(vowel()).toBeGreaterThan(0.5)
+      player.pose(frame, undefined, { amplitude: 0, round: 0, fricative: 0 })
+      expect(vowel()).toBe(0)
     }
     const initial = hand(pass)
     expect(initial.distanceTo(new Vector3(...at(pass).prop))).toBeLessThan(0.17)

@@ -3,10 +3,10 @@ import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import type { Group } from 'three'
 import { director } from '../../../../services/stage'
-import { AvatarOptions, isFeminineAvatar } from '../../avatar/AvatarOptions'
+import { AvatarOptions } from '../../avatar/AvatarOptions'
 import type { SceneSpec } from '../scenes'
 import { isDiorama } from '../environmentTypes'
-import { castFiles, castMoves, makeActor, type Asset } from '../dioramas/cast'
+import { castFiles, castMoves, ensembleSkin, makeActor, type Asset } from '../dioramas/cast'
 import { companionWalk, type Performance } from './performance'
 
 export default function RoomPartner({
@@ -25,36 +25,42 @@ export default function RoomPartner({
   const choice = isDiorama(scene.id)
     ? castFiles(scene.id, selected)[role]
     : AvatarOptions[show.partner as keyof typeof AvatarOptions]
-  const model =
-    choice !== selected
-      ? choice
-      : isFeminineAvatar(choice)
-        ? AvatarOptions['Rocketbox Female 01']
-        : AvatarOptions['Rocketbox Male 04']
+  const model = ensembleSkin(choice, selected)
   const files = useMemo(() => [model, ...castMoves()], [model])
   const assets = useGLTF(files) as unknown as Asset[]
   const stage = useRef<Group>(null)
   const companion = useRef<ReturnType<typeof makeActor> | undefined>(undefined)
+  const table = scene.stage.things.find((t) => t.id === 'guest')?.at
   const walk = useMemo(() => companionWalk(scene.stage.floor, scene.stage.start, role ? 1 : -1), [scene, role])
   useLayoutEffect(() => {
     if (!stage.current || !walk) return
     const person = makeActor(stage.current, assets[0], assets.slice(1), role, { model, scale })
     companion.current = person
     return () => {
+      if (role === 1) show.listeningTo = undefined
+      else show.firstAt = undefined
       companion.current = undefined
       person.dispose()
     }
-  }, [assets, model, scale, walk, role])
+  }, [assets, model, scale, walk, role, show])
   useFrame(({ clock, camera }, dt) => {
     const lead = director.position
-    const mark = walk?.(lead, dt, undefined, role === 1 ? show.station : undefined)
+    const mark = walk?.(
+      lead,
+      dt,
+      role ? show.firstAt : show.listeningTo,
+      role ? show.station : undefined,
+      show.manual?.[role ? 1 : 3],
+      show.guestAt
+    )
     if (!mark || !companion.current) return
     if (role === 1) {
       show.listeningTo = mark
       show.reportPosition?.(mark)
-    }
+    } else show.firstAt = mark
     const guide = { ...lead, yaw: director.yaw, weight: 0, distance: 0 }
-    const speaking = show.speaking !== undefined
+    const speaking = !show.guestSpeaking && show.speaking !== undefined
+    const guest = show.guestAt
     companion.current.pose(
       {
         t: clock.elapsedTime,
@@ -64,7 +70,10 @@ export default function RoomPartner({
         speaker: show.speaking ?? 0,
         speaking: speaking ? (performance.now() - show.since) / 1000 : 100,
         live: speaking,
-        fixture: director.showing,
+        fixture:
+          show.guestSpeaking && table
+            ? [guest?.x ?? table[0], 1.57, guest?.z ?? table[2] - 1.02]
+            : director.showing,
         visitor:
           show.addressing && !director.showing ? stage.current?.worldToLocal(camera.position.clone()) : undefined,
         exploring: true,
@@ -77,7 +86,7 @@ export default function RoomPartner({
         asideTime: 0
       },
       undefined,
-      show.voice?.()
+      speaking ? show.voice?.() : undefined
     )
   })
   return <group ref={stage} name="scene-partner" />

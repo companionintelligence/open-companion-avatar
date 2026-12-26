@@ -17,7 +17,7 @@ const shots = {
 }
 
 /** Keep the original room camera, including its landscape offset, as the source of truth. */
-export function composeView(view: CameraView, shot: Framing, shift: number): CameraView {
+export function composeView(view: CameraView, shot: Framing, shift: number, museum = false): CameraView {
   const [x, y, z] = view.target
   if (shot === 'room') return shift ? { ...view, target: [x + shift, y, z] } : view
 
@@ -28,12 +28,17 @@ export function composeView(view: CameraView, shot: Framing, shift: number): Cam
   const depth = Math.hypot(dx, dz)
   if (depth < 0.001 || headY <= 0) return view
   const portrait = shift === 0
+  // Keep the guide clear of the museum controls. In landscape compose to their right.
+  // On phones they span the screen, so instead leave more room above the crown.
+  const close = museum && (shot === 'head' || shot === 'upper')
+  const pan = close && !portrait ? -0.44 : shift
+  const headroom = close && portrait ? 0.079 : 0
   const scale = headY / 1.6
   const { distance, drop, lower } = shots[shot]
   const radius = Math.max(0.55, distance * scale * (portrait ? 1.18 : 1))
   return {
     position: [x + (dx / depth) * radius, headY - lower * scale, z + (dz / depth) * radius],
-    target: [x + shift * radius / 2.27, headY - drop * scale, z]
+    target: [x + pan * radius / 2.27, headY + (headroom - drop) * scale, z]
   }
 }
 

@@ -1,9 +1,27 @@
 import * as T from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { Kit } from '../dioramas/kit'
-import { plantBed, type Plant } from './botany'
+import { plantBed, type Specimen } from './botany'
 
-const species: Plant[] = ['basil', 'lavender', 'fern', 'ivy', 'poppy', 'daisy', 'lupine', 'grass', 'reed', 'lettuce']
+const species: Specimen[] = [
+  'palm',
+  'pothos',
+  'nasturtium',
+  'flax',
+  'thrift',
+  'rudbeckia',
+  'coneflower',
+  'basil',
+  'lavender',
+  'fern',
+  'ivy',
+  'poppy',
+  'daisy',
+  'lupine',
+  'grass',
+  'reed',
+  'lettuce'
+]
 
 describe('Planting beds', () => {
   it.each(species)('keeps %s grounded in a single bounded mesh even at high density', (plant) => {
@@ -18,6 +36,7 @@ describe('Planting beds', () => {
     expect(geo.index!.array.every((n) => n < geo.getAttribute('position').count)).toBe(true)
     for (const name of ['position', 'normal', 'color', 'uv', 'flex'])
       expect(geo.getAttribute(name).array.every(Number.isFinite)).toBe(true)
+    expect(geo.getAttribute('color').array.every((channel) => channel >= 0)).toBe(true)
     geo.computeBoundingBox()
     expect(geo.boundingBox!.min.y).toBeLessThanOrEqual(0)
     expect(geo.boundingBox!.max.y).toBeGreaterThan(0.15)

@@ -176,3 +176,21 @@ test.each([
   await vi.waitFor(() => expect(crisisHelpOpen()).toBe(true))
   session.dispose()
 })
+
+test('A local safety response finishes without a model route or any speech', async () => {
+  const { session, events, source } = browser([{ query: 'Help' }, { safety: 'Local guidance', done: true }])
+  await vi.waitFor(() => expect(events.caption).toHaveBeenCalledWith('Maya', 'Local guidance'))
+  expect(source.start).not.toHaveBeenCalled()
+  expect(events.route).not.toHaveBeenCalled()
+  expect(events.error).toHaveBeenLastCalledWith('')
+  expect(events.state).toHaveBeenLastCalledWith('Ready')
+  session.dispose()
+})
+
+test('A model response cannot masquerade as a local reply', async () => {
+  const { session, events, source } = browser([route, { safety: 'Unverified', done: true }])
+  await vi.waitFor(() => expect(events.error).toHaveBeenCalledWith(expect.stringContaining('Connection lost')))
+  expect(events.caption).not.toHaveBeenCalledWith('Maya', 'Unverified')
+  expect(source.start).not.toHaveBeenCalled()
+  session.dispose()
+})

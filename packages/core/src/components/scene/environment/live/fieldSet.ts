@@ -12,6 +12,10 @@ import { daylight } from './daylight'
 import { episodes, type JourneyScene } from './episodes'
 import { grade, stalls, surveys } from './places'
 import { instrument, weather } from './weather'
+import { guestProp } from './guestProps'
+import { birds } from './birds'
+import { banks } from './banks'
+import { pollinators } from './pollinators'
 import { garden } from './garden'
 import { landmark } from './landmarks'
 
@@ -59,7 +63,14 @@ export function buildField(scene: JourneyScene, assets?: WorldAssets, model?: T.
   const sky = k.root.getObjectByName('Horizon') as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
   sky.material.uniforms.yaw.value += info.bend * 0.21
   sky.material.uniforms.exposure.value.multiplyScalar(1 + info.ridge * 0.038)
-  Object.assign(key.shadow.camera, { near: 1, far: 75, left: -24, right: 24, top: 22, bottom: -22 })
+  Object.assign(key.shadow.camera, {
+    near: 1,
+    far: 75,
+    left: -24,
+    right: 24,
+    top: 22,
+    bottom: -22
+  })
   key.shadow.camera.updateProjectionMatrix()
   daylight(k, scene.id, key, hemisphere, sky.material)
   paving(k, scene.id)
@@ -90,7 +101,11 @@ export function buildField(scene: JourneyScene, assets?: WorldAssets, model?: T.
       k.add(
         new T.Mesh(
           g,
-          new T.MeshStandardMaterial({ map: assets?.map, normalMap: assets?.normalMap, color: info.surface })
+          new T.MeshStandardMaterial({
+            map: assets?.map,
+            normalMap: assets?.normalMap,
+            color: info.surface
+          })
         ),
         [0, 0, 0]
       )
@@ -144,7 +159,12 @@ export function buildField(scene: JourneyScene, assets?: WorldAssets, model?: T.
       }
     }
   }
-  garden(k, scene.id)
+  const [gx, , gz] = scene.stage.things.find((o) => o.id === 'guest')!.at
+  const guest = guestProp(k, scene.id, [gx, 0, gz])
+  banks(k, scene.id)
+  const perches = garden(k, scene.id)
+  birds(k, scene.id)
+  pollinators(k, scene.id, perches)
   k.finish()
   tower(0, false)
   let powered: number | undefined
@@ -162,6 +182,7 @@ export function buildField(scene: JourneyScene, assets?: WorldAssets, model?: T.
       points.forEach((glow, i) => {
         glow.material.opacity = powered !== undefined && t - powered > (i % 30) * 0.095 ? 0.83 : 0.07
       })
+      guest(t, using.includes('guest'))
       tower(t, active)
       for (const tick of k.ticks) tick(t, active ? 5 : connected || enabled ? 1 : 0)
     }

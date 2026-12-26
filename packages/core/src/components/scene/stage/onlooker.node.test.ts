@@ -12,6 +12,21 @@ const phone = { half, wide: half * 0.46, top: 0.72, near: 3.2, far: 4.6 }
 const standing = { x: 0, z: 0, head: 1.6, size: 1, active: false }
 
 describe('the flat-screen camera', () => {
+  it('preserves the chosen orbit during a long manual walk, including after a drag', () => {
+    const eye = new Onlooker()
+    const camera = new Vector3(0, 2, 3)
+    const target = new Vector3(0, 1, 0)
+    for (let i = 0; i <= 240; i++) {
+      if (i === 120) {
+        eye.grasp()
+        camera.set(target.x + 3, 2, target.z)
+      }
+      const x = i / 30
+      eye.update(1/60, { ...standing, active: true, x }, camera, target, { ...lens, track: true })
+      expect(camera.x - x).toBeCloseTo(i < 120 ? 0 : 3)
+      expect(target.x).toBeCloseTo(x)
+    }
+  })
   it('keeps its eye level and the full figure when the trail climbs to the aqueduct', () => {
     const follower = new Onlooker()
     const camera = new Vector3(0, 1.6, 4)

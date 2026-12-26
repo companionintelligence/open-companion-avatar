@@ -313,3 +313,82 @@
     max-height: calc(100dvh - 9.6rem);
   }
 }
+
+.cast-guest {
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid #ffffff36;
+  overflow-wrap: anywhere;
+}
+.cast-guest strong {
+  color: #f5d398;
+}
+.cast-guest .cast-choices button {
+  background: #63491f;
+  min-height: 2.75rem;
+}
+.cast-guest .cast-choices button:hover {
+  background: #805d29;
+}
+
+.cast-chapter .cast-detour {
+  background: transparent;
+  border: 1px solid #e3cd973d;
+  color: #f5d398;
+  margin-top: 0.45rem;
+}
+.cast-chapter.cast-away {
+  max-height: min(46dvh, 24rem);
+}
+@media (max-width: 640px) {
+  .cast-chapter.cast-away {
+    max-height: min(38dvh, 21rem);
+  }
+}
+@media (max-height: 500px) {
+  .cast-chapter.cast-away {
+    max-height: 48dvh;
+  }
+}
+
+/* On a narrow portrait screen leave the faces and the handoff at centre clear. */
+.cast-line .cast-guest {
+  font-size: 0.84rem;
+  max-height: 23dvh;
+  overflow: auto;
+}
+.cast-line .cast-guest:only-child {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.cast-line .cast-choices {
+  flex-direction: row;
+  margin-top: 0.55rem;
+  align-items: stretch;
+}
+.cast-line .cast-choices button {
+  cursor: pointer;
+  flex: 1;
+  padding: 0.3rem 0.45rem;
+  border: none;
+  color: inherit;
+  border-radius: 0.7rem;
+  font: inherit;
+  font-weight: 600;
+}
+.cast-line .cast-choices button:disabled {
+  opacity: 0.6;
+}
+.cast-line button:focus-visible {
+  outline: 2px solid white;
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  .cast-chapter.cast-away {
+    max-height: 17dvh;
+  }
+  .cast-line {
+    max-height: 29dvh;
+    overflow: auto;
+  }
+}

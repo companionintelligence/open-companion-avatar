@@ -147,7 +147,8 @@ export {
   setConversationStatus,
   type ConversationStatus
 } from './services/conversation/conversationStatus'
-export { AvatarOptions, isFeminineAvatar, isRocketboxAvatar } from './components/scene/avatar/AvatarOptions'
+export { JuneHair, chooseJuneStyle, juneStyles, type JuneStyle } from './components/scene/avatar/hair/style'
+export { AvatarOptions, JUNE, isFeminineAvatar, isRocketboxAvatar } from './components/scene/avatar/AvatarOptions'
 export {
   GREEN_ORB_PALETTE,
   ORB_AVATAR_OPTIONS,
@@ -180,6 +181,7 @@ export { MuseumView, exhibitNames } from './components/scene/environment/scenes/
 export * from './components/scene/environment/live/sceneCast'
 export { articulation } from './components/scene/environment/dioramas/voices'
 export type { Performance as CastPerformance } from './components/scene/environment/live/performance'
+export { TouchDrive, type TouchRole } from './components/scene/stage/touchDrive'
 export type { LLMState as CastLLMState } from './services/llm/llmTypes'
 export { SCENES, sceneFor, type SceneSpec } from './components/scene/environment/scenes'
 

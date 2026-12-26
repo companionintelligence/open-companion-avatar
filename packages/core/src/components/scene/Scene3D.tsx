@@ -52,6 +52,7 @@ import { createHeadsetStore, useHeadset } from './xr/headsetStore'
 installToneCurve()
 installSoftShadows()
 
+const Guest = lazy(() => import('./environment/live/Guest'))
 const HouseLight = lazy(()=>import('./environment/live/HouseLight'))
 const Field = lazy(()=>import('./environment/live/Field'))
 const RoomPartner = lazy(() => import('./environment/live/RoomPartner'))
@@ -152,7 +153,7 @@ const SceneContent = ({
   }, [watchingStory, aspect, start, sceneConfig.liveCast, world, outing])
   const { frameHead, recenter, headHeight } = useCameraFraming(
     inXR ? null : camera, controlsRef, worldGroupRef, standIn, sceneConfig.bayFraming,
-    isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble
+    isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble, scene.id.startsWith('museum-')
   )
   useWorldTravel(inXR ? undefined : world, recenter, controlsRef)
 
@@ -309,6 +310,13 @@ const SceneContent = ({
             <Suspense fallback={null}><HouseLight scene={scene} live={!!sceneConfig.liveCast} /></Suspense>
           </EnvironmentBoundary>
         )}
+        {outing && sceneConfig.liveCast && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <Guest scene={outing} show={sceneConfig.liveCast} selected={selected} scale={life} />
+            </Suspense>
+          </EnvironmentBoundary>
+        )}
         {outing && world && sceneConfig.liveCast && <Suspense fallback={null}>
           <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={0}/>
           <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={1}/>
@@ -328,6 +336,7 @@ const SceneContent = ({
             portrait={isPortrait}
             watchingStory={watchingStory}
             liveCast={sceneConfig.liveCast}
+            touch={sceneConfig.touch}
             world={worldGroupRef}
             controls={controlsRef}
             onlooker={onlooker}

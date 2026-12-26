@@ -1,5 +1,7 @@
 import { surveys, grade, stalls } from './places'
+import { encounters } from './guests'
 import { bedsFor, habitats } from './planting'
+import { wildlife } from './wildlife'
 import { fieldStories } from './fieldStories'
 import type { Action } from '@ci-avatar/engine/walk'
 import type { DioramaId, JourneyId } from '../environmentTypes'
@@ -409,7 +411,13 @@ export const episodes: Record<JourneyId, Episode> = {
 export type JourneyScene = SceneSpec & { id: JourneyId }
 export const hasJourney = (scene: SceneSpec): scene is JourneyScene => Object.hasOwn(episodes, scene.id)
 
-export type Progress = { step: number; choice?: 0 | 1; plan?: 0 | 1; away: boolean }
+export type Progress = {
+  guest?: 'asked' | 0 | 1
+  step: number
+  choice?: 0 | 1
+  plan?: 0 | 1
+  away: boolean
+}
 export const beginning = (): Progress => ({ step: 0, away: false })
 export function validProgress(p: Progress) {
   return (
@@ -418,6 +426,7 @@ export function validProgress(p: Progress) {
     Number.isInteger(p.step) &&
     p.step >= 0 &&
     p.step <= 6 &&
+    (p.guest === undefined || p.guest === 'asked' || p.guest === 0 || p.guest === 1) &&
     (p.plan === undefined || (p.step >= 4 && (p.plan === 0 || p.plan === 1))) &&
     (p.choice === 0 || p.choice === 1 || (p.choice === undefined && p.step <= 1))
   )
@@ -441,6 +450,8 @@ export function chapter(id: JourneyId, p: Progress) {
   const travel = p.step !== 6 && p.step >= 3 !== p.away
   const target = fork || travel ? undefined : sequence[p.step]
   const discovery = p.plan === undefined ? '' : p.plan === 0 ? field.bench : field.outreach
+  const encounter = encounters[id]
+  const outcome = p.guest === 0 || p.guest === 1 ? encounter.options[p.guest][3] : ''
   const narrative =
     p.step === 6
       ? branch[4]
@@ -455,6 +466,8 @@ export function chapter(id: JourneyId, p: Progress) {
               : ''
   return {
     episode: e,
+    encounter,
+    outcome,
     fork,
     assignment,
     plans,
@@ -481,6 +494,7 @@ export function completedKey(action: Action) {
 export function advance(id: JourneyId, p: Progress, action: Action): Progress {
   const { episode, fork, assignment, tasks, travel, target } = chapter(id, p)
   const key = completedKey(action)
+  if (p.away && key === 'start-guest' && p.guest === undefined) return { ...p, guest: 'asked' }
   if (!key || travel || p.step >= 6) return p
   if (assignment) {
     const plan = tasks.indexOf(key)
@@ -537,7 +551,13 @@ export function fieldScene(id: JourneyId): JourneyScene {
 
   const planting = bedsFor(id)
   const focus = planting[0]
+  const animal = wildlife[id]
+  const tank = animal.kind === 'fish'
+  const stand = { x: focus.x - Math.sign(focus.x) * 1.08, z: focus.z + 0.18 }
   const { label, line } = habitats[id]
+  const host = encounters[id]
+  const gx = -side * Math.min(3.62 - 0.12 * bend, Math.abs(post) - 1.93),
+    gz = 1.58
   const terrain = { x: -side * 0.6, z: 5.1, yaw: 0 }
   return {
     id,
@@ -565,12 +585,21 @@ export function fieldScene(id: JourneyId): JourneyScene {
             { x: -14, z: 11 }
           ]
         ],
-        objects: booths.map(([x, z]) => [
-          { x: x - 1.49, z: z - 0.66 },
-          { x: x + 1.49, z: z - 0.66 },
-          { x: x + 1.49, z: z + 0.61 },
-          { x: x - 1.49, z: z + 0.61 }
-        ]),
+        objects: [
+          ...booths.map(([x, z]) => [
+            { x: x - 1.49, z: z - 0.66 },
+            { x: x + 1.49, z: z - 0.66 },
+            { x: x + 1.49, z: z + 0.61 },
+            { x: x - 1.49, z: z + 0.61 }
+          ]),
+          // Keep the service aisle behind the guest clear of other walkers.
+          [
+            { x: gx - 0.86, z: gz - 2.2 },
+            { x: gx + 0.86, z: gz - 2.2 },
+            { x: gx + 0.86, z: gz + 0.45 },
+            { x: gx - 0.86, z: gz + 0.45 }
+          ]
+        ],
         circles: [
           { x: cargo, z: 1, radius: 0.8 },
           { x: post, z: -1, radius: 0.58 },
@@ -627,7 +656,12 @@ export function fieldScene(id: JourneyId): JourneyScene {
           size: [2.8, 1.94, 1.2],
           stand: { x: work, z: -2.86 },
           line: 'The ' + desk.toLowerCase() + ' is ready to use.',
-          use: { on, off: 'Switch off the ' + desk.toLowerCase(), hand: [work, 1.14, -3.44], line: clue }
+          use: {
+            on,
+            off: 'Switch off the ' + desk.toLowerCase(),
+            hand: [work, 1.14, -3.44],
+            line: clue
+          }
         },
         {
           id: 'overlook',
@@ -640,13 +674,38 @@ export function fieldScene(id: JourneyId): JourneyScene {
           lineOnArrival: true
         },
         {
+          id: 'guest',
+          label: host.object,
+          words: [host.object.toLowerCase(), host.person.name.toLowerCase() + '’s station'],
+          at: [gx, 1, gz],
+          size: [1.65, 1.44, 0.88],
+          stand: { x: gx, z: gz + 1.05 },
+          line: host.person.name + ' is waiting at the ' + host.object.toLowerCase() + '. ' + host.question,
+          use: {
+            on: host.action,
+            off: 'Reset the ' + host.object.toLowerCase(),
+            hand: [gx, 1.03, gz + 0.36],
+            line: host.action + '.'
+          }
+        },
+        {
           id: 'garden',
           label,
           words: [label.toLowerCase(), focus.plant, 'garden', 'plants'],
-          at: [focus.x, 0.68, focus.z],
-          size: [1.18, 1.36, 1.18],
-          stand: { x: focus.x - Math.sign(focus.x) * 1.08, z: focus.z + 0.18 },
+          at: [focus.x, tank ? 0.94 : 0.52, focus.z],
+          size: [1.18, tank ? 0.84 : 1.04, 1.18],
+          stand,
           line,
+          lineOnArrival: true
+        },
+        {
+          id: 'wildlife',
+          label: animal.label,
+          words: [animal.label.toLowerCase(), animal.kind, 'wildlife', 'animals'],
+          at: [focus.x, tank ? 0.26 : 1.31, focus.z],
+          size: [1.18, 0.51, 1.18],
+          stand,
+          line: animal.line,
           lineOnArrival: true
         }
       ],

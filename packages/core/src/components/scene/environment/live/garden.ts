@@ -1,10 +1,14 @@
 import * as T from 'three'
 import { type Kit, type V, tau } from '../dioramas/kit'
 import type { JourneyId } from '../environmentTypes'
-import { undergrowth, plantBed, type Plant } from './botany'
+import { shoreline } from './banks'
+import { aquarium } from './aquarium'
+import { undergrowth, plantBed, type Perch, type Plant } from './botany'
 import { bedsFor, habitats } from './planting'
 import { grade, surveys } from './places'
-import { trees, type TreeSite } from './trees'
+import { trees } from './trees'
+import { wildlife } from './wildlife'
+import { woodland } from './woodland'
 
 const heights: Record<Plant, number> = {
   grass: 0.8,
@@ -49,10 +53,10 @@ function growLight(k: Kit, group: T.Group, [x, y, z]: V, r: number, color: strin
 }
 
 export function garden(k: Kit, id: JourneyId) {
-  const { vessel, grove } = habitats[id]
+  const { vessel } = habitats[id]
   const { bend, accent } = surveys[id]
-  const sites: TreeSite[] = []
   const tufts: V[] = []
+  const perches: Perch[] = []
   const group = k.add(new T.Group(), [0, 0, 0])
   group.name = 'garden-' + id
   const seed = id.split('').reduce((v, c) => Math.imul(v, 31) + c.charCodeAt(0), 19) >>> 0
@@ -94,7 +98,8 @@ export function garden(k: Kit, id: JourneyId) {
               ? '#ced2c9'
               : '#79766e'
       const foot = clay ? r * 0.72 : r * 0.95
-      k.drum([x, y + (h - sink) / 2, z], r, foot, h + sink, skin, 24, group)
+      if (greenhouses && index === 0) aquarium(k, id, [x, y, z], r, h)
+      else k.drum([x, y + (h - sink) / 2, z], r, foot, h + sink, skin, 24, group)
       if (vessel === 'oak') {
         for (let j = 0; j < 22; j++) {
           const a = (tau * j) / 22
@@ -173,8 +178,33 @@ export function garden(k: Kit, id: JourneyId) {
     const height = greenhouses
       ? Math.min(heights[plant], r * 0.98)
       : heights[plant] * (index === 0 ? 1.19 : 0.88 + 0.16 * Math.cos(index + bend))
-    plantBed(k, plant, [x, top + (wild ? -0.042 : 0.018), z], width, width, height, seed + index * 73)
-    if (tree && grove) sites.push({ at: [x, y, z], height: tree, kind: grove[0], color: grove[1], seed: seed + index })
+    plantBed(
+      k,
+      plant,
+      [x, top + (wild ? -0.042 : 0.018), z],
+      width,
+      width,
+      greenhouses && index > 0 ? height * 0.41 : height,
+      seed + index * 73
+    )
+    // Flower drifts grow out of the same soil as the original story plants,
+    // without consuming a new patch of the walking floor.
+    if (index === 0 || (index < 6 && !greenhouses)) {
+      const { flower } = wildlife[id]
+      const h = greenhouses ? 0.56 * r : flower === 'thrift' ? 0.39 : flower === 'nasturtium' ? 0.52 : 0.77
+      const direction = index === 0 ? bend * 0.37 : index * 2.4 + bend
+      const reach = greenhouses ? 0.54 : index === 0 ? 0.61 : 0.47
+      const perch = plantBed(
+        k,
+        flower,
+        [x + r * reach * Math.sin(direction), top + (wild ? -0.056 : 0.015), z + r * reach * Math.cos(direction)],
+        r * 0.66,
+        r * 0.48,
+        h,
+        seed + 444 + index
+      )
+      if (perch && z > 2) perches.push(perch)
+    }
   })
   if (id === 'storm-orchard') {
     // Preserve the bare tracks the cart wore through the grass.
@@ -191,34 +221,8 @@ export function garden(k: Kit, id: JourneyId) {
     }
   }
   undergrowth(k, tufts, seed)
-  if (!grove) return
-  const [kind, color, height] = grove
-  // Frame the summit, leaving the signal and the middle of the skyline clear.
-  // Outer trees are rooted in the valley below the walkable terraces.
-  for (const side of [-1, 1]) {
-    const count = kind === 'apple' ? 4 : 3
-    for (let j = 0; j < count; j++) {
-      const x = side * (14.1 - j * 2.85 + 0.38 * Math.cos(3 * j + bend)),
-        z = -18.74 + 0.19 * Math.sin(bend + j)
-      sites.push({
-        at: [x, grade(id, x, z), z],
-        height: height * (0.91 + 0.2 * Math.sin(j + side + bend)),
-        kind,
-        color,
-        seed: seed + 32 + side * 6 + j
-      })
-    }
-    for (let j = 0; j < 6; j++) {
-      const x = side * (16.83 + 1.24 * Math.sin(bend + j * 4)),
-        z = 7 - j * 4.2 + side * 0.54
-      sites.push({
-        at: [x, -3.18, z],
-        height: height * (1.11 + 0.31 * Math.sin(j * 2.1 + side + bend)),
-        kind,
-        color,
-        seed: seed + 64 + side * 8 + j
-      })
-    }
-  }
-  trees(k, sites)
+  const dry = ['record-shop', 'museum-1990s', 'retrofutura', 'cinder-gate'].includes(id)
+  undergrowth(k, shoreline(id), seed + 737, dry ? 1.63 : 2.23, dry ? '#675932' : '#354b20', dry ? '#ead38b' : '#98b659')
+  trees(k, woodland(id))
+  return perches
 }

@@ -3,6 +3,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { AvatarOptions, isFeminineAvatar } from '../../avatar/AvatarOptions'
 import { bipedBodyTracks } from '../../avatar/animationTrackBinding'
 import { bindClip } from '../../avatar/motionLibrary'
+import { strideInPlace } from './stride'
 import { turnToFront } from '../../avatar/headLocate'
 import type { DioramaId } from '../environmentTypes'
 import { fade, pulse, radialMap, type V } from './kit'
@@ -11,14 +12,26 @@ import { castScale, duration, stories, walk as routeAt, type StoryFrame } from '
 
 export type Asset = { scene: T.Group; animations: T.AnimationClip[] }
 
+// Different shirts on the same Rocketbox performer share a file stem.
+// A visitor can change outfit midway through the scene. Recast only the
+// colliding role and retain the same animation set and spoken identity.
+const face = (file: string) => file.replace(/\.[^./]+\.glb$/, '.glb')
+
+export function ensembleSkin(model: string, selected: string, alsoExclude: readonly string[] = []): string {
+  const taken = new Set([selected, ...alsoExclude].map(face))
+  if (!taken.has(face(model))) return model
+  const standIns = isFeminineAvatar(model)
+    ? ['Rocketbox Female 07', 'Rocketbox Female 01', 'Rocketbox Female 02', 'Rocketbox Female 09'] as const
+    : ['Rocketbox Male 07', 'Rocketbox Male 04', 'Rocketbox Male 05', 'Rocketbox Male 13'] as const
+  // There are at most three other people on stage, including the visitor.
+  const available = standIns.find(key => !taken.has(face(AvatarOptions[key])))!
+  return AvatarOptions[available]
+}
+
 export function castFiles(id: DioramaId, selected: string) {
-  const models = stories[id].cast.map(({ model }) => {
-    const path = AvatarOptions[model]
-    if (path !== selected) return path
-    // Keep the visitor's chosen face out of the supporting cast.
-    return AvatarOptions[isFeminineAvatar(path) ? 'Rocketbox Female 07' : 'Rocketbox Male 07']
-  })
-  return [...models, ...castMoves()]
+  const [lead, partner] = stories[id].cast.map(({ model }) => AvatarOptions[model])
+  const a = ensembleSkin(lead, selected, [partner])
+  return [a, ensembleSkin(partner, selected, [a]), ...castMoves()]
 }
 
 export function castMoves() {
@@ -108,8 +121,19 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
   actor.add(shadow)
   stage.add(actor)
   const skeletons = new Set<T.Skeleton>()
+  // Blended hair and eyelashes otherwise cast the entire rectangular card
+  // into the shadow map. Keep the colour map and opacity from the GLB.
+  const cutouts: T.Material[] = []
+  const hair = (material: T.Material) => {
+    if (!material.transparent || !material.name.endsWith('_opacity')) return material
+    const copy = material.clone()
+    copy.alphaTest = Math.max(copy.alphaTest, .1)
+    cutouts.push(copy)
+    return copy
+  }
   body.traverse(node => {
     if (node instanceof T.SkinnedMesh) {
+      node.material = Array.isArray(node.material) ? node.material.map(hair) : hair(node.material)
       node.castShadow = true
       node.frustumCulled = false
       skeletons.add(node.skeleton)
@@ -119,8 +143,12 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
   const female = isFeminineAvatar(typeof part === 'string' ? AvatarOptions[stories[part].cast[index].model] : part.model)
   const bundle = moves[female ? 1 : 0]
   const walkClip = makeClip(bundle,body,'walk')
-  const stride = female ? 1.29 : 1.4
-  const offset = ((person?.name ?? 'Partner').charCodeAt(0) * .23 + index * .7) % 2.11
+  const stride = strideInPlace(walkClip)
+  // Give every performer a stable idle and blink phase. Several supporting
+  // actors can share the same source clips without moving in unison.
+  const identity = typeof part === 'string' ? stories[part].cast[index].name : part.model
+  const seed = [...identity].reduce<number>((hash, c) => (31 * hash + c.charCodeAt(0)) >>> 0, index)
+  const offset = (seed % 211) / 100
   const listening = makeClip(bundle, body, 'listen')
   const [walk, talk, listen, wave, opening] = [
     walkClip, makeClip(bundle, body, 'talk'), listening, makeClip(bundle, body, 'wave'), listening.clone()
@@ -135,6 +163,9 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
   // shoulders away from the handle when the actor looks at the listener.
   const neck = joint('Bip01_Head')
   const neutral = neck.quaternion.clone()
+  const eye = joint('Bip01_LEye') ?? neck
+  let headYaw = 0
+  let headPitch = 0
   const faces: T.Mesh[] = []
   body.traverse(mesh => {
     if (mesh instanceof T.Mesh && mesh.morphTargetDictionary && mesh.morphTargetInfluences) faces.push(mesh)
@@ -221,7 +252,11 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
         T.MathUtils.lerp(T.MathUtils.lerp(T.MathUtils.lerp(value,eye ?? value,focus),user,respond),item,inspect)
       const dx = gaze(other.x,target?.x,guestX,prop[0]) - here.x
       const dz = gaze(other.z,target?.z,guestZ,prop[2]) - here.z
-      const dy = 1.26 - gaze(1.27,target?.y,1.32,prop[1])
+      // In live worlds the floor may climb several metres. Both the prop
+      // and the visitor are expressed in stage space, as are the eyes here.
+      const eyeY = stage.worldToLocal(eye.getWorldPosition(world)).y
+      const dy = frame.live === undefined ? 1.26 - gaze(1.27,target?.y,1.32,prop[1])
+        : eyeY - gaze(eyeY,target?.y,guest.y,prop[1])
       const look = Math.atan2(dx, dz) - here.yaw
       // As the target passes behind a shoulder, relax through neutral
       // instead of snapping 85 degrees at the atan2 seam.
@@ -233,9 +268,17 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
       const lead = T.MathUtils.clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-.43,.43)*(1-attention)
       const nod = .079*pulse(speaking,.27,.48,.5,.84)*(index === speaker ? .33 : 1)
       const glance = .042*Math.sin(2.39*clock+offset)*Math.cos(clock*.96)
+      // Eyes pick up a new target before the head catches up. Keep filmed
+      // performances seekable by evaluating them entirely from scene time.
+      const trackYaw = yaw * (1 - .46 * grip)
+      const scripted = frame.live === undefined
+      headYaw = scripted ? trackYaw : T.MathUtils.damp(headYaw, trackYaw, 8, step)
+      headPitch = scripted ? tilt : T.MathUtils.damp(headPitch, tilt, 9, step)
+      const lookLeft = T.MathUtils.clamp(yaw - .84 * headYaw - glance, -.32, .32)
+      const lookDown = T.MathUtils.clamp(tilt - .76 * headPitch, -.28, .28)
       const attitude = new T.Quaternion().setFromEuler(new T.Euler(
-        tilt + nod + talking * .045 * Math.sin(clock*6.7+offset),
-        yaw*(1-.46*grip)+lead+glance, .044*Math.sin(clock*1.53+offset)*(1-talking), 'YXZ'))
+        headPitch + nod + talking * .045 * Math.sin(clock*6.7+offset),
+        headYaw+lead+glance, .044*Math.sin(clock*1.53+offset)*(1-talking), 'YXZ'))
       const basis = neck.parent!.getWorldQuaternion(new T.Quaternion()).invert()
         .multiply(actor.getWorldQuaternion(new T.Quaternion()))
       const local = basis.clone().multiply(attitude).multiply(basis.invert())
@@ -263,6 +306,14 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
         shape('AA_VI_11_E', (open-round)*.16)
         shape('AK_09_EyeBlinkLeft', blink)
         shape('AK_10_EyeBlinkRight', blink*.98)
+        shape('AK_11_EyeLookDownLeft', Math.max(0, lookDown))
+        shape('AK_12_EyeLookDownRight', Math.max(0, lookDown))
+        shape('AK_13_EyeLookInLeft', Math.max(0, -lookLeft))
+        shape('AK_14_EyeLookInRight', Math.max(0, lookLeft))
+        shape('AK_15_EyeLookOutLeft', Math.max(0, lookLeft))
+        shape('AK_16_EyeLookOutRight', Math.max(0, -lookLeft))
+        shape('AK_17_EyeLookUpLeft', Math.max(0, -lookDown))
+        shape('AK_18_EyeLookUpRight', Math.max(0, -lookDown))
         shape('AK_03_BrowInnerUp', .22*react+.14*talking+.13*respond)
         shape('AK_04_BrowOuterUpLeft', .11*talking)
         shape('AK_20_EyeSquintRight', .12*focus)
@@ -280,6 +331,7 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
       mixer.stopAllAction()
       mixer.uncacheRoot(body)
       for (const skeleton of skeletons) skeleton.dispose()
+      for (const material of cutouts) material.dispose()
     }
   }
 }

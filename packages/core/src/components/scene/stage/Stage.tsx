@@ -37,8 +37,9 @@ import { stageAnchors } from './anchors'
 import { farthest, headroom, overFloor, retreat } from './clearance'
 import { onGrasp } from './grasp'
 import type { Onlooker, Place } from './onlooker'
-import { FootShadow, GoalMark, StudioFloor } from './StageMarks'
-import { AvatarTouch, StageTouch } from './StageTouch'
+import { FootShadow, GoalMark, SelectionMark, StudioFloor } from './StageMarks'
+import { AvatarTouch, CastTouch, StageTouch } from './StageTouch'
+import type { TouchDrive, TouchRole } from './touchDrive'
 import { uncovered } from './uncovered'
 import { useArrowKeys } from './useArrowKeys'
 
@@ -69,6 +70,7 @@ interface StageProps {
   /** An ensemble needs the whole scene visible until the visitor directs the avatar. */
   watchingStory?: boolean
   liveCast?: import('../environment/live/performance').Performance
+  touch?: TouchDrive
   world: RefObject<Group | null>
   controls: RefObject<ViewControls | null>
   onlooker: Onlooker
@@ -110,6 +112,7 @@ export function Stage({
   portrait,
   watchingStory,
   liveCast,
+  touch: pad,
   world,
   controls,
   onlooker,
@@ -135,6 +138,11 @@ export function Stage({
   const { look, stage } = scene
   const [inspection] = useSimpleStore(MuseumView)
   const inspecting = inspection.room === scene.id && inspection.exhibit
+  const touch = inXR || inspecting ? undefined : pad
+  const following = useRef<TouchRole>(undefined)
+  useLayoutEffect(() => {
+    following.current = undefined
+  }, [watchingStory, portrait])
   const closeView = useMemo(() => ({
     eye: new Vector3(), target: new Vector3(), savedEye: new Vector3(), savedTarget: new Vector3(), active: false
   }), [])
@@ -142,6 +150,7 @@ export function Stage({
     const here = real ? director.stage : stage
     enterStage(here)
     onlooker.reset()
+    following.current = undefined
     fitted.current = 1
     sight.life = life
     sight.size = life * StageState.get().size
@@ -247,6 +256,8 @@ export function Stage({
     Object.assign(sight.visitor, { x: eye.x, y: eye.y, z: eye.z })
     // Looking straight down has no heading, and keeps the last one.
     if (Math.hypot(ahead.x, ahead.z) > 0.1) heading.current = Math.atan2(ahead.x, ahead.z)
+    const manual = touch?.manual
+    if (manual) manual.look = heading.current
 
     // The avatar. It has no place in a real room until it is given one, and stands still while the headset
     // has lost its own.
@@ -256,7 +267,8 @@ export function Stage({
       const { palm } = sight
       const met = (hand: Vector3) =>
         palm && scratch.hand.copy(hand).applyMatrix4(inStage).distanceTo(palm) < clapped
-      director.steer(stick.right, stick.forward, dt)
+      const steering = manual && !touch?.role && (manual.right || manual.forward) ? manual : stick
+      director.steer(steering.right, steering.forward, dt)
       director.tick(dt, {
         viewer: { x: eye.x, z: eye.z },
         look: heading.current,
@@ -296,11 +308,14 @@ export function Stage({
     body.position.set(position.x, ground, position.z)
     // Ease towards the person who took the floor. Never change the actual
     // path heading, a seated pose, a reach, or the direction of a gesture.
-    const partner = liveCast?.speaking === 1 && !liveCast.addressing ? liveCast.listeningTo : undefined
+    const partner = liveCast?.guestSpeaking
+      ? liveCast.guestAt
+      : liveCast?.speaking === 1 && !liveCast.addressing ? liveCast.listeningTo : undefined
     const freeToTurn = !director.busy && !director.steering && director.posture === 'stand' && !sight.gesturing
     const turn = partner && freeToTurn
       ? turnBetween(yaw, Math.atan2(partner.x-position.x, partner.z-position.z)) : 0
-    listeningTurn.current += (Math.max(-.86,Math.min(.86,turn))-listeningTurn.current) * (1-Math.exp(-6*dt))
+    const limit = liveCast?.guestSpeaking ? 1.66 : .86
+    listeningTurn.current += (Math.max(-limit,Math.min(limit,turn))-listeningTurn.current) * (1-Math.exp(-6*dt))
     body.rotation.y = yaw + (freeToTurn ? listeningTurn.current : 0)
     body.scale.setScalar(sight.size)
     setStageStatus({
@@ -364,10 +379,35 @@ export function Stage({
       scratch.free = uncovered(picture)
     }
     const { showing, posture } = director
-    const doing = director.steering ? 'steer' : current
+    const doing = manual ? undefined : director.steering ? 'steer' : current
+    const role = manual && touch?.role
+    const actor = role && touch?.position(role)
+    const base = actor ? scene.floorHeight?.(actor.x, actor.z) ?? 0 : ground
+    const subject = actor ? scratch.shown.set(actor.x, base, actor.z).applyMatrix4(group.matrixWorld) : now
+    // Tilt down once when taking the controls. From then on the visitor can
+    // orbit and pinch freely, with the view travelling alongside this actor.
+    if (!watchingStory && following.current !== role && (!role || actor)) {
+      const changingActor = !!following.current || !!role
+      following.current = role
+      if (manual || changingActor) {
+        const way = scratch.back.subVectors(camera.position, view.target).setY(0).normalize()
+        if (!way.lengthSq()) way.set(0, 0, 1)
+        const height = base + Math.min(2.55, 2.4 * life)
+        const focus = { x: subject.x, y: height, z: subject.z }
+        const back = Math.min(3.65 * Math.max(.9, life), room(focus, way))
+        onlooker.reset(base)
+        onlooker.goTo(
+          [subject.x + way.x * back, height, subject.z + way.z * back],
+          [subject.x, base + .76 * life, subject.z], subject
+        )
+      }
+    }
     onlooker.update(
       dt,
-      {
+      actor ? {
+        x: subject.x, z: subject.z, ground: base, head: base + 1.62 * life,
+        size: life, active: !!manual?.moving
+      } : {
         x: now.x,
         z: now.z,
         head,
@@ -386,9 +426,10 @@ export function Stage({
       camera.position,
       view.target,
       {
+        track: !!manual,
         half,
         wide: half * aspect,
-        landmark: real || watchingStory ? undefined : look.landmark,
+        landmark: real || watchingStory || manual ? undefined : look.landmark,
         top: Math.min(clear[portrait ? 'portrait' : 'landscape'], scratch.free.top),
         right: scratch.free.right,
         near: away * scale,
@@ -428,14 +469,20 @@ export function Stage({
 
   return (
     <>
-      {!real && <StageTouch stage={stage} floorHeight={scene.floorHeight} inXR={inXR} headHeight={headHeight} />}
-      <GoalMark />
+      {!real && <StageTouch stage={stage} floorHeight={scene.floorHeight} inXR={inXR} headHeight={headHeight} touch={touch} />}
+      <GoalMark touch={touch} floorHeight={scene.floorHeight} />
+      {touch && <>
+        <SelectionMark touch={touch} floorHeight={scene.floorHeight} />
+        {([1, 2, 3] as const).map(role => (
+          <CastTouch key={role} role={role} touch={touch} life={life} floorHeight={scene.floorHeight} />
+        ))}
+      </>}
       {!scene.room && !real && <StudioFloor always={inXR} />}
       <group ref={mover} name={avatarName}>
         {(scene.softShadow || real) && <FootShadow faint={real} deep={!real && scene.softShadow === 'deep'} />}
         {/* A headset's rays are cast every frame, and a skinned body is far too much to cast them at. */}
         <group pointerEvents={inXR ? 'none' : undefined}>{children}</group>
-        <AvatarTouch floats={floats} />
+        <AvatarTouch floats={floats} touch={touch} />
       </group>
     </>
   )
