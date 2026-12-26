@@ -28,7 +28,7 @@ const clip = {
 const phrase = { text: 'The tape spins.', voice: 'bf_emma' }
 const timed = () => AbortSignal.timeout(2500)
 const unix = test.skipIf(typeof process.getuid !== 'function')
-let dir, path, server
+let dir, path, server, spare
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'museum-'))
@@ -46,6 +46,11 @@ async function stop() {
 
 afterEach(async () => {
   await stop()
+  if (spare) {
+    server = spare
+    spare = undefined
+    await stop()
+  }
   rmSync(dir, { recursive: true, force: true })
   vi.unstubAllEnvs()
 })
@@ -243,4 +248,90 @@ test('a cancelled request cannot leave a stalled child holding the worker foreve
   } finally {
     vi.useRealTimers()
   }
+})
+
+async function dual(call) {
+  const backup = join(dir, 'second.sock')
+  spare = await serveSpeechPool(backup, () => ({
+    ready: Promise.resolve(),
+    call
+  }))
+  vi.stubEnv('AVATAR_MUSEUM_SPEECH_SOCKET', path)
+  vi.stubEnv('AVATAR_MUSEUM_SPEECH_BACKUP_SOCKET', backup)
+  const client = museumSpeech()
+  await client.ready
+  return client
+}
+
+unix('backup needs an explicit private primary and refuses aliases and network destinations', async () => {
+  await serve()
+  vi.stubEnv('AVATAR_MUSEUM_SPEECH_SOCKET', undefined)
+  vi.stubEnv('AVATAR_MUSEUM_SPEECH_BACKUP_SOCKET', path)
+  expect(() => museumSpeech()).toThrow()
+  expect(() => museumSpeech(path, path)).toThrow()
+  expect(() => museumSpeech(path, dir + '/./june.sock')).toThrow()
+  const alias = join(dir, 'alias.sock')
+  symlinkSync(path, alias)
+  expect(() => museumSpeech(path, alias)).toThrow()
+  expect(() => museumSpeech(path, 'https://example.invalid')).toThrow()
+})
+
+unix('a warm spare handles missing primary at startup and both endpoints are rechecked', async () => {
+  const call = vi.fn(async () => clip)
+  const client = await dual(call)
+  await client.health()
+  expect(await client.call(phrase, timed())).toEqual(clip)
+  expect(call).toHaveBeenCalledTimes(2)
+  chmodSync(join(dir, 'second.sock'), 0o666)
+  await expect(client.health()).rejects.toThrow()
+  await expect(client.call(phrase, timed())).rejects.toThrow()
+  await expect(museumSpeech().ready).rejects.toThrow()
+  expect(call).toHaveBeenCalledTimes(2)
+})
+
+unix('a slow primary is cancelled when the spare wins with its own clock', async () => {
+  let cancelled = false
+  await serve(async (input, signal) => {
+    if (input.text !== phrase.text) return clip
+    return new Promise((_, reject) => {
+      signal.addEventListener(
+        'abort',
+        () => {
+          cancelled = true
+          reject(signal.reason)
+        },
+        { once: true }
+      )
+    })
+  })
+  const other = {
+    ...clip,
+    ipa: [
+      [0, 'p', 0.15],
+      [0.15, 'I', 0.2]
+    ]
+  }
+  const call = vi.fn(async () => other)
+  const client = await dual(call)
+  const result = client.call(phrase, timed())
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  expect(call).toHaveBeenCalledOnce() // service preparation only
+  expect(await result).toEqual(other)
+  await vi.waitFor(() => expect(cancelled).toBe(true))
+  expect(await client.call({ ...phrase, text: 'Next.' }, timed())).toEqual(clip)
+})
+
+unix('bad primary timings release the spare and a stopped primary does not break health', async () => {
+  await serve(async (input) => (input.text === phrase.text ? { ...clip, ipa: [[0, 'b', -1]] } : clip))
+  const backup = vi.fn(async () => clip)
+  const client = await dual(backup)
+  expect(await client.call(phrase, timed())).toEqual(clip)
+  await stop()
+  await client.health()
+  expect(await client.call(phrase, timed())).toEqual(clip)
+  const controller = new AbortController()
+  controller.abort()
+  await expect(client.call(phrase, controller.signal)).rejects.toThrow()
+  await expect(client.call({ ...phrase, voice: 'wrong' }, timed())).rejects.toThrow()
+  expect(backup).toHaveBeenCalledTimes(3)
 })
