@@ -254,6 +254,7 @@ export type { AppConfig } from './app/appConfig'
 export { useResponsiveLayout } from './app/layoutService'
 
 // Runtime configuration
+export { prepareJuneNotice } from './services/tts/hostedNotice'
 export { hostedJune, loadRuntimeConfig, __resetRuntimeConfigCache } from './config/runtimeConfig'
 export { apiUrl } from './config/apiBase'
 export { xrDiagnostics } from './services/telemetry/xrDiagnostics'

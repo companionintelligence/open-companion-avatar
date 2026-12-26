@@ -9,6 +9,7 @@ import {
   keepPageVisible,
   loadRuntimeConfig,
   hostedJune,
+  prepareJuneNotice,
   visitSettings,
   xrDiagnostics
 } from '@ci-avatar/core'
@@ -65,6 +66,7 @@ async function page(): Promise<ReactElement> {
   LLMSettingsState.set(visit.llm)
   TTSSettingsState.set(visit.tts)
   STTSettingsState.set(visit.stt)
+  if (hostedJune() === 'live') void prepareJuneNotice()
   // Back after sign-out must not restore the previous account's conversation from the page cache.
   if (hostedJune() !== 'outside') {
     window.addEventListener('pageshow', (event) => {

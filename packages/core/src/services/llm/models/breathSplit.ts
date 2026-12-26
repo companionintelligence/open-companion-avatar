@@ -56,7 +56,7 @@ export function hostedBreaths() {
     pending += fragment
     const out: string[] = []
     while (pending.trim()) {
-      const cap = first ? 46 : 180
+      const cap = first ? 36 : 180
       const phrase = pending.slice(0, cap + 1)
       const minimum = first ? 11 : 18
       const mark = /[.!?。！？,;:，；](?=\s|$)/u.exec(phrase.slice(minimum))

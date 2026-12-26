@@ -1,6 +1,8 @@
 // @vitest-environment-options {"url":"https://opencompanion.org/"}
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { prepareJuneNotice, takeJuneNotice } from '../services/tts/hostedNotice'
+import { AI_NOTICE, aiNoticeDue } from '../services/safety/aiNotice'
 import { llmProxy } from '../services/llm/models/llmProxy'
 import { SettingsPanel } from '../components/control/SettingsPanel'
 import {
@@ -111,4 +113,28 @@ it('bounds hosted history on the wire and speaks the first phrase of a streamed 
   expect(JSON.parse(wire).messages.at(-1).content).toBe('What did you say?')
   expect(speech[0]).toBe('A tape drive reads magnetic tape')
   expect(speech.join('')).toBe(text)
+})
+
+it('prepares only the fixed disclosure on a live visit, without marking it heard', async () => {
+  const route = '/api/tts/timed'
+  await boot('', live)
+  const noCall = vi.fn()
+  vi.stubGlobal('fetch', noCall)
+  await prepareJuneNotice()
+  expect(noCall).not.toHaveBeenCalled()
+  await boot('?live=june', live)
+  const payload = { audio: 'UklG', contentType: 'audio/wav', timings: { visemes: ['aa'] } }
+  const synth = vi.fn(async (_url, _options) => Response.json(payload))
+  vi.stubGlobal('fetch', synth)
+  await prepareJuneNotice()
+  expect(synth).toHaveBeenCalledOnce()
+  expect(JSON.parse(synth.mock.calls[0][1].body).text).toBe(AI_NOTICE)
+  expect(aiNoticeDue()).toBe(true)
+  expect(takeJuneNotice(route, 'A personal reply')).toBeUndefined()
+  expect(takeJuneNotice('https://personal.example' + route, AI_NOTICE)).toBeUndefined()
+  expect(await takeJuneNotice(route, AI_NOTICE)?.json()).toEqual(payload)
+  expect(takeJuneNotice(route, AI_NOTICE)).toBeUndefined()
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
+  await prepareJuneNotice()
+  expect(takeJuneNotice(route, AI_NOTICE)).toBeUndefined()
 })
