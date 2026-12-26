@@ -116,6 +116,7 @@ void main() {
     c += vec3(.085,.135,.26)*smoothstep(.52,.88,wisp)*exp(-abs(h-.107)*13.);
   #endif
   #if defined(POLAR) || defined(SQUALL) || defined(RUINS)
+    #ifndef COURT
     #ifdef RUINS
       c*=.76;
     #endif
@@ -137,6 +138,7 @@ void main() {
       rock+=vec3(.35,.49,.57)*snow;
       c=mix(c,rock,1.-smoothstep(peak-.002,peak,h));
     }
+    #endif
     c+=vec3(.032,.052,.082)*(.51+.61*mist(p*34.))*exp(-abs(h-.052)*21.);
   #endif
   gl_FragColor = vec4(c,1.);
@@ -151,7 +153,7 @@ const light = {
   'star-ferry': { sky: [0,0,0], fill: '#9ab9fc', sun: '#ffecd5', power: 3.3 }
 }
 
-export function landscape(k: Kit, id: DioramaId) {
+export function landscape(k: Kit, id: DioramaId, ground=true) {
   const { sky, fill, sun, power } = light[id]
   const uniforms = {
     time: { value: 0 }, energy: { value: 0 }, yaw: { value: locations[id].yaw },
@@ -160,7 +162,7 @@ export function landscape(k: Kit, id: DioramaId) {
   const marine = id === 'tidewatch'
   const material = new T.ShaderMaterial({
     uniforms, vertexShader: localVertex, fragmentShader: skyFragment, side: T.BackSide, depthWrite: false,
-    defines: { RUINS: id === 'cinder-gate', SQUALL: id === 'storm-orchard', SPACE: id === 'star-ferry', POLAR: id === 'aurora-post', MARINE: marine }
+    defines: { COURT: !ground, RUINS: id === 'cinder-gate', SQUALL: id === 'storm-orchard', SPACE: id === 'star-ferry', POLAR: id === 'aurora-post', MARINE: marine }
   })
   const dome = k.add(new T.Mesh(new T.SphereGeometry(340, 64, 32), material), [0, 0, 0])
   dome.renderOrder = 5
@@ -178,5 +180,5 @@ export function landscape(k: Kit, id: DioramaId) {
   key.shadow.camera.updateProjectionMatrix()
   key.shadow.normalBias = .017
   key.shadow.bias = -.00016
-  if (!marine) terrain(k, id)
+  if (ground && !marine) terrain(k, id)
 }

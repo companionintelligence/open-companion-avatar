@@ -94,6 +94,54 @@ Use these facts for the answer, with no new causes or props."""
     return lines
 
 
+GALLERY = json.loads((ROOT / 'packages/core/src/components/scene/environment/live/players.json').read_text())
+
+
+def live_turn(model, voices, data):
+    """Generate just two spoken sentences and one opaque choice. Never execute model text."""
+    scene = data['id']
+    if scene in BOOK:
+        cast = BOOK[scene]['cast']
+    else:
+        cast = [GALLERY['people'][key] for key in GALLERY['rooms'][scene][:2]]
+    first = data['first']
+    choices = data['choices']
+    if (type(first) is not int or first not in (0, 1) or not isinstance(choices, list)
+            or not 1 <= len(choices) <= 40
+            or not all(isinstance(key, str) and 1 <= len(key) <= 64 for key in choices)):
+        raise ValueError('Invalid cast or stage')
+    system, context = data['system'], data['context']
+    if not isinstance(system, str) or not isinstance(context, str) or len(system) + len(context) > 13000:
+        raise ValueError('Invalid turn')
+    anchor = data.get('anchor')
+    if anchor is not None and (not isinstance(anchor, str) or not 1 <= len(anchor) <= 145):
+        raise ValueError('Invalid note')
+    sentence = {'type': 'string', 'maxLength': 145}
+    schema = {'type': 'object', 'properties': {
+        'action': {'type': 'string', 'enum': choices}, 'lead': {'type': 'string', 'enum': [anchor]} if anchor else sentence, 'reply': sentence
+    }, 'required': ['action', 'lead', 'reply'], 'additionalProperties': False}
+    request = {'model': model, 'stream': False, 'think': False, 'format': schema,
+               'options': {'temperature': .68, 'num_predict': 170},
+               'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': context}]}
+    url = 'http://127.0.0.1:11434/api/chat'
+    with urlopen(Request(url, json.dumps(request).encode(), {'Content-Type': 'application/json'}), timeout=32) as response:
+        turn = json.loads(json.load(response)['message']['content'])
+    if turn['action'] not in choices:
+        raise ValueError('Unknown action')
+    clips = []
+    for slot, key in [(first, 'lead'), (1-first, 'reply')]:
+        words = turn[key].strip()
+        prefix = cast[slot]['name'] + ':'
+        if words.lower().startswith(prefix.lower()):
+            words = words[len(prefix):].strip()
+        turn[key] = words
+        if not 2 <= len(words) <= 145 or not any(c.isalpha() for c in words):
+            raise ValueError('Invalid performance')
+        sound = voices.render(cast[slot], words)
+        clips.append(base64.b64encode(wav(sound)).decode('ascii'))
+    return {'lead': turn['lead'], 'reply': turn['reply'], 'action': turn['action'], 'clips': clips}
+
+
 class Studio(BaseHTTPRequestHandler):
     def local(self):
         return self.headers.get('Host') == self.server.host
@@ -127,25 +175,28 @@ class Studio(BaseHTTPRequestHandler):
                 shutil.copyfileobj(stream, self.wfile)
 
     def do_POST(self):
-        if (not self.local() or self.path != '/api/island-turn'
+        if (not self.local() or self.path not in ('/api/island-turn', '/api/scene-turn')
                 or self.headers.get('Origin') != 'http://' + self.server.host
                 or self.headers.get_content_type() != 'application/json'):
             return self.send_error(403)
         length = self.headers.get('Content-Length', '')
-        if not length.isdecimal() or len(length) > 5 or not 0 < int(length) <= 8192:
+        if not length.isdecimal() or len(length) > 5 or not 0 < int(length) <= (32768 if self.path == '/api/scene-turn' else 8192):
             return self.send_error(400)
         raw = self.rfile.read(int(length))
-        if not BUSY.acquire(timeout=2):
+        if not BUSY.acquire(timeout=18 if self.path == '/api/scene-turn' else 2):
             return self.send_error(503)
         try:
             data = json.loads(raw)
-            story = BOOK[data['id']]
-            lines = compose(self.server.model, story, data)
-            for line in lines:
-                audio = self.server.voices.render(story['cast'][line['who']], line['words'])
-                line['audio'] = base64.b64encode(wav(audio)).decode('ascii')
-                line['duration'] = len(audio) / 48000
-            result = json.dumps(lines).encode()
+            if self.path == '/api/scene-turn':
+                result = json.dumps(live_turn(self.server.model, self.server.voices, data)).encode()
+            else:
+                story = BOOK[data['id']]
+                lines = compose(self.server.model, story, data)
+                for line in lines:
+                    audio = self.server.voices.render(story['cast'][line['who']], line['words'])
+                    line['audio'] = base64.b64encode(wav(audio)).decode('ascii')
+                    line['duration'] = len(audio) / 48000
+                result = json.dumps(lines).encode()
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError, OSError):
             return self.send_error(502)
         finally:
@@ -155,7 +206,10 @@ class Studio(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Length', str(len(result)))
         self.end_headers()
-        self.wfile.write(result)
+        try:
+            self.wfile.write(result)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # An interruption superseded the request.
 
 
 if __name__ == '__main__':

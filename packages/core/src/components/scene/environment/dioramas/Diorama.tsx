@@ -14,6 +14,8 @@ import { ConversationStatusState } from '../../../../services/conversation/conve
 import { isCaptureMode } from '../../../../services/capture/captureMode'
 import type { SceneConfig } from '../../sceneTypes'
 import { DIORAMAS, type DioramaId } from '../environmentTypes'
+import { companionWalk } from '../live/performance'
+import { sceneFor } from '../scenes'
 import { buildStage } from './stage'
 import { AvatarBoundary } from '../../avatar/AvatarBoundary'
 import { AvatarState } from '../../avatar/avatarState'
@@ -67,6 +69,12 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
   const group = useRef<Group>(null)
   const actors = useRef<ReturnType<typeof makeActor>[]>([])
   const previous = useRef<StoryFrame | undefined>(undefined)
+  const live = playback?.liveCast
+  const company = useMemo(() => {
+    if (!live) return
+    const { floor, start } = sceneFor(id).stage
+    return [companionWalk(floor, start, -1), companionWalk(floor, start, 1)]
+  }, [live, id])
   const current = useRef<ReturnType<typeof buildStage> | null>(null)
   const sound = useRef<ReturnType<typeof stageSound> | null>(null)
   useLayoutEffect(() => {
@@ -170,7 +178,21 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
     const articulation = speech.current?.sync(frame, silent, note ?? aside?.part, view)
     if (speech.current?.failed) playback?.onVoiceFailure?.()
     if (previous.current !== frame) {
-      for (const actor of actors.current) actor.pose(frame, stage.focus.position, articulation)
+      if (live && exploring && company) {
+        const { floorHeight } = sceneFor(id)
+        const a = company[0]?.(director.position, delta, previous.current?.b) ?? frame.a
+        const b = company[1]?.(director.position, delta, a) ?? frame.b
+        frame = { ...frame, t: performance.now()/1000, a, b, speaker: live.speaking ?? 0, speaking: live.speaking === undefined ? 100 : (performance.now()-live.since)/1000 }
+        const fixture = director.showing ?? (frame.effect > 0 && frame.effect < 6 ? frame.prop : undefined)
+        const visitor = live.addressing && !fixture ? group.current?.worldToLocal(camera.position.clone()) : undefined
+        const voice = live.voice?.()
+        actors.current.forEach((actor,i) => {
+          const mark = i ? b : a
+          actor.pose({ ...frame, visitor, fixture, live: live.speaking !== undefined, ground: floorHeight?.(mark.x,mark.z) }, undefined, voice)
+        })
+      } else {
+        for (const actor of actors.current) actor.pose(frame, stage.focus.position, articulation)
+      }
       const last = previous.current?.line
       if (!exploring && (!last || last.index !== frame.line.index || last.id !== id ||
           last.turn !== frame.line.turn || last.reply !== frame.line.reply)) playback?.onLine?.(frame.line)

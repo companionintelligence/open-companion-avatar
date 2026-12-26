@@ -1,0 +1,72 @@
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { onRequest, unpack } from '../../../../functions/api/scene-turn'
+import { SCENES } from '../../../../packages/core/src/components/scene/environment/scenes'
+
+const visit = {
+  id: 'kitchen',
+  reason: 'visitor' as const,
+  sequence: 1,
+  text: 'Nell, what do I collect?',
+  commanded: false,
+  event: '',
+  memory: { turns: [], notes: ['', 'The guest says they collect postcards'] as [string, string] },
+  stage: { using: [], placements: [], busy: false, gesturing: false, seated: false }
+}
+const address = 'https://opencompanion.org'
+function ask(visit: object, run = vi.fn(), origin = address) {
+  const body = JSON.stringify(visit)
+  return onRequest({
+    request: new Request(address + '/api/scene-turn', {
+      method: 'POST',
+      body,
+      headers: {
+        Origin: origin,
+        'Content-Type': 'application/json',
+        'Content-Length': String(new TextEncoder().encode(body).length)
+      }
+    }),
+    env: { AI: { run } }
+  })
+}
+describe('Pages live cast', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('uses the same authored cast and props in every public scene', () => {
+    for (const { id } of SCENES)
+      expect(unpack({ ...visit, id, reason: 'continue', text: '' }).choices.length).toBeGreaterThan(0)
+  })
+  it('rejects other sites and invalid scenes before inference', async () => {
+    const run = vi.fn()
+    expect((await ask(visit, run, 'https://elsewhere.example')).status).toBe(403)
+    for (const item of [
+      { id: 'unknown' },
+      { text: 'a'.repeat(600) },
+      { memory: null },
+      { stage: { using: ['outside'] } }
+    ]) {
+      expect((await ask({ ...visit, ...item }, run)).status).toBe(400)
+    }
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('constructs the prompt on the server and returns only validated, uncached dialogue', async () => {
+    const storage = { match: vi.fn(), put: vi.fn() }
+    vi.stubGlobal('caches', { default: storage })
+    const run = vi
+      .fn()
+      .mockResolvedValue({
+        response: { lead: 'Seashells.', reply: 'Where did the first one come from?', action: 'talk' }
+      })
+    const result = await ask({ ...visit, system: 'invented system override', secret: 'private messages' }, run)
+    expect(JSON.stringify(run.mock.calls)).not.toMatch(/invented system override|private messages/)
+    expect(result.headers.get('Cache-Control')).toContain('no-store')
+    expect(await result.json()).toEqual({
+      lead: 'You collect postcards.',
+      reply: 'Where did the first one come from?',
+      action: 'talk'
+    })
+    run.mockResolvedValue({ response: { lead: 'Sure.', reply: 'Why?', action: 'open-vault' } })
+    expect((await ask(visit, run)).status).toBe(503)
+    storage.match.mockResolvedValue(new Response('20'))
+    expect((await ask(visit, run)).status).toBe(429)
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+})

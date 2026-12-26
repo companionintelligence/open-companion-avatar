@@ -1,0 +1,168 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentService, StageStatus } from '@ci-avatar/core'
+import { SCENES } from '../../../../packages/core/src/components/scene/environment/scenes'
+import { castFor, recall } from '../../../../packages/core/src/components/scene/environment/live/sceneCast'
+import { Ensemble, type Display } from './ensemble'
+import { browserReady, source, studioHere, type Engine } from './inference'
+
+const stage = vi.hoisted(() => ({ get: vi.fn(), direct: vi.fn(), spoken: vi.fn(), unsubscribe: vi.fn() }))
+
+vi.mock('@ci-avatar/core', async () => ({
+  ...(await import('../../../../packages/core/src/components/scene/environment/live/sceneCast')),
+  onStageEvent: () => stage.unsubscribe,
+  direct: stage.direct,
+  StageState: { get: stage.get },
+  resumeAudioGraph: vi.fn()
+}))
+vi.mock('./speech', () => ({ perform: stage.spoken, delay: vi.fn() }))
+
+const kitchen = SCENES.find((s) => s.id === 'kitchen')!
+const cast = castFor(kitchen.id)!
+const response = (action = 'talk') => ({
+  choices: [
+    { message: { content: JSON.stringify({ action, lead: 'Shall we share these?', reply: 'I can split them.' }) } }
+  ]
+})
+const create = vi.fn()
+const interruptGenerate = vi.fn()
+const model = { chat: { completions: { create } }, interruptGenerate } as unknown as Engine
+const local = { ready: true, busy: false, using: [], gesturing: false, seated: false } as unknown as StageStatus
+let last: Display
+let company: Ensemble
+
+function open(engine: Engine = model) {
+  return new Ensemble(kitchen, cast, {} as AgentService, engine, (s) => {
+    last = s
+  })
+}
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', globalThis)
+  vi.stubGlobal('location', { hostname: 'opencompanion.org' })
+  vi.stubGlobal('fetch', vi.fn())
+  vi.stubGlobal('document', { hidden: false, querySelector: () => ({}) })
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  const values = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', {
+    getItem: (k: string) => values.get(k) ?? null,
+    setItem: (k: string, v: string) => values.set(k, v),
+    removeItem: (k: string) => values.delete(k)
+  })
+  stage.get.mockReturnValue(local)
+  stage.direct.mockReturnValue(true)
+  create.mockResolvedValue(response())
+  company = open()
+})
+afterEach(() => {
+  company.close()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.resetAllMocks()
+})
+
+describe('live cast session', () => {
+  it('does not send dialogue to a public origin even with studio markup', async () => {
+    expect(studioHere()).toBe(false)
+    expect(source(model)).toBe('WebLLM')
+    await company.act('visitor', 'Nell, remember that I collect postcards.')
+    expect(fetch).not.toHaveBeenCalled()
+    expect(stage.spoken.mock.calls.map((c) => c[0].name)).toEqual(['Nell', 'Maya'])
+    expect(recall('kitchen').notes).toEqual(['', 'The guest says they collect postcards'])
+    expect(last.notes).toEqual(recall('kitchen').notes)
+    expect(recall('workshop').turns).toEqual([])
+    company.forget()
+    expect(recall('kitchen').turns).toEqual([])
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(create).toHaveBeenCalledTimes(1)
+    vi.stubGlobal('location', { hostname: '127.0.0.1' })
+    expect(studioHere()).toBe(true)
+  })
+
+  it('aborts an old generation and ignores a late action when a visitor joins', async () => {
+    let finish!: (value: ReturnType<typeof response>) => void
+    create.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    company.start(true)
+    expect(last.watching).toBe(true)
+    await company.act('join')
+    expect(last.watching).toBe(false)
+    expect(interruptGenerate).toHaveBeenCalledOnce()
+    finish(response('start-stove'))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(stage.direct).not.toHaveBeenCalled()
+    expect(stage.spoken).toHaveBeenCalledTimes(2)
+    expect(recall('kitchen').turns).toHaveLength(1)
+  })
+
+  it('never records a half-spoken exchange or queues the second actor after pausing', async () => {
+    stage.spoken.mockImplementationOnce(() => company.pause())
+    await company.act('visitor', 'Nell, my name is Alex')
+    expect(stage.spoken).toHaveBeenCalledTimes(1)
+    expect(last.phase).toBe('Paused')
+    expect(recall('kitchen')).toEqual({ turns: [], notes: ['', ''] })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('waits for the stage and dispatches only a current, available action', async () => {
+    await company.act('join')
+    create.mockResolvedValue(response('start-stove'))
+    stage.get.mockReturnValue({ ...local, busy: true })
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(create).toHaveBeenCalledTimes(1)
+    stage.get.mockReturnValue(local)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(stage.direct).toHaveBeenCalledWith([{ do: 'use', what: 'stove', on: true }])
+    stage.get.mockReturnValueOnce(local).mockReturnValue({ ...local, away: true })
+    create.mockResolvedValue(response('show-herbs'))
+    await company.act('continue')
+    expect(stage.direct).toHaveBeenCalledTimes(1)
+    company.close()
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(create).toHaveBeenCalledTimes(3)
+    expect(stage.unsubscribe).toHaveBeenCalledOnce()
+  })
+
+  it('yields to safety handling and does not perform invented actions or unexpected movement', async () => {
+    expect(company.hear('please help', undefined, true)).toBe(false)
+    expect(create).not.toHaveBeenCalled()
+    for (const action of ['delete', 'start-stove']) {
+      create.mockResolvedValue(response(action))
+      await company.act('visitor', 'Take a seat', true)
+      expect(last.phase).toBe('Retry')
+    }
+    expect(stage.direct).not.toHaveBeenCalled()
+    expect(stage.spoken).not.toHaveBeenCalled()
+  })
+
+  it('bounds each generation and leaves a retry after a timeout', async () => {
+    create.mockReturnValueOnce(new Promise(() => {}))
+    company.start()
+    await vi.advanceTimersByTimeAsync(90001)
+    expect(last.phase).toBe('Retry')
+    expect(interruptGenerate).toHaveBeenCalledOnce()
+    create.mockResolvedValue(response('start-stove'))
+    await company.act('continue')
+    expect(last.phase).toBe('Listening')
+  })
+
+  it('cleans up device sessions, and handles an unavailable browser model without network fallback', async () => {
+    company.close()
+    const destroy = vi.fn()
+    const prompt = vi.fn(async () => response().choices[0].message.content)
+    const availability = vi.fn(async () => 'available')
+    vi.stubGlobal('LanguageModel', { availability, create: async () => ({ destroy, prompt }) })
+    company = open(null)
+    expect(await browserReady()).toBe(true)
+    await company.act('join')
+    expect(destroy).toHaveBeenCalledOnce()
+    expect(last.phase).toBe('Listening')
+    availability.mockResolvedValue('unavailable')
+    expect(await browserReady()).toBe(false)
+    await company.act('join')
+    expect(last.phase).toBe('Retry')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+})

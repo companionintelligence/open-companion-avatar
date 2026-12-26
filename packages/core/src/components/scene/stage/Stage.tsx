@@ -67,6 +67,7 @@ interface StageProps {
   portrait: boolean
   /** An ensemble needs the whole scene visible until the visitor directs the avatar. */
   watchingStory?: boolean
+  liveCast?: import('../environment/live/performance').Performance
   world: RefObject<Group | null>
   controls: RefObject<ViewControls | null>
   onlooker: Onlooker
@@ -107,6 +108,7 @@ export function Stage({
   inXR,
   portrait,
   watchingStory,
+  liveCast,
   world,
   controls,
   onlooker,
@@ -213,6 +215,7 @@ export function Stage({
     glanced: 0
   }).current
 
+  const listeningTurn = useRef(0)
   // Before the camera controls and the avatar's own layers, which all start from where this puts them.
   useFrame(({ camera }, dt) => {
     const group = world.current
@@ -274,7 +277,14 @@ export function Stage({
     const ground = real ? 0 : scene.floorHeight?.(position.x, position.z) ?? 0
     sight.ground = ground
     body.position.set(position.x, ground, position.z)
-    body.rotation.y = yaw
+    // Ease towards the person who took the floor. Never change the actual
+    // path heading, a seated pose, a reach, or the direction of a gesture.
+    const partner = liveCast?.speaking === 1 && !liveCast.addressing ? liveCast.listeningTo : undefined
+    const freeToTurn = !director.busy && !director.steering && director.posture === 'stand' && !sight.gesturing
+    const turn = partner && freeToTurn
+      ? turnBetween(yaw, Math.atan2(partner.x-position.x, partner.z-position.z)) : 0
+    listeningTurn.current += (Math.max(-.86,Math.min(.86,turn))-listeningTurn.current) * (1-Math.exp(-6*dt))
+    body.rotation.y = yaw + (freeToTurn ? listeningTurn.current : 0)
     body.scale.setScalar(sight.size)
     setStageStatus({
       ready: here,

@@ -1,3 +1,6 @@
+import { CastPanel } from './ensemble/CastPanel'
+import { Ensemble, type Display } from './ensemble/ensemble'
+import { source } from './ensemble/inference'
 import { DioramaControls } from './DioramaControls'
 import { useWorldStory } from './useWorldStory'
 import { SceneConsole } from './SceneConsole'
@@ -14,6 +17,7 @@ import {
   sceneFor,
   AvatarState,
   sceneVoice,
+  castFor,
   characterFor,
   characterName,
   MovePanel,
@@ -172,10 +176,17 @@ export const App = () => {
   const [sceneActions, setSceneActions] = useState<SceneActions | null>(null)
   const [showOnboarding, setShowOnboarding] = useState(false)
   const story = useWorldStory(world, inRoom || galleryOpen || (showOnboarding && !appState.microphone))
-  const { playback } = story
+  const cast = useMemo(() => scene && castFor(scene.id), [scene])
+  const [company, setCompany] = useState<Ensemble>()
+  const [performance, setPerformance] = useState<Display>()
+  const [stage] = useSimpleStore(StageState)
+  const playback = useMemo(() => company && story.playback
+    ? { ...story.playback, exploring: true, paused: false, field: undefined, exchange: undefined, liveCast: company.show }
+    : story.playback, [company, story.playback])
+  const outing=performance?.progress.away ? company?.location : undefined
   const activeSceneConfig = useMemo(
-    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback } : sceneConfig,
-    [scene, framing, playback]
+    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: company?.show, outing } : sceneConfig,
+    [scene, framing, playback, company, outing]
   )
   // Why voice input last failed to start, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
@@ -235,8 +246,11 @@ export const App = () => {
     setMicProblem(problem)
   }
   const agent = useAgent(agentConfig, {
+    castSpeaking: () => !!company?.speaking,
+    onCastInterrupt: () => company?.pause(),
+    onCastTurn: (text, order, danger) => company?.hear(text, order, danger) ?? false,
     onStoryTurn: story.speak,
-    onStageLine: story.narrate,
+    onStageLine: line => !!company || story.narrate(line),
     onMicUnavailable: (error) => stopListeningBecause(microphoneProblem(error)),
     onSpeechRecognitionDenied: stopListeningBecause
   })
@@ -288,6 +302,40 @@ export const App = () => {
     if (StageState.get().busy) direct({ do: 'stop' })
     agent.actions.stopSpeaking()
   }, [agent.actions])
+
+  const engine = llmSettings.llm_provider === 'mlc' ? agent.services.llm.state.engine : null
+  const startCast = (watching: boolean) => {
+    if (!scene || !cast || !source(engine) || !stage.ready || company) return
+    stopAvatar()
+    openControls(false)
+    openMoves(false)
+    if (world) story.explore()
+    const active = new Ensemble(scene, cast, agent, engine, setPerformance)
+    setCompany(active)
+    active.start(watching)
+  }
+  const leaveCast = () => {
+    company?.close()
+    setCompany(undefined)
+    setPerformance(undefined)
+    if (world) story.restart()
+  }
+  useEffect(() => {
+    if (!company) return
+    const hide = () => { if (document.hidden) company.pause() }
+    document.addEventListener('visibilitychange',hide)
+    return () => {
+      document.removeEventListener('visibilitychange',hide)
+      company.close()
+    }
+  }, [company])
+  useEffect(() => {
+    if (company && (galleryOpen || controlsOpen || inRoom || moveOpen)) {
+      company.close()
+      setCompany(undefined)
+      setPerformance(undefined)
+    }
+  }, [company, galleryOpen, controlsOpen, inRoom, moveOpen])
 
   // The reply being reported. It stops being spoken while the sheet is open.
   const [reportingId, setReportingId] = useState<string | null>(null)
@@ -400,7 +448,11 @@ export const App = () => {
           setXRStore={setXRStore}
           onSceneActionsReady={setSceneActions}
         />
-        {scene && tour ? !controlsOpen && <SceneConsole
+        {cast && !galleryOpen && !inRoom && !showOnboarding && !moveOpen && (!controlsOpen || (!tour && !world)) && (
+          <CastPanel cast={cast} company={company} state={performance} room={!tour && !world}
+            source={source(engine)} loading={!stage.ready || agent.state.llmLoading} start={startCast} leave={leaveCast} />
+        )}
+        {!company && (scene && tour ? !controlsOpen && <SceneConsole
           scene={scene}
           host={avatarName ?? 'Your guide'}
           framing={framing}
@@ -413,8 +465,8 @@ export const App = () => {
             lastReply,
             agentConfig.tts.recordings && !appState.microphone && !showOnboarding && !reportingId ? character : undefined
           )}
-          ask={agent.actions.submitMessage} /> : !world && <LogoOverlay />}
-        {world && !galleryOpen && !controlsOpen && !moveOpen && !inRoom && !showOnboarding && (
+          ask={agent.actions.submitMessage} /> : !world && <LogoOverlay />)}
+        {world && !company && !galleryOpen && !controlsOpen && !moveOpen && !inRoom && !showOnboarding && (
           <DioramaControls id={world} story={story} showDialogue={!transcriptOpen && !voiceCaption}
             join={() => { agent.actions.stopSpeaking(); story.participate() }} />
         )}
@@ -423,7 +475,7 @@ export const App = () => {
             characterName={avatarName}
             startCollapsed={tour || !!world}
             // Beside a gallery or a keyboard the chat would cover the avatar.
-            makeRoom={galleryOpen}
+            makeRoom={galleryOpen || !!company}
             low={low}
             dockAboveInput={dockTranscript}
             onVisibilityChange={setTranscriptOpen}
@@ -472,6 +524,7 @@ export const App = () => {
             })
           }
           onStopClick={() => {
+            company?.pause()
             talk?.cancel()
             AppConfigState.set((prev) => ({ ...prev, microphone: false }))
             stopAvatar()
@@ -483,7 +536,7 @@ export const App = () => {
           <AvatarCaptionOverlay
             characterName={avatarName}
             // A phone has room for the chat or the caption, and both say the same. What the visitor is just saying is only here.
-            visible={visitorSpeaks || !(isMobile && transcriptOpen && !galleryOpen)}
+            visible={visitorSpeaks || (!company && !(isMobile && transcriptOpen && !galleryOpen))}
             text={voiceCaption || (controlsOpen ? '' : standing)}
             speaker={visitorSpeaks ? 'user' : 'avatar'}
             style={{ bottom: 'var(--caption-bottom)', width: 'var(--caption-width)', boxSizing: 'border-box' }}
@@ -492,7 +545,7 @@ export const App = () => {
         {!(isMobile && controlsOpen) && (
           <MovePanel
             name={avatarName}
-            stage={inRoom ? room.stage : sceneFor(scene?.id).stage}
+            stage={inRoom ? room.stage : (outing??sceneFor(scene?.id)).stage}
             open={moveOpen}
             onOpenChange={openMoves}
           />
