@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import gateway, { June } from './worker.mjs'
+import { profile } from './portal.mjs'
 import {
   site,
   model,
@@ -125,7 +126,8 @@ test('a Portal challenge is bound to the initiating browser and consumed once', 
       interval: 5
     },
     { access_token: 'private', expires_in: 800 },
-    { sub: 'visitor', email, email_verified: true }
+    { sub: 'visitor', email, email_verified: true },
+    {}
   ]
   t.mock.method(globalThis, 'fetch', async () => Response.json(replies.shift()))
   const opened = await send(post('/api/june/start'))
@@ -180,4 +182,19 @@ test('the gateway never follows or accepts a redirected device code', async (t) 
   const response = await send(post('/api/june/start'))
   assert.equal(response.status, 503)
   assert(!response.headers.has('set-cookie'))
+})
+test('release the device grant on profile failure and fail closed if revocation fails', async (t) => {
+  let attempt = 0
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/device/token')) return Response.json({ access_token: 'access', refresh_token: 'refresh' })
+    if (url.endsWith('/userinfo')) return Response.json({ sub: 'visitor', email, email_verified: true }, { status: attempt === 0 ? 403 : 200 })
+    assert.equal(url, 'https://hub.ci.computer/api/auth/oauth2/revoke')
+    assert.equal(options.redirect, 'manual')
+    assert.deepEqual(JSON.parse(options.body), { client_id: 'companion-unity-avatar', token: 'refresh' })
+    return Response.json({}, { status: ++attempt === 1 ? 200 : 503 })
+  })
+  await assert.rejects(profile('code'), /Account unavailable/)
+  assert.equal(attempt, 1)
+  await assert.rejects(profile('code'), /sign-out unavailable/)
+  assert.equal(attempt, 3)
 })

@@ -21,7 +21,7 @@ const device = async (path, data) => {
 }
 export async function start() {
   const row = await device('code', {
-    scope: 'openid profile email',
+    scope: 'openid email',
     device_name: 'Companion Avatar',
     device_platform: 'Web'
   })
@@ -52,11 +52,32 @@ export async function profile(code) {
   if (value.error === 'authorization_pending' || value.error === 'slow_down')
     return { pending: true, delay: value.error === 'slow_down' ? 5 : 0 }
   if (!value.access_token) throw Error('Incomplete grant')
-  const res = await fetch(portal + '/api/auth/oauth2/userinfo', {
-    headers: { Authorization: 'Bearer ' + value.access_token, Accept: 'application/json' },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(8000)
-  })
-  if (!res.ok) throw Error('Account unavailable')
-  return { person: await res.json(), ttl: Math.min(3600, Math.floor(value.expires_in || 900)) }
+  try {
+    const res = await fetch(portal + '/api/auth/oauth2/userinfo', {
+      headers: { Authorization: 'Bearer ' + value.access_token, Accept: 'application/json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5000)
+    })
+    if (!res.ok) throw Error('Account unavailable')
+    return { person: await res.json(), ttl: Math.min(3600, Math.floor(value.expires_in || 900)) }
+  } finally {
+    // A device grant can include a Memory audience. End the entire grant before
+    // issuing a separate site session, even for declined accounts or a bad profile.
+    await revoke(value.refresh_token || value.access_token)
+  }
+}
+
+async function revoke(token) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(portal + '/api/auth/oauth2/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ client_id: client, token }),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(2500)
+    }).catch(() => null)
+    if (res?.status === 200) return
+    if (res && res.status !== 503) break
+  }
+  throw Error('Device sign-out unavailable')
 }
