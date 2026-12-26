@@ -1,3 +1,4 @@
+import { surveys } from './places'
 import { useGLTF, useTexture } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
@@ -19,10 +20,8 @@ export default function Field({ scene }: { scene: SceneSpec }) {
   const world = useThree((state) => state.scene)
   useLayoutEffect(() => {
     const fog = world.fog
-    world.fog =
-      id === 'star-ferry'
-        ? null
-        : new FogExp2(id === 'aurora-post' ? '#7994ab' : id === 'storm-orchard' ? '#6a7782' : '#293f59', 0.022)
+    const { haze, density } = surveys[scene.id]
+    world.fog = id === 'star-ferry' ? null : new FogExp2(haze, density)
     const group = target.current!
     const set = buildField(scene, assets)
     group.add(set.root)

@@ -51,6 +51,7 @@ import { createHeadsetStore, useHeadset } from './xr/headsetStore'
 installToneCurve()
 installSoftShadows()
 
+const HouseLight = lazy(()=>import('./environment/live/HouseLight'))
 const Field = lazy(()=>import('./environment/live/Field'))
 const RoomPartner = lazy(() => import('./environment/live/RoomPartner'))
 
@@ -135,9 +136,13 @@ const SceneContent = ({
     if (sceneConfig.liveCast) {
       // Leave space beside the lead for one partner indoors or two in the open air.
       const x = start.x + (world ? 0 : .4)
+      if (outing) {
+        const distance = Math.min(6.7, Math.max(4.45, (world ? 2.64 : 1.65) / Math.max(.25, aspect)))
+        return { target: [x, 1.38, start.z] as Triple, position: [x, 1.19, start.z + distance] as Triple }
+      }
       const width = world ? 2.64 : 1.46
       const back = Math.min(world ? 7 : 4, Math.max(world ? 3.65 : 2.85, width / Math.max(.25, aspect)))
-      return { target: [x, 1, start.z] as Triple, position: [x, outing ? 1.92 : 1.62, start.z + back] as Triple }
+      return { target: [x, 1, start.z] as Triple, position: [x, 1.62, start.z + back] as Triple }
     }
     if (!watchingStory) return undefined
     const { target, position } = dioramaView(aspect, 0)
@@ -298,6 +303,9 @@ const SceneContent = ({
             {outing ? <Field scene={outing}/> : <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />}
           </Suspense>
         </EnvironmentBoundary>
+        {sceneConfig.liveCast && !outing && !real && !world && (
+          <Suspense fallback={null}><HouseLight scene={scene}/></Suspense>
+        )}
         {outing && world && sceneConfig.liveCast && <Suspense fallback={null}>
           <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={0}/>
           <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={1}/>

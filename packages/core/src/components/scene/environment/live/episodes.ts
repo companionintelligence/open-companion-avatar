@@ -1,3 +1,5 @@
+import { surveys, grade, stalls } from './places'
+import { fieldStories } from './fieldStories'
 import type { Action } from '@ci-avatar/engine/walk'
 import type { DioramaId, EnvironmentPreset } from '../environmentTypes'
 import type { SceneSpec } from '../scenes/sceneSpec'
@@ -403,7 +405,7 @@ export const episodes: Record<EnvironmentPreset, Episode> = {
   )
 }
 
-export type Progress = { step: number; choice?: 0 | 1; away: boolean }
+export type Progress = { step: number; choice?: 0 | 1; plan?: 0 | 1; away: boolean }
 export const beginning = (): Progress => ({ step: 0, away: false })
 export function validProgress(p: Progress) {
   return (
@@ -412,25 +414,53 @@ export function validProgress(p: Progress) {
     Number.isInteger(p.step) &&
     p.step >= 0 &&
     p.step <= 6 &&
+    (p.plan === undefined || (p.step >= 4 && (p.plan === 0 || p.plan === 1))) &&
     (p.choice === 0 || p.choice === 1 || (p.choice === undefined && p.step <= 1))
   )
 }
 export function chapter(id: EnvironmentPreset, p: Progress) {
   const e = episodes[id]
   const branch = e.routes[p.choice ?? 0]
+  const field = fieldStories[id]
+  const tasks = ['start-desk', p.choice ? 'show-cargo' : 'start-radio-post']
+  const plans = [station[id][1], p.choice ? 'Inspect the ' + e.cargo.toLowerCase() : field.contact]
+  const assignment = p.step === 4 && p.away && p.plan === undefined
   const sequence = [
     e.first,
     branch[1],
     branch[2],
     p.choice ? 'start-radio-post' : 'show-cargo',
-    p.choice ? 'show-cargo' : 'start-desk',
+    tasks[p.plan ?? p.choice ?? 0],
     'start-beacon'
   ]
   const fork = p.step === 1 && p.choice === undefined
   const travel = p.step !== 6 && p.step >= 3 !== p.away
   const target = fork || travel ? undefined : sequence[p.step]
-  const narrative = p.step === 6 ? branch[4] : p.step >= 3 ? branch[3] : p.step >= 1 ? e.dilemma : ''
-  return { episode: e, fork, target, narrative, travel, route: p.choice === undefined ? undefined : branch[0] }
+  const discovery = p.plan === undefined ? '' : p.plan === 0 ? field.bench : field.outreach
+  const narrative =
+    p.step === 6
+      ? branch[4]
+      : p.step === 5 && discovery
+        ? discovery
+        : p.step === 4
+          ? field.hook
+          : p.step >= 3
+            ? branch[3]
+            : p.step >= 1
+              ? e.dilemma
+              : ''
+  return {
+    episode: e,
+    fork,
+    assignment,
+    plans,
+    tasks,
+    discovery,
+    target,
+    narrative,
+    travel,
+    route: p.choice === undefined ? undefined : branch[0]
+  }
 }
 export function completedKey(action: Action) {
   switch (action.do) {
@@ -445,9 +475,13 @@ export function completedKey(action: Action) {
   }
 }
 export function advance(id: EnvironmentPreset, p: Progress, action: Action): Progress {
-  const { episode, fork, travel, target } = chapter(id, p)
+  const { episode, fork, assignment, tasks, travel, target } = chapter(id, p)
   const key = completedKey(action)
   if (!key || travel || p.step >= 6) return p
+  if (assignment) {
+    const plan = tasks.indexOf(key)
+    if (plan === 0 || plan === 1) return { ...p, plan, step: 5 }
+  }
   if (fork) {
     const choice = episode.routes.findIndex((r) => r[1] === key)
     if (choice === 0 || choice === 1) return { ...p, step: 2, choice }
@@ -455,12 +489,6 @@ export function advance(id: EnvironmentPreset, p: Progress, action: Action): Pro
   return key === target ? { ...p, step: p.step + 1 } : p
 }
 
-// The summit is level at the instruments. The metre coordinates and gradient
-// are shared by the rendered surface, avatar foot placement and tap targets.
-export function fieldHeight(_x: number, z: number) {
-  const u = Math.min(1, Math.max(0, (-z - 1) / 9))
-  return 1.7 * u * u * (3 - 2 * u)
-}
 const station: Record<EnvironmentPreset, [string, string, string]> = {
   kitchen: ['Market scales', 'Weigh the harvest', 'Two baskets make thirteen portions with a little left for seed.'],
   workshop: ['Race clock', 'Start the race clock', 'Both riders are still inside the cutoff.'],
@@ -492,21 +520,18 @@ const station: Record<EnvironmentPreset, [string, string, string]> = {
     'A small rescue craft shares the ferry’s departure time.'
   ]
 }
-export const booths = [
-  [-3.3, -4],
-  [3.3, -4],
-  [-8.3, -9],
-  [8.3, -9]
-] as const
 export function fieldScene(id: EnvironmentPreset): SceneSpec {
   const e = episodes[id]
-  const side = e.title.length % 2 === 0 ? 1 : -1
+  const { side, counter: work, summit: tower, crest, bend } = surveys[id]
+  const booths = stalls(id)
+  const fieldHeight = (x: number, z: number) => grade(id, x, z)
+  const field = fieldStories[id]
   const [desk, on, clue] = station[id]
-  const work = -side * 3.3
-  const cargo = side * 5
-  const post = -side * 7
-  const tower = side * 4
-  const terrain = { x: -side * 0.6, z: 3.6, yaw: 0 }
+
+  const cargo = side * (5.1 + bend * 0.69)
+  const post = -side * (7.65 - 0.64 * bend)
+
+  const terrain = { x: -side * 0.6, z: 5.1, yaw: 0 }
   return {
     id,
     label: e.place,
@@ -515,9 +540,9 @@ export function fieldScene(id: EnvironmentPreset): SceneSpec {
     softShadow: true,
     floorHeight: fieldHeight,
     look: {
-      cameraDistance: 3.9,
+      cameraDistance: 4.95,
       portraitCameraDistance: 6.5,
-      cameraTargetDrop: 0.13,
+      cameraTargetDrop: 0.04,
       portraitCameraTargetDrop: 0.2,
       iblIntensity: 0.23,
       rigScale: 0.36
@@ -542,9 +567,7 @@ export function fieldScene(id: EnvironmentPreset): SceneSpec {
         circles: [
           { x: cargo, z: 1, radius: 0.8 },
           { x: post, z: -1, radius: 0.58 },
-          { x: tower, z: -13, radius: 0.55 },
-          { x: 6.72, z: -4, radius: 0.11 },
-          { x: -6.72, z: -4, radius: 0.11 }
+          { x: tower, z: -13, radius: 0.55 }
         ]
       },
       things: [
@@ -564,10 +587,10 @@ export function fieldScene(id: EnvironmentPreset): SceneSpec {
           words: ['relay radio', 'radio', 'transmitter'],
           at: [post, 0.88, -1],
           size: [0.9, 1.67, 0.85],
-          stand: { x: post, z: -0.13 },
-          line: 'The relay can call ahead to the upper terrace.',
+          stand: { x: post, z: -0.025 },
+          line: field.contact + ' on this channel.',
           use: {
-            on: 'Call the lookout',
+            on: field.contact,
             off: 'Silence the radio',
             hand: [post, 1, -0.61],
             line: 'The relay answers with two pulses.'
@@ -575,17 +598,17 @@ export function fieldScene(id: EnvironmentPreset): SceneSpec {
         },
         {
           id: 'beacon',
-          label: 'Signal tower',
-          words: ['signal tower', 'tower', 'beacon'],
-          at: [tower, 3.35, -13],
+          label: field.device,
+          words: [field.device.toLowerCase(), 'signal tower', 'tower', 'beacon'],
+          at: [tower, crest + 1.3, -13],
           size: [1.1, 3.4, 1.1],
-          stand: { x: tower, z: -12.1 },
-          line: 'The upper light is visible for miles.',
+          stand: { x: tower, z: -12.02 },
+          line: field.device + ' controls the ' + surveys[id].structure.toLowerCase() + '.',
           use: {
-            on: 'Light the signal tower',
-            off: 'Dim the tower',
+            on: field.finish,
+            off: 'Reset the ' + field.device.toLowerCase(),
             hand: [tower, 0.98, -12.56],
-            line: 'The signal sweeps the valley.'
+            line: field.device + ' is running.'
           }
         },
         {
@@ -595,14 +618,14 @@ export function fieldScene(id: EnvironmentPreset): SceneSpec {
           at: [work, fieldHeight(work, -4) + 1, -4],
           size: [2.8, 1.94, 1.2],
           stand: { x: work, z: -2.86 },
-          line: 'The ' + desk.toLowerCase() + ' is under the awning.',
+          line: 'The ' + desk.toLowerCase() + ' is ready to use.',
           use: { on, off: 'Switch off the ' + desk.toLowerCase(), hand: [work, 1.14, -3.44], line: clue }
         },
         {
           id: 'overlook',
           label: 'West overlook',
           words: ['overlook', 'view'],
-          at: [-14.55, 2.9, -15],
+          at: [-14.55, crest + 1.2, -15],
           size: [2, 2.4, 3],
           stand: { x: -12.4, z: -15 },
           line: 'From here you can see both terraces of ' + e.place + '.',

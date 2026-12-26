@@ -13,8 +13,16 @@ import {
   prepareTurn,
   validProgress
 } from './sceneCast'
+import { surveys, stalls } from './places'
+import { fieldStories } from './fieldStories'
 import { buildField } from './fieldSet'
 
+it('has a distinct landmark, working finale, terrain profile and light direction for each environment', () => {
+  expect(SCENES).toHaveLength(17)
+  for (const key of ['structure', 'effect', 'sun', 'crest'] as const)
+    expect(new Set(SCENES.map((s) => String(surveys[s.id][key]))).size).toBe(SCENES.length)
+  expect(new Set(SCENES.map((s) => fieldStories[s.id].finish)).size).toBe(SCENES.length)
+})
 describe.each(SCENES)('journey in $label', (home) => {
   it('keeps a named cast and builds an explorable second location', () => {
     const partner = castFor(home.id)!.people[1].model
@@ -22,6 +30,12 @@ describe.each(SCENES)('journey in $label', (home) => {
     const field = fieldScene(home.id)
     const set = buildField(field)
     try {
+      const data = surveys[home.id]
+      expect(set.root.getObjectByName(data.structure)).toBeDefined()
+      expect(set.root.getObjectByName(data.effect)).toBeDefined()
+      expect(field.stage.floor.objects).toHaveLength(stalls(home.id).length)
+      expect(field.floorHeight!(data.summit, -13)).toBeCloseTo(data.crest)
+      for (const t of field.stage.things) expect(free(t.stand!, field.stage.floor), t.id).toBe(true)
       set.tick(3, ['radio-post', 'beacon'])
       expect(set.root.getObjectByName('Signal tower')).toBeDefined()
       expect(set.root.getObjectByName('Relay radio')).toBeDefined()
@@ -31,7 +45,12 @@ describe.each(SCENES)('journey in $label', (home) => {
       set.dispose()
     }
   })
-  it.each([0, 1] as const)('can finish route %i by actually doing the six tasks', (choice) => {
+  it.each([
+    [0, 0],
+    [0, 1],
+    [1, 0],
+    [1, 1]
+  ] as const)('completes both decisions %i / %i through the director', (choice, plan) => {
     let p = beginning()
     const e = episodes[home.id]
     expect(e.routes[0][4]).not.toEqual(e.routes[1][4])
@@ -51,6 +70,14 @@ describe.each(SCENES)('journey in $label', (home) => {
       d.tick(0, frame)
       for (let i = 0; i < 3; i++) {
         const step = p.step
+        if (step === 4) {
+          const before = chapter(id, p)
+          expect(before.assignment).toBe(true)
+          expect(before.discovery).toBe('')
+          expect(before.plans[0]).not.toBe(before.plans[1])
+          p = { ...p, plan }
+          expect(chapter(id, p).target).toBe(before.tasks[plan])
+        }
         const arc = chapter(id, p)
         const target = arc.fork ? e.routes[choice][1] : arc.target
         const status = {
@@ -89,5 +116,7 @@ describe.each(SCENES)('journey in $label', (home) => {
     }
     expect(chapter(home.id, p).narrative).toBe(e.routes[choice][4])
     expect(p.step).toBe(6)
+    expect(p.plan).toBe(plan)
+    expect(chapter(home.id, p).discovery).toBe(plan ? fieldStories[home.id].outreach : fieldStories[home.id].bench)
   })
 })

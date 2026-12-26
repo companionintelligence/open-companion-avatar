@@ -222,7 +222,13 @@ export function prepareTurn(
         : beats
   const arc = progress && chapter(scene.id, progress)
   const objective = arc?.target
-  const intention = arc?.fork ? arc.episode.routes.map((r) => r[1]) : objective ? [objective] : []
+  const intention = arc?.assignment
+    ? arc.tasks
+    : arc?.fork
+      ? arc.episode.routes.map((r) => r[1])
+      : objective
+        ? [objective]
+        : []
   const goals = beats.filter((b) => intention.includes(b.key))
   // If the visitor already operated the switch out of sequence, re-arm it
   // before testing it. Seat and carried-prop constraints still apply.
@@ -245,9 +251,24 @@ export function prepareTurn(
       ? [
           'Story: ' + arc.episode.title + '. You are in ' + scene.label + '.',
           'Confirmed story so far: ' + (arc.narrative || cast.plot),
+          progress.step >= 4 && progress.choice !== undefined
+            ? 'Remember what brought you here: ' + arc.episode.routes[progress.choice][3]
+            : '',
           arc.route ? 'The decision was ' + arc.route + '.' : '',
           arc.fork
             ? 'Disagree gently over these alternatives: ' + arc.episode.routes.map((r) => r[0]).join(' or ') + '.'
+            : '',
+          arc.assignment
+            ? 'Work out how to divide the jobs: ' + arc.plans.join(' or ') + '. Suggest different methods.'
+            : '',
+          progress.plan !== undefined && progress.away
+            ? names[0] +
+              ' operates the chosen device. ' +
+              names[1] +
+              ' covers the other station. Chosen method: ' +
+              arc.plans[progress.plan] +
+              '. ' +
+              arc.discovery
             : '',
           arc.travel
             ? 'Invite the visitor to travel ' +
@@ -260,7 +281,7 @@ export function prepareTurn(
           objective
             ? 'Next unresolved task: ' +
               (goals[0]?.label ?? 'prepare the next test') +
-              '. Let one person raise a concern and the other propose a concrete answer.'
+              '. Name the actual equipment. Let one person raise a concern and the other propose a concrete answer.'
             : '',
           'Address your partner or the guest. Never say your own name to yourself. Do not reveal future events.'
         ].join(' ')
