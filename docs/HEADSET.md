@@ -43,9 +43,10 @@ You stay on the scene's floor, out of its furniture and out of the avatar. Go on
 your way and it steps back. Where it cannot, you get past it all the same. If your device is set to reduce motion, the
 left stick takes you half a metre at a time instead, and nothing glides or darkens.
 
-“That” is the thing nearest to where your hand points, or pointed in the last eight seconds. “Over there” is the spot on
-the floor itself. Hold your hand still for a moment: a spot that it only passes over does not count, and neither does the
-floor at your own feet.
+“That” is what shows its name where your hand points, or pointed in the last eight seconds, and otherwise the thing
+nearest to that spot. It can be a seat too: “Sit on that”. “Over there” is the spot on the floor itself. Hold your hand
+still for a moment: a spot that it only passes over does not count, and neither does the floor at your own feet. Your
+other hand may rest wherever it likes: the one that you held still last counts.
 
 ## Your hand and its hand
 
@@ -139,7 +140,8 @@ origin is moved until it is.
 | The avatar steps up for a high five or a handshake, waits for a hand, and lowers its own when none comes | [`director.node.test.ts`](../packages/engine/src/walk/director.node.test.ts) |
 | Its palm is within reach of somebody who sits | [`body.node.test.ts`](../packages/engine/src/motion/body.node.test.ts) |
 | “That” is what the visitor points at, for a moment, and only a word when they point at nothing | the same, and [`commands.node.test.ts`](../packages/engine/src/walk/commands.node.test.ts) |
-| A hand means a spot by staying on it, and not by passing over it | [`placing.node.test.ts`](../packages/core/src/components/scene/xr/placing.node.test.ts) |
+| It is the thing whose name shows, also where another stands nearer | [`StageTouch.dom.test.tsx`](../packages/core/src/components/scene/stage/StageTouch.dom.test.tsx), [`director.node.test.ts`](../packages/engine/src/walk/director.node.test.ts) |
+| A hand means a spot by staying on it, and not by passing over it, whatever the other hand rests on | [`placing.node.test.ts`](../packages/core/src/components/scene/xr/placing.node.test.ts), [`StageTouch.dom.test.tsx`](../packages/core/src/components/scene/stage/StageTouch.dom.test.tsx) |
 | The avatar is put on clear floor, at least a metre away, and only where the visitor means it | [`placing.node.test.ts`](../packages/core/src/components/scene/xr/placing.node.test.ts), [`placement.node.test.ts`](../packages/core/src/components/scene/xr/placement.node.test.ts) |
 | It keeps its spot in the room when the device corrects itself or is recentered, and a table is not taken for the floor | [`realFloor.node.test.ts`](../packages/core/src/components/scene/xr/realFloor.node.test.ts) |
 | A gap in tracking under 0.75 s goes unnoticed. After a longer one nothing moves until the visitor says so | [`tracking.node.test.ts`](../packages/core/src/components/scene/xr/tracking.node.test.ts) |

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Object3D } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -6,10 +7,14 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 import { readRig, vrmBoneOf, type Joint, type MotionRig } from './joints'
 
+// The loader tells how far it is with one of these for each part of a file, and Node has none.
+globalThis.ProgressEvent ??= Event as unknown as typeof ProgressEvent
+
 /** Bodies and clips read from the shipped files, for tests in Node, where textures cannot load. */
 const ASSETS = fileURLToPath(new URL('../../../../assets/', import.meta.url))
 
 interface Gltf {
+  buffers: { uri?: string }[]
   meshes: { weights?: number[]; primitives: { material?: number; targets?: object[] }[] }[]
   nodes: { extensions?: object }[]
   extensionsUsed?: string[]
@@ -37,6 +42,9 @@ export async function loadBody(file: string): Promise<{ root: Object3D; rig: Mot
     }
   }
   for (const node of gltf.nodes) delete node.extensions
+  // The same body in other clothes borrows its shape from the body's own file, which lies beside it.
+  for (const buffer of gltf.buffers)
+    if (buffer.uri) buffer.uri = `data:;base64,${readFileSync(join(dirname(ASSETS + file), buffer.uri), 'base64')}`
   const plain = { materials: [], textures: [], images: [], samplers: [], animations: [] }
   const needed = gltf.extensionsUsed?.filter((name) => /meshopt|quantization/.test(name))
   const text = JSON.stringify({ ...gltf, ...plain, extensionsUsed: needed, extensionsRequired: needed })

@@ -11,6 +11,12 @@ import { carry, type Onlooker } from './stage/onlooker'
 
 type Vec3 = [number, number, number]
 
+/**
+ * Whether the camera glides to a view. From too far round it cuts to it, or else is to stay where it is. It can also go
+ * ahead of an avatar that is on its way back to where it started, and wait for it there.
+ */
+export type Glide = boolean | 'or stay' | 'ahead'
+
 /** The part of OrbitControls a view is set through. */
 interface FramingControls {
   target: THREE.Vector3
@@ -59,8 +65,8 @@ export function useCameraFraming(
   onlooker?: Onlooker
 ) {
   const standIn = useMemo(() => ({ target: cameraTarget, position: cameraPosition }), [cameraTarget, cameraPosition])
-  const [headView, setView] = useState<(CameraView & { glide?: boolean }) | null>(null)
-  const view: CameraView & { glide?: boolean } = headView ?? standIn
+  const [headView, setView] = useState<(CameraView & { glide?: Glide }) | null>(null)
+  const view: CameraView & { glide?: Glide } = headView ?? standIn
   const headViewRef = useRef<CameraView | null>(null)
 
   // Keep composition outside the saved view so recentering, changing aspect
@@ -99,10 +105,15 @@ export function useCameraFraming(
       controls.enableDamping = damping
     }
 
+    const fresh = same && prior.view !== view
+    const ahead = same && (onlooker?.leading || (fresh && view.glide === 'ahead'))
     const places = anchors()
-    const { start: home, now } = places
-    const yaw = same ? sideOf(camera.position, position, places, worldGroupRef.current) : now.yaw
+    const { start: home } = places
+    const now = ahead ? { ...home, size: places.now.size } : places.now
+    const yaw = same ? sideOf(camera.position, position, { ...places, now }, worldGroupRef.current) : now.yaw
     const here = { ...now, yaw }
+    const near = canDolly(carry(camera.position.toArray(), here, home), view)
+    if (fresh && typeof view.glide === 'string' && !near) return
     const aim = carry(target, home, here)
     // The avatar may still be growing. This is the place for the size it was told to be, no nearer than the
     // controls let the camera come, and the look goes along with the avatar.
@@ -117,12 +128,12 @@ export function useCameraFraming(
     const dolly =
       same &&
       glides &&
-      canDolly(carry(camera.position.toArray(), here, home), view) &&
+      near &&
       typeof requestAnimationFrame !== 'undefined' &&
       !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    if (controls && dolly && prior.view !== view && onlooker) {
+    if (controls && onlooker && (ahead || (dolly && fresh))) {
       // It has watched the avatar until now, and walks the rest of the way.
-      onlooker.goTo(to.toArray(), aim, here)
+      onlooker.goTo(to.toArray(), aim, here, ahead)
       return
     }
     // A view asked for is the view to keep, whatever the camera had stepped back to watch.
@@ -179,7 +190,7 @@ export function useCameraFraming(
   )
 
   const recenter = useCallback(
-    (glide = false) => {
+    (glide: Glide = false) => {
       // A new object each time: the camera has to move again even when the view held here has not changed.
       setView({ ...(headViewRef.current ?? standIn), glide })
     },

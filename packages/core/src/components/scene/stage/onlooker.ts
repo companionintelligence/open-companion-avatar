@@ -29,6 +29,8 @@ export interface Subject extends Point {
   active: boolean
   /** Whether it is still at what it was told to do, a gesture included. */
   busy?: boolean
+  /** Whether that is the same as a frame ago, so that a view which went ahead of it need not wait in vain. */
+  same?: boolean
   /** What it is showing the visitor, which belongs in the picture with it. Its size is width, height, depth. */
   shows?: Place & { size?: readonly [number, number, number] }
   /** Whether it has no body below its head. */
@@ -137,6 +139,8 @@ export class Onlooker {
   private view?: View
   /** Whether it stands back to see everything, waits to be come to, or is on its way back to its view. */
   private mode: 'watch' | 'wait' | 'return' = 'watch'
+  /** Where the avatar will be in a moment. The view has gone ahead, and takes it to be there already. */
+  private soon?: Point
   /** Seconds since what it glanced at was over. Undefined when it is not a glance. */
   private quiet?: number
   /** How far the view is turned from the avatar to what it shows (x), and raised to it (y), radians. */
@@ -149,6 +153,8 @@ export class Onlooker {
   private lift = 0
   /** How close and how far off the visitor can zoom there, metres. Undefined where nothing holds them. */
   held?: { near: number; far: number }
+  /** Whether the visitor has taken hold of the view since the avatar was last at rest. */
+  taken = false
 
   /** A new scene or a new character: nothing to carry over. */
   reset() {
@@ -162,6 +168,7 @@ export class Onlooker {
    * avatar just now, it still turns back by itself, or the avatar would be at the edge of every picture after it.
    */
   grasp() {
+    this.taken = true
     this.view = undefined
     this.quiet = undefined
     this.easing = { ...easings(), aside: this.easing.aside }
@@ -170,6 +177,7 @@ export class Onlooker {
   /** Another view has been chosen for the visitor, and set. */
   letGo() {
     this.view = undefined
+    this.soon = undefined
     this.quiet = undefined
     this.aside = nowhere()
     this.added = nowhere()
@@ -186,13 +194,32 @@ export class Onlooker {
   get watching() {
     return !!this.view && this.mode !== 'return'
   }
+  /** Whether it has gone ahead of the avatar, to where that is on its way to. */
+  get leading() {
+    return !!this.soon
+  }
 
-  /** Walk to a view of the avatar, whose place is `here`, and leave it to the visitor there. */
-  goTo([x, y, z]: Triple, [ax, ay, az]: Triple, here: Point) {
+  /**
+   * Walk to a view of the avatar, whose place is `here`, and leave it to the visitor there. The avatar may still be on
+   * its way to that place, with the view `ahead` of it.
+   */
+  goTo([x, y, z]: Triple, [ax, ay, az]: Triple, here: Point, ahead = false) {
     this.lift = 0
     this.view = { from: { x, y, z }, at: { x: ax - here.x, y: ay, z: az - here.z } }
     this.mode = 'return'
     this.quiet = undefined
+    this.last = { x: here.x, z: here.z }
+    this.soon = ahead ? this.last : undefined
+  }
+
+  /** The view as it is now, counted from the avatar, if there is none yet. It sets off from there, raised or not. */
+  private take(camera: Place, target: Place, avatar: Point): View {
+    const { added } = this
+    this.lift = 0
+    return (this.view ??= {
+      from: { x: camera.x, y: camera.y, z: camera.z },
+      at: { x: target.x - added.x - avatar.x, y: target.y - added.y, z: target.z - added.z - avatar.z }
+    })
   }
 
   /** An order has begun, or the visitor steers. `room` tells how far one can go from a place in a direction. */
@@ -209,19 +236,14 @@ export class Onlooker {
     this.mode = asked === 'wait' ? 'wait' : 'watch'
     this.quiet = asked === 'glance' ? 0 : undefined
 
-    const { added, last: avatar = target } = this
-    // It sets off from where it is, raised or not.
-    this.lift = 0
-    this.view ??= {
-      from: { x: camera.x, y: camera.y, z: camera.z },
-      at: { x: target.x - added.x - avatar.x, y: target.y - added.y, z: target.z - added.z - avatar.z }
-    }
-    const { from, at, back } = this.view
+    const { last: avatar = target } = this
+    const view = this.take(camera, target, avatar)
+    const { from, at, back } = view
     if (back) return
     const [x, z] = [from.x - at.x - avatar.x, from.z - at.z - avatar.z]
     const away = Math.hypot(x, z)
     const way = away > 1e-3 ? { x: x / away, z: z / away } : { x: 0, z: 1 }
-    this.view.back = { ...way, room: Math.max(0, room(from, way)) }
+    view.back = { ...way, room: Math.max(0, room(from, way)) }
   }
 
   /** Where to stand while the avatar is there. */
@@ -271,9 +293,18 @@ export class Onlooker {
   }
 
   /** Move the camera and what it looks at by one frame. */
-  update(dt: number, avatar: Subject, camera: Place, target: Place, lens: Lens) {
+  update(dt: number, subject: Subject, camera: Place, target: Place, lens: Lens) {
     const { half, wide, top = 0.88, floor, jump = false } = lens
     const { easing } = this
+    if (this.soon && !subject.same) {
+      // The avatar is there, or else something has come between, and the view turns to where it is instead.
+      if (flat(subject, this.soon) > 0.3) {
+        this.take(camera, target, this.soon)
+        this.mode = 'watch'
+      }
+      this.soon = this.last = undefined
+    }
+    const avatar = { ...subject, ...this.soon }
     const from = this.last ?? avatar
     const [dx, dz] = [avatar.x - from.x, avatar.z - from.z]
     // Of a body that grows or shrinks, the look keeps to the same part.
@@ -341,7 +372,8 @@ export class Onlooker {
     // Slower than the rest, so that the eye can follow.
     ease(easing.aside, aside, beside, 3)
     const off = gap(aside, ahead)
-    if (view && returning && gap(camera, view.from) + gap(target, at) + off < 1e-3) return this.letGo()
+    if (view && returning && !this.soon && gap(camera, view.from) + gap(target, at) + off < 1e-3)
+      return this.letGo()
     if (off < 1e-4) {
       this.added = nowhere()
       return

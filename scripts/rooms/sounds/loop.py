@@ -34,14 +34,15 @@ def put(turn, sound, at, volume=1.0):
     np.add.at(turn, (np.arange(len(sound)) + round(at * RATE)) % len(turn), sound * volume)
 
 
-def write(room, name, turn, peak=0.5, rate='80k'):
-    """Writes `<room>/<name>.mp3` and prints the `loop` for its scene. The file runs half a second past one turn."""
+def write(room, name, turn, peak=0.5, rate='80k', once=False):
+    """Writes `<room>/<name>.mp3` and prints the `loop` for its scene. The file runs half a second past one turn, unless
+    the sound is one that is heard `once` and ends."""
     turn = turn / np.abs(turn).max() * peak
-    whole = np.concatenate([turn, turn[: RATE // 2]]).astype('<f4')
+    whole = np.concatenate([turn, turn[: 0 if once else RATE // 2]]).astype('<f4')
     folder = os.path.join(rooms, room)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, name + '.mp3')
     raw = ['-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-']
     coding = ['-c:a', 'libmp3lame', '-b:a', rate, '-map_metadata', '-1', '-fflags', '+bitexact']
     subprocess.run(['ffmpeg', '-v', 'error', '-y', *raw, *coding, path], input=whole.tobytes(), check=True)
-    print(f'{room}/{name}.mp3: loop {len(turn) / RATE:g}, {os.path.getsize(path) / 1000:.0f} KB')
+    print(f'{room}/{name}.mp3: {"once" if once else "loop"} {len(turn) / RATE:g}, {os.path.getsize(path) / 1000:.0f} KB')

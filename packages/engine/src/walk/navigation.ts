@@ -5,7 +5,8 @@ export type Point = WalkPoint
 export type Area = {
   bounds: Point[][]
   objects: Point[][]
-  circles: (Point & { radius: number })[]
+  /** Round things on it. `of` is what stands there, if it is a thing with a name. */
+  circles: (Point & { radius: number; of?: string })[]
 }
 export type Motion = 'Stay' | 'Walk' | 'Follow' | 'Explore'
 /** Clearance from the avatar's centre to anything solid, metres. */

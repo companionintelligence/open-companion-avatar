@@ -253,9 +253,9 @@ describe('voices', () => {
     expect(pause).toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Hear Maya' })).toBeInTheDocument()
 
-    // Nobody has recorded Ruby, so she has a voice of the device, which the avatar may use after her.
+    // Nobody has recorded Stella, so she has a voice of the device, which the avatar may use after her.
     status('idle')
-    press('Hear Ruby')
+    press('Hear Stella')
     await waitFor(() => expect(device.speak).toHaveBeenCalled())
     act(() => device.speak.mock.calls[0][0].onend())
     status('speaking')

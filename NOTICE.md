@@ -13,6 +13,18 @@ Copyright (c) 2026 Tanmay (927tanmay) and contributors.
 The [MIT notice](apps/web/public/credits/react-ai-voice-avatar.txt) is included
 in the web distribution and the generated native app notices.
 
+## Effects in the scenes
+
+The old gate, the frozen lake, the star deck and the concert stage were inspired by
+[VFX Forge](https://github.com/vibegameengine/vfx-forge), and some of their code is
+adapted from it. Each such function names the file it comes from.
+Copyright (c) 2026 Kevin Ngo.
+Their noise uses hash functions from [Hash without Sine](https://www.shadertoy.com/view/4djSRW).
+Copyright (c) 2014 David Hoskins.
+The MIT notices ([VFX Forge](apps/web/public/credits/vfx-forge.txt),
+[Hash without Sine](apps/web/public/credits/hash-without-sine.txt)) are included
+in the web distribution and the generated native app notices.
+
 ## Copyleft and reciprocal-licence dependencies
 
 The desktop app links a few Rust crates under the Mozilla Public License 2.0
@@ -282,6 +294,13 @@ Intelligence's own, under the [PolyForm Noncommercial License 1.0.0](LICENSE).
   [`scripts/rooms/sounds/`](scripts/rooms/sounds). No outside model, picture or
   recording went into these four. Their lettering is set in the font that comes
   with Blender.
+- **The old gate, the frozen lake, the star deck and the concert stage**: made
+  in the same way, by the scripts of their names in the same two folders. The
+  scripts in [`scripts/rooms/pictures/`](scripts/rooms/pictures) paint what
+  their moving light, smoke and sky are made of, the `show-*.webp` files. No
+  outside model, picture or recording went into these four either. Some of their
+  code is adapted from VFX Forge, as
+  [Effects in the scenes](#effects-in-the-scenes) says.
 
 ### Recorded voices
 
@@ -309,8 +328,9 @@ What is our own in them is under the
 [PolyForm Noncommercial License 1.0.0](LICENSE). The avatars and props in them
 keep their terms:
 
-- Night Shift (`retrofutura`), the kitchen, the workshop, the observatory and the
-  record shop are rooms of our own, each with a
+- Night Shift (`retrofutura`), the kitchen, the workshop, the observatory, the
+  record shop, the old gate, the frozen lake (`northern-lights`), the star deck
+  and the concert stage are places of our own, each with a
   [Microsoft Rocketbox avatar](#microsoft-rocketbox-avatars-and-clips) in it,
   MIT.
 - The studio (`none`) and the machine room (`datacenter-1970s`) have a

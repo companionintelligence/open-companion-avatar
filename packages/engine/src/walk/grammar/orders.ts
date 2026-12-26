@@ -206,3 +206,7 @@ export function opposite(action: Action): Action | undefined {
 /** Orders that end a walk, a gesture or a reply rather than begin one. */
 export const isStop = (action: Action) =>
   action.do === 'stop' || action.do === 'stay' || action.do === 'quiet'
+
+/** Whether orders end things and begin none: a stop, and what is switched off with it. */
+export const onlyStops = ([first, ...others]: readonly Action[]) =>
+  !!first && isStop(first) && others.every((action) => isStop(action) || (action.do === 'use' && action.on === false))

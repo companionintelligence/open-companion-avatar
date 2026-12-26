@@ -1,6 +1,6 @@
 import type { Stage } from '@ci-avatar/engine/walk'
 import type { EmotionType } from '../../../../services/emote/emoteTypes'
-import type { LoopSound } from '../../../../services/stage/loopSound'
+import type { LoopSound, ShortSound } from '../../../../services/stage/loopSound'
 import type { EnvironmentPreset } from '../environmentTypes'
 
 /**
@@ -70,13 +70,42 @@ export type RoomLight =
 export interface Effect {
   /** Heard from the thing's own place, and quieter while the avatar talks. */
   sound?: LoopSound
+  /** Heard once from where the hand is, each time somebody switches it: the bell that is rung to wake the sky. */
+  struck?: ShortSound
   /** Light it throws on the avatar. */
   light?: RoomLight
+  /** Light it throws on a baked room: a picture of where it falls, made by `layer` in `scripts/rooms/kit.py`. */
+  glow?: string
+  /** The same for what stands far off behind the room, and only where the room has a `far` picture. */
+  farGlow?: string
+  /** Seconds it takes to come on, and to go off. 0.6 when left out. */
+  rise?: number
+  fall?: number
+  /** How much of it there is while it is off, from 0 to 1: embers, or a door that glimmers before it opens. */
+  rest?: number
+  /**
+   * How far it has come on, as a share of `rise`, before it lights anything around it. A gate takes a while to open, and
+   * only then does the sun behind it fall on the steps.
+   */
+  lightFrom?: number
+  /** How much its light wavers, from 0 to 1. A fire has about 0.1. `levels.node.test.ts` counts that none flashes. */
+  flicker?: number
+  /** Another effect that it makes way for: the work light goes down as the light show comes up. */
+  unless?: string
+  /**
+   * The shadow of the host in this light, on the floor: `Shade.tsx`. `bright` is how strongly it lights the floor there,
+   * as red, green and blue, where 1 is as strongly as all that is on anyway. It comes from the places in `at`, or as from
+   * a sun out of the direction `from`. `wide` is the size of a lamp in metres, or that of a sun as a tangent: the wider,
+   * the softer the shadow.
+   */
+  shade?: { bright: Vec3; wide: number } & ({ at: readonly Vec3[] } | { from: Vec3 })
 }
 
 /** A room modelled and lit by `scripts/rooms`, in one file with its light baked in. */
 export interface BakedRoomSpec {
   model: string
+  /** What stands beyond it, all the way round, for a sky that shows it: `shows/Sky.tsx`. */
+  far?: string
   lights: readonly RoomLight[]
 }
 
@@ -90,6 +119,8 @@ export interface GuideTopic {
   words: readonly string[]
   line: string
   emotion?: EmotionType
+  /** For somebody's safety: it is answered even where the question names a thing as well. */
+  first?: true
 }
 
 /**
@@ -100,7 +131,10 @@ export interface GuideTopic {
  * its words stay exactly the same.
  */
 export interface SceneGuide {
-  /** The answer to "hello" and "who are you?". */
+  /**
+   * The answer to "hello" and "who are you?". It ends in a question. Where that offers to start something, a plain yes
+   * does the first of the `asks`.
+   */
   hello: string
   /** For a model: what is here, in a sentence that starts "The visitor can see". */
   setting: string
@@ -137,8 +171,8 @@ export interface SceneSpec {
   stage: Stage
   /** Whether there is a room around the avatar, which a voice should come from inside of. */
   room: boolean
-  /** For a room lit from all over, where the avatar has a soft shadow at its feet and casts none. */
-  softShadow?: boolean
+  /** For a room lit from all over, where the avatar has a soft shadow at its feet and casts none. Dark floors: 'deep'. */
+  softShadow?: boolean | 'deep'
   /**
    * Who is at home here, as an avatar source. They open with the scene. The person's own choice of avatar is kept for
    * the scenes that have no host.
@@ -147,8 +181,10 @@ export interface SceneSpec {
   guide?: SceneGuide
   /** The room's own sound, a loop. */
   sound?: string
-  /** By a thing's id, for the things with a `use`. */
+  /** By a thing's id, or by a name of its own for light that is there from the start and makes way for another (`unless`). */
   effects?: Readonly<Record<string, Effect>>
+  /** What to ask of the host before `scripts/rooms/cards.mjs` takes the scene's picture for the gallery. */
+  card?: string
 }
 
 /** The names of the groups the room and the avatar are drawn in, for whoever needs to tell them apart. */

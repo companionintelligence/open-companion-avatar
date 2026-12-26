@@ -13,6 +13,10 @@ phone and desktop apps open in the scene they were left in, unless you have chos
 | Theo’s workshop | `workshop` | Theo | Bicycle, Wheel, Work lamp, Tool wall, Window | Turn the pedals, Spin the wheel, Light the lamp | Stool, Bench |
 | Iris’s observatory | `observatory` | Iris | Telescope, Orrery, Moon globe, Night sky, Star lantern | Start the drive, Start the planets, Light the lantern | Desk chair, Bench |
 | Felix’s record shop | `record-shop` | Felix | Bins, Turntable, Neon sign, Sleeves, Loudspeakers | Play a record, Light the sign | Armchair |
+| Arthur’s old gate | `old-gate` | Arthur | Gate, Fire bowls, Maps, Broken column | Open the gate, Light the fires | Fallen stone |
+| Ruby’s frozen lake | `northern-lights` | Ruby | Northern lights, Ice crystals, Camera, Ice lanterns | Wake the lights, Grow the crystals | Sled |
+| Oscar’s star deck | `star-deck` | Oscar | Window, Helm, Ship model, Tree | Start the jump, Raise the shield | Sofa |
+| Simon’s stage | `concert-stage` | Simon | Spark fountains, Smoke machines, Light board, Drum kit | Set off sparks, Start the smoke, Start the lights | Flight case |
 | Machine room | `datacenter-1970s` | | RAMAC 305, Disk storage, Tape unit, Xerox Alto, CP-500, Plugboard, IBM 1401, Spare reel, Punch cards | Wind the tape | |
 | 1960s · The payroll room | `museum-1960s` | June | Processor, Tape drive, Card reader, Printer | Wind the reels | |
 | 1970s · Who gets a computer? | `museum-1970s` | June | Cray, Altair, Apple Two, Vax | Run the program | |
@@ -87,7 +91,9 @@ things that scene has. The examples are from Maya's kitchen.
   window” and “No, the other way” put the last order right. So does “No, the other one” where there are two of a kind,
   such as two seats or two hands. “And the lamp?” asks the same of another thing.
 - “Don’t” refuses an order: the avatar stays where it is, or does what you want instead. “Don’t sit on the bench, sit on
-  the chair.” “Go to the window, not the stove.”
+  the chair.” “Go to the window, not the stove.” “No sparks, please” is a refusal too, and “No sparks tonight?” only a
+  question.
+- What starts by its name alone also starts when you wish for it: “Can we have some sparks?”, “I want a light show.”
 - “Walk with me”, said in a headset or behind a phone, has it come along a little ahead of you and to a side, where you
   see it, at your pace. In a passage it goes on ahead or comes after you, and when you stop it turns to you. On a screen
   it comes after the camera and stands in front of it.
@@ -95,17 +101,25 @@ things that scene has. The examples are from Maya's kitchen.
 - “Walk around the table” goes all the way round where there is floor. Otherwise it goes as far as it can to either side
   and comes back. Where there is too little for that, and for a walk around you, it says so.
 - What you ask for while the avatar is still loading, it does as soon as it is there.
+- A host may offer to start something in their greeting: “Shall we try it?” A “Yes” or a “Yes, open it” right after that
+  starts it. “No, I’m good” does not.
+- At the old gate, on the frozen lake, on the star deck and on the stage, what it starts fills the whole scene. So it
+  walks back to where it began. On a screen the view goes there first, so that you see how it begins, unless you have
+  taken hold of the view meanwhile. On one that is higher than wide the host would be left outside it, so there it waits
+  until they are halfway back. Two who walk together stay together.
 - In the machine room, it can carry a spare reel or punch cards. Ask for fixed equipment and it points it out.
 - For a high five or a handshake it steps up and holds a hand out. In a headset it waits for yours. On a screen it goes
   through with it alone.
 - “Stop” ends a walk, a gesture and a reply. “Keep going” takes the walk up again for the next five minutes. “Be quiet”
-  ends the reply alone, and on a tour the tour with it.
+  ends the reply alone, and on a tour the tour with it. “Stop everything” also turns off all that is on, unless you
+  name something that is to stay on.
 - In your own room it knows no furniture by name, unless a headset has named a seat. “Come over to the window” brings it
   to you there. To send it somewhere you are not, tap or point at the floor.
 - Words that only sound like an order stay conversation: “Follow me on social media”, “Walk me through it”.
 
 You can also tap the floor to send the avatar there, tap a seat to have it sit down, tap a thing to be shown it and once
-more to start or stop it, or steer with the arrow keys. A tap on the avatar gets a wave, and the next ones a nod, a cheer
+more to start or stop it, or steer with the arrow keys. What works a thing from afar counts as that thing, such as the
+bell that wakes the northern lights. A tap on the avatar gets a wave, and the next ones a nod, a cheer
 and a shrug. Drag to look around the room, and scroll or pinch to go nearer or back, as far as its walls. The gallery's
 **Things to say** page has buttons to try: orders for the scene you are in, questions for its host, and some small talk.
 
@@ -127,6 +141,8 @@ three needs a renderer: they work from words, times and places alone.
 | One given while the avatar is still loading is carried out once it is there | [`stageService.node.test.ts`](../packages/core/src/services/stage/stageService.node.test.ts) |
 | Each button does what its words do | [`stageCommands.node.test.ts`](../packages/core/src/services/stage/stageCommands.node.test.ts) |
 | A stop takes effect in the same moment, wherever the walk had got to | [`director.node.test.ts`](../packages/engine/src/walk/director.node.test.ts) |
+| “Stop everything” also turns off all that is on, whatever is said before or after it, and nothing where something is to stay on. Praise, a question and “end it all” switch nothing | [`commands.node.test.ts`](../packages/engine/src/walk/commands.node.test.ts) |
+| From somebody who may be in danger it is a stop alone, and the avatar stays with them | [`stageService.node.test.ts`](../packages/core/src/services/stage/stageService.node.test.ts) |
 | On a screen the camera keeps the avatar and what it shows in one picture | [`onlooker.node.test.ts`](../packages/core/src/components/scene/stage/onlooker.node.test.ts) |
 | It backs away only until there is a wall behind it | [`clearance.node.test.ts`](../packages/core/src/components/scene/stage/clearance.node.test.ts) |
 | In the machine room a visitor's own view stays over the floor, however far they turn it | [`tether.node.test.ts`](../packages/core/src/components/scene/stage/tether.node.test.ts), [`view.spec.ts`](../tests/view.spec.ts) |
@@ -135,7 +151,17 @@ three needs a renderer: they work from words, times and places alone.
 | June tours each museum room, operates its demonstration and answers the quiz | [`museum.node.test.ts`](../packages/core/src/components/scene/environment/scenes/museum.node.test.ts) |
 | Every thing and seat in every scene can be reached | [`scenes.node.test.ts`](../packages/core/src/components/scene/environment/scenes/scenes.node.test.ts) |
 | Whoever shows a thing stands beside it, not in front of it | the same |
-| In the four baked rooms nothing stands where the avatar can walk, and no arm, head or back goes through the furniture | [`rooms.test.mjs`](../scripts/rooms/rooms.test.mjs) |
+| After starting or stopping something that fills the scene, a host is back where they began, and nothing in a scene is named that is not there | [`effectScenes.node.test.ts`](../packages/core/src/components/scene/environment/scenes/effectScenes.node.test.ts) |
+| A tap finds what it is meant for, also where one thing stands before another or is worked from afar | [`StageTouch.dom.test.tsx`](../packages/core/src/components/scene/stage/StageTouch.dom.test.tsx) |
+| The view is back before them, or halfway on a screen higher than wide, unless the visitor has taken hold of it, and turns to them if they stop on the way | [`Stage.dom.test.tsx`](../packages/core/src/components/scene/stage/Stage.dom.test.tsx), [`onlooker.node.test.ts`](../packages/core/src/components/scene/stage/onlooker.node.test.ts) |
+| A question about flashing lights is answered as one, also where it names the show, and any refusal of them ends it | [`questionBank.node.test.ts`](../packages/core/src/services/llm/config/questionBank.node.test.ts), [`effectScenes.node.test.ts`](../packages/core/src/components/scene/environment/scenes/effectScenes.node.test.ts) |
+| A yes to a greeting that offers to start something starts it, and a friendly no or a later “okay” does not | [`guide.node.test.ts`](../packages/core/src/services/llm/config/guide.node.test.ts), [`useAgent.stage.dom.test.tsx`](../packages/core/src/services/useAgent.stage.dom.test.tsx) |
+| What a switch sets off once, such as a bell that rings and swings or the first smoke, begins with that switch, and not for a visitor who comes later | [`Effects.dom.test.tsx`](../packages/core/src/components/scene/environment/Effects.dom.test.tsx), [`BakedRoom.dom.test.tsx`](../packages/core/src/components/scene/environment/BakedRoom.dom.test.tsx), [`ConcertStage.dom.test.tsx`](../packages/core/src/components/scene/environment/shows/ConcertStage.dom.test.tsx) |
+| The lights of an effect throw the shadow of the host, and never take more light from the floor than there is | [`Shade.dom.test.tsx`](../packages/core/src/components/scene/environment/Shade.dom.test.tsx) |
+| A light never flickers so much that it would flash, and stands still for a visitor who asked for less motion | [`levels.node.test.ts`](../packages/core/src/components/scene/environment/levels.node.test.ts) |
+| The light show keeps time with its music and answers its drums, with no more than three flashes in any second | [`clock.node.test.ts`](../packages/core/src/components/scene/environment/shows/concertStage/clock.node.test.ts), [`rig.node.test.ts`](../packages/core/src/components/scene/environment/shows/concertStage/rig.node.test.ts) |
+| A room and what is drawn besides it are seen together. When a file does not come it is asked for once more, and the room stands without it | [`rooms.dom.test.tsx`](../packages/core/src/components/scene/environment/scenes/rooms.dom.test.tsx), [`twice.node.test.ts`](../packages/core/src/components/scene/environment/twice.node.test.ts), [`pictures.dom.test.tsx`](../packages/core/src/components/scene/environment/pictures.dom.test.tsx) |
+| In the rooms made by `scripts/rooms` nothing stands where the avatar can walk, and no arm, head or back goes through the furniture | [`rooms.test.mjs`](../scripts/rooms/rooms.test.mjs) |
 
 Orders are understood in English only. The avatar can operate fixed equipment. In the machine room, it can also carry
 the spare reel or punch cards. See [the prop tests](../packages/core/src/components/scene/environment/scenes/props.node.test.ts).

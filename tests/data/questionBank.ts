@@ -88,6 +88,28 @@ export const sceneOrders: Record<string, Record<string, readonly string[]>> = {
     'show sleeves': ['Show me the album covers'],
     'sit armchair': ['Sit in the armchair']
   },
+  'old-gate': {
+    'use gate': ['Open the gate', 'Can you open the portal?', 'wake the gate up', 'Open the door', 'Touch the marker'],
+    'use fire': ['Light the fires', 'could you light the braziers', 'Light the torches'],
+    'go gate': ['Walk to the gate']
+  },
+  'northern-lights': {
+    'use aurora': ['Wake the lights', 'Ring the bell', 'wake up the sky please'],
+    'use crystals': ['Grow the crystals', 'let the crystals grow', 'Can I see the crystals grow?', 'Make the flowers grow'],
+    'look aurora': ['Look at the sky']
+  },
+  'star-deck': {
+    'use helm': ['Start the jump', 'Jump!', 'Push the lever', 'Take us to the planet'],
+    'use shield': ['Raise the shield', 'Shields up!', 'Engage the shield!', 'Activate the shields'],
+    'go shield': ['Go to the hologram table'],
+    'show tree': ['Show me the tree']
+  },
+  'concert-stage': {
+    'use sparks': ['Set off the sparks', 'Push the red button', 'Sparks, please', 'Can we have some sparks?'],
+    'use smoke': ['Start the smoke', 'turn on the smoke machine', 'Start the fog', 'How about some fog?'],
+    'use lights': ['Start the show', 'Turn on the lights', 'Can I see the light show?', 'Do a light show', 'I want a light show'],
+    'show drums': ['Show me the drums']
+  },
   'datacenter-1970s': {
     'show alto': ['Show me the Xerox Alto'],
     'show ramac': ['let me see the first hard drive'],
@@ -253,6 +275,45 @@ export const hostQuestions: Record<string, Record<string, readonly string[]>> = 
     care: ['How do I clean a scratched record?'],
     pick: ['What should I listen to?'],
     real: ['Is this shop real?']
+  },
+  'old-gate': {
+    world: ['Where does the gate lead?', 'Where does it lead?'],
+    age: ['How old is the gate?', 'Who built it?'],
+    aqueduct: ['What is that bridge?', 'What are those arches over there?']
+  },
+  'northern-lights': {
+    why: ['What causes the northern lights?', 'Why are the northern lights green?', 'Why green?'],
+    photo: ['How do I photograph the northern lights?'],
+    cold: ['Can I walk on the lake?', 'Is it safe to walk on the ice?'],
+    galaxy: ['Is that the Milky Way?', 'What is that pale band in the sky?']
+  },
+  'star-deck': {
+    ring: ['Why does the ring glow?', 'What is that ring?'],
+    size: ['How big is the black hole?', 'How big is it?', 'How heavy is a black hole?'],
+    time: ['What happens if I fall into the black hole?'],
+    planet: ['How big is the planet?', 'What are those rings?'],
+    cloud: ['What is that red cloud?', 'What are those clouds?', 'Tell me about the clouds'],
+    shield: ['How big is the ship?', 'What is that hologram table?']
+  },
+  'concert-stage': {
+    beams: ['Why smoke?'],
+    ball: ['What is that shiny ball?', 'Tell me about the disco ball'],
+    guitar: ['Whose guitar is that?', 'Why are the amps so big?', 'Can you play the guitar?'],
+    squeal: ['Why do microphones squeal?'],
+    room: ['Is there an echo?'],
+    flash: [
+      'Do the lights flash?',
+      'Are there strobe lights?',
+      'Do you use strobe lights?',
+      'Will there be flashing lights?',
+      'Flashing lights give me seizures',
+      'The flashing hurts my eyes',
+      'Can the lights trigger a seizure?',
+      'Is the light show safe for people with epilepsy?',
+      'Does the disco ball flash?',
+      'I have epilepsy, is this safe for me?'
+    ],
+    loud: ['It’s too loud', 'Can you turn it down?', 'Turn up the volume']
   }
 }
 

@@ -1,4 +1,4 @@
-import { inSentence, type Stage } from '@ci-avatar/engine/walk'
+import { hear, inSentence, type Stage } from '@ci-avatar/engine/walk'
 import type { SceneSpec } from '../../../components/scene/environment/scenes'
 import type { SceneGuide } from '../../../components/scene/environment/scenes/sceneSpec'
 import { characterFor, characterName } from '../../characters'
@@ -82,6 +82,44 @@ onStageEvent((event) => {
   else if (event.type === 'help') last = helpLine(director.stage)
 })
 
+/** The first of the two things that a greeting offers, until the visitor has said something else. */
+let offered: { with: string; ask: string; on: Stage } | undefined
+
+/**
+ * A yes from end to end. That of small talk is wider: "I'm good" and "That's okay" are friendly, and turn it down. An
+ * "oh", a greeting or a "thank you" may go with it, and is none by itself.
+ */
+const yes = [
+  'ye(?:s+|ah?|p)|yup|aye|sure(?: thing)?|okay|all right|alright|of course|absolutely|definitely|certainly|totally',
+  'please(?: do)?|why not|go(?: on| ahead| for it)?|do it|let us(?: (?:do it|see it|try(?: it)?|go))?|show me|you bet',
+  '(?:sounds|that would be|it would be) (?:good|great|nice|lovely|fun)|(?:good|great) idea|i am ready|ready',
+  '(?:i|we) (?:do|shall|want to|would|would like (?:to|that)|would love (?:to|that))|id (?:like|love) (?:to|that)'
+].join('|')
+const assent = new RegExp(`^(?:(?:oh|hi|hello|hey|well) )*(?:${yes})(?: (?:${yes}|then|thanks|thank you))*$`)
+
+/**
+ * What a yes to a host's greeting asks for, where the greeting offers to start something. "Shall we wake the northern
+ * lights?" is answered by waking them, and not by a word about the bell. Undefined where there is nothing to start: the
+ * yes is then small talk, and gets a line. The offer stands for the next words alone, because a "good" after those is
+ * about something else.
+ */
+export function takenUp(message: string, name?: string): string | undefined {
+  const offer = offered
+  offered = undefined
+  if (offer?.with !== last || offer.on !== director.stage) return undefined
+  const scene = director.vocabulary(name)
+  const [start] = hear(offer.ask, scene).actions
+  if (start?.do !== 'use' || start.on === director.using.includes(start.what)) return undefined
+  const called = plain(name ?? '').split(' ')
+  const words = plain(message).split(' ')
+  if (assent.test(words.filter((word) => !called.includes(word)).join(' '))) return offer.ask
+  // "Yes, open it" and "Show me the sparks" are about what was offered. "Tell me about it" is, too, but asks for words.
+  const { actions, question } = hear(message, { ...scene, it: start.what, switched: start.what })
+  const [same] = actions
+  const meant = (same?.do === 'use' && same.on) || (same?.do === 'show' && /\b(?:show|see|look)\b/i.test(message))
+  return meant && same.what === start.what && actions.length === 1 && !question ? offer.ask : undefined
+}
+
 /** Keeps a line that is not from a host's own script. "Pardon?" asks for that one too. */
 export const rememberLine = (line: string): void => {
   last = line
@@ -93,12 +131,21 @@ export const rememberLine = (line: string): void => {
  */
 export const toldHere = () => (told?.on === director.stage ? told : undefined)
 
+/** A host's greeting. Once what it offers has been started it ends before the question: the gate is open, look. */
+function greeting(stage: Stage, { hello, asks }: SceneGuide): string {
+  const [start] = asks.length && director.stage === stage ? hear(asks[0].ask, director.vocabulary()).actions : []
+  const started = start?.do === 'use' && start.on && director.using.includes(start.what)
+  return started ? sentencesOf(hello).filter((sentence) => !sentence.endsWith('?')).join(' ') : hello
+}
+
 /** A host's answer, about the scene or about themselves. */
 function hostReply(stage: Stage, guide: SceneGuide, question: string, name?: string): Reply {
   const answers = [...thingsToTell(stage), ...guide.topics]
   // "Can you hear me?" is small talk, and not about what there is to hear in a machine room.
   const talk = chatter(question, name)
-  const told = talk ? undefined : about(question, answers)
+  const told = talk
+    ? undefined
+    : (about(question, guide.topics.filter(({ first }) => first)) ?? about(question, answers))
   if (told) return told
 
   const kind = talk ?? findGroup(question, smallTalk, name)?.kind
@@ -108,10 +155,12 @@ function hostReply(stage: Stage, guide: SceneGuide, question: string, name?: str
   const honest = topic('real') ?? { line: guide.otherwise }
   switch (kind) {
     case 'hello':
-    case 'who':
+    case 'who': {
+      const line = greeting(stage, guide)
       // The greeting says who and where they are, so what is asked after it gets another answer.
-      if (last !== guide.hello) return { line: guide.hello }
+      if (last !== guide.hello && last !== line) return { line }
       return kind === 'who' ? honest : { line: offer(stage) }
+    }
     case 'real':
       return honest
     case 'help':
@@ -121,7 +170,7 @@ function hostReply(stage: Stage, guide: SceneGuide, question: string, name?: str
       return { line: offers[offers.indexOf(last) + 1] ?? helpLine(stage) }
     }
     case 'again':
-      return { line: last || guide.hello }
+      return { line: last || greeting(stage, guide) }
     case 'joke':
       return { line: SECRETS.find((line) => line !== last)!, emotion: 'happy' }
     default:
@@ -144,6 +193,7 @@ export function guideReply(
     : about(question, thingsToTell(stage))
   if (!reply) return undefined
   last = reply.line
+  if (guide?.asks.length && last === guide.hello) offered = { with: last, ask: guide.asks[0].ask, on: stage }
   return { response: named(reply.line, speaker), emotion: reply.emotion }
 }
 

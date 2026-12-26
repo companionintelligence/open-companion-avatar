@@ -10,7 +10,9 @@ export function GoalMark() {
   useFrame(({ clock }, dt) => {
     const mark = ring.current
     if (!mark) return
-    const { goal } = director
+    const { start } = director.stage
+    // Nobody has pointed at the way back from what has been switched on.
+    const goal = director.current?.do === 'use' && director.goal === start ? undefined : director.goal
     if (goal) mark.position.set(goal.x, 0.012, goal.z)
     shown.current += ((goal ? 1 : 0) - shown.current) * Math.min(1, dt * 9)
     mark.visible = shown.current > 0.02
@@ -25,8 +27,8 @@ export function GoalMark() {
   )
 }
 
-/** A soft dark spot, darkest between the feet. */
-function spot(): CanvasTexture | undefined {
+/** A soft dark spot, darkest between the feet. A floor with little light on it needs a `deep` one for it to be seen. */
+function spot(deep: boolean): CanvasTexture | undefined {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 128
   const context = canvas.getContext('2d')
@@ -38,15 +40,15 @@ function spot(): CanvasTexture | undefined {
     [0.7, 0.12],
     [1, 0]
   ])
-    fade.addColorStop(at, `rgba(4, 9, 12, ${dark})`)
+    fade.addColorStop(at, `rgba(4, 9, 12, ${deep ? 1 - (1 - dark) ** 2.5 : dark})`)
   context.fillStyle = fade
   context.fillRect(0, 0, 128, 128)
   return new CanvasTexture(canvas)
 }
 
 /** What stands an avatar on the floor under light from everywhere. `faint` is for a floor of any colour. */
-export function FootShadow({ faint = false }: { faint?: boolean }) {
-  const texture = useMemo(spot, [])
+export function FootShadow({ faint = false, deep = false }: { faint?: boolean; deep?: boolean }) {
+  const texture = useMemo(() => spot(deep), [deep])
   useEffect(() => () => texture?.dispose(), [texture])
   return (
     <mesh rotation-x={-Math.PI / 2} position-y={0.012} renderOrder={1} raycast={() => null}>

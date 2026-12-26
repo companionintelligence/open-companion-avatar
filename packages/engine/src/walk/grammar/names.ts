@@ -1,5 +1,6 @@
 /** The scene's own things: which one a phrase names, and what can be started and stopped. */
 import type { Action, Named, Vocabulary } from './orders.ts'
+import { forNow, wondered } from './phrasing.ts'
 
 export const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -184,11 +185,11 @@ function waysToSay({ words, use, on }: Named, start: boolean, verb: string, it: 
     .filter((way) => way.split(' ')[0].toLowerCase() === verb)
     // "Stop spinning" is about the wheel while it spins, and otherwise about the avatar.
     .filter((way) => start || on || !/^stop (?:spinning|turning|playing)$/i.test(way))
-    .flatMap((way) => [way, way.replace(/^(turn|switch|put) (on|off|out) (.+)$/i, '$1 $3 $2')])
+    .flatMap((way) => [way, way.replace(/^(turn|switch|put|set) (on|off|out) (.+)$/i, '$1 $3 $2')])
   return [
     ...ways.map(loosely),
-    // "Light the lamp" is also "light it", once the lamp has been spoken of.
-    ...(it ? ways.map((way) => escape(way).replace(name, ' it')) : []),
+    // "Light the lamp" is also "light it", once the lamp has been spoken of, and "light the fires" is "light them".
+    ...(it ? ways.map((way) => escape(way).replace(name, ' (?:it|them)')) : []),
     ...(that ? ways.map((way) => escape(way).replace(name, ' (?:that|this)(?: one)?')) : [])
   ]
 }
@@ -205,9 +206,15 @@ const stopping =
   `(?:turn|switch|shut|put) (?:back )?(?:off?|out)|shut down|(?:stop|pause)(?: ${moving})?|kill|dim|mute|silence|` +
   // "Cut the onions" is work for a knife.
   'cut(?= (?:it|(?:the|that) (?:music|radio|tune|song|sound|lights?|lamp|lantern|drive))\\b)'
-/** "Make the music stop", and "no more music" while there is some. */
-const setStill =
-  /^(?:make (.+?) stop|(?:no more|no|enough(?: of)?) (.+?))(?=,? (?:please|now|thanks|thank you)\b|[\s.!]*$)(.*)$/i
+/** "Make the music stop", and "no more music" while there is some. "No music tonight?" is only a question. */
+const setStill = new RegExp(
+  `^(?:make (.+?) stop|(?:no more|no|(?:that(?:'s| is) )?enough(?: of)?) (?:any )?` +
+    `(?!(?:(?! (?:please|thanks?)\\b)[^,.;!?])+${wondered})(.+?))(?=${forNow}|[,.;!]| (?:and|but)\\b|\\s*$)(.*)$`,
+  'i'
+)
+const awhile = new RegExp(`^(?:${forNow})+`, 'i')
+/** Whether its name alone starts a thing: "sparks, please". Then "no sparks" refuses them before there are any. */
+const byItself = ({ words, use }: Named) => use!.on.some((way) => words.includes(way.replace(/^more /i, '')))
 /** What starts some things and not others: a sign is lit, and a record is played. */
 const fitting = '(light|play|spin)(?: up)?'
 const change = new RegExp(`^(?:(${starting})|(${stopping})|${fitting}|turn|switch|put|shut|have) (.+)$`, 'i')
@@ -232,19 +239,19 @@ export function findUse(text: string, scene: Vocabulary): Use | undefined {
     undefined
   )
   if (!best) return undefined
-  // "Light it up."
-  const rest = /^(?:start|light|fire)\b/i.test(text) ? best.rest.replace(/^ up\b/i, '') : best.rest
+  // "Light it up." "Wake them up."
+  const rest = /^(?:start|light|fire|wake)\b/i.test(text) ? best.rest.replace(/^ up\b/i, '') : best.rest
   // "Turn it over in your mind" says nothing of where it is.
   const named = !/\b(?:it|that|this|one)$/i.test(text.slice(0, text.length - best.rest.length))
   return { ...best, rest: named ? placed(rest, scene) : rest }
 }
 
 function* inItsWords(text: string, things: readonly Named[], scene: Vocabulary): Generator<Use> {
-  const verb = text.split(' ')[0].toLowerCase()
+  const verb = text.split(/[\s,.!?;:]/)[0].toLowerCase()
   for (const thing of things)
-    for (const start of [true, false]) {
-      if (![...thing.use!.on, ...thing.use!.off].some((way) => way.toLowerCase().startsWith(`${verb} `)))
-        continue
+    // What would change something comes first, because one bell can wake the lights and calm them.
+    for (const start of [!thing.on, !!thing.on]) {
+      if (![...thing.use!.on, ...thing.use!.off].some((way) => way.split(' ')[0].toLowerCase() === verb)) continue
       const [it, that] = [scene.it === thing.id, scene.that === thing.id]
       const key = [verb, start, thing.on, it, that, ...thing.words, ...thing.use!.on, ...thing.use!.off].join(
         '|'
@@ -268,8 +275,9 @@ function byName(text: string, things: readonly Named[], scene: Vocabulary): Use 
   if (set && !set.rest) return { what: set.id, on: true, rest: going[3] }
   const ending = text.match(setStill)
   const over = ending && find(ending[1] ?? ending[2])
-  if (over && !over.rest && (ending[1] || things.find(({ id }) => id === over.id)!.on))
-    return { what: over.id, on: false, rest: ending[3] }
+  const still = over && !over.rest ? things.find(({ id }) => id === over.id)! : undefined
+  if (still && (ending![1] || still.on || byItself(still)))
+    return { what: still.id, on: false, rest: ending![3].replace(awhile, '') }
 
   const [, start, stop, fits, phrase] = text.match(change) ?? []
   const found = phrase ? find(phrase) : undefined

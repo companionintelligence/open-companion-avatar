@@ -12,6 +12,7 @@ that a script makes, change the script and run it again.
 |---|---|---|
 | Room | a script of its own in [`scripts/rooms/`](../scripts/rooms), run by `build.py` | `environments/<room>.glb` |
 | Sound of a room | a script of the room's name in [`scripts/rooms/sounds/`](../scripts/rooms/sounds) | `environments/<room>/<sound>.mp3` |
+| Picture that an effect is made of | a script in [`scripts/rooms/pictures/`](../scripts/rooms/pictures) | `environments/<room>/show-<name>.webp` |
 | Picture of a scene for the gallery | [`scripts/rooms/cards.mjs`](../scripts/rooms/cards.mjs) | `environments/<scene>/card.webp` |
 | Recording of a host's line | [`scripts/voices/record.mjs`](../scripts/voices/record.mjs) ([how](VOICE-PIPELINE.md#recorded-lines)) | `voices/<character>/<hash>.mp3` |
 | Avatar | any tool that keeps to the [rig contract](AVATAR-PIPELINE.md#2-the-rig-contract-what-every-avatar-must-expose) ([all the steps](avatar.md#adding-an-avatar)) | `avatars/<file>` |
@@ -52,23 +53,46 @@ Browsers keep everything under `/assets/` for a year ([`_headers`](../apps/web/p
    Blender -b --factory-startup -P scripts/rooms/build.py -- kitchen --bake
    ```
 
+   Where a room takes other options than those, the head of its script names them.
+
+   What can be switched on throws light of its own. Set its lamps inside `with room.layer('fire'):`, and the bake
+   writes their light alone to `<room>/light-fire.webp`. The scene names that picture as the `glow` of the thing, and
+   the app adds it to the walls as the thing comes on. What stands beyond the room goes inside `with room.far():`.
+   It is painted all round into `<room>/far.webp`, which the scene names as `baked.far`, and `--bake --far` paints
+   only that again. What moves goes inside `with room.moving(…):`, which turns it all the time, while its thing is on,
+   or to and fro once whenever it is switched (`swing`). A bake says how much each file weighs: the files of a new scene stay under 4 MB together.
 3. If something in it can be heard, write `scripts/rooms/sounds/<room>.py` and run it. It needs numpy
    and `ffmpeg`, computes each sound, and prints the `loop` that the scene needs. Name a sound with
    small letters and hyphens only, and add the room to `sounds` in
    [`release-candidate.mjs`](../scripts/release-candidate.mjs), the list of what an app may carry.
+   A sound that is heard once, at each switch, is written with `once=True` and goes into the scene as `struck`.
 4. Describe the scene in a file in
    [`environment/scenes/`](../packages/core/src/components/scene/environment/scenes), as
    [`SceneSpec`](../packages/core/src/components/scene/environment/scenes/sceneSpec.ts) says. List it in
    `SCENES` in `index.ts` there, and its id in
    [`EnvironmentPreset`](../packages/core/src/components/scene/environment/environmentTypes.ts).
    `node scripts/floor-plan.mjs assets/environments/<room>.glb` prints a map of the floor and the
-   outlines of what stands on it.
-5. Record what its host says.
-6. With `pnpm dev:web` running, take its card:
+   outlines of what stands on it. A round thing on it that belongs to one with a name, such as the post of a bell,
+   says so with `of`, and a tap on it counts for that.
+   A thing whose light or sky fills the whole scene gets `stepBack: true`: the host switches it on and then goes
+   back to the start, with the view ahead of them, so that the visitor sees it from where the scene is composed for.
+   Where its light falls on the host from one side, `shade` gives it their shadow.
+5. If something in it moves by itself, such as fire, smoke or a sky, draw it in a component in
+   [`environment/shows/`](../packages/core/src/components/scene/environment/shows) and name it in `shows` in
+   [`rooms.tsx`](../packages/core/src/components/scene/environment/scenes/rooms.tsx). It reads how strongly each thing
+   is on from [`levels.ts`](../packages/core/src/components/scene/environment/levels.ts), as the lamps and the walls
+   do, so that all of them change together. It stands still for a visitor who asked for less motion, and never
+   flashes more than three times a second. It is mounted from the start, shown or not: the app starts its shaders as
+   the scene opens, and one that came with an order would stop the page for a moment. What most of them need is in
+   [`shaderKit.ts`](../packages/core/src/components/scene/environment/shows/shaderKit.ts).
+   A picture that its shaders read is `show-<name>.webp`, and what paints it goes into
+   [`scripts/rooms/pictures/`](../scripts/rooms/pictures).
+6. Record what its host says.
+7. With `pnpm dev:web` running, take its card:
    `node scripts/rooms/cards.mjs http://127.0.0.1:5173 <scene>`.
-7. Credit the room, its sounds and its card, and add the scene to the table in [SCENES.md](SCENES.md).
-8. Run the tests. They say what is missing, and whether the floor plan in the scene is that of the room:
-   `pnpm exec vitest run rooms scenes scenesDoc galleryContent recordings third-party-notices release-candidate`.
+8. Credit the room, its sounds and its card, and add the scene to the table in [SCENES.md](SCENES.md).
+9. Run the tests. They say what is missing, and whether the floor plan in the scene is that of the room:
+   `pnpm exec vitest run rooms scenes effectScenes levels scenesDoc galleryContent recordings third-party-notices release-candidate`.
 
 ## Avatars made in Blender
 

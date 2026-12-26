@@ -24,10 +24,10 @@ export const calm = () => !!less?.matches
 
 const pointing = new Pointing()
 /**
- * A hand is on this part of the floor. Held still there, away from the visitor's own feet, it is what "over
- * there" means.
+ * A hand is on this part of the floor, known by the number of its pointer. Held still there, away from the visitor's
+ * own feet, it is what "over there" means. The thing that shows its name meanwhile is what "that" means.
  */
-export function pointTo(spot: Point) {
-  const held = distance(spot, sight.visitor) > 1 && pointing.hold(spot, performance.now())
-  if (held) aimAt(held)
+export function pointTo(spot: Point, thing?: string, hand?: number) {
+  const held = distance(spot, sight.visitor) > 1 && pointing.hold(spot, performance.now(), hand)
+  if (held) aimAt(thing ? { ...held, thing } : held)
 }

@@ -4,6 +4,7 @@ apps/*/dist-june/
 .env.local
 *.log
 .tmp/
+__pycache__/
 storybook-static/
 coverage/
 .claude/worktrees/

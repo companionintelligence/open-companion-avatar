@@ -50,6 +50,13 @@ export interface Use {
   line: string
   /** Where the hand goes, when that is not the middle of the thing, metres. */
   hand?: Vec3
+  /** On already when the scene opens: a fire that somebody lit before the visitor came. */
+  running?: boolean
+  /**
+   * What it starts or stops is much larger than the thing itself: a sky, a gate, a light show. The avatar then goes back
+   * to its place, where the scene is composed for, instead of staying beside a switch with its back to the best of it.
+   */
+  stepBack?: boolean
 }
 
 /** Something in a scene that can be walked to, pointed at and talked about. */
@@ -94,6 +101,10 @@ export interface Stage {
   seats: readonly Seat[]
 }
 
+/** What is on already when somebody comes in. */
+const running = ({ things }: Stage): readonly string[] =>
+  things.filter(({ use }) => use?.running).map(({ id }) => id)
+
 export const emptyStage: Stage = {
   floor: { bounds: [], objects: [], circles: [] },
   start: { x: 0, z: 0, yaw: 0 },
@@ -113,8 +124,8 @@ export interface Frame {
   phone?: boolean
   /** Floor seen this moment, in a real room. The stage's own floor otherwise. */
   area?: Area
-  /** The last floor point the visitor pointed at. */
-  aim?: Point
+  /** The last floor point the visitor pointed at, and the thing, if they pointed at one with a name. */
+  aim?: Point & { thing?: string }
   /** Whether the avatar is speaking. */
   talking?: boolean
   /** Whether a gesture is still being made. Left out where nothing makes them. */
@@ -163,13 +174,17 @@ export type StageEvent =
   /** Drop any gesture. */
   | { type: 'still' }
   | { type: 'size'; size: 'bigger' | 'smaller' | 'life' }
+  /** About to go back to its place, from where what it has just started is best seen. */
+  | { type: 'return' }
+  /** Back at its place, by an order or after that. */
   | { type: 'home' }
   | { type: 'help' }
   /** Everything here has been shown. */
   | { type: 'toured' }
   /** The visitor's hand has met the one held out to it. */
   | { type: 'met'; way: 'five' | 'shake' }
-  | { type: 'refused'; action: Action; trouble: Trouble }
+  /** `partly` where something else in the same order has been done, or is next. */
+  | { type: 'refused'; action: Action; trouble: Trouble; partly?: boolean }
   | { type: 'done'; action: Action }
 
 /**
@@ -217,6 +232,8 @@ const resumable = [
 ]
 /** Small errands. A walk together goes on after one, and a tour can be taken up again. */
 const errands = ['look', 'point', 'glance', 'face', 'show', 'use', 'touch', 'fetch', 'raise', 'hand', 'wait']
+/** Orders that are the same wherever it stands. */
+const anywhere = ['perform', 'again', 'look', 'point', 'turn', 'glance', 'face', 'raise', 'hand', 'wait', 'stand']
 /** What to do when anything will do. */
 const tricks: readonly Move[] = [
   'dance',
@@ -332,6 +349,12 @@ export class Director {
   /** Per visit, never written into a shared scene definition. */
   placements: ReadonlyMap<string, string> = new Map()
 
+  /** Whether it is busy with a thing that it steps back from, such as a fire. Its hands had better not talk there. */
+  get minding(): boolean {
+    const { current } = this
+    return current?.do === 'use' && !!this.find(current.what)?.use?.stepBack
+  }
+
   get touch(): Vec3 | undefined {
     return this.contact ?? (this.carrying ? this.grip() : undefined)
   }
@@ -377,7 +400,11 @@ export class Director {
   onEvent: (event: StageEvent) => void
   random: () => number
   private queue: Action[] = []
+  /** Whether anything of the last order has been done yet. */
+  private did = false
   private task?: Task
+  /** The order under way was given while the avatar was on its way back from another. */
+  private returning = false
   /** A gesture that uses the legs is playing, so the next step has to end it. */
   private dancing = false
   /** The task moves the body itself, across floor the walker would refuse: into a seat and out of it. */
@@ -414,6 +441,7 @@ export class Director {
     options: { solid?: boolean; onEvent?: (event: StageEvent) => void; random?: () => number } = {}
   ) {
     this.stage = stage
+    this.using = running(stage)
     this.onEvent = options.onEvent ?? (() => {})
     this.random = options.random ?? Math.random
     this.walker = this.fresh(stage.start)
@@ -495,7 +523,7 @@ export class Director {
     this.place(stage.start)
     this.visited = []
     this.shown = []
-    this.using = []
+    this.using = running(stage)
     this.carrying = undefined
     this.placements = new Map()
     this.it = this.switched = undefined
@@ -589,13 +617,16 @@ export class Director {
     }
   }
 
-  /** The thing the visitor has just pointed at: the one nearest to that part of the floor. */
-  private get pointedAt() {
+  /** What the visitor has just pointed at: what they saw the name of, or else the thing nearest to that spot. */
+  private get pointedAt(): { id: string } | undefined {
     const { aim } = this.frame
     if (!aim || this.sinceAim > pointed) return undefined
+    const { things, seats } = this.stage
+    const named = [...things, ...seats].find(({ id }) => id === aim.thing)
+    if (named) return named
     const far = (thing: Thing) => distance(flat(thing.at), aim)
     const thing = nearest(
-      this.stage.things.map((t) => (t.portable ? this.item(t.id)! : t)),
+      things.map((t) => (t.portable ? this.item(t.id)! : t)),
       far
     )
     return thing && far(thing) < 1.2 ? thing : undefined
@@ -611,8 +642,12 @@ export class Director {
       const left = this.unseen().length
       return left ? { do: 'tour', stops: Math.min(current.stops ?? left, left) } : undefined
     }
-    // Once a thing is on, or off, nothing is left of the order.
-    if (current?.do === 'use') return current.on === !this.using.includes(current.what) ? current : undefined
+    if (current?.do === 'use') {
+      const is = this.using.includes(current.what)
+      if (current.on === !is) return current
+      // Once a thing is on, or off, nothing is left of the order but the way back.
+      return current.on === is && this.find(current.what)?.use?.stepBack ? { do: 'home' } : undefined
+    }
     return current && resumable.includes(current.do) ? current : undefined
   }
 
@@ -622,6 +657,7 @@ export class Director {
       (action): Action => (action.do === 'surprise' ? { do: 'perform', move: this.trick() } : action)
     )
     if (!list.length) return
+    this.did = false
     // On a tour it would speak again at the next thing, so there it waits with the rest of the round.
     if (list[0].do === 'quiet' && this.current?.do === 'tour') list[0] = { do: 'stop' }
     const latest = [...list].reverse()
@@ -652,7 +688,10 @@ export class Director {
       if (!this.current.stops) list[0] = { do: 'tour', stops: this.unseen().length || 1 }
     }
     const errand = list.every((action) => errands.includes(action.do) || this.aside(action))
-    this.paused = errand || isStop(list[0]) ? (underway ?? this.paused) : undefined
+    // A tour that something put off outlasts the way back from that.
+    this.returning = underway?.do === 'home'
+    const left = this.returning && this.paused ? this.paused : (underway ?? this.paused)
+    this.paused = errand || isStop(list[0]) ? left : undefined
     this.lapse = recall
     this.patience = 0
     // What it says about the next thing would otherwise wait for the end of what it is saying about this one.
@@ -668,7 +707,7 @@ export class Director {
         this.still()
         this.onEvent({ type: 'hush' })
       }
-      this.onEvent({ type: 'done', action: stop })
+      this.finish(stop)
       list.shift()
     }
     this.queue = list
@@ -724,6 +763,11 @@ export class Director {
         this.perform(action.move)
         break
     }
+    this.finish(action)
+  }
+
+  private finish(action: Action) {
+    this.did = true
     this.onEvent({ type: 'done', action })
   }
 
@@ -750,7 +794,13 @@ export class Director {
     // One order that fails ends the list: "go to the door and bow" is not a bow in the wrong place. "Play a
     // record and dance" is still a dance when the record is playing already.
     if (trouble !== 'already') this.queue = []
-    this.onEvent({ type: 'refused', action, trouble })
+    const partly = trouble === 'already' && (this.did || !!this.queue.length)
+    this.onEvent({ type: 'refused', action, trouble, ...(partly && { partly }) })
+    // Asked on the way back for what is done already, it says so and walks on.
+    if (trouble === 'already' && this.returning && !this.queue.length && !this.task) {
+      this.onEvent({ type: 'return' })
+      this.task = this.home()
+    }
   }
 
   /** Start the next order in the list. */
@@ -1473,7 +1523,8 @@ export class Director {
     if (!thing?.use) return 'unknown'
     this.mention(id)
     if (on === this.using.includes(id)) return 'already'
-    this.showing = thing.at
+    // What fills the scene is seen once it starts, and from its place. Until then there is the hand to watch.
+    this.showing = (thing.use.stepBack && thing.use.hand) || thing.at
     const trouble = yield* this.goTo(thing)
     if (trouble) return trouble
     this.note = on ? thing.use.on : thing.use.off
@@ -1484,9 +1535,27 @@ export class Director {
     if (on) this.onEvent({ type: 'say', line: thing.use.line })
     yield* this.wait(0.5)
     this.contact = undefined
+    const { stepBack } = thing.use
+    // An order that leads elsewhere is next at once, unless both of them start what is to be seen from its place.
+    const next = this.queue.find((order) => this.leads(order))
+    const both = on && next?.do === 'use' && this.find(next.what)?.use?.stepBack
+    const returns = stepBack && !this.then && (!next || both)
+    // Said before it sets off, so that a view of the whole scene misses as little as can be.
+    if (returns) this.onEvent({ type: 'return' })
     // A moment to watch it start.
-    yield* this.wait(on ? 1.4 : 0.6)
+    yield* this.wait(on && !stepBack ? 1.4 : 0.6)
+    if (returns) {
+      this.relax()
+      this.showing = undefined
+      yield* this.home()
+    }
     yield* this.sayOn()
+  }
+
+  /** Whether an order is about a place of its own. A gesture is not, nor is what is done already. */
+  private leads(action: Action): boolean {
+    if (action.do === 'use') return action.on !== this.using.includes(action.what)
+    return !this.aside(action) && !anywhere.includes(action.do)
   }
 
   private *there(): Task {
@@ -1540,11 +1609,13 @@ export class Director {
   }
 
   private *home(): Task {
-    this.onEvent({ type: 'home' })
     const trouble = yield* this.walkTo(this.stage.start)
     if (trouble) return trouble
     this.note = 'Back at the start'
     yield* this.turnTo(this.stage.start.yaw, 0.12)
+    // An order that came on the way back had put this off.
+    if (this.paused?.do === 'home') this.paused = undefined
+    this.onEvent({ type: 'home' })
   }
 
   /** Step back first when a dance would be in the visitor's face, and off from a counter its arms would go through. */
@@ -1858,7 +1929,7 @@ export class Director {
           // What comes next says so itself, unless it is a gesture of the hands.
           const next = this.queue[0] ?? this.then
           if (!next || this.aside(next)) this.note = afterwards(action, this.note)
-          this.onEvent({ type: 'done', action })
+          this.finish(action)
         }
         if (action && !['turn', 'stay', 'look', 'glance'].includes(action.do)) this.attend()
         // `refuse` empties the list, and an event may have replaced it.

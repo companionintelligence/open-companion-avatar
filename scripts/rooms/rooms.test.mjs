@@ -26,7 +26,8 @@ const still = {
 const rooms = SCENES.filter(({ baked }) => baked)
 const ordersFor = ({ id, use }) => [
   [`shows the ${id}`, { do: 'show', what: id }],
-  ...(use ? [[`uses the ${id}`, { do: 'use', what: id, on: true }]] : [])
+  // What is on already when somebody comes in can only be stopped.
+  ...(use ? [[`uses the ${id}`, { do: 'use', what: id, on: !use.running }]] : [])
 ]
 
 describe.each(rooms.map((scene) => [scene.label, scene]))('%s', (_, { baked, host, stage }) => {

@@ -1,6 +1,10 @@
 /** Every scene's id, as `?env=` spells it. */
 export type EnvironmentPreset =
   | 'none'
+  | 'old-gate'
+  | 'northern-lights'
+  | 'star-deck'
+  | 'concert-stage'
   | 'gaussian-workshop'
   | 'datacenter-1970s'
   | 'museum-1960s'

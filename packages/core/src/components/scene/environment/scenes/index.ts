@@ -1,12 +1,16 @@
 import type { EnvironmentPreset } from '../environmentTypes'
 import { bay07 } from './bay07'
+import { concertStage } from './concertStage'
 import { gaussianWorkshop } from './gaussianWorkshop'
 import { kitchen } from './kitchen'
 import { machineRoom } from './machineRoom'
 import { museumScenes } from './museum'
+import { northernLights } from './northernLights'
 import { observatory } from './observatory'
+import { oldGate } from './oldGate'
 import { recordShop } from './recordShop'
 import type { SceneSpec } from './sceneSpec'
+import { starDeck } from './starDeck'
 import { studio } from './studio'
 import { workshop } from './workshop'
 
@@ -19,6 +23,10 @@ export const SCENES: readonly SceneSpec[] = [
   workshop,
   observatory,
   recordShop,
+  oldGate,
+  northernLights,
+  starDeck,
+  concertStage,
   machineRoom,
   ...museumScenes,
   gaussianWorkshop,

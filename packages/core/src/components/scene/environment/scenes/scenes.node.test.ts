@@ -40,9 +40,11 @@ describe('the scenes', () => {
     const vocabulary = new Director(scene.stage).vocabulary()
     for (const word of thing.words) {
       const { actions, question } = hear(`Show me the ${word}`, vocabulary)
+      // A show is shown by starting it, where the scene says so.
+      const starts = thing.use?.onWords?.includes(`show me the ${word}`)
       expect({ word, actions, question }).toEqual({
         word,
-        actions: [{ do: 'show', what: thing.id }],
+        actions: [starts ? { do: 'use', what: thing.id, on: true } : { do: 'show', what: thing.id }],
         question: ''
       })
     }

@@ -10,7 +10,7 @@
 <p align="center"><a href="https://opencompanion.org"><strong>Open it in your browser</strong></a> · <a href="https://apps.apple.com/us/app/companion-avatar/id6757939947">App Store for iPhone and iPad</a> · <a href="#run-it-yourself">Run it yourself</a></p>
 
 <p align="center">
-  <a href="https://opencompanion.org"><img src="docs/media/rooms.webp" width="100%" alt="The five hosts in their rooms: June in a computer room of 1976, Maya in her kitchen, Theo in a bicycle workshop, Iris in an observatory and Felix in a record shop"></a>
+  <a href="https://opencompanion.org"><img src="docs/media/rooms.webp" width="100%" alt="Five of the hosts in their rooms: June in a computer room of 1976, Maya in her kitchen, Theo in a bicycle workshop, Iris in an observatory and Felix in a record shop"></a>
 </p>
 
 <p align="center"><a href="https://opencompanion.org/?env=retrofutura">June’s night shift</a> · <a href="https://opencompanion.org/?env=kitchen">Maya’s kitchen</a> · <a href="https://opencompanion.org/?env=workshop">Theo’s workshop</a> · <a href="https://opencompanion.org/?env=observatory">Iris’s observatory</a> · <a href="https://opencompanion.org/?env=record-shop">Felix’s record shop</a></p>
@@ -61,7 +61,11 @@ Where configured, **Settings → Share error codes** lets you opt in to sending 
 
 [Visit the computer museum](https://opencompanion.org/?env=museum) with June. Follow a time card through a 1960s payroll run, compare a 1970s supercomputer with a hobby kit, start an Amiga graphics demo in the 1980s, then trace the web back to CERN in the 1990s. Choose **Exhibits** for a closer look. The [museum guide](docs/MUSEUM.md) has questions, sources and commands for each room.
 
-Nine of the twelve scenes have a host. The machine room has computers from 1956 to 1982, and the studio is a plain backdrop with room to walk. Ask the avatar to walk with you, show you round, sit down or give you a high five. [docs/SCENES.md](docs/SCENES.md) lists the scenes and what you can say in them. A [test](packages/core/src/services/stage/scenesDoc.node.test.ts) compares that list with the code.
+**Four places that put on a show.** Arthur opens an [old gate](https://opencompanion.org/?env=old-gate) onto another world, Ruby wakes the northern lights over a [frozen lake](https://opencompanion.org/?env=northern-lights), Oscar takes a [starship’s lounge](https://opencompanion.org/?env=star-deck) away from a black hole, and Simon has smoke, sparks and lights on a [concert stage](https://opencompanion.org/?env=concert-stage). Ask them, or use the buttons in the chat ([tests](packages/core/src/components/scene/environment/scenes/effectScenes.node.test.ts)). The effects began with the ideas in [VFX Forge](https://github.com/vibegameengine/vfx-forge), and some of their code is [adapted from it](NOTICE.md#effects-in-the-scenes).
+
+![Arthur before the open gate, Ruby under the northern lights with ice crystals behind her, Oscar at the windows of a starship, and Simon on a stage with colored smoke, sparks and lights](docs/media/shows.webp)
+
+Most scenes have a host. The machine room has computers from 1956 to 1982, and the studio is a plain backdrop with room to walk. Ask the avatar to walk with you, show you round, sit down or give you a high five. [docs/SCENES.md](docs/SCENES.md) lists the scenes and what you can say in them. A [test](packages/core/src/services/stage/scenesDoc.node.test.ts) compares that list with the code.
 
 **Neural portraits and scenes.** Open the [Gaussian workshop](https://opencompanion.org/?env=gaussian-workshop).
 In **Settings → Avatar** search for “neural” to try Jack, Jane, John or Sasha. Ask “Show me the drill” to walk to the bench. In the machine room, try “Grab the spare reel” and “Put it on the tape shelf”. [Body and motion checks](packages/core/src/components/scene/avatar/neuralBodyFit.node.test.ts) cover the four built-in rigs. In Studio you can also open a local Gaussian scene. [Import a portrait](docs/GSPLAT-ASSETS.md) or
@@ -134,7 +138,7 @@ stay `avatar-companion`.
 | Doc | What it covers |
 |---|---|
 | [architecture.md](docs/architecture.md) | How a conversation turn runs from end to end, the services behind `useAgent`, what each platform draws, and deployment |
-| [SCENES.md](docs/SCENES.md) | The twelve scenes with their hosts and things, what you can ask the avatar to do, and the code that carries it out |
+| [SCENES.md](docs/SCENES.md) | The scenes with their hosts and things, what you can ask the avatar to do, and the code that carries it out |
 | [HEADSET.md](docs/HEADSET.md) | AR and VR on a headset or a phone: putting the avatar in your room, moving about, the panel, pointing, high fives and handshakes, and what is tested |
 | [animation.md](docs/animation.md) | How the body moves: gestures, standing about, talking hands, the six personalities, a hand on things, and the animation mixer under them |
 | [avatar.md](docs/avatar.md) | Avatar **rig contract**, the viseme + emote face systems, facial capability tiers, the avatar catalog, and the HumGen→VRM pipeline |
@@ -393,7 +397,7 @@ key ([release](https://github.com/companionintelligence/Companion-Avatar/release
 each release's notes before installing: an APK signed with a different key needs the old one
 uninstalled first. `SHA256SUMS.txt` comes with every release.
 
-**Recorded tour.** The [scripted tour](scripts/check-tour.mjs) works without a model account. June's tour is [eleven recorded lines](packages/core/src/services/llm/config/bay07.node.test.ts). Whatever else she and the other four hosts say in their own scenes without a model is [recorded too](packages/core/src/services/tts/recordings.node.test.ts). A visitor can select a topic, read the transcript or switch views. The [tablet test](scripts/check-tour-mic.mjs) also checks that silent microphone input leaves typing available.
+**Recorded tour.** The [scripted tour](scripts/check-tour.mjs) works without a model account. June's tour is [eleven recorded lines](packages/core/src/services/llm/config/bay07.node.test.ts). Whatever else she and the other hosts say in their own scenes without a model is [recorded too](packages/core/src/services/tts/recordings.node.test.ts). A visitor can select a topic, read the transcript or switch views. The [tablet test](scripts/check-tour-mic.mjs) also checks that silent microphone input leaves typing available.
 
 **Model chat.** Open **Settings**. Under **Replies come from**, pick **Proxy (recommended)** and enter your server’s chat URL (`https://<host>/api/chat`), or pick **Ollama (direct)** and enter that server’s address. Press **Check connection**. The check goes to the server you
 picked, and chat goes only there. Before the first message, or the first spoken word, the app names where it
@@ -550,7 +554,7 @@ transcription has left the browser; its text is discarded.
 ## Core Features
 
 - **3D Avatar System**: VRM and glTF avatars with emotion and speech animation, and orbs
-- **Scenes**: twelve places to walk about in, nine of them with a host, and orders in plain English ([SCENES.md](docs/SCENES.md))
+- **Scenes**: places to walk about in, most of them with a host, and orders in plain English ([SCENES.md](docs/SCENES.md))
 - **LLM Integration**: Local (WebLLM, Ollama) and cloud backends
 - **Voice Pipeline**: STT → LLM → TTS with viseme lip sync
 - **WebXR Support**: AR/VR experiences via `@react-three/xr`

@@ -202,6 +202,68 @@ describe('the flat-screen camera', () => {
     expect(eye.managing).toBe(false)
   })
 
+  describe('ahead of an avatar that is on its way back', () => {
+    const start = { x: 0, z: 0 }
+    const away = { ...standing, x: -2, z: -1, busy: true, same: true }
+    /** It has done something over there, and the view is told to go back first. */
+    const ahead = () => {
+      const picture = view()
+      const eye = new Onlooker()
+      run(eye, picture, 0.1)
+      hear(eye, picture, go)
+      walk(eye, picture, standing, away)
+      eye.goTo([0, 1.6, 2.9], [0, 1.4, 0], start, true)
+      return { picture, eye }
+    }
+    const places = ({ camera, target }: View) => [camera.x, camera.y, camera.z, target.x, target.y, target.z]
+    const isBack = (picture: View) =>
+      places(picture).forEach((value, i) => expect(value).toBeCloseTo([0, 1.6, 2.9, 0, 1.4, 0][i], 2))
+
+    it('waits for it there, and is the visitor’s own again once it has come', () => {
+      const { picture, eye } = ahead()
+      run(eye, picture, 3, away)
+      isBack(picture)
+      expect(eye.leading).toBe(true)
+      for (let i = 0; i <= 120; i++) {
+        const left = 1 - i / 120
+        run(eye, picture, 1 / 60, { ...away, x: away.x * left, z: away.z * left, active: true })
+        isBack(picture)
+      }
+      run(eye, picture, 1, { ...standing, same: false })
+      isBack(picture)
+      expect([eye.leading, eye.managing]).toEqual([false, false])
+    })
+
+    it('turns to it where it is when something has come between', () => {
+      const { picture, eye } = ahead()
+      run(eye, picture, 3, away)
+      const [before, half] = [places(picture), { ...standing, x: -1.4, z: -0.7 }]
+      run(eye, picture, 1 / 60, { ...half, same: false })
+      places(picture).forEach((value, i) => expect(Math.abs(value - before[i])).toBeLessThan(0.02))
+      run(eye, picture, 3, half)
+      expect(picture.target.x).toBeCloseTo(half.x, 2)
+      expect(eye.watching).toBe(true)
+    })
+
+    it.each([
+      ['comes', standing, 0],
+      ['stops on the way', { ...standing, x: -1.4, z: -0.7 }, -1.4]
+    ])('is not thrown about by a visitor who takes hold of it before the avatar %s', (_, end, x) => {
+      const { picture, eye } = ahead()
+      run(eye, picture, 3, away)
+      eye.grasp()
+      let before = places(picture)
+      for (const at of [away, { ...away, x: -1.6 }, { ...end, same: false }, end]) {
+        run(eye, picture, 1 / 60, at)
+        const now = places(picture)
+        now.forEach((value, i) => expect(Math.abs(value - before[i])).toBeLessThan(0.02))
+        before = now
+      }
+      run(eye, picture, 3, end)
+      expect(picture.target.x).toBeCloseTo(x, 2)
+    })
+  })
+
   it('keeps the face in the picture as the avatar comes close', () => {
     const picture = view()
     const eye = new Onlooker()

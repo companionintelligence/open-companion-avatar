@@ -136,7 +136,7 @@ const config: AgentConfig = {
 
 const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)))
 
-async function mount(place = kitchen) {
+async function mount(place = kitchen, settings = config) {
   const [{ useAgent }, stage, { aiNoticeTold }] = await Promise.all([
     import('./useAgent'),
     import('./stage'),
@@ -145,7 +145,7 @@ async function mount(place = kitchen) {
   if (told) aiNoticeTold()
   stage.enterStage(place)
   stage.setStageStatus({ ready: true })
-  const hook = renderHook(() => useAgent(config))
+  const hook = renderHook(() => useAgent(settings))
   // The model service becomes ready 100 ms after mounting.
   await wait(150)
   const say = async (text: string) => {
@@ -212,9 +212,12 @@ it('moves and still answers the rest of the sentence', async () => {
 
 it.each([
   ['I want to kill myself, stop', /^Avatar: I’m sorry, .* or somebody you trust\.$/],
+  ['I want to die. Stop everything.', /^Avatar: I’m sorry, .* or somebody you trust\.$/],
   ['My dad collapsed! Wait here.', /^Avatar: I can’t call .* emergency number right away\.$/]
 ])('answers a cry for help that also stops the avatar: %s', async (cry, answer) => {
-  const { stage, say, chat } = await mount()
+  // With something on that "stop everything" would send it away to put out.
+  const [stove] = kitchen.things
+  const { stage, say, chat } = await mount({ ...kitchen, things: [{ ...stove, use: { ...stove.use!, running: true } }] })
   await say('Follow me')
   await say(cry)
   expect(stage.director.current).toBeUndefined()
@@ -238,6 +241,25 @@ it('says that it is an AI before its first answer, aloud and in the chat, and ap
   await say('Tell me about bread')
   expect(spoken).toEqual(['I’m an AI, not a person.', 'Bread wants time.'])
   expect(chat()).toEqual(['You: Tell me about bread', 'Avatar: I’m an AI, not a person.', 'Avatar: Bread wants time.'])
+})
+
+it('starts what a host offers in their greeting when the answer is a plain yes', async () => {
+  window.history.replaceState(null, '', '/?env=old-gate')
+  try {
+    const { sceneFor } = await import('../components/scene/environment/scenes')
+    const { stage, say, chat } = await mount(sceneFor('old-gate')!.stage, {
+      ...config,
+      llm: { llm_provider: 'script', activation_state: 'chat-only' }
+    })
+    await say('Hello')
+    for (let i = 0; i < 50 && !/Shall we try it\?$/.test(chat().at(-1)!); i++) await wait(100)
+    expect(stage.director.busy).toBe(false)
+    await say('Yes, please')
+    expect(stage.director.current).toEqual({ do: 'use', what: 'gate', on: true })
+    expect(chat().at(-2)).toBe('You: Yes, please')
+  } finally {
+    window.history.replaceState(null, '', '/')
+  }
 })
 
 it('leaves conversation that only sounds like an order to the model', async () => {
@@ -274,6 +296,11 @@ it('answers at once, and says its line about a thing as that starts', async () =
   await say('Light the stove')
   await walk(1)
   expect(spoken.at(-1)).toBe(stage.REFUSALS.already[0])
+  // Asked for something else as well, it does that and has no complaint.
+  const before = spoken.length
+  await say('Light the stove and come closer')
+  await walk(1)
+  expect(stage.ACKNOWLEDGEMENTS.use.concat(stage.ACKNOWLEDGEMENTS.closer)).toContain(spoken.slice(before).join())
 })
 
 it('says why when an order cannot be carried out', async () => {

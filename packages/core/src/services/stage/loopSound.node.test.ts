@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { __resetAudioGraph } from '../tts/audioGraph'
-import { playLoop } from './loopSound'
+import { __resetAudioGraph, getAudioGraph } from '../tts/audioGraph'
+import { playLoop, readySound } from './loopSound'
 
 const param = () => ({ value: 0, setTargetAtTime: vi.fn() })
 const node = () => {
@@ -113,6 +113,21 @@ test('it is silent while the page is hidden, and back at its own level afterward
   expect(turn).not.toHaveBeenCalled()
 })
 
+test('it tells how far into its file it has been heard, for a light show to keep time with', async () => {
+  const hum = playLoop({ src: '/hum.mp3', loop: 24 }, at)
+  expect(hum.at()).toBeUndefined()
+  answer(new Response(new ArrayBuffer(4)))
+  await settle()
+  // Loudspeakers are a little behind.
+  const context = Object.assign(getAudioGraph()!.context, { currentTime: 8, outputLatency: 0.04 })
+  expect(hum.at()).toBeCloseTo(0.1 + 5 - 0.04)
+  Object.assign(context, { state: 'suspended' })
+  expect(hum.at()).toBeUndefined()
+  Object.assign(context, { state: 'running' })
+  hum.stop()
+  expect(hum.at()).toBeUndefined()
+})
+
 test('something switched off before its sound had loaded stays silent', async () => {
   const hum = playLoop({ src: '/hum.mp3', loop: 24 }, at)
   hum.stop()
@@ -136,4 +151,59 @@ test('without audio there is silence, and nothing to break', () => {
   hum.level(0.5)
   hum.stop()
   expect(fetch).not.toHaveBeenCalled()
+})
+
+test('a bell rings once from where it hangs, each time it is struck, and its file is there before', async () => {
+  const strike = readySound({ src: '/bell.mp3', volume: 0.8 })
+  expect(fetch).toHaveBeenCalledWith('/bell.mp3')
+  answer(new Response(new ArrayBuffer(4)))
+  await settle()
+  expect(sources).toEqual([])
+  strike(at)
+  await settle()
+  strike(at)
+  await settle()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(sources).toHaveLength(2)
+  for (const { loop, start } of sources) {
+    expect(loop).toBe(false)
+    expect(start).toHaveBeenCalledExactlyOnceWith()
+  }
+  expect(gains[1].gain.value).toBe(0.8)
+  expect(panners[1]).toMatchObject({ positionX: { value: 1.6 }, positionY: { value: 1 }, positionZ: { value: -1.2 } })
+})
+
+test('nobody hears a bell on a page that is hidden', async () => {
+  const strike = readySound({ src: '/bell.mp3' })
+  answer(new Response(new ArrayBuffer(4)))
+  await settle()
+  page.hidden = true
+  strike(at)
+  await settle()
+  expect(sources).toEqual([])
+  page.hidden = false
+  strike(at)
+  await settle()
+  expect(sources).toHaveLength(1)
+})
+
+test.each([
+  ['is lost', () => new Response(null, { status: 404 })],
+  ['is no sound', () => new Response(new ArrayBuffer(4))]
+])('a bell whose file %s is silent, and that is said once', async (_, file) => {
+  vi.stubGlobal(
+    'AudioContext',
+    class extends Context {
+      decodeAudioData = () => Promise.reject(new Error('Unable to decode audio data'))
+    }
+  )
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const strike = readySound({ src: '/bell.mp3' })
+  answer(file())
+  await settle()
+  strike(at)
+  strike(at)
+  await settle()
+  expect(sources).toEqual([])
+  expect(warn).toHaveBeenCalledTimes(1)
 })

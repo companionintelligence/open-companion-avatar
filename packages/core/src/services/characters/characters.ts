@@ -131,7 +131,7 @@ export const CAST: readonly Character[] = [
     name: 'Oscar',
     role: 'Architect',
     about: 'an architect who watches how people use a room before he changes it',
-    voice: { kokoro: 'bm_fable', gender: 'male', accent: 'en-GB' },
+    voice: { kokoro: 'am_echo', gender: 'male', accent: 'en-US' },
     outfits: [
       { source: AvatarOptions['Rocketbox Male 07'], name: 'Grey blazer' },
       { source: AvatarOptions['Rocketbox Male 07 Navy'], name: 'Navy blazer' }
@@ -143,7 +143,7 @@ export const CAST: readonly Character[] = [
     name: 'Simon',
     role: 'Sound engineer',
     about: 'a sound engineer who can hear a loose screw from the next room',
-    voice: { kokoro: 'bm_daniel', gender: 'male', accent: 'en-GB' }
+    voice: { kokoro: 'am_fenrir', gender: 'male', accent: 'en-US' }
   },
   {
     id: 'arthur',
