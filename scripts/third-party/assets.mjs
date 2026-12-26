@@ -540,7 +540,8 @@ export const ASSET_GROUPS = [
     source:
       'Original scripts, gathered by packages/core/src/services/tts/linesToRecord.ts. scripts/voices/record.mjs renders ' +
       'them on the computer it runs on, with https://huggingface.co/hexgrad/Kokoro-82M, in the voices ' +
-      'packages/core/src/services/characters/characters.ts names.',
+      'named in packages/core/src/services/characters/characters.ts and castVoice.ts. Greg uses the am_echo voice ' +
+      'and the timestamped ONNX version of Kokoro-82M.',
     license: 'PolyForm Noncommercial License 1.0.0 for the scripts and the bundled recordings',
     notes: [SYNTHETIC],
     files: HOST_LINES

@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 
 import { ScheduledSpeechSource, selectSpeechSource } from '../face/speechSource'
 import type { VisemeWeights } from '../visemes/visemeTable'
+import { sceneFor } from '../../components/scene/environment/scenes'
+import { guideSentences } from '../llm/config/guide'
 import { linesToRecord } from './linesToRecord'
 import { recordingOf } from './recordings'
 import { duetSources, rehearsals } from './duet'
@@ -49,6 +51,17 @@ describe.each(cast)('what $character.name says', ({ character, lines }) => {
         })
     }
   })
+})
+
+describe('walking without a system voice', () => {
+  it.each(['gaussian-workshop', 'datacenter-1970s', 'none'] as const)(
+    'has real recordings for every scripted stop in %s',
+    (id) => {
+      const scene = sceneFor(id)
+      const phrases = [...guideSentences(scene), 'Coming.']
+      expect(phrases.filter(text => !recordingOf('greg', text))).toEqual([])
+    }
+  )
 })
 
 describe('a recording', () => {
