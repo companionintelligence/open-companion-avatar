@@ -59,6 +59,20 @@ describe('Pages live cast', () => {
     expect(reverse).toEqual((await run.mock.results[1].value).response)
   })
 
+  it('retries a broken script once without changing the chosen action or voicing markup', async () => {
+    vi.stubGlobal('caches', { default: { match: vi.fn(), put: vi.fn() } })
+    const next = { ...visit, id: 'cinder-gate', reason: 'continue', text: '', sequence: 3 }
+    const broken = { response: { lead: 'Bea', reply: "Tal)','lines':[", action: 'start-receiver' } }
+    const take = { lead: 'Is that his seal?', reply: 'Yes, look at the bird.', action: 'start-receiver' }
+    const run = vi.fn().mockResolvedValueOnce(broken).mockResolvedValueOnce({ response: take })
+    expect(await (await ask(next, run)).json()).toEqual(take)
+    expect(run.mock.calls[1][1].response_format.json_schema.properties.action.enum).toEqual([take.action])
+    expect(JSON.stringify(run.mock.calls[1])).not.toContain(broken.response.reply)
+    const repeated = vi.fn().mockResolvedValue(broken)
+    expect((await ask(next, repeated)).status).toBe(503)
+    expect(repeated).toHaveBeenCalledTimes(2)
+  })
+
   it('constructs the prompt on the server and returns only validated, uncached dialogue', async () => {
     const storage = { match: vi.fn(), put: vi.fn() }
     vi.stubGlobal('caches', { default: storage })
