@@ -34,6 +34,7 @@ async function checkHost(t, inference) {
   const index =
     '<html><head><title>Avatar</title><script>window.app=true</script></head><body>✓</body></html>'
   writeFileSync(join(dir, 'index.html'), index)
+  if (inference) writeFileSync(join(dir, 'presenter.html'), index.replace('Avatar', 'Fast'))
   writeFileSync(join(dir, 'assets', 'main.js'), 'export default true')
   writeFileSync(join(dir, 'assets', 'model.glb'), Buffer.from([0, 1, 2, 255]))
   writeFileSync(join(tmp, 'outside'), 'private')
@@ -58,7 +59,9 @@ async function checkHost(t, inference) {
     },
   }
   assert.throws(() => run({ origin, host, port, wss, inference: 'unknown' }, dir), /route/)
-  const server = run({ origin, host, port, wss, inference }, dir)
+  assert.throws(() => run({ origin, host, port, wss, recognition: 'other' }, dir), /recognition/)
+  const recognition = inference ? 'private-worker' : 'local'
+  const server = run({ origin, host, port, wss, inference, recognition }, dir)
   await once(server, 'listening')
   t.after(() => new Promise((resolve) => server.close(resolve)))
   const get = (path, headers = {}, method = 'GET') =>
@@ -77,6 +80,21 @@ async function checkHost(t, inference) {
         .on('error', reject)
         .end()
     })
+  await t.test('selects the optional voice entry only for an explicit presenter', async () => {
+    for (const path of ['/', '/?presenter=', '/?other=presenter', '/studio?actor=john']) {
+      assert.match((await get(path)).body.toString(), /<title>Avatar<\/title>/)
+    }
+    const { headers, body } = await get('/?presenter=john')
+    assert.ok(body.toString().includes(inference ? '<title>Fast</title>' : '<title>Avatar</title>'))
+    assert.ok(body.toString().includes('avatar-live-presenter'))
+    assert.equal(
+      body.toString().includes('<meta name="avatar-recognition" content="private-worker">'),
+      recognition === 'private-worker',
+    )
+    const [, nonce] = body.toString().match(/<script nonce="([^"]+)">/)
+    assert.ok(headers['content-security-policy'].includes("'nonce-" + nonce + "'"))
+    assert.equal((await get('/presenter.html')).status, 404)
+  })
   await t.test('marks the in-memory index only, preserving built files', async () => {
     for (const path of ['/', '/index.html', '/studio?actor=john']) {
       const { body, headers, status } = await get(path)
@@ -119,6 +137,8 @@ async function checkHost(t, inference) {
       '/escape',
       '/.env',
       '/main.js.map',
+      '/%00bad',
+      '/%1fcontrol',
       '/bad%',
       '/missing',
     ]) {

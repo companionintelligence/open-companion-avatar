@@ -13,6 +13,7 @@ export function Presenter({ actor }: { actor: string }) {
   const id = actorName(actor)
   const source = 'orb:' + id
   const route = presenterRoute()
+  const worker = document.head.querySelector('meta[name="avatar-recognition"][content="private-worker"]')
   const live = useRef<HTMLCanvasElement>(null)
   const [session, setSession] = useState<PresenterSession>()
   const [compare, setCompare] = useState(false)
@@ -48,6 +49,15 @@ export function Presenter({ actor }: { actor: string }) {
       leave()
     }
   }, [id])
+  // Give the socket, AudioContext and the first tap a clear main thread.
+  // Once joined, keep the room mounted through all subsequent turns.
+  const [room, setRoom] = useState<PresenterSession>()
+  const connected = phase !== 'Connecting' && phase !== 'Offline'
+  useEffect(() => {
+    if (!session || !connected) return
+    const timer = window.setTimeout(() => setRoom(session), 550)
+    return () => window.clearTimeout(timer)
+  }, [session, connected])
   const listening = phase === 'Listening'
   const cancellable = listening || phase === 'Opening mic'
   const interrupt = phase === 'Speaking' || phase === 'Thinking'
@@ -73,7 +83,7 @@ export function Presenter({ actor }: { actor: string }) {
       </header>
       <div className={'pr-views' + (compare ? ' pr-split' : '')}>
         <div className="pr-local" data-visible={!video || compare}>
-          {session && (
+          {session && room === session && (
             <Suspense fallback={null}>
               <PresenterRoom source={source} session={session} />
             </Suspense>
@@ -135,8 +145,10 @@ export function Presenter({ actor }: { actor: string }) {
           )}
         </div>
         <p>
-          AI presenter · Your microphone opens only when you ask. Unsent recordings expire after 19 seconds.
-          Send shares your recording with the local speech service.{' '}
+          AI presenter · Your microphone opens only when you ask. Unsent recordings expire after 19 seconds.{' '}
+          {worker
+            ? 'Send shares your recording with your private speech server.'
+            : 'Send shares your recording with the local speech service.'}{' '}
           {route === 'dedicated' ? 'The dedicated worker' : 'The Hub'} receives text and the video renderer
           receives the AI voice.
         </p>

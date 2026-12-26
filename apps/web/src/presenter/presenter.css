@@ -98,7 +98,8 @@
 .pr-video canvas {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  /* Keep native facial detail on wide displays. Shrink only to fit the panel. */
+  object-fit: scale-down;
   position: absolute;
 }
 .pr-split .pr-local {

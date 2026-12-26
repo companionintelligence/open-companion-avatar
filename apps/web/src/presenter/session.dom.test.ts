@@ -404,3 +404,42 @@ test.each(['pool', 'direct', 'dedicated'])('only an explicitly configured worker
     route.remove()
   }
 })
+
+test('a stalled decoder cannot block later images or replay old frames once audio has moved on', async () => {
+  const s = studio()
+  const drawImage = vi.fn()
+  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+  const frames = Array.from({ length: 43 }, (_, seq) => ({ seq, width: 448, height: 448, close: vi.fn() }))
+  let decoded = 0
+  let finish!: () => void
+  vi.stubGlobal('createImageBitmap', async () => {
+    const frame = frames[decoded++]
+    if (frame.seq === 8) await new Promise<void>((resolve) => (finish = resolve))
+    return frame
+  })
+  s.ready('both')
+  await s.submit()
+  s.socket.receive({ ...phrase, pcm: btoa('\0'.repeat(96000)) })
+  s.socket.receive({ event: 'spoken' })
+  for (const frame of frames)
+    s.socket.receive({ event: 'frame', id: 'one', seq: frame.seq, pts_ms: 40 * frame.seq, jpeg: 'AQ==' })
+  await vi.advanceTimersByTimeAsync(920)
+  expect(s.starts).toEqual([0.6])
+  expect(s.state()?.video).toBe(true)
+  await vi.advanceTimersByTimeAsync(140)
+  expect(s.state()).toMatchObject({ phase: 'Speaking', video: false })
+  expect(drawImage.mock.lastCall?.[0].seq).toBe(7)
+  const beforeRecovery = drawImage.mock.calls.length
+  await vi.advanceTimersByTimeAsync(250)
+  expect(s.state()?.video).toBe(true)
+  expect(drawImage.mock.calls[beforeRecovery][0].seq).toBe(16)
+  finish()
+  await vi.advanceTimersByTimeAsync(260)
+  expect(frames[8].close).toHaveBeenCalledOnce()
+  const draws = drawImage.mock.calls.map(([frame]) => frame.seq)
+  expect(draws).toEqual([...new Set(draws)].sort((a, b) => a - b))
+  expect(draws).not.toContain(8)
+  expect(s.starts).toEqual([0.6])
+  s.session.close()
+  for (const frame of frames) expect(frame.close).toHaveBeenCalledOnce()
+})

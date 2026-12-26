@@ -184,12 +184,12 @@ export class PresenterSession {
     }
     if (p.event === 'frame') {
       if (p.seq !== this.framesIn++ || p.pts_ms !== 40 * p.seq || p.seq > 1500) throw Error()
-      if (this.video.mode === 'gaussian') return
+      if (this.video.mode === 'gaussian' || p.seq < this.retired) return
       const frames = this.frames
       this.gaps[p.seq] = opening(p.aperture, this.actor)
       void createImageBitmap(new Blob([bytes(p.jpeg)], { type: 'image/jpeg' }))
         .then((bitmap) => {
-          if (this.disposed || this.frames !== frames || this.video.mode === 'gaussian') {
+          if (this.disposed || this.frames !== frames || this.video.mode === 'gaussian' || p.seq < this.retired) {
             bitmap.close()
             return
           }
@@ -198,7 +198,7 @@ export class PresenterSession {
           if (p.seq === 0) this.play()
         })
         .catch(() => {
-          if (this.frames === frames && !this.disposed) {
+          if (this.frames === frames && !this.disposed && p.seq >= this.retired) {
             this.video.mode = 'gaussian'
             this.play()
           }
@@ -291,12 +291,14 @@ export class PresenterSession {
     if (c) {
       const elapsed = 1000 * (c.offset + this.context.currentTime - c.start)
       const i = Math.floor(elapsed / 40)
+      // Release images older than the two-frame correction window even if
+      // some decodes are still pending. A late decoder closes its own bitmap.
+      // Count contiguous images only from the live window, so a stale promise
+      // cannot block the entire remaining stream.
+      while (this.retired < i - 2) this.frames[this.retired++]?.close()
+      this.buffered = Math.max(this.buffered, Math.min(this.retired, this.framesIn))
+      while (this.frames[this.buffered]) this.buffered++
       const show = this.video.tick(i, this.buffered, this.rendered && this.buffered === this.framesIn)
-      // Audio never seeks backwards. Release decoded images outside the
-      // two-frame lip correction window as soon as they are behind us.
-      while (this.retired < Math.min(i - 2, this.buffered)) {
-        this.frames[this.retired++].close()
-      }
       if (show) {
         const j = pictureAt(elapsed, this.buffered, this.gaps, this.line, this.previous)
         const frame = this.frames[j]

@@ -95,3 +95,25 @@ test('a complete short clip can join without a 12-frame reserve', () => {
   expect(a.tick(5, 5, true)).toBe(false)
   expect(a.tick(6, 7, true)).toBe(true)
 })
+
+test('one orphaned frame cannot flash a frozen face before the next block arrives', () => {
+  const video = new PictureTurn(true)
+  expect(video.choose(1, 500)).toBe('video')
+  expect(video.tick(0, 1)).toBe(false)
+  expect(video.tick(1, 1)).toBe(false)
+  expect(video.tick(1, 2)).toBe(true)
+  expect(video.tick(1, 6)).toBe(true)
+})
+
+test('recovered video needs both time on the local rig and a contiguous runway', () => {
+  const video = new PictureTurn(true)
+  video.choose(8, 210)
+  expect(video.tick(7, 8)).toBe(true)
+  expect(video.tick(10, 8)).toBe(false)
+  expect(video.tick(11, 24)).toBe(false)
+  expect(video.tick(16, 27)).toBe(false)
+  expect(video.tick(17, 29)).toBe(true)
+  expect(video.tick(31, 29)).toBe(false)
+  expect(video.tick(38, 39, true)).toBe(false)
+  expect(video.tick(39, 47, true)).toBe(true)
+})

@@ -1,5 +1,5 @@
-// Let a late stream join only at the current audio timestamp. If it
-// starves after joining, keep this turn local and retry on the next one.
+// Join and recover at the current audio timestamp. A missing renderer or
+// a failed decoder stays local. A temporary stall can recover on this turn.
 export const actors = ['john', 'jane', 'jack', 'sasha'] as const
 export type ActorName = (typeof actors)[number]
 export const actorName = (name: string) => actors.find((x) => x === name) ?? 'john'
@@ -11,6 +11,7 @@ export function pictureBudget(elapsedMs: number) {
 }
 export class PictureTurn {
   mode: 'pending' | 'gaussian' | 'video' | 'joining'
+  private recoverAt = 0
   constructor(hasVideo: boolean) {
     this.mode = hasVideo ? 'pending' : 'gaussian'
   }
@@ -22,10 +23,17 @@ export class PictureTurn {
     return this.mode
   }
   tick(target: number, available: number, complete = false) {
-    if (this.mode === 'joining' && available > target && (complete || available - target >= 12)) {
+    // Require 240 ms of stable local playback after starvation, then
+    // 480 ms of decoded video ahead. Avoid switching for a brief tail.
+    if (this.mode === 'video' && target - available >= 2) {
+      this.mode = 'joining'
+      this.recoverAt = target + 6
+    }
+    const reserve = complete ? (this.recoverAt ? 8 : 1) : 12
+    if (this.mode === 'joining' && target >= this.recoverAt && available - target >= reserve) {
       this.mode = 'video'
     }
-    if (this.mode === 'video' && target - available >= 2) this.mode = 'gaussian'
-    return this.mode === 'video' && available > 0
+    // An isolated first JPEG may schedule audio, but must not flash onscreen.
+    return this.mode === 'video' && available >= (complete ? 1 : 2)
   }
 }

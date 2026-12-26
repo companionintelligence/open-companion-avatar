@@ -4,7 +4,7 @@ This optional mode pairs a locally rendered Gaussian avatar with a live portrait
 
 ## Connect a private service
 
-1. Run `pnpm --filter @ci-avatar/web build` at the repository root.
+1. Run `pnpm --filter @ci-avatar/web build` at the repository root. For the private studio, follow it with `pnpm --filter @ci-avatar/web exec vite build --config vite.presenter.config.ts`. That optional build adds a [separate entry](../../apps/web/src/presenter/main.tsx) with the [room loaded after the voice controls](../../apps/web/src/presenter/Presenter.tsx). Rebuild it after each normal web build.
 2. In the same Node process as the service, import `run` from [host.mjs](host.mjs). Attach your session handler to a WebSocket server with the HTTP listener disabled. Pass that server to `run`. The example assumes the service provides the `ws` dependency and its own `serveConversation` handler.
 3. Browse to the loopback root and select **Live presenters**, or open `/?presenter=john` on that host. Choose **Compare** to view both renderers. The route and entry point require the host marker. See [main.tsx](../../apps/web/src/main.tsx), [SceneConsole.tsx](../../apps/web/src/SceneConsole.tsx) and [host.test.mjs](host.test.mjs).
 
@@ -27,6 +27,10 @@ The host defaults to the Hub pool. For a service that already owns a dedicated w
 
 Before admitting callers, the service should verify the intended model and device and check that speech recognition and synthesis are responsive. Start speech preparation in parallel with the app. Keep any synthetic readiness exchange separate from visitor history. If a resident worker is unavailable, fail the connection and let the user reconnect. The [presenter](../../apps/web/src/presenter/Presenter.tsx) loads the room separately so the audio controls can initialize first.
 
+## Speech recognition
+
+The [host tests](host.test.mjs) cover the two speech notices. The default is `recognition: 'local'`. For a private service that transcribes on another machine, explicitly set `recognition: 'private-worker'` in `run` and confirm the [microphone notice](../../apps/web/src/presenter/Presenter.tsx) before use. The marker describes the service. It cannot configure where a recording goes or grant microphone access.
+
 ## Session protocol
 
 The [client](../../apps/web/src/presenter/session.ts) opens one same-origin WebSocket at `/session`. Messages are JSON except for the visitor's PCM. See the [session tests](../../apps/web/src/presenter/session.dom.test.ts) for simulated exchanges.
@@ -44,7 +48,7 @@ Ask opens the microphone. Discard, leaving the page and the 19-second recording 
 
 ## Startup and playback
 
-The service can accept a Gaussian-only turn during renderer startup. When video is offered, the app budgets up to 630 ms after first PCM, shortened by time already spent since Send. An overdue stream can join the current speech timestamp after twelve contiguous frames of lead, or sooner if fully decoded. Starvation returns the remaining turn to local rendering. The audio clock continues. These are scheduling rules, **not a latency guarantee**. See [turn tests](../../apps/web/src/presenter/turn.node.test.ts) and [session tests](../../apps/web/src/presenter/session.dom.test.ts).
+The service can accept a Gaussian-only turn during renderer startup. When video is offered, the app budgets up to 630 ms after first PCM, shortened by time already spent since Send. An overdue stream can join the current speech timestamp after twelve contiguous frames of lead, or sooner if fully decoded. On starvation, the local renderer takes over for at least six frames. Video can rejoin the same answer after twelve contiguous frames are buffered, or eight if the stream has finished decoding. The player retires obsolete decodes and keeps audio running. The [canvas](../../apps/web/src/presenter/presenter.css) can shrink to fit a narrow display and avoids upscaling the source on wide displays. See [turn tests](../../apps/web/src/presenter/turn.node.test.ts) and [session tests](../../apps/web/src/presenter/session.dom.test.ts).
 
 At 25 fps each source image spans 40 ms. When mouth landmarks are available, the player can adjust the transition to the next frame by up to 8 ms. It advances in order through brief delays. A late stream joins at the current audio time, and a long pause can still require a seek. The [cadence tests](../../apps/web/src/presenter/turn.node.test.ts) cover 50, 60, 72, 90 and 120 Hz presentation, delayed paints, unavailable images and a resumed tab.
 

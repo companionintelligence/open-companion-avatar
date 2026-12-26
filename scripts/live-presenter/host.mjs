@@ -49,7 +49,10 @@ function asset(root, route) {
   return file
 }
 
-export function run({ origin, host, wss, port, inference = 'pool' }, directory = dist) {
+export function run(
+  { origin, host, wss, port, inference = 'pool', recognition = 'local' },
+  directory = dist,
+) {
   if (
     !Number.isInteger(port) ||
     port < 1 ||
@@ -59,11 +62,23 @@ export function run({ origin, host, wss, port, inference = 'pool' }, directory =
   )
     throw Error('Expected a loopback origin')
   if (inference !== 'pool' && inference !== 'dedicated') throw Error('Unexpected presenter route')
+  if (recognition !== 'local' && recognition !== 'private-worker')
+    throw Error('Unexpected recognition route')
   const markers =
-    marker + (inference === 'dedicated' ? '<meta name="avatar-inference" content="dedicated">' : '')
+    marker +
+    (inference === 'dedicated' ? '<meta name="avatar-inference" content="dedicated">' : '') +
+    (recognition === 'private-worker' ? '<meta name="avatar-recognition" content="private-worker">' : '')
   const root = realpathSync(directory)
   const index = readFileSync(asset(root, 'index.html'), 'utf8')
   if (!/<head\b[^>]*>/i.test(index)) throw Error('Invalid web build')
+  // The extra build is optional. Only ENOENT permits falling back to the SPA.
+  let presenter = index
+  try {
+    presenter = readFileSync(asset(root, 'presenter.html'), 'utf8')
+    if (!/<head\b[^>]*>/i.test(presenter)) throw Error('Invalid presenter build')
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
   const server = createServer((req, res) => {
     const deny = (status) => {
       res.writeHead(status)
@@ -81,14 +96,16 @@ export function run({ origin, host, wss, port, inference = 'pool' }, directory =
       if (
         !route.startsWith('/') ||
         route.includes('//') ||
-        /[\\\x00-\x1f]/.test(route) ||
+        route.includes('\\') ||
+        Array.from(route).some((char) => char.charCodeAt(0) < 32) ||
         route.split('/').some((s) => s.startsWith('.'))
       )
         return deny(403)
       if (route === '/' || route === '/studio' || route === '/index.html') {
         // Keep the app's inline startup script without permitting arbitrary inline JS.
         const nonce = randomBytes(18).toString('base64')
-        const html = index
+        const template = new URL(req.url, origin).searchParams.get('presenter') ? presenter : index
+        const html = template
           .replace(/<head\b[^>]*>/i, '$&' + markers)
           .replace(/<script\b/gi, '$& nonce="' + nonce + '"')
         res.setHeader(
@@ -105,7 +122,7 @@ export function run({ origin, host, wss, port, inference = 'pool' }, directory =
         })
         return res.end(req.method === 'HEAD' ? undefined : html)
       }
-      if (route === '/session' || route.endsWith('.map')) return deny(404)
+      if (route === '/session' || route === '/presenter.html' || route.endsWith('.map')) return deny(404)
       const file = asset(root, route)
       res.writeHead(200, {
         'Content-Type': types[extname(file).toLowerCase()] ?? 'application/octet-stream',
