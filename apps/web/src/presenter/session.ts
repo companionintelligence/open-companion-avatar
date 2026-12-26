@@ -62,6 +62,7 @@ export class PresenterSession {
   private primed = false
   private sent = false
   private waiting = false
+  private drain?: { id: string; frames: number }
   private disposed = false
   private complete = false
   private rendered = false
@@ -77,6 +78,7 @@ export class PresenterSession {
   private previous = -1
   private paintedAt = 0
   private animate = 0
+  private backup = 0
   private retired = 0
   private until = 0
   private release = 0
@@ -156,7 +158,7 @@ export class PresenterSession {
     }
   }
   private ready() {
-    if (this.primed && this.id) {
+    if (this.current.phase === 'Connecting' && this.primed && this.id) {
       clearTimeout(this.deadline)
       this.update({ phase: 'Ready' })
     }
@@ -192,6 +194,9 @@ export class PresenterSession {
       bitmap?.close()
     }
   }
+  private validateFrame(p: Packet, index: number) {
+    if (p.seq !== index || p.pts_ms !== 40 * p.seq || p.seq > 1500) throw Error()
+  }
   private receive(p: Packet) {
     if (this.disposed) return
     if (p.event === 'failure') throw Error()
@@ -202,7 +207,7 @@ export class PresenterSession {
       return
     }
     if (p.event === 'ready') {
-      if (!p.id || this.id) throw Error()
+      if (!p.id || this.id || this.waiting) throw Error()
       this.id = p.id
       this.video = new PictureTurn(p.renderer !== 'gaussian')
       if (this.pending) {
@@ -216,14 +221,30 @@ export class PresenterSession {
       void this.cachePortrait(p)
       return
     }
-    if (p.id && p.id !== this.id && (p.event === 'frame' || p.event === 'end')) return
+    if (p.event === 'frame' || p.event === 'end') {
+      if (this.drain) {
+        // Still count late packets so a truncated stream fails closed. They
+        // cannot enter the decoder or own the next microphone.
+        if (p.id && p.id !== this.drain.id) return
+        if (p.event === 'frame') {
+          this.validateFrame(p, this.drain.frames++)
+          return
+        }
+        if (p.frames !== this.drain.frames) throw Error()
+        this.drain = undefined
+        if (this.current.phase !== 'Thinking') clearTimeout(this.deadline)
+        if (this.current.phase === 'Listening' || this.current.phase === 'Thinking') this.reserve()
+        return
+      }
+      if (p.id && p.id !== this.id) return
+    }
     if (!this.sent) throw Error()
     if (p.event === 'heard') {
       this.update({ caption: p.text })
       return
     }
     if (p.event === 'frame') {
-      if (p.seq !== this.framesIn++ || p.pts_ms !== 40 * p.seq || p.seq > 1500) throw Error()
+      this.validateFrame(p, this.framesIn++)
       if (this.video.mode === 'gaussian' || p.seq < this.retired) return
       const frames = this.frames
       this.gaps[p.seq] = opening(p.aperture, this.actor)
@@ -349,7 +370,7 @@ export class PresenterSession {
           if (this.disposed) return
           this.until = ctx.currentTime + videoLead(raw.length, !this.complete && !this.queue.length)
         } else this.until = ctx.currentTime + 0.025
-        this.animate = requestAnimationFrame(this.tick)
+        this.requestPaint()
       }
       const start = Math.max(this.until, ctx.currentTime + 0.012)
       this.line.push({
@@ -365,7 +386,20 @@ export class PresenterSession {
       this.arm()
     }
   }
+  private requestPaint() {
+    this.animate = requestAnimationFrame(this.tick)
+    // A busy 3D view can slow rAF below the stream's 25 Hz. Give each
+    // foreground paint one deadline. The audio clock still selects the
+    // image and draw() suppresses repeats.
+    if (this.video.mode === 'gaussian' || document.hidden) return
+    this.backup = window.setTimeout(() => {
+      if (this.disposed || document.hidden) return
+      cancelAnimationFrame(this.animate)
+      this.tick()
+    }, 20)
+  }
   private tick = () => {
+    clearTimeout(this.backup)
     if (this.disposed) return
     const c = this.cue()
     if (c) {
@@ -387,12 +421,17 @@ export class PresenterSession {
       if (this.current.caption !== c.text || this.current.phase !== 'Speaking' || this.current.video !== show)
         this.update({ phase: 'Speaking', caption: c.text, video: show })
     }
-    if (this.complete && this.rendered && this.context.currentTime >= this.until && this.finishedPainting()) {
+    const pastEnd = this.context.currentTime - this.until
+    if (this.complete && pastEnd >= 0 && (this.rendered ? this.finishedPainting() : pastEnd >= 0.08)) {
+      // Never leave the visitor stuck in Speaking while old JPEGs arrive.
+      // Keep the existing transport deadline and wait for end before asking
+      // the single-stream worker for another ID.
+      if (!this.rendered) this.drain = { id: this.id, frames: this.framesIn }
       this.reset()
       this.update({ phase: 'Ready', video: false })
       return
     }
-    this.animate = requestAnimationFrame(this.tick)
+    this.requestPaint()
   }
   private reset() {
     this.frames.slice(this.retired).forEach((f) => f?.close())
@@ -406,7 +445,7 @@ export class PresenterSession {
     this.previous = -1
     this.id = ''
     this.waiting = true
-    clearTimeout(this.deadline)
+    if (!this.drain) clearTimeout(this.deadline)
   }
   async listen() {
     if (this.current.phase !== 'Ready' || this.disposed) return
@@ -441,6 +480,15 @@ export class PresenterSession {
         }
         this.send(data)
       }
+      // Overlap the follow-up renderer handshake with the visitor's speech.
+      // Reserve the turn only after permission. A discard or a short question
+      // leaves this empty reservation for the next attempt, even mid-flight.
+      try {
+        this.reserve()
+      } catch {
+        this.fail()
+        return
+      }
       this.update({ phase: 'Listening' })
       this.micTimer = window.setTimeout(() => {
         this.discard()
@@ -463,14 +511,17 @@ export class PresenterSession {
     if (!this.mic && !this.recorder) return
     this.releaseMic()
     if (!this.sent) {
-      clearTimeout(this.deadline)
+      if (!this.drain) clearTimeout(this.deadline)
       this.update({ phase: 'Ready' })
     }
   }
+  private reserve() {
+    if (!this.waiting || this.drain) return
+    this.socket.send(JSON.stringify({ op: 'next' }))
+    this.waiting = false
+  }
   private send(pcm: Int16Array) {
-    if (this.waiting) {
-      this.waiting = false
-      this.socket.send(JSON.stringify({ op: 'next' }))
+    if (!this.id) {
       this.pending = pcm
       return
     }
@@ -498,9 +549,11 @@ export class PresenterSession {
     this.disposed = true
     clearTimeout(this.release)
     clearTimeout(this.deadline)
+    clearTimeout(this.backup)
     cancelAnimationFrame(this.animate)
     this.releaseMic()
     this.reset()
+    this.drain = undefined
     this.pending = undefined
     this.socket.close()
     void this.context.close()

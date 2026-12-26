@@ -15,6 +15,7 @@ export function videoLead(samples: number, waitingForSpeech: boolean) {
 export class PictureTurn {
   mode: 'pending' | 'gaussian' | 'video' | 'joining'
   private recoverAt = 0
+  private stalls = 0
   constructor(hasVideo: boolean) {
     this.mode = hasVideo ? 'pending' : 'gaussian'
   }
@@ -27,13 +28,17 @@ export class PictureTurn {
     return this.mode
   }
   tick(target: number, available: number, complete = false) {
-    // Require 240 ms of stable local playback after starvation, then
-    // 480 ms of decoded video ahead. Avoid switching for a brief tail.
+    // Allow the local rig at least 240 ms before returning to live video.
+    // If a late but contiguous half-block can cover the next 320 ms,
+    // skip waiting for the next burst. Use the larger reserve on a repeat
+    // stall to avoid toggling between renderers on a persistently slow link.
     if (this.mode === 'video' && target - available >= 2) {
       this.mode = 'joining'
       this.recoverAt = target + 6
+      this.stalls++
     }
-    const reserve = complete ? (this.recoverAt ? 8 : 1) : 12
+    const catchingUp = this.stalls === 1 && target >= this.recoverAt + 6
+    const reserve = complete ? (this.stalls ? 8 : 1) : catchingUp ? 8 : 12
     if (this.mode === 'joining' && target >= this.recoverAt && available - target >= reserve) {
       this.mode = 'video'
     }

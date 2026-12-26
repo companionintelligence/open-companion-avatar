@@ -119,3 +119,24 @@ test('recovered video needs both time on the local rig and a contiguous runway',
   expect(video.tick(38, 39, true)).toBe(false)
   expect(video.tick(39, 47, true)).toBe(true)
 })
+
+test('a stream catching up after a long delay can resume from the current block', () => {
+  const stream = new PictureTurn(true)
+  stream.choose(3)
+  expect(stream.tick(18, 16)).toBe(false)
+  expect(stream.tick(70, 35)).toBe(false)
+  expect(stream.tick(132, 133)).toBe(false)
+  expect(stream.tick(140, 145)).toBe(false)
+  expect(stream.tick(140, 148)).toBe(true)
+  expect(stream.tick(146, 153)).toBe(true)
+})
+
+test('a second stall suppresses repeated short joins', () => {
+  const stream = new PictureTurn(true)
+  stream.choose(3)
+  expect(stream.tick(18, 16)).toBe(false)
+  expect(stream.tick(40, 48)).toBe(true)
+  expect(stream.tick(50, 48)).toBe(false)
+  expect(stream.tick(75, 83)).toBe(false)
+  expect(stream.tick(79, 91)).toBe(true)
+})
