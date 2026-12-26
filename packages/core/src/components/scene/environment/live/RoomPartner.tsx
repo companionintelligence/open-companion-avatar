@@ -51,7 +51,8 @@ export default function RoomPartner({
       role ? show.firstAt : show.listeningTo,
       role ? show.station : undefined,
       show.manual?.[role ? 1 : 3],
-      show.guestAt
+      show.guestAt,
+      show.approach
     )
     if (!mark || !companion.current) return
     if (role === 1) {
@@ -86,7 +87,8 @@ export default function RoomPartner({
         asideTime: 0
       },
       undefined,
-      speaking ? show.voice?.() : undefined
+      speaking ? show.voice?.() : undefined,
+      show.signals?.[role ? 1 : 3]
     )
   })
   return <group ref={stage} name="scene-partner" />

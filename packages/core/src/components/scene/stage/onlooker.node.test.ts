@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { PerspectiveCamera, Vector3 } from 'three'
 import type { Action, Point } from '@ci-avatar/engine/walk'
 
-import { Onlooker, carry, lookAngles, wasDrag, type Anchor, type Lens, type Subject } from './onlooker'
+import {
+  Onlooker, carry, conversationView, fitConversation, lookAngles, wasDrag, type Anchor, type Lens, type Subject
+} from './onlooker'
 
 const half = Math.tan((25 * Math.PI) / 180)
 const lens = { half, wide: half * 1.6, near: 2.9, far: 4.2 }
@@ -12,6 +14,81 @@ const phone = { half, wide: half * 0.46, top: 0.72, near: 3.2, far: 4.6 }
 const standing = { x: 0, z: 0, head: 1.6, size: 1, active: false }
 
 describe('the flat-screen camera', () => {
+  it.each([30, 60, 120])('keeps a held stick on course when taking control of another actor at %i fps', (fps) => {
+    const eye = new Onlooker()
+    const camera = new Vector3(0, 1.6, 3)
+    const target = new Vector3(0, 1, 0)
+    const actor = { ...standing, active: true, x: 3 }
+    eye.goTo([3, 2.4, 3.65], [3, 0.76, 0], actor)
+    for (let i = 0; i <= fps; i++) {
+      actor.x = 3 + i / fps
+      eye.update(1 / fps, actor, camera, target, { ...phone, track: true })
+      expect(camera.x).toBeCloseTo(target.x, 6)
+      if (i >= fps / 2) expect(Math.abs(target.x - actor.x)).toBeLessThan(0.03)
+    }
+    expect(eye.managing).toBe(false)
+    expect(camera.z).toBeCloseTo(3.65, 2)
+  })
+
+  it('leaves the actor within reach after interrupting an incoming view with a pinch', () => {
+    const eye = new Onlooker()
+    const camera = new Vector3(0, 1.6, 3)
+    const target = new Vector3(0, 1, 0)
+    const actor = { ...standing, x: 3 }
+    eye.goTo([3, 2.4, 3.65], [3, 0.76, 0], actor)
+    eye.update(1 / 60, actor, camera, target, { ...phone, track: true })
+    eye.grasp()
+    camera.y += 2
+    target.y += 2
+    eye.update(1 / 60, actor, camera, target, { ...phone, track: true })
+    const visible = seen({ camera, target }, { x: 3, y: 1.2, z: 0 }, phone)
+    expect(Math.abs(visible.x)).toBeLessThan(0.55)
+    expect(Math.abs(visible.y)).toBeLessThan(0.48)
+    expect(eye.managing).toBe(false)
+  })
+
+  it('centres the selected walker immediately when motion is reduced', () => {
+    const eye = new Onlooker()
+    const camera = new Vector3(0, 1.6, 3)
+    const target = new Vector3(0, 1, 0)
+    const actor = { ...standing, x: 3, z: -2 }
+    eye.goTo([3, 2.4, 1.65], [3, 0.76, -2], actor)
+    eye.update(1 / 60, actor, camera, target, { ...phone, track: true, jump: true })
+    expect(target.toArray()).toEqual([3, 0.76, -2])
+    expect(eye.managing).toBe(false)
+  })
+
+  it('keeps the hairline below the phone header on a close pinch and restores framing on zoom out', () => {
+    const eye = new Onlooker()
+    const picture = { camera: { x: 0, y: 2.4, z: 3.65 }, target: { x: 0, y: 0.76, z: 0 } }
+    const orbit = { ...phone, track: true }
+    run(eye, picture, 0.1, standing, orbit)
+    const framed = structuredClone(picture)
+    const zoom = (factor: number) => {
+      const { camera, target } = picture
+      camera.y = target.y + factor * (camera.y - target.y)
+      camera.z = target.z + factor * (camera.z - target.z)
+      run(eye, picture, 0.1, standing, orbit)
+    }
+    zoom(0.48)
+    expect(seen(picture, { x: 0, y: 1.81, z: 0.04 }, phone).y).toBeLessThan(0.68)
+    zoom(1 / 0.48)
+    expect(picture.target.y).toBeCloseTo(framed.target.y)
+    expect(picture.camera.y).toBeCloseTo(framed.camera.y)
+  })
+
+  it('tilts under the kitchen rafters on a short phone and restores the view when the header closes', () => {
+    const eye = new Onlooker()
+    const picture = { camera: { x: 0, y: 2.2, z: 3.65 }, target: { x: 0, y: 0.76, z: 0 } }
+    const limited = { ...phone, track: true, eyeHeight: 2.2, top: 0.42 }
+    run(eye, picture, 1, standing, limited)
+    expect(picture.camera.y).toBeLessThanOrEqual(2.2)
+    expect(seen(picture, { x: 0, y: 1.81, z: 0 }, phone).y).toBeLessThan(0.42)
+    run(eye, picture, 1, standing, { ...limited, top: 0.84 })
+    expect(picture.camera.y).toBeCloseTo(2.2)
+    expect(picture.target.y).toBeCloseTo(0.76)
+  })
+
   it('preserves the chosen orbit during a long manual walk, including after a drag', () => {
     const eye = new Onlooker()
     const camera = new Vector3(0, 2, 3)
@@ -339,6 +416,45 @@ describe('the flat-screen camera', () => {
     return new Vector3(at.x, at.y, at.z).project(eye)
   }
   const face = { x: 0, y: 1.6, z: 0 }
+
+  it('turns around the observatory wall before centring a pair on a phone', () => {
+    const iris = { x: 1.932, z: 0.898 }
+    const finn = { x: 0.397, z: -0.382 }
+    const orbit = { x: -0.45, z: 0.893 }
+    const pair = fitConversation(iris, finn, orbit, phone.wide, 1, (way) => way.z > 0.5 ? 2.8 : 5)
+    expect(pair).toBeDefined()
+    const { way, back } = pair!
+    const aim = { x: (iris.x + finn.x) / 2, y: 0.76, z: (iris.z + finn.z) / 2 }
+    const camera = { x: aim.x + way.x * back, y: 2.4, z: aim.z + way.z * back }
+    for (const actor of [iris, finn]) {
+      expect(Math.abs(seen({ camera, target: aim }, { ...actor, y: 1.62 }, phone).x)).toBeLessThan(0.8)
+    }
+  })
+
+  it('keeps June as the subject when there is no room for both actors', () => {
+    const june = { x: -0.594, z: -0.402 }
+    const sol = { x: 1.144, z: -0.183 }
+    const pair = fitConversation(june, sol, { x: 0, z: 1 }, phone.wide, 1, () => 1.8)
+    expect(pair).toBeUndefined()
+  })
+
+  it.each([
+    ['Aurora Post', -1.007, -0.508],
+    ['Storm Orchard', -1.383, -0.4],
+    ['one behind the other', 0, 1.8],
+    ['two metres apart', 2, 0]
+  ] as const)('keeps both people in a phone shot (%s)', (_, x, z) => {
+    const other = { x, z }
+    const aim = { x: x / 2, y: 0.65, z: z / 2 }
+    const { way, back } = conversationView(standing, other, { x: 0, z: 1 }, phone.wide, 0.82)
+    const camera = { x: aim.x + way.x * back, y: 1.968, z: aim.z + way.z * back }
+    const eyes = [standing, other].map((p) => seen({ camera, target: aim }, { ...p, y: 1.33 }, phone))
+    expect(Math.abs(eyes[0].x - eyes[1].x)).toBeGreaterThan(0.62)
+    for (const eye of eyes) {
+      expect(Math.abs(eye.x)).toBeLessThan(0.8)
+      expect(eye.y).toBeLessThan(0.6)
+    }
+  })
 
   it('keeps the brow of a tall avatar in the picture too, which is nearer than the crown', () => {
     const picture = { camera: { x: 0, y: 1.6, z: 1 }, target: { x: 0, y: 1.6, z: 0 } }

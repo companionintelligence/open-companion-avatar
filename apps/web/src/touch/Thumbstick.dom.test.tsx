@@ -31,6 +31,19 @@ test('drag travels relative to the pad, with a dead zone, analog speed and a cir
   expect(pad.hasAttribute('data-active')).toBe(false)
 })
 
+test('thumb jitter stays still, slight drift stays on axis and rotating the device releases', () => {
+  const { pad, steer } = setup()
+  fireEvent.pointerDown(pad, { ...touch, clientX: 155 })
+  expect(steer).not.toHaveBeenCalled()
+  fireEvent.pointerMove(pad, { ...touch, clientX: 151, clientY: 218 })
+  expect(steer).toHaveBeenLastCalledWith(0, 1)
+  fireEvent.pointerMove(pad, { ...touch, clientY: 245 })
+  expect(steer).toHaveBeenLastCalledWith(0, expect.closeTo(5 / 28.5))
+  fireEvent(window, new Event('resize'))
+  fireEvent.pointerMove(pad, { ...touch, clientY: 210 })
+  expect(steer).toHaveBeenLastCalledWith(0, 0)
+})
+
 test('a second finger cannot redirect the stick or stop a drag', () => {
   const { pad, steer } = setup()
   const other = { ...touch, pointerId: 8, clientX: 185 }

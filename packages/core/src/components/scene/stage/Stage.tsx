@@ -36,7 +36,7 @@ import { handTurn, hands, hold } from '../xr/link'
 import { stageAnchors } from './anchors'
 import { farthest, headroom, overFloor, retreat } from './clearance'
 import { onGrasp } from './grasp'
-import type { Onlooker, Place } from './onlooker'
+import { fitConversation, type Onlooker, type Place } from './onlooker'
 import { FootShadow, GoalMark, SelectionMark, StudioFloor } from './StageMarks'
 import { AvatarTouch, CastTouch, StageTouch } from './StageTouch'
 import type { TouchDrive, TouchRole } from './touchDrive'
@@ -140,9 +140,12 @@ export function Stage({
   const inspecting = inspection.room === scene.id && inspection.exhibit
   const touch = inXR || inspecting ? undefined : pad
   const following = useRef<TouchRole>(undefined)
+  const sharing = useRef<TouchRole>(undefined)
+  const centered = useRef(0)
   useLayoutEffect(() => {
     following.current = undefined
-  }, [watchingStory, portrait])
+    sharing.current = undefined
+  }, [watchingStory, touch])
   const closeView = useMemo(() => ({
     eye: new Vector3(), target: new Vector3(), savedEye: new Vector3(), savedTarget: new Vector3(), active: false
   }), [])
@@ -229,6 +232,10 @@ export function Stage({
     ahead: new Vector3(),
     up: new Vector3(),
     shown: new Vector3(),
+    other: new Vector3(),
+    middle: new Vector3(),
+    pair: false,
+    retryAt: 0,
     back: new Vector3(),
     free: { top: 1, right: 1 },
     far: farthest,
@@ -307,14 +314,16 @@ export function Stage({
     sight.ground = ground
     body.position.set(position.x, ground, position.z)
     // Ease towards the person who took the floor. Never change the actual
-    // path heading, a seated pose, a reach, or the direction of a gesture.
-    const partner = liveCast?.guestSpeaking
+    // path heading, a seated pose, or a reach. A signal is directed at its recipient.
+    const focus = touch?.focus
+    const partner = focus ?? (liveCast?.guestSpeaking
       ? liveCast.guestAt
-      : liveCast?.speaking === 1 && !liveCast.addressing ? liveCast.listeningTo : undefined
-    const freeToTurn = !director.busy && !director.steering && director.posture === 'stand' && !sight.gesturing
+      : liveCast?.speaking === 1 && !liveCast.addressing ? liveCast.listeningTo : undefined)
+    const freeToTurn =
+      !director.busy && !director.steering && director.posture === 'stand' && (!!focus || !sight.gesturing)
     const turn = partner && freeToTurn
       ? turnBetween(yaw, Math.atan2(partner.x-position.x, partner.z-position.z)) : 0
-    const limit = liveCast?.guestSpeaking ? 1.66 : .86
+    const limit = focus ? 2.2 : liveCast?.guestSpeaking ? 1.66 : .86
     listeningTurn.current += (Math.max(-limit,Math.min(limit,turn))-listeningTurn.current) * (1-Math.exp(-6*dt))
     body.rotation.y = yaw + (freeToTurn ? listeningTurn.current : 0)
     body.scale.setScalar(sight.size)
@@ -383,18 +392,43 @@ export function Stage({
     const role = manual && touch?.role
     const actor = role && touch?.position(role)
     const base = actor ? scene.floorHeight?.(actor.x, actor.z) ?? 0 : ground
-    const subject = actor ? scratch.shown.set(actor.x, base, actor.z).applyMatrix4(group.matrixWorld) : now
+    const person = actor ? scratch.shown.set(actor.x, base, actor.z).applyMatrix4(group.matrixWorld) : now
+    const peer = manual && touch?.peer
+    const separation = peer ? distance(actor || position, peer) : Infinity
+    const other = peer && separation <= 2
+      ? scratch.other.set(peer.x, base, peer.z).applyMatrix4(group.matrixWorld)
+      : undefined
+    const shared = other && touch?.peerRole
+    const middle = other && scratch.middle.copy(other).lerp(person, 0.5)
     // Tilt down once when taking the controls. From then on the visitor can
     // orbit and pinch freely, with the view travelling alongside this actor.
-    if (!watchingStory && following.current !== role && (!role || actor)) {
+    const recentering = !!manual && (
+      centered.current !== (touch?.recenter ?? 0) || sharing.current !== shared || separation < scratch.retryAt
+    )
+    if (!watchingStory && (following.current !== role || recentering) && (!role || actor)) {
       const changingActor = !!following.current || !!role
       following.current = role
+      sharing.current = shared
+      centered.current = touch?.recenter ?? 0
       if (manual || changingActor) {
-        const way = scratch.back.subVectors(camera.position, view.target).setY(0).normalize()
-        if (!way.lengthSq()) way.set(0, 0, 1)
-        const height = base + Math.min(2.55, 2.4 * life)
-        const focus = { x: subject.x, y: height, z: subject.z }
-        const back = Math.min(3.65 * Math.max(.9, life), room(focus, way))
+        const orbit = scratch.back.subVectors(camera.position, view.target).setY(0).normalize()
+        if (!orbit.lengthSq()) orbit.set(0, 0, 1)
+        const height = base + Math.min(look.touchEyeHeight ?? 2.55, 2.4 * life)
+        const pair = other && middle && fitConversation(person, other, orbit, half * aspect, life, (way, wanted) => {
+          const from = { x: middle.x, y: height, z: middle.z }
+          return Math.min(
+            indoors ? indoors(middle, way) : Infinity,
+            retreat(world.current, from, { ...way, y: 0 }, wanted)
+          )
+        })
+        scratch.pair = !!pair
+        // A listener may still be approaching through a doorway. Try again
+        // only after they have come a substantial step closer.
+        scratch.retryAt = other && !pair ? separation - 0.4 : 0
+        const subject = pair ? scratch.middle : person
+        const way = pair?.way ?? orbit
+        const from = { x: subject.x, y: height, z: subject.z }
+        const back = pair?.back ?? Math.max(0.35, Math.min(3.65 * Math.max(.9, life), room(from, way)))
         onlooker.reset(base)
         onlooker.goTo(
           [subject.x + way.x * back, height, subject.z + way.z * back],
@@ -402,9 +436,10 @@ export function Stage({
         )
       }
     }
+    const subject = scratch.pair && middle ? middle : person
     onlooker.update(
       dt,
-      actor ? {
+      actor || (scratch.pair && middle) ? {
         x: subject.x, z: subject.z, ground: base, head: base + 1.62 * life,
         size: life, active: !!manual?.moving
       } : {
@@ -427,13 +462,14 @@ export function Stage({
       view.target,
       {
         track: !!manual,
+        eyeHeight: look.touchEyeHeight,
         half,
         wide: half * aspect,
         landmark: real || watchingStory || manual ? undefined : look.landmark,
         top: Math.min(clear[portrait ? 'portrait' : 'landscape'], scratch.free.top),
         right: scratch.free.right,
         near: away * scale,
-        far: watchingStory ? farthest + 2 : Math.max(4.2, away * 1.45) * scale,
+        far: watchingStory ? farthest + 2 : Math.max(other ? 7 : 4.2, away * 1.45) * scale,
         floor: indoors || undefined,
         over: scratch.over,
         jump: less

@@ -53,6 +53,7 @@ export class Ensemble {
   private memory: ReturnType<typeof recall>
   private guestMemory: ReturnType<typeof recall>
   private stageEvent = ''
+  private discovery = ''
   private pending?: AbortController
   private next?: number
   private ended = false
@@ -143,6 +144,14 @@ export class Ensemble {
   private note(actor: string, text: string) {
     this.take.push({ location: this.scene.label, step: this.state.progress.step, actor, text })
     if (this.take.length > 160) this.take.shift()
+  }
+
+  /** Completed touch discoveries can inform the next improvised exchange,
+   * even when the pointing gesture finishes after the dialogue appears. */
+  discovered(actor: string, line: string, reply?: { name: string; text: string }) {
+    this.note(actor, line)
+    if (reply) this.note(reply.name, reply.text)
+    this.discovery = actor + ' said “' + line + '”' + (reply ? ' ' + reply.name + ' replied “' + reply.text + '”' : '')
   }
 
   rehearsal() {
@@ -449,6 +458,7 @@ export class Ensemble {
   }
 
   forget() {
+    this.discovery = ''
     this.pause()
     this.stopInspection()
     this.take = []
@@ -533,6 +543,7 @@ export class Ensemble {
     }, 90000)
     try {
       const initial = StageState.get()
+      const event = [this.discovery, this.stageEvent].filter(Boolean).join(' ')
       const request = prepareTurn(
         this.scene,
         cast,
@@ -541,7 +552,7 @@ export class Ensemble {
         text,
         reason,
         commanded,
-        this.stageEvent,
+        event,
         this.sequence,
         this.state.progress
       )
@@ -560,7 +571,7 @@ export class Ensemble {
               reason,
               text: text.slice(0, 440),
               commanded,
-              event: this.stageEvent.slice(0, 240),
+              event: event.slice(0, 240),
               sequence: this.sequence,
               memory,
               stage: { using, placements: [...(placements ?? [])], carrying, seated, busy, gesturing }
@@ -568,6 +579,7 @@ export class Ensemble {
           : undefined
       )
       signal.throwIfAborted()
+      this.discovery = ''
       this.sequence++
       const now = StageState.get()
       if (this.story.assignment && !commanded) {

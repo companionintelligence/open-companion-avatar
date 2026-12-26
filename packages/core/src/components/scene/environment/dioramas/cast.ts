@@ -4,6 +4,7 @@ import { AvatarOptions, isFeminineAvatar } from '../../avatar/AvatarOptions'
 import { bipedBodyTracks } from '../../avatar/animationTrackBinding'
 import { bindClip } from '../../avatar/motionLibrary'
 import { strideInPlace } from './stride'
+import type { Signal } from '../live/performance'
 import { turnToFront } from '../../avatar/headLocate'
 import type { DioramaId } from '../environmentTypes'
 import { fade, pulse, radialMap, type V } from './kit'
@@ -185,7 +186,15 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
 
   return {
     actor,
-    pose(frame: Pose, target?: T.Vector3, speech?: Articulation) {
+    pose(frame: Pose, target?: T.Vector3, speech?: Articulation, signal?: Signal) {
+      const time = signal ? (performance.now() - signal.start) / 1000 : -1
+      const reacting = signal && time >= 0 && time < 2.6
+      if (reacting) {
+        const pointing = signal.kind === 'inspect' || signal.kind === 'use'
+        const grip = pointing ? pulse(time, .36, .76, 1.32, 1.85) * (signal.kind === 'use' ? 1 : .8) : 0
+        frame = { ...frame, live: false, fixture: signal.at, prop: [...signal.at],
+          firstGrip: index ? 0 : grip, secondGrip: index ? grip : 0, visitor: undefined }
+      }
       const { t, a, b, speaker, speaking, prop, effect } = frame
       const [mark, other] = index ? [b, a] : [a, b]
       if (frame.visitor) guest.copy(frame.visitor)
@@ -199,6 +208,10 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
       const guestX = frame.live === undefined ? -1.48 : guest.x
       const guestZ = frame.live === undefined ? 1.32 : guest.z
       const here = { ...mark, weight: mark.weight * (frame.live !== undefined ? 1 : 1 - attention) }
+      if (reacting) {
+        const turn = Math.atan2(signal.at[0] - here.x, signal.at[2] - here.z) - here.yaw
+        here.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * pulse(time, 0, .62, 1.9, 2.6) * (1 - here.weight)
+      }
       const grip = index ? frame.secondGrip : frame.firstGrip
       actor.position.set(here.x, 0, here.z)
       const audience = Math.atan2(guestX - here.x, guestZ - here.z) - here.yaw
@@ -211,7 +224,8 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
       const reaction = !frame.exploring ? person?.reaction : undefined
       const [cue, start, end] = reaction ?? [undefined, 0, 1]
       const react = reaction ? (1 - attention) * pulse(t, start, start + 0.35, end - 0.37, end) : 0
-      const waving = cue === 'wave' ? react * .89 : 0
+      const greeting = reacting && signal.kind === 'wave'
+      const waving = greeting ? pulse(time, 0, .32, 1.8, 2.4) : cue === 'wave' ? react * .89 : 0
       const shielding = cue === 'shield-eyes' ? react : 0
       const reset = frame.exploring ? 0 : (1 - attention) * fade(t, duration - 0.87, duration - 0.06)
       arm.restore()
@@ -219,7 +233,7 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
       walk.time = (here.distance / (stride * scale) % 1) * walkClip.duration
       talk.time = (t + asideTime * attention + offset) % talk.getClip().duration
       listen.time = (t + asideTime * attention + offset) % listen.getClip().duration
-      wave.time = T.MathUtils.clamp((t - start) / (end - start), 0, 1) * wave.getClip().duration
+      wave.time = T.MathUtils.clamp(greeting ? time / 2.4 : (t - start) / (end - start), 0, 1) * wave.getClip().duration
       const standing = (1 - here.weight) * (1 - reset)
       walk.setEffectiveWeight(here.weight)
       opening.setEffectiveWeight(reset)
@@ -266,7 +280,9 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
       const future = frame.exploring || !person ? here : routeAt(person.route,(t+.165)%duration)
       const turn = future.yaw-here.yaw
       const lead = T.MathUtils.clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-.43,.43)*(1-attention)
-      const nod = .079*pulse(speaking,.27,.48,.5,.84)*(index === speaker ? .33 : 1)
+      const nod = reacting && signal.kind === 'nod'
+        ? .18 * pulse(time, .28, .55, .6, .92) + .1 * pulse(time, .94, 1.12, 1.18, 1.46)
+        : .079*pulse(speaking,.27,.48,.5,.84)*(index === speaker ? .33 : 1)
       const glance = .042*Math.sin(2.39*clock+offset)*Math.cos(clock*.96)
       // Eyes pick up a new target before the head catches up. Keep filmed
       // performances seekable by evaluating them entirely from scene time.

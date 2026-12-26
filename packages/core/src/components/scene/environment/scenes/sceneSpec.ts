@@ -40,6 +40,8 @@ export interface SceneLook {
   closest?: number
   /** Keeps the visitor's camera over the floor, in a room that is only finished on the inside. */
   indoors?: boolean
+  /** Highest safe touch camera position in metres above the walkable floor. */
+  touchEyeHeight?: number
   /**
    * How much of the studio's HDRI reaches the scene, as scene.environmentIntensity. It is a bright white
    * lightbox: right for a bust on a dark page at less than half its strength, overwhelming in a room.

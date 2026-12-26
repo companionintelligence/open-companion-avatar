@@ -66,6 +66,18 @@ afterEach(() => {
 })
 
 describe('live cast session', () => {
+  it('carries a completed discovery past the pointing gesture into one improvised turn', async () => {
+    company.discovered('Maya', 'The thyme came from next door.', { name: 'Nell', text: 'I remember the pot.' })
+    deliver({ type: 'done', action: { do: 'point', at: 'herbs' } })
+    expect(company.rehearsal().events.slice(-2).map((x) => x.actor)).toEqual(['Maya', 'Nell'])
+    await company.act('visitor', 'Maya, tell me more.', true)
+    expect(last.phase).toBe('Listening')
+    expect(JSON.stringify(create.mock.calls.at(-1))).toContain('The thyme came from next door.')
+    await company.act('visitor', 'Maya, tell me more.', true)
+    expect(last.phase).toBe('Listening')
+    expect(JSON.stringify(create.mock.calls.at(-1))).not.toContain('The thyme came from next door.')
+  })
+
   it('does not send dialogue to a public origin even with studio markup', async () => {
     expect(studioHere()).toBe(false)
     expect(source(model)).toBe('WebLLM')

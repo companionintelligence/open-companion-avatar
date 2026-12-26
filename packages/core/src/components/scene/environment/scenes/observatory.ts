@@ -129,6 +129,8 @@ export const observatory: SceneSpec = {
     }
   },
   look: {
+    // Stay below the timber ring supporting the dome on short portrait screens.
+    touchEyeHeight: 2.2,
     cameraDistance: 2.4,
     portraitCameraDistance: 3,
     cameraTargetDrop: 0.22,

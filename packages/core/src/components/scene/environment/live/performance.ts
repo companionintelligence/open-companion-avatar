@@ -1,11 +1,24 @@
-import { Walker, distance, nearestFree, type Area, type Point } from '@ci-avatar/engine/walk'
+import {
+  Walker,
+  clear,
+  distance,
+  nearestFree,
+  segmentDistance,
+  type Area,
+  type Point,
+  type Vec3
+} from '@ci-avatar/engine/walk'
 import type { Articulation } from '../dioramas/voices'
 import type { Role } from './sceneCast'
 import { manualMotion, poseOf, type ManualWalk } from './manualWalk'
 
 export type { ManualWalk }
 
+export type Signal = { kind: 'wave' | 'nod' | 'inspect' | 'use'; at: Vec3; start: number }
+
 export type Performance = {
+  signals?: Partial<Record<0 | 1 | 2 | 3, Signal>>
+  approach?: Point
   /** Partner, host and (in dioramas) the first resident. The visitor's avatar has its own director. */
   manual?: Partial<Record<1 | 2 | 3, ManualWalk>>
   firstAt?: Point
@@ -37,11 +50,22 @@ export function companionWalk(floor: Area, start: Point, side: number) {
   let last = { ...start }
   let previous: Point | undefined
   let cooldown = 0
+  let reserved: Point | undefined
+  let aside: Point | undefined
   const steer = manualMotion(walker, floor)
   let held = false
-  return (lead: Point, step: number, other?: Point, station?: Point, manual?: ManualWalk, guest?: Point) => {
+  return (
+    lead: Point,
+    step: number,
+    other?: Point,
+    station?: Point,
+    manual?: ManualWalk,
+    guest?: Point,
+    approach?: Point
+  ) => {
     const dt = Math.min(0.08, step)
     if (manual) {
+      reserved = aside = undefined
       if (!held) walker.stop()
       held = true
       return steer(manual, dt, lead, other, guest)
@@ -59,6 +83,33 @@ export function companionWalk(floor: Area, start: Point, side: number) {
         ? { ...floor, circles: [...floor.circles, { ...other, radius: 0.32 }] }
         : floor
     const gap = distance(lead, walker.position)
+    // A narrow counter can trap a listener if they only step aside once
+    // the other actor is already there. Reserve the destination in advance.
+    if (approach !== reserved) {
+      reserved = approach
+      aside = undefined
+      if (approach && distance(walker.position, approach) < 0.85) {
+        aside = nearestFree(
+          walker.position,
+          area,
+          1.65,
+          (p) =>
+            segmentDistance(p, lead, approach) >= 0.9 &&
+            segmentDistance(lead, walker.position, p) >= Math.min(0.65, gap) &&
+            clear(walker.position, p, area)
+        )
+        if (aside) walker.stop()
+      }
+    }
+    if (aside && clear(walker.position, aside, area)) {
+      walker.shuffle(aside, 1.22, dt)
+      if (distance(walker.position, aside) < 0.01) {
+        aside = undefined
+        cooldown = 1.2
+        last = { ...lead }
+      }
+      return poseOf(walker)
+    }
     if (station && distance(station, lead) > 0.88) {
       if (cooldown <= 0 && distance(station, walker.position) > 0.18) {
         walker.command('Walk', station)
@@ -75,7 +126,8 @@ export function companionWalk(floor: Area, start: Point, side: number) {
       )
       if (target && distance(target, walker.position) > 0.3) walker.command('Walk', target)
     }
-    walker.facing = station && distance(station, walker.position) < 0.32 ? { x: station.x, z: station.z - 1 } : lead
+    walker.facing =
+      station && distance(station, walker.position) < 0.32 ? { x: station.x, z: station.z - 1 } : lead
     walker.tick(dt, area, lead, 0)
     return poseOf(walker)
   }

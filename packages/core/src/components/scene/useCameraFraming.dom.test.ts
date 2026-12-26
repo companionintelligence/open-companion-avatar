@@ -267,6 +267,21 @@ describe('a view of an avatar that has gone somewhere', () => {
     expect(camera.position.z).toBeGreaterThan(atTheCounter.z + 0.8)
   })
 
+  it('preserves the selected walker and orbit when the phone turns during manual control', () => {
+    const { camera, orbit, onlooker, result } = mount()
+    const person = { x: 3, z: 2, head: 1.6, size: 1, active: true }
+    onlooker.reset()
+    camera.position.set(5, 2.2, 2)
+    orbit.target.set(3, 1, 2)
+    onlooker.update(1 / 60, person, camera.position, orbit.target, { ...lens, track: true })
+    const before = [camera.position.clone(), orbit.target.clone()]
+    act(() => result.current.frameHead([0, 1.4, 0], [0, 1.6, 3]))
+    expect([camera.position, orbit.target]).toEqual(before)
+    onlooker.reset()
+    act(() => result.current.recenter())
+    expect(camera.position.z).toBeCloseTo(3)
+  })
+
   it('stays what the visitor is watching when the phone is turned, and is the new one after that', () => {
     const { camera, orbit, onlooker, result, run } = mount()
     onlooker.heed({ do: 'stroll' }, camera.position, orbit.target, () => 4)

@@ -26,9 +26,11 @@ export function Thumbstick({ name, steer }: { name: string; steer: Steer }) {
       if (document.hidden) release()
     }
     window.addEventListener('blur', release)
+    window.addEventListener('resize', release)
     document.addEventListener('visibilitychange', visibility)
     return () => {
       window.removeEventListener('blur', release)
+      window.removeEventListener('resize', release)
       document.removeEventListener('visibilitychange', visibility)
       release()
     }
@@ -37,11 +39,15 @@ export function Thumbstick({ name, steer }: { name: string; steer: Steer }) {
   const push = (right: number, forward: number) => {
     const held = grip.current
     if (!held || !pad.current) return
+    // Let a thumb settle before engaging. Once it moves, keep the smaller
+    // walking dead zone so tiny adjustments don't repeatedly start and stop.
+    const idle = Math.hypot(right, forward) < (held.moving ? 0.15 : 0.22)
+    if (idle || Math.abs(right) < Math.abs(forward) * 0.09) right = 0
+    if (idle || Math.abs(forward) < Math.abs(right) * 0.09) forward = 0
     const length = Math.hypot(right, forward)
     const scale = Math.max(1, length)
-    // Match the director's dead zone. Centering the stick stops walking without lifting a finger.
-    const x = length < 0.15 ? 0 : right / scale
-    const y = length < 0.15 ? 0 : forward / scale
+    const x = right / scale
+    const y = forward / scale
     pad.current.setAttribute('data-active', '')
     pad.current.style.setProperty('--stick-offset', `translate(${x * 75}%, ${-y * 75}%)`)
     const moving = !!(x || y)

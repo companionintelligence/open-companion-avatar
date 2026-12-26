@@ -47,8 +47,8 @@ export const standing = ({
     ),
     seat: seats.find((seat) => inside(seat, object))?.id
   })),
-  ...floor.circles.map(({ radius, of, ...middle }) => ({
-    block: new CylinderGeometry(radius, radius, furniture, 16).translate(middle.x, furniture / 2, middle.z),
+  ...floor.circles.map(({ radius, of, tapHeight = furniture, ...middle }) => ({
+    block: new CylinderGeometry(radius, radius, tapHeight, 16).translate(middle.x, tapHeight / 2, middle.z),
     seat: seats.find((seat) => distance(seat, middle) < radius)?.id,
     part: of ? { of, middle } : undefined
   }))

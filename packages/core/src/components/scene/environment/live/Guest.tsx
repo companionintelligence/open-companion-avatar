@@ -84,7 +84,8 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
         asideTime: 0
       },
       undefined,
-      speaking ? show.voice?.() : undefined
+      speaking ? show.voice?.() : undefined,
+      show.signals?.[2]
     )
   })
   return <group ref={stage} name="scene-guest" userData={{ model }} />

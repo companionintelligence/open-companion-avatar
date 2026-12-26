@@ -5,8 +5,8 @@ export type Point = WalkPoint
 export type Area = {
   bounds: Point[][]
   objects: Point[][]
-  /** Round things on it. `of` is what stands there, if it is a thing with a name. */
-  circles: (Point & { radius: number; of?: string })[]
+  /** Named obstacles can be addressed by the cast. A low obstacle can be tapped over. */
+  circles: (Point & { radius: number; of?: string; tapHeight?: number })[]
 }
 export type Motion = 'Stay' | 'Walk' | 'Follow' | 'Explore'
 /** Clearance from the avatar's centre to anything solid, metres. */

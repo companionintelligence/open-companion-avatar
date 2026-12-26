@@ -23,7 +23,7 @@ interface World {
   vista: string
   landmarks: Landmark[]
   boundary: XZ[]
-  obstacles: [x: number, z: number, radius: number][]
+  obstacles: [x: number, z: number, radius: number, tapHeight?: number][]
 }
 
 export const worldPlans: Record<DioramaId, World> = {
@@ -55,7 +55,8 @@ export const worldPlans: Record<DioramaId, World> = {
       ['Life ring', [-2.15,.2,1.44], [-1.24,1.55], [.25,.55,.51], book['tidewatch'].field.point2[1] as string]
     ],
     boundary: [[-2.13,-1.78],[-.02,-1.78],[-.02,1.36],[1.06,1.36],[1.06,17.84],[-2.13,17.84]],
-    obstacles: [[-1.74,-1.35,.26],[-1.82,2.85,.36],[-.37,-1.34,.34],[-.98,2.35,.09]]
+    // Ring, rope coil, crate and mooring peg. Keep their full walking clearance.
+    obstacles: [[-1.74,-1.35,.26,.15],[-1.82,2.85,.36,.31],[-.37,-1.34,.34],[-.98,2.35,.09,.15]]
   },
   'aurora-post': {
     about: 'Join Suri and Bram on the ice. Align a hand-cut prism under the northern lights.',
@@ -140,7 +141,7 @@ function world(id: DioramaId): SceneSpec {
           { x: seatX+.145, z: seatZ+.43 }, { x: seatX-.145, z: seatZ+.43 }
         ]],
         circles: [
-          ...w.obstacles.map(([x,z,radius]) => ({ x,z,radius })),
+          ...w.obstacles.map(([x,z,radius,tapHeight]) => ({ x,z,radius,tapHeight })),
           ...w.residents.map(spot => ({ ...point(spot), radius: .26 })),
           ...[start,socket].map(([x,,z]) => ({ x,z, radius: .21 })),
           { x,z,radius:.37 }

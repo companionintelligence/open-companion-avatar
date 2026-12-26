@@ -110,3 +110,73 @@ test('a joystick drag in a scripted scene switches into exploration once and can
   expect(drive.manual?.right).toBe(0)
   expect(explore).toHaveBeenCalledOnce()
 })
+
+test('plays a scene with the local cast, suspends a cancelled clue and resumes from the last visit', () => {
+  const setDuet = vi.fn()
+  const key = 'ci.scene.touch.1.kitchen'
+  sessionStorage.removeItem(key)
+  const controls = () =>
+    render(<TouchControls drive={drive} scene={kitchen} name="Maya" cast={castFor('kitchen')} setDuet={setDuet} />)
+  const view = controls()
+  const choose = (label: string) => {
+    fireEvent.click(button('Interact with Maya'))
+    fireEvent.click(button('Play story'))
+    fireEvent.click(button(label))
+  }
+  const walk = () =>
+    act(() => {
+      for (let i = 0; i < 600; i++) {
+        director.tick(1 / 60, { viewer: { x: 0, z: 3 }, look: Math.PI, aim: aimed() })
+        drive.tick(1 / 60)
+      }
+    })
+  choose('Read the jar labels')
+  expect(setDuet).toHaveBeenCalledWith(true)
+  fireEvent.click(button('Stop Maya'))
+  walk()
+  expect(sessionStorage.getItem(key)).toBeNull()
+  choose('Read the jar labels')
+  walk()
+  expect(screen.getByText('Nell')).toBeTruthy()
+  expect(button('Continue story')).toBeTruthy()
+  const pad = screen.getByRole('group', { name: 'Move Maya' })
+  pad.setPointerCapture = vi.fn()
+  const press = { pointerId: 1, pointerType: 'touch', button: 0, clientX: 40 }
+  fireEvent.pointerDown(pad, press)
+  expect(screen.queryByRole('button', { name: 'Continue story' })).toBeNull()
+  fireEvent.pointerDown(pad, { ...press, pointerId: 2 })
+  expect(pad.matches('.touch-stick[data-raised] [data-active]')).toBe(true)
+  fireEvent.pointerUp(pad, press)
+  expect(pad.hasAttribute('data-active')).toBe(false)
+  fireEvent.pointerDown(pad, press)
+  expect(pad.closest('[data-raised]')).toBeNull()
+  fireEvent.pointerUp(pad, press)
+  view.unmount()
+  controls()
+  choose('Count the ladles Continue')
+  walk()
+  expect(button('Explore another ending')).toBeTruthy()
+  expect(JSON.parse(sessionStorage.getItem(key)!)).toEqual({ finished: 1 })
+  sessionStorage.removeItem(key)
+})
+
+test('keeps a supporting performer selected while recentering and disallows premature activation', () => {
+  leaveStage()
+  const outdoor = sceneFor('aurora-post')
+  enterStage(outdoor.stage)
+  setStageStatus({ ready: true })
+  render(<TouchControls drive={drive} scene={outdoor} name="Oscar" cast={castFor('aurora-post')} />)
+  act(() => drive.select!(1))
+  fireEvent.click(button('Manual move'))
+  const control = drive.manual
+  const old = drive.recenter
+  fireEvent.click(button('Recenter camera'))
+  expect(drive.manual).toBe(control)
+  expect(drive.recenter).toBe(old + 1)
+  fireEvent.click(button('Interact with Bram'))
+  fireEvent.click(button('Use a prop'))
+  expect(screen.queryByRole('button', { name: 'Grow the ice' })).toBeNull()
+  fireEvent.click(button('Start the searchlight'))
+  expect(drive.manual?.target).toEqual(outdoor.stage.things.find((item) => item.id === 'searchlight')!.stand)
+  expect(director.using).toEqual([])
+})
