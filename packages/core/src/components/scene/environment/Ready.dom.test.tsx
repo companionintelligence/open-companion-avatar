@@ -60,6 +60,30 @@ it('hides it again until a graphics card that lost everything has it back', asyn
   expect(room!.parent!.visible).toBe(true)
 })
 
+it('shows a room at once to whoever comes back to it, and one that never was there only when it is', async () => {
+  const [kitchen, workshop] = [{}, {}]
+  const enter = (model: object) =>
+    act(async () =>
+      root.render(
+        <Ready key={model === kitchen ? 'kitchen' : 'workshop'} model={model} onReady={onReady}>
+          <group ref={(one) => void (room = one ?? room)} />
+        </Ready>
+      )
+    )
+  await enter(kitchen)
+  expect(room!.parent!.visible).toBe(false)
+  await arrive()
+  await act(async () => root.render(null))
+  onReady.mockClear()
+  await enter(kitchen)
+  expect(room!.parent!.visible).toBe(true)
+  expect(onReady).toHaveBeenCalledTimes(1)
+  // Its pictures have left the graphics card since, and are sent again.
+  expect(card.signals.at(-1)!.aborted).toBe(false)
+  await enter(workshop)
+  expect(room!.parent!.visible).toBe(false)
+})
+
 it('sends no more of a room that is left before it was there', async () => {
   await act(async () => root.render(null))
   expect(card.signals.map(({ aborted }) => aborted)).toEqual([true])

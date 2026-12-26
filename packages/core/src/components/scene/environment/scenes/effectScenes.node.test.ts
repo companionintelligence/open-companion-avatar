@@ -102,9 +102,16 @@ describe('the scenes whose things light the room', () => {
       'Switch off the flashing lights',
       'Stop the strobe',
       'Make the flashing stop',
+      'Stop the flickering',
+      'No blinking, please',
+      'I don’t want flashing lights',
+      'I can’t stand flashing lights',
       'No light show, I have epilepsy'
     ])
       expect(hear(text, show.vocabulary('Simon')).actions, text).toEqual([{ do: 'use', what: 'lights', on: false }])
+    // Before it has begun, the same words get his answer about flashing lights.
+    show.using = []
+    expect(hear('I don’t want flashing lights', show.vocabulary('Simon')).actions).toEqual([])
   })
 
   it('has fires burning at the old gate when the visitor comes', () => {

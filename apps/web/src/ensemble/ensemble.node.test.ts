@@ -137,6 +137,17 @@ describe('live cast session', () => {
     expect(stage.spoken).not.toHaveBeenCalled()
   })
 
+  it('leaves the rest of “stop everything” to a host on the move, and stops them itself for a plain “be quiet”', () => {
+    stage.get.mockReturnValue({ ...local, busy: true })
+    const words = (...actions: object[]) => ({ question: false, actions }) as unknown as Parameters<Ensemble['hear']>[1]
+    expect(company.hear('Stop everything', words({ do: 'stop' }, { do: 'use', what: 'stove', on: false }), false)).toBe(true)
+    expect(last.phase).toBe('Paused')
+    expect(stage.direct).not.toHaveBeenCalled()
+    company.hear('Be quiet', words({ do: 'quiet' }), false)
+    expect(stage.direct).toHaveBeenCalledWith({ do: 'stop' })
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('bounds each generation and leaves a retry after a timeout', async () => {
     create.mockReturnValueOnce(new Promise(() => {}))
     company.start()

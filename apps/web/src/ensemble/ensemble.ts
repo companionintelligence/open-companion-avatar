@@ -194,9 +194,10 @@ export class Ensemble {
     void this.act(watching ? 'continue' : 'join')
   }
 
-  pause() {
+  /** `ordered` where the visitor's own words stop the host and go on, as "stop everything" does. A second stop drops the rest. */
+  pause(ordered = false) {
     this.interrupt()
-    if (StageState.get().busy || StageState.get().gesturing) direct({ do: 'stop' })
+    if (!ordered && (StageState.get().busy || StageState.get().gesturing)) direct({ do: 'stop' })
     this.update({ phase: 'Paused', action: '' })
   }
 
@@ -250,7 +251,8 @@ export class Ensemble {
       this.pause()
       return false
     }
-    if (order && !order.question && order.actions.some((a) => ['stop', 'stay', 'quiet'].includes(a.do))) this.pause()
+    if (order && !order.question && order.actions.some((a) => ['stop', 'stay', 'quiet'].includes(a.do)))
+      this.pause(order.actions.length > 1)
     else if (!order && (this.story.fork || this.story.assignment) && !this.story.travel) {
       const labels = this.story.assignment ? this.story.plans : this.story.episode.routes.map(([label]) => label)
       const option = labels.findIndex((label) => text.toLowerCase().includes(label.toLowerCase()))

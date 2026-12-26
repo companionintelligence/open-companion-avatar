@@ -179,7 +179,7 @@ function Walls({ model, effects, onReady }: WallsProps) {
   // With each order the camera looks how much room there is behind it. Without a search tree that look tries every
   // triangle of the walls, and holds a phone up for several frames.
   return (
-    <Ready pictures={pictures} onReady={onReady}>
+    <Ready model={scene} pictures={pictures} onReady={onReady}>
       <Bvh firstHitOnly strategy={0} maxLeafTris={150}>
         <primitive object={room} dispose={null} />
       </Bvh>

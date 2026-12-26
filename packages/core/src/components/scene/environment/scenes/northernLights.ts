@@ -142,7 +142,7 @@ export const northernLights: SceneSpec = {
       {
         id: 'bye',
         words: [],
-        line: 'Take care, and look north on the way home.',
+        line: 'Take care. Look north on the way home.',
         emotion: 'happy'
       }
     ],

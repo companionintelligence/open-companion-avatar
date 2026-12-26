@@ -23,7 +23,7 @@ export const starDeck: SceneSpec = {
   host: AvatarOptions['Rocketbox Male 07 Navy'],
   guide: {
     hello:
-      'Welcome aboard. I’m {name}, and I drew this lounge. The best thing about it is that the view can change. Shall we make the jump?',
+      'Welcome aboard. I’m {name}. I drew this lounge, and the best thing about it is that the view can change. Shall we make the jump?',
     setting:
       'The visitor can see the round lounge of a starship with a tall curved window, outside it a black hole in a ring of glowing gas or, after a jump, a planet with rings, a helm with one big lever, a table with a glowing model of the ship, a curved sofa, and a small tree in a planter.',
     topics: [

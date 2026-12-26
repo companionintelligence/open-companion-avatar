@@ -59,7 +59,7 @@ const that = new RegExp(
 const beside =
   /^ (?:(?:right |over )?(?:here|there)(?=\s*(?:[,.;!?]|$)|\s+(?:and|then|please|now|for)\b)|(?:next to|beside|by|near) (?:me|you)\b|(?:over |right )?(?:by|near|next to|beside|on|under|behind|opposite|in front of|against|in|at|from) (?=(?:the|your|that|this) ))/i
 const spots = new RegExp(
-  `^(?:the|your|that|this) (?:(?:${looks}) )*(?:wall|door|corner|floor|room|left|right|back|front|middle|end|kitchen|workshop|shop|studio|observatory)\\b`,
+  `^(?:the|your|that|this) (?:(?:${looks}) )*(?:wall|door|corner|floor|room|left|right|back|front|middle|end|kitchen|workshop|shop|studio|observatory|courtyard|jetty|dock|pier|lounge|(?:star )?deck|stage)\\b`,
   'i'
 )
 /** "The chair by the window", "the jars on the shelf": which one is meant, and nothing more to do. */
@@ -206,12 +206,15 @@ const stopping =
   `(?:turn|switch|shut|put) (?:back )?(?:off?|out)|shut down|(?:stop|pause)(?: ${moving})?|kill|dim|mute|silence|` +
   // "Cut the onions" is work for a knife.
   'cut(?= (?:it|(?:the|that) (?:music|radio|tune|song|sound|lights?|lamp|lantern|drive))\\b)'
+/** Who says so wants an end of what is on: "I can't stand flashing lights". Before that it is something to talk about. */
+const unbearable = "i (?:(?:do not|don't) want|(?:cannot|can not|can't) (?:stand|bear)|hate)"
 /** "Make the music stop", and "no more music" while there is some. "No music tonight?" is only a question. */
 const setStill = new RegExp(
-  `^(?:make (.+?) stop|(?:no more|no|(?:that(?:'s| is) )?enough(?: of)?) (?:any )?` +
+  `^(?:make (.+?) stop|(?:no more|no|(?:that(?:'s| is) )?enough(?: of)?|${unbearable}) (?:any )?` +
     `(?!(?:(?! (?:please|thanks?)\\b)[^,.;!?])+${wondered})(.+?))(?=${forNow}|[,.;!]| (?:and|but)\\b|\\s*$)(.*)$`,
   'i'
 )
+const complains = new RegExp(`^(?:${unbearable}) `, 'i')
 const awhile = new RegExp(`^(?:${forNow})+`, 'i')
 /** Whether its name alone starts a thing: "sparks, please". Then "no sparks" refuses them before there are any. */
 const byItself = ({ words, use }: Named) => use!.on.some((way) => words.includes(way.replace(/^more /i, '')))
@@ -276,7 +279,7 @@ function byName(text: string, things: readonly Named[], scene: Vocabulary): Use 
   const ending = text.match(setStill)
   const over = ending && find(ending[1] ?? ending[2])
   const still = over && !over.rest ? things.find(({ id }) => id === over.id)! : undefined
-  if (still && (ending![1] || still.on || byItself(still)))
+  if (still && (ending![1] || still.on || (byItself(still) && !complains.test(text))))
     return { what: still.id, on: false, rest: ending![3].replace(awhile, '') }
 
   const [, start, stop, fits, phrase] = text.match(change) ?? []

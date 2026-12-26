@@ -90,25 +90,30 @@ export const sceneOrders: Record<string, Record<string, readonly string[]>> = {
   },
   'old-gate': {
     'use gate': ['Open the gate', 'Can you open the portal?', 'wake the gate up', 'Open the door', 'Touch the marker'],
-    'use fire': ['Light the fires', 'could you light the braziers', 'Light the torches'],
-    'go gate': ['Walk to the gate']
+    'use fire': ['Light the fires', 'could you light the braziers', 'Light the torches', 'Light the fires in the courtyard'],
+    'go gate': ['Walk to the gate'],
+    tour: ['Show me around the courtyard', 'Give me a tour of the ruins']
   },
   'northern-lights': {
     'use aurora': ['Wake the lights', 'Ring the bell', 'wake up the sky please'],
     'use crystals': ['Grow the crystals', 'let the crystals grow', 'Can I see the crystals grow?', 'Make the flowers grow'],
-    'look aurora': ['Look at the sky']
+    'look aurora': ['Look at the sky'],
+    'show camera': ['Show me the camera on the jetty'],
+    tour: ['Show me around the jetty', 'Show me around the dock']
   },
   'star-deck': {
     'use helm': ['Start the jump', 'Jump!', 'Push the lever', 'Take us to the planet'],
     'use shield': ['Raise the shield', 'Shields up!', 'Engage the shield!', 'Activate the shields'],
     'go shield': ['Go to the hologram table'],
-    'show tree': ['Show me the tree']
+    'show tree': ['Show me the tree', 'Show me the tree on the deck'],
+    tour: ['Show me around the star deck', 'Give me a tour of the ship', 'Show me your lounge']
   },
   'concert-stage': {
     'use sparks': ['Set off the sparks', 'Push the red button', 'Sparks, please', 'Can we have some sparks?'],
     'use smoke': ['Start the smoke', 'turn on the smoke machine', 'Start the fog', 'How about some fog?'],
     'use lights': ['Start the show', 'Turn on the lights', 'Can I see the light show?', 'Do a light show', 'I want a light show'],
-    'show drums': ['Show me the drums']
+    'show drums': ['Show me the drums', 'Show me the drums on the stage'],
+    tour: ['Show me around the stage']
   },
   'datacenter-1970s': {
     'show alto': ['Show me the Xerox Alto'],
@@ -307,6 +312,7 @@ export const hostQuestions: Record<string, Record<string, readonly string[]>> = 
       'Do you use strobe lights?',
       'Will there be flashing lights?',
       'Flashing lights give me seizures',
+      'I can’t stand flashing lights',
       'The flashing hurts my eyes',
       'Can the lights trigger a seizure?',
       'Is the light show safe for people with epilepsy?',

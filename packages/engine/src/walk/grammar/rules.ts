@@ -119,7 +119,8 @@ const determiner = '(?:the|this|that|my|our|your)'
 /** Rooms as people call them, for "walk around the shop" and "come to the kitchen". */
 const aRoom =
   `${determiner} (?:\\w+ )?(?:(?:bed|bath)?room|place|space|house|home|flat|apartment|garden|yard|balcony|` +
-  'shop|store|kitchen|workshop|garage|office|studio|lab|hall(?:way)?|study|terrace|observatory|bay)'
+  'shop|store|kitchen|workshop|garage|office|studio|lab|hall(?:way)?|study|terrace|observatory|bay|' +
+  'courtyard|ruins|jetty|dock|pier|lounge|star deck|ship|stage)'
 const seats = '(?:(?:arm)?chair|seat|bench|stool|sofa|couch|settee|cushion)'
 /** What stands in most homes. In the visitor's own the avatar knows none of it by name. */
 const furniture =
@@ -143,7 +144,8 @@ const somebody =
   '(?:me|us|him|her|them|everyone|everybody|(?:my|our) (?:(?:little|big|best|old|baby) )?\\w+|the (?:camera|crowd|audience|kids|children|family|baby|queen|king)|grand(?:ma|pa|mother|father|dad)|gran(?:ny)?|nana?|m[uo]m(?:my)?|dad(?:dy)?)'
 const here = '(?: (?:here|in here|there|around here))?'
 /** The rooms there are, for "show me your kitchen". */
-const place = '(?:the|this|your) (?:room|place|shop|store|kitchen|workshop|studio|lab|observatory|bay)'
+const place =
+  '(?:the|this|your) (?:room|place|shop|store|kitchen|workshop|studio|lab|observatory|bay|courtyard|jetty|lounge|star deck|stage)'
 const tour = '(?:(?:quick|little|short|full|grand|guided) )*tour'
 
 /** Whether there is anything here to be shown. */

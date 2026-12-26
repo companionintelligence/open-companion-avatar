@@ -90,14 +90,17 @@ export function Flames({ small = false }: { small?: boolean }) {
 
         /** Where a ray meets a log, or far away. */
         float logAt(vec3 way, vec4 log_) {
-          vec3 along = vec3(log_.x, 0.0, log_.y) * 2.0, from = eye - vec3(-log_.x, log_.z, -log_.y);
-          float baba = dot(along, along), bard = dot(along, way), baoa = dot(along, from);
-          float a = baba - bard * bard, b = baba * dot(way, from) - baoa * bard;
-          float c = baba * dot(from, from) - baoa * baoa - log_.w * log_.w * baba;
-          float h = b * b - a * c;
-          if (h < 0.0) return 1e4;
-          float t = (-b - sqrt(h)) / a, y = baoa + t * bard;
-          return y > 0.0 && y < baba && t > 0.0 ? t : 1e4;
+          vec3 axis = vec3(log_.x, 0.0, log_.y) * 2.0, from = eye - vec3(-log_.x, log_.z, -log_.y);
+          float long_ = length(axis);
+          axis /= long_;
+          // Without what runs along the log, the ray is a line in a plane, and the log a circle in it.
+          float pace = dot(way, axis), start = dot(from, axis);
+          vec3 across = way - axis * pace, off = from - axis * start;
+          float speed = dot(across, across), nearing = dot(across, off);
+          float inside = nearing * nearing - speed * (dot(off, off) - log_.w * log_.w);
+          if (inside < 0.0) return 1e4;
+          float t = -(nearing + sqrt(inside)) / speed, place = start + t * pace;
+          return t > 0.0 && place > 0.0 && place < long_ ? t : 1e4;
         }
 
         /** How wide the flame is at a height, and how far its field rises above 0 in its middle. */
