@@ -1,7 +1,7 @@
 // Only finalized visitor input can request movement. Neither model text nor
 // partial speech hypotheses reach this parser. The grammar is the app's own, so
 // a phrase means the same thing typed, spoken here, or said in a headset.
-import { dangersIn } from '../../packages/core/src/services/llm/config/urgentReply.ts'
+import { dangersIn, urgentReply } from '../../packages/core/src/services/llm/config/urgentReply.ts'
 import { hear } from '../../packages/engine/src/walk/commands.ts'
 
 // What the Walk page can do. Any other order stays in the conversation.
@@ -28,4 +28,14 @@ export function visitorTurn(story, transcript, walk) {
   if (walk === 'only') return { motion, question: '' }
   // "My dad collapsed. Stop!" stops the avatar, and is answered all the same, as in the app (useAgent.ts).
   return { motion, question: dangersIn(transcript).length ? transcript.trim() : question }
+}
+
+// Never forward a crisis to a language or speech model, even when combined
+// with a movement command or when entered from a native room.
+export function localDecision(story, query, walk) {
+  if (typeof query !== 'string' || !query.trim() || query.length > 500) throw Error('Invalid question')
+  const urgent = urgentReply(query)
+  if (!urgent) return visitorTurn(story, query, walk)
+  const stay = walk && splitMotion(query, story.name).motion === 'Stay'
+  return { safety: urgent.response, ...(stay && { motion: 'Stay' }) }
 }

@@ -18,6 +18,12 @@ Use Node 24, as the checks do, and the repository's pinned pnpm. Node 22.18 is t
 3. Set `AVATAR_HUB` to the private HTTPS Hub origin, `AVATAR_KEY_FILE` to a private file containing a user-linked inference-only key, and `AVATAR_EXPECTED_NODE` to the required short host name. Keep the key outside this repository and the static web root. An alternative is a local account broker over a restricted Unix socket specified in `AVATAR_POOL_SOCKET`. No token goes to the browser. Set `AVATAR_CONTEXT_TIER` only when a matching resident tier is available on that Hub.
 4. Run `node scripts/live-stories/server.mjs`. Follow the printed loopback URL after both speech workers initialize. Use Ctrl-C to close the local server. Revoke a temporary credential on its issuing Hub after use.
 
+## Local speech workers
+
+By default the server starts one instance of each required worker. Set `AVATAR_VOICE_FAILOVER=1` to start two of each on a host with enough memory and compute for both. Each role needs one ready worker. Walk-only sessions start recognition alone. The normal story server can exercise the configured Hub with its fixed startup prompt while local models load. Startup never opens the microphone.
+
+When the visitor sends a complete recording, both local decoders receive it. The first complete result wins. A delayed voice gets a spare after 75 ms or immediately if it fails. Cancellation discards queued work and drains a submitted response so it cannot cross into a later turn. The losing Python process can still finish a calculation. The [worker tests](voiceFailover.test.mjs) exercise these cases. Urgent questions in live stories and the native room receive the app’s local guidance without sending that turn to the language or voice model. The [web session tests](../../apps/web/src/live/session.node.test.ts) cover the caption-only result.
+
 ## Conversation controls
 
 Select a character to start a new conversation. The eye button switches to a close-up of the scene. The book shows recent dialogue. The circular arrow starts fresh. Tap Talk to request the microphone, then Send voice to submit, or Discard to cancel. The recording cap is 20 seconds. Stop interrupts playback and the in-flight response. The text box remains available if microphone access fails. Changing scenes creates a fresh identifier. Previously completed exchanges can remain in server memory until expiry or shutdown.

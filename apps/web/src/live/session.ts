@@ -15,6 +15,7 @@ type Story = { id: string; name: string; voice: string }
 type Packet = {
   error?: string
   query?: string
+  safety?: string
   route?: { served: string; id: string; reported: string }
   speech?: { rate: number; pcm: string; ipa: Phoneme[] }
   text?: string
@@ -155,8 +156,8 @@ export class LiveSession {
       }
       this.stream = mic
       const context = (this.capture = new AudioContext({ sampleRate: 16000 }))
-      await context.resume()
-      await context.audioWorklet.addModule('/story-mic.js')
+      // Load the local worklet during resume, after microphone permission.
+      await Promise.all([context.resume(), context.audioWorklet.addModule('/story-mic.js')])
       if (signal.aborted) return
       const node = (this.worklet = new AudioWorkletNode(context, 'story-mic'))
       node.port.onmessage = (e) => {
@@ -270,6 +271,16 @@ export class LiveSession {
             throw Error('Unexpected motion')
           moved = true
           if (!this.movementSuperseded) movement.apply(part.motion)
+        }
+        if (part.safety !== undefined) {
+          if (
+            typeof part.safety !== 'string' || !part.safety.trim() || !part.done ||
+            route || part.route || part.speech || part.motion
+          ) throw Error('Unexpected local reply')
+          this.events.caption(this.story.name, part.safety)
+          local = true
+          done = true
+          continue
         }
         if (part.local) {
           if (!moved || !part.done || route || part.speech || part.route) throw Error('Unexpected local result')
