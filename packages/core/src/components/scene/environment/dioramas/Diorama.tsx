@@ -181,7 +181,8 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
       if (live && exploring && company) {
         const { floorHeight } = sceneFor(id)
         const a = company[0]?.(director.position, delta, previous.current?.b) ?? frame.a
-        const b = company[1]?.(director.position, delta, a) ?? frame.b
+        const b = company[1]?.(director.position, delta, a, live.station) ?? frame.b
+        live.reportPosition?.(b)
         frame = { ...frame, t: performance.now()/1000, a, b, speaker: live.speaking ?? 0, speaking: live.speaking === undefined ? 100 : (performance.now()-live.since)/1000 }
         const fixture = director.showing ?? (frame.effect > 0 && frame.effect < 6 ? frame.prop : undefined)
         const visitor = live.addressing && !fixture ? group.current?.worldToLocal(camera.position.clone()) : undefined

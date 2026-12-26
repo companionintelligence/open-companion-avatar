@@ -54,6 +54,8 @@ import { useVoice, type Voice } from './useVoice'
 import { Visit, sightline, standing, type Stand } from './visitor'
 
 interface HeadsetProps {
+  castMenu?: import('../sceneTypes').SceneConfig['castMenu']
+  floorHeight?: (x: number, z: number) => number
   talk?: JuneTalk
   /** The scene's own things and seats. */
   stage: Stage
@@ -93,7 +95,7 @@ export function Headset({ talk, ...props }: HeadsetProps) {
   return (
     <XROrigin ref={origin}>
       {session && <Session {...props} {...{ origin, voice, name }} />}
-      <XRNotice />
+      <XRNotice live={!!props.castMenu && !real} />
       <PlainRays />
     </XROrigin>
   )
@@ -116,7 +118,7 @@ function useRecenter(recenter: () => void) {
 }
 
 /** In a scene of ours the two sticks move the visitor, and nothing here can move the furniture. */
-function InScene({ origin, voice, name, stage, headHeight }: SessionProps) {
+function InScene({ origin, voice, name, stage, headHeight, castMenu, floorHeight }: SessionProps) {
   const session = useXR((state) => state.session)
   const [visit] = useState(() => new Visit())
   const [place] = useState(() => new PanelPlace())
@@ -126,12 +128,13 @@ function InScene({ origin, voice, name, stage, headHeight }: SessionProps) {
     place.reset()
   }, [visit, place])
   useRecenter(recenter)
+  useEffect(recenter, [stage, recenter])
 
   const tracking = useTracking(({ pose: { transform }, dt }) => {
     const tracked = standing(transform, visit.tracked?.yaw)
     const { position, yaw, walker, busy, steering, stage } = director
     const avatar = { ...position, yaw, way: busy || steering ? walker.path : undefined }
-    visit.update(tracked, sticksOf(session?.inputSources ?? []), dt, calm(), avatar, stage.floor)
+    visit.update(tracked, sticksOf(session?.inputSources ?? []), dt, calm(), avatar, stage.floor, floorHeight)
     hang(origin.current, visit.origin)
     head.current?.position.copy(transform.position)
     head.current?.quaternion.copy(transform.orientation)
@@ -146,7 +149,7 @@ function InScene({ origin, voice, name, stage, headHeight }: SessionProps) {
 
   return (
     <>
-      <Panel {...{ voice, stage, headHeight, recenter, place }} ground={visit} real={false} />
+      <Panel {...{ voice, stage, headHeight, recenter, place, castMenu }} ground={visit} real={false} />
       <group ref={head}>
         <DarkEdge on={() => visit.gliding} />
       </group>
@@ -254,8 +257,7 @@ function InRoom({ origin, voice, name, headHeight }: SessionProps) {
       const { right, forward, turn } = sticksOf(session?.inputSources ?? [])
       const pushed = Math.hypot(right, forward) > 0.2
       if (placement.state === 'placing') placement.turn(-(turn || right) * dt * 2)
-      else if (pushed || steered.current)
-        Object.assign(stick, pushed ? { right, forward } : { right: 0, forward: 0 })
+      else if (pushed || steered.current) Object.assign(stick, pushed ? { right, forward } : { right: 0, forward: 0 })
       steered.current = pushed && placement.state !== 'placing'
 
       const hand = phone ? undefined : ring.at(now)

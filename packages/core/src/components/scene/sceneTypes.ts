@@ -14,6 +14,10 @@ export interface SceneConfig {
   roomLighting?: boolean
   /** Which built environment surrounds the avatar. Left out, it is 'none': the plain studio. */
   environment?: EnvironmentPreset
+  castMenu?: {
+    status: string
+    commands: { id: string; label: string; run: () => void }[]
+  }
   outing?: import('./environment/live/episodes').JourneyScene
   /** Stage transport is independent of the chat companion and orbit. */
   liveCast?: import('./environment/live/performance').Performance

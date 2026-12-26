@@ -68,11 +68,7 @@ export function standing({ position: { x, y, z }, orientation: q }: XRRigidTrans
 
 /** The line along which something tracked points, in the scene. */
 export function sightline(origin: Stand, { position: p, orientation: q }: XRRigidTransform): Ray {
-  const [x, y, z] = [
-    -2 * (q.x * q.z + q.w * q.y),
-    2 * (q.w * q.x - q.y * q.z),
-    2 * (q.x * q.x + q.y * q.y) - 1
-  ]
+  const [x, y, z] = [-2 * (q.x * q.z + q.w * q.y), 2 * (q.w * q.x - q.y * q.z), 2 * (q.x * q.x + q.y * q.y) - 1]
   const toward = fromOrigin({ x: 0, z: 0, yaw: origin.yaw }, { x, z })
   return { from: { ...fromOrigin(origin, p), y: origin.y + p.y }, toward: { ...toward, y } }
 }
@@ -215,7 +211,15 @@ export class Visit implements Ground {
   }
 
   /** `tracked` is where the headset is, and `calm` asks for steps in place of gliding. */
-  update(tracked: Stand, sticks: Sticks, dt: number, calm: boolean, avatar: Going, area: Area) {
+  update(
+    tracked: Stand,
+    sticks: Sticks,
+    dt: number,
+    calm: boolean,
+    avatar: Going,
+    area: Area,
+    height?: (x: number, z: number) => number
+  ) {
     this.tracked = tracked
     this.area = area
     if (!this.there) {
@@ -230,16 +234,15 @@ export class Visit implements Ground {
     const here = inScene(this.origin, tracked)
     // One that follows into a corner stands in the way out of it. It steps back from somebody who goes on
     // pushing, and where it cannot, they get past it all the same.
-    const go = (space: number) =>
-      length ? stride(here, here.yaw + way, length, area, avatar, space) : undefined
-    const got = (to?: Point) =>
-      to ? distance(here, to) * Math.cos(delta(here.yaw + way, heading(here, to))) : 0
+    const go = (space: number) => (length ? stride(here, here.yaw + way, length, area, avatar, space) : undefined)
+    const got = (to?: Point) => (to ? distance(here, to) * Math.cos(delta(here.yaw + way, heading(here, to))) : 0)
     const to = go(personalSpace - Math.max(0, this.pushed - insist))
     if (distance(here, avatar) > personalSpace + 0.1) this.pushed = 0
     else if (got(go(0)) > got(to) + length * 0.3) this.pushed += length
-    if (to)
-      this.origin = { ...this.origin, x: this.origin.x + to.x - here.x, z: this.origin.z + to.z - here.z }
+    if (to) this.origin = { ...this.origin, x: this.origin.x + to.x - here.x, z: this.origin.z + to.z - here.z }
     this.gliding = gliding && !!to
-    this.eyes = inScene(this.origin, tracked)
+    const eyes = inScene(this.origin, tracked)
+    this.origin.y = height?.(eyes.x, eyes.z) ?? 0
+    this.eyes = { ...eyes, y: this.origin.y + tracked.y }
   }
 }
