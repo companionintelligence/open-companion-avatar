@@ -281,6 +281,23 @@
     font-size: 0.79rem;
   }
 }
+/* On short portrait screens the space above the stick is at eye level.
+ * Let a completed exchange temporarily take the tour toolbar's place. */
+@media (max-height: 700px) and (orientation: portrait) {
+  .viewport-container:has(.touch-result:not([data-walking])) :is(.bay-console, .world-controls, .cast-invite, .cast-bar) {
+    visibility: hidden;
+  }
+  .touch-result:not([data-walking]) {
+    top: calc(0.5rem + env(safe-area-inset-top));
+    bottom: auto;
+    max-height: 29dvh;
+    padding-block: 0.5rem;
+    line-height: 1.25;
+  }
+  .touch-result button:not(.touch-hide) {
+    margin-top: 0.35rem;
+  }
+}
 @media (max-width: 360px) {
   .touch-controls {
     --stick-size: 86px;
