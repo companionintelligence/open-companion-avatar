@@ -97,6 +97,30 @@ test('a hand means a spot by staying on it, and not by passing over it', () => {
     expect(pointing.hold({ x: 0, z: -2.5 + (now - 900) / 200 + 0.3 }, now)).toBeUndefined()
 })
 
+test('of two hands on something, the one that came to rest last is meant', () => {
+  const pointing = new Pointing()
+  const [lap, thing] = [{ x: 1, z: -2 }, { x: -1, z: -3 }]
+  let now = 0
+  /** Both are read in every frame. The left one rests, and the right one is there or on its way. */
+  const both = (right: { x: number; z: number } | undefined, long: number, left: typeof lap | undefined = lap) => {
+    let meant: object | undefined
+    for (const end = now + long; now < end; now += 16) {
+      meant = (left && pointing.hold(left, now, 1)) ?? undefined
+      meant = (right && pointing.hold(right, now, 2)) ?? meant
+    }
+    return meant
+  }
+  expect(both(undefined, 1000)).toEqual(lap)
+  // Until the right hand is held still, it means nothing, and then it is the one.
+  expect(both(thing, 300)).toEqual(lap)
+  expect(both(thing, 300)).toEqual(thing)
+  expect(both(thing, 5000)).toEqual(thing)
+  // It is lowered, and only the other is left.
+  expect(both(undefined, 1000)).toEqual(lap)
+  expect(both(thing, 1000)).toEqual(thing)
+  expect(both(thing, 1000, thing)).toEqual(thing)
+})
+
 describe('choosing a spot', () => {
   const visitor = { x: 1, z: 1 }
 

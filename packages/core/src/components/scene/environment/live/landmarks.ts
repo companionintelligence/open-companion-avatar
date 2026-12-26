@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Kit, tau, type V } from '../dioramas/kit'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { surveys } from './places'
 
 const iron = '#303d44',
@@ -13,7 +13,7 @@ const upright: V = [0, 0, 0]
 
 // The front edge of each building is beyond the playable parapet. Keep the
 // silhouette visible on arrival and leave gaps for the mountain and sea views.
-export function landmark(k: Kit, id: EnvironmentPreset) {
+export function landmark(k: Kit, id: JourneyId) {
   const p = surveys[id]
   const g = k.add(new T.Group(), [p.summit * 0.48, p.crest, -24])
   g.name = p.structure

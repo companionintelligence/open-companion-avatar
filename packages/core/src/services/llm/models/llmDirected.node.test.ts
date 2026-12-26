@@ -199,7 +199,11 @@ describe('a reply without a model', () => {
     ['maya', 'kitchen', 'I’m Maya.'],
     ['theo', 'workshop', 'I’m Theo, and I mend bicycles.'],
     ['iris', 'observatory', 'I’m Iris.'],
-    ['felix', 'record-shop', 'I’m Felix.']
+    ['felix', 'record-shop', 'I’m Felix.'],
+    ['arthur', 'old-gate', 'I’m Arthur.'],
+    ['ruby', 'northern-lights', 'I’m Ruby.'],
+    ['oscar', 'star-deck', 'I’m Oscar.'],
+    ['simon', 'concert-stage', 'I’m Simon.']
   ])('leaves %s one voice in the visitor’s own room', async (character, id, introduction) => {
     const before = AvatarState.get()
     openScene(id)

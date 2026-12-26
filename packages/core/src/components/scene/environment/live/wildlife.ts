@@ -1,4 +1,4 @@
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import type { Flower } from './botany'
 
 // The director, dialogue and renderer refer to the same specimen. Keep this
@@ -13,7 +13,7 @@ function sighting(
   return { label, kind, color, flower, line }
 }
 
-export const wildlife: Record<EnvironmentPreset, ReturnType<typeof sighting>> = {
+export const wildlife: Record<JourneyId, ReturnType<typeof sighting>> = {
   kitchen: sighting(
     'Painted ladies',
     'butterfly',

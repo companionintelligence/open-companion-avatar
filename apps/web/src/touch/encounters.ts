@@ -1,4 +1,4 @@
-import type { SceneSpec } from '@ci-avatar/core'
+import type { SceneSpec, JourneyScene } from '@ci-avatar/core'
 
 export type EncounterStep = { label: string; prop: string; line: string; reply: string; activate?: boolean }
 export const studioMarks = { left: { x: -1, z: -0.4 }, right: { x: 1, z: -0.4 } }
@@ -20,6 +20,143 @@ function story(title: string, hook: string, one: Path, two: Path): Encounter {
 // Either speaker can take the lead. The second exchange pays off what the first
 // speaker noticed, even if the visitor changes actors between the two stops.
 export const encounters: Record<string, Encounter> = {
+  'old-gate': story(
+    'The mason’s promise',
+    'A mason promised his daughter one more afternoon together. All he left her was a map of these ruins.',
+    path(
+      step(
+        'maps',
+        'Find the folded corner',
+        'There’s a little sun where the road ends. Who draws a sun at midnight?',
+        'I can make out a word in the rays. It says “knock”.'
+      ),
+      step(
+        'gate',
+        'Knock on the marker',
+        'There’s her afternoon. This side of the arch is still in moonlight.',
+        'I can feel the warmth from here. She could visit every night.',
+        true
+      )
+    ),
+    path(
+      step(
+        'column',
+        'Follow the chisel cuts',
+        'Two sets of cuts. One hand could barely reach this high.',
+        'I think they carved it together. Shall we see what the shadows make?'
+      ),
+      step(
+        'fire',
+        'Read the fire shadows',
+        'There they are, a tall shadow and a little one, holding hands.',
+        'When the flames move, they skip. He taught her how to leave a memory in stone.',
+        true
+      )
+    )
+  ),
+  'northern-lights': story(
+    'Postcard for a night owl',
+    'A little girl at the cabin has fallen asleep waiting for the sky to turn green. What can we save for her?',
+    path(
+      step(
+        'camera',
+        'Frame the cabin',
+        'I’ve left the cabin in the bottom corner. Can you see her window?',
+        'Just a square of gold. I’ll count to ten when you ring the bell.'
+      ),
+      step(
+        'aurora',
+        'Ring in the colours',
+        'There’s the green, right over her roof. How far did you count?',
+        'Only to three. The whole picture filled up with light!',
+        true
+      )
+    ),
+    path(
+      step(
+        'lantern',
+        'Examine the lantern',
+        'Look at the little frost petals caught in the rim.',
+        'She loves flowers. Can you grow one big enough to see from bed?'
+      ),
+      step(
+        'crystals',
+        'Grow an ice bouquet',
+        'A whole garden of ice, just outside her window. Hear it sing?',
+        'The curtain just moved. She’s pressing both hands to the glass.',
+        true
+      )
+    )
+  ),
+  'star-deck': story(
+    'A room with two skies',
+    'A young shipbuilder left a question on the lounge plan. “What happens to my room when we jump?”',
+    path(
+      step(
+        'tree',
+        'Choose a landmark',
+        'See that fork in the tree? Keep your eye on the space between the leaves.',
+        'Got it. I’m going to use those two branches as my window.'
+      ),
+      step(
+        'helm',
+        'Pull the jump lever',
+        'There’s a ringed world between the branches. Did the tree move?',
+        'Hardly a tremble. I’ll draw the same room twice and change the view.',
+        true
+      )
+    ),
+    path(
+      step(
+        'hole',
+        'Find the window seam',
+        'She drew a dotted line around the glass. What do you think it means?',
+        'Maybe she’s worried about flying grit. Can we see the ship from outside?'
+      ),
+      step(
+        'shield',
+        'Reveal the shield',
+        'Watch the shield close around the model. Her window sits just inside it.',
+        'That’s the dotted line! She drew the shield before anyone showed her.',
+        true
+      )
+    )
+  ),
+  'concert-stage': story(
+    'An encore for one',
+    'An early visitor wants to see the show their brother designed. He’s always stuck backstage.',
+    path(
+      step(
+        'drums',
+        'Find the drummer’s cue',
+        'Someone taped a big four to the kick drum. Is that his cue?',
+        'He always counted me in from the wings. Let me give him the four this time.'
+      ),
+      step(
+        'sparks',
+        'Cue the fountains',
+        'Two fountains together, exactly on your count. How did it look out there?',
+        'Like his sketch in the margin of my maths book. I wish he could see my face.',
+        true
+      )
+    ),
+    path(
+      step(
+        'smoke',
+        'Fill the stage with mist',
+        'He wrote “paint the air” on this switch. What colour did he have in mind?',
+        'Every colour he could fit in a room. Show me what he meant.',
+        true
+      ),
+      step(
+        'lights',
+        'Play the light board',
+        'Watch the beams cross in the mist. Can you see them from the back?',
+        'All the way to the doors. I’m saving him this seat for the encore.',
+        true
+      )
+    )
+  ),
   retrofutura: story(
     'Twelve missing minutes',
     'A trainee stayed late to help. The clock says she left early.',
@@ -1138,4 +1275,4 @@ export const fieldEncounters: Record<string, Encounter> = {
       )
     )
   )
-} satisfies Record<SceneSpec['id'], Encounter>
+} satisfies Record<JourneyScene['id'], Encounter>

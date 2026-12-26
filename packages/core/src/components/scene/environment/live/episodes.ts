@@ -4,7 +4,7 @@ import { bedsFor, habitats } from './planting'
 import { wildlife } from './wildlife'
 import { fieldStories } from './fieldStories'
 import type { Action } from '@ci-avatar/engine/walk'
-import type { DioramaId, EnvironmentPreset } from '../environmentTypes'
+import type { DioramaId, JourneyId } from '../environmentTypes'
 import type { SceneSpec } from '../scenes/sceneSpec'
 
 // Three beats at home, then three in the wider world. A fork changes the
@@ -31,7 +31,7 @@ function play(
 ): Episode {
   return { title, first, dilemma, routes: [a, b], place, terrain, cargo }
 }
-export const episodes: Record<EnvironmentPreset, Episode> = {
+export const episodes: Record<JourneyId, Episode> = {
   kitchen: play(
     'The thirteenth bowl',
     'start-stove',
@@ -408,6 +408,9 @@ export const episodes: Record<EnvironmentPreset, Episode> = {
   )
 }
 
+export type JourneyScene = SceneSpec & { id: JourneyId }
+export const hasJourney = (scene: SceneSpec): scene is JourneyScene => Object.hasOwn(episodes, scene.id)
+
 export type Progress = {
   guest?: 'asked' | 0 | 1
   step: number
@@ -428,7 +431,7 @@ export function validProgress(p: Progress) {
     (p.choice === 0 || p.choice === 1 || (p.choice === undefined && p.step <= 1))
   )
 }
-export function chapter(id: EnvironmentPreset, p: Progress) {
+export function chapter(id: JourneyId, p: Progress) {
   const e = episodes[id]
   const branch = e.routes[p.choice ?? 0]
   const field = fieldStories[id]
@@ -488,7 +491,7 @@ export function completedKey(action: Action) {
       return 'put-' + action.what + '-' + action.to
   }
 }
-export function advance(id: EnvironmentPreset, p: Progress, action: Action): Progress {
+export function advance(id: JourneyId, p: Progress, action: Action): Progress {
   const { episode, fork, assignment, tasks, travel, target } = chapter(id, p)
   const key = completedKey(action)
   if (p.away && key === 'start-guest' && p.guest === undefined) return { ...p, guest: 'asked' }
@@ -504,7 +507,7 @@ export function advance(id: EnvironmentPreset, p: Progress, action: Action): Pro
   return key === target ? { ...p, step: p.step + 1 } : p
 }
 
-const station: Record<EnvironmentPreset, [string, string, string]> = {
+const station: Record<JourneyId, [string, string, string]> = {
   kitchen: ['Market scales', 'Weigh the harvest', 'Two baskets make thirteen portions with a little left for seed.'],
   workshop: ['Race clock', 'Start the race clock', 'Both riders are still inside the cutoff.'],
   observatory: ['Plate viewer', 'Illuminate the negative', 'A second exposure appears at the edge of the plate.'],
@@ -535,7 +538,7 @@ const station: Record<EnvironmentPreset, [string, string, string]> = {
     'A small rescue craft shares the ferry’s departure time.'
   ]
 }
-export function fieldScene(id: EnvironmentPreset): SceneSpec {
+export function fieldScene(id: JourneyId): JourneyScene {
   const e = episodes[id]
   const { side, counter: work, summit: tower, crest, bend } = surveys[id]
   const booths = stalls(id)

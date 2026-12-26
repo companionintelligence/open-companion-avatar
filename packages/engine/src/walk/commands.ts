@@ -7,13 +7,13 @@
  *
  * `scripts/live-stories` runs this file in plain Node, which is why the grammar is imported with its `.ts`.
  */
-import { isStop, type Action, type Heard, type Vocabulary } from './grammar/orders.ts'
+import { isStop, onlyStops, type Action, type Heard, type Vocabulary } from './grammar/orders.ts'
 import { article, escape, namedIn, speaking, spokenOf, switchable, which } from './grammar/names.ts'
 import * as say from './grammar/phrasing.ts'
 import { rules, sideways, type Found, type Kind } from './grammar/rules.ts'
 import { mend } from './grammar/spelling.ts'
 
-export { FEELINGS, isStop, MOVES, opposite } from './grammar/orders.ts'
+export { FEELINGS, isStop, MOVES, onlyStops, opposite } from './grammar/orders.ts'
 export type { Action, Feeling, Heard, Move, Named, Vocabulary } from './grammar/orders.ts'
 export { findNamed, inSentence } from './grammar/names.ts'
 export { meant } from './grammar/spelling.ts'
@@ -244,9 +244,11 @@ function finish(
     // "Follow me. Stop!" is a stop. "Go left, no, right" is right.
     const words = next.slice(from - taken[1].length)
     const stop = read(words, { ...then, depth: 0 })
-    // "Stop the music! Stop it!" means the music both times.
-    if (stop && !stop.question && stop.actions.every(isStop))
-      return action.do === 'use' && action.on === false ? { actions, question: said } : stop
+    // "Stop the music! Stop it!" means the music both times. "Stop everything!" after it means more.
+    if (stop && !stop.question && onlyStops(stop.actions))
+      return action.do === 'use' && action.on === false && stop.actions.every(isStop)
+        ? { actions, question: said }
+        : stop
     // "Go to the window. Don't come back." takes nothing back.
     if (!/^(?:do not|don't) \w/i.test(words)) return instead(left) ?? false
   }
@@ -432,7 +434,7 @@ function wanted(actions: Action[], words: string, remark: string): boolean {
   // "He is tall, dark." "It's a small village, nice and quiet."
   if (/^(?:\w+|(?!.*\b(?:be|keep|please) quiet).+ quiet)\.?$/i.test(words))
     return /^(?:stop|freeze|halt|wait)\b/i.test(words)
-  if (actions.every(isStop)) return true
+  if (onlyStops(actions)) return true
   const parts = words
     .replace(/[\s.!?]+$/, '')
     .split(/,? and (?:then )?|, (?:then )?/i)
@@ -503,7 +505,7 @@ function stopAtLast(text: string, reading: Reading): Heard | undefined {
   if (/^(?:please |just |now )*quiet\b/i.test(last[2]) && !/^(?:[\w']+ ){0,4}[\w']+$/.test(last[1]))
     return undefined
   const order = read(last[2], { ...reading, depth: 0 })
-  return order && !order.question && order.actions.every(isStop) ? order : undefined
+  return order && !order.question && onlyStops(order.actions) ? order : undefined
 }
 
 /** "Tell me a story while you walk around" and "tell me a joke and sit down". */

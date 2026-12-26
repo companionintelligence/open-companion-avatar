@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { director, type SceneSpec, type TouchDrive, type TouchRole } from '@ci-avatar/core'
+import { director, hasJourney, type SceneSpec, type TouchDrive, type TouchRole } from '@ci-avatar/core'
 import type { Ensemble } from '../ensemble/ensemble'
 import { destination, greet, inspect } from './activities'
 import { encounters, fieldEncounters } from './encounters'
@@ -51,7 +51,10 @@ export function useActivities({ scene, drive, company, actors, others, start }: 
       listener,
       (reached) => {
         if (!reached) return blocked()
-        const reply = { name: listener === undefined ? 'Offstage' : name(listener), text: step.reply }
+        const reply = {
+          name: listener !== undefined ? name(listener) : hasJourney(scene) ? 'Offstage' : 'Visitor',
+          text: step.reply
+        }
         display({ title: person, text: step.line, reply, step: end ? 2 : 1 })
         save(saveProgress(key, progress, path, end))
         company?.discovered(person, step.line, reply)

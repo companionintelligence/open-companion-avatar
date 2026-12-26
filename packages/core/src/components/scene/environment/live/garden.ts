@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { type Kit, type V, tau } from '../dioramas/kit'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { shoreline } from './banks'
 import { aquarium } from './aquarium'
 import { undergrowth, plantBed, type Perch, type Plant } from './botany'
@@ -52,7 +52,7 @@ function growLight(k: Kit, group: T.Group, [x, y, z]: V, r: number, color: strin
   k.drum([x, y + h + 0.045, z], 0.64 * r, 0.64 * r, 0.035, '#526570', 24, group)
 }
 
-export function garden(k: Kit, id: EnvironmentPreset) {
+export function garden(k: Kit, id: JourneyId) {
   const { vessel } = habitats[id]
   const { bend, accent } = surveys[id]
   const tufts: V[] = []

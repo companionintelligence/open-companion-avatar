@@ -1,12 +1,12 @@
 import * as T from 'three'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { noise } from '../dioramas/landscape'
 import { Kit, fract, type V } from '../dioramas/kit'
 import { surveys } from './places'
 
 // Local radiance in the air just in front of the facade. Compile only the
 // relevant material per site. Distances are in metres from the emitter.
-const events: Record<EnvironmentPreset, string> = {
+const events: Record<JourneyId, string> = {
   kitchen: `for(int i=0;i<4;i++){
   float dx=x+7.2-float(i)*4.8-sin(2.*y-t+float(i))*.29-m*.84;
   float v=mist(vec2(dx*1.3,1.67*y-t*1.5));
@@ -61,7 +61,7 @@ const events: Record<EnvironmentPreset, string> = {
  light=tint*pow(line,5.)*(.6+drive*3.)*exp(-.24*abs(r-11.*fract(t*.39+line)))*smoothstep(1.,4.,r);`
 }
 
-export function weather(k: Kit, id: EnvironmentPreset) {
+export function weather(k: Kit, id: JourneyId) {
   const p = surveys[id],
     tint = p.accent
   const uniforms = { time: { value: 0 }, power: { value: 0 }, tint: { value: new T.Color(tint) } }
@@ -119,7 +119,7 @@ export function weather(k: Kit, id: EnvironmentPreset) {
 }
 
 // Distinct working heads fit onto the common cast-iron equipment pedestal.
-export function instrument(k: Kit, base: T.Group, id: EnvironmentPreset) {
+export function instrument(k: Kit, base: T.Group, id: JourneyId) {
   const p = surveys[id]
   const head = k.add(new T.Group(), [0, 1.6, 0], base)
   const brass = '#bd874b',

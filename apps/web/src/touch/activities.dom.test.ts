@@ -1,10 +1,21 @@
 import { beforeEach, afterEach, it, expect, vi } from 'vitest'
-import { TouchDrive, director, enterStage, sceneFor, fieldScene, SCENES, onStageEvent } from '@ci-avatar/core'
+import {
+  TouchDrive,
+  director,
+  enterStage,
+  sceneFor,
+  fieldScene,
+  hasJourney,
+  SCENES,
+  onStageEvent
+} from '@ci-avatar/core'
 import { aimed, leaveStage, setStageStatus } from '../../../../packages/core/src/services/stage'
 import { inspect, destination, greet } from './activities'
 import { encounters, fieldEncounters } from './encounters'
 
-vi.mock('../../../../packages/core/src/components/scene/avatar/AvatarModel', () => ({ AvatarModel: () => null }))
+vi.mock('../../../../packages/core/src/components/scene/avatar/AvatarModel', () => ({
+  AvatarModel: () => null
+}))
 
 const kitchen = sceneFor('kitchen')
 beforeEach(() => {
@@ -18,11 +29,21 @@ function frame(drive: TouchDrive) {
   drive.tick(1 / 60)
 }
 
-it.each(SCENES)('earns both endings in $label and its outing via real arrival and reach callbacks', (home) => {
-  for (const [location, story] of [
-    [home, encounters[home.id]],
-    [fieldScene(home.id), fieldEncounters[home.id]]
-  ] as const) {
+const stages = [
+  ...SCENES.map((location) => ({ location, story: encounters[location.id] })),
+  ...SCENES.filter(hasJourney).map((home) => ({
+    location: fieldScene(home.id),
+    story: fieldEncounters[home.id]
+  }))
+]
+it('plays every main stage and outing', () => {
+  expect(SCENES).toHaveLength(21)
+  expect(SCENES.filter(hasJourney)).toHaveLength(17)
+  expect(stages).toHaveLength(38)
+})
+it.each(stages)(
+  'earns both endings in $location.label via real arrival and reach callbacks',
+  ({ location, story }) => {
     for (const path of story.choices) {
       enterStage(location.stage)
       const drive = new TouchDrive()
@@ -39,7 +60,7 @@ it.each(SCENES)('earns both endings in $label and its outing via real arrival an
       drive.release()
     }
   }
-})
+)
 
 it('cancels a pending clue and prevents a late arrival from crediting a different actor', () => {
   const drive = new TouchDrive()
@@ -58,7 +79,12 @@ it.each([1, 2, 3] as const)(
   'lets supporting actor %i reach for equipment, cancel and switch it on once',
   (role) => {
     const item = destination('radio')!
-    const drive = new TouchDrive({ since: 0, listeningTo: item.stand, firstAt: item.stand, guestAt: item.stand })
+    const drive = new TouchDrive({
+      since: 0,
+      listeningTo: item.stand,
+      firstAt: item.stand,
+      guestAt: item.stand
+    })
     drive.role = role
     const done = vi.fn()
     const event = vi.fn()

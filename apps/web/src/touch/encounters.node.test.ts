@@ -1,24 +1,34 @@
 import { describe, expect, it } from 'vitest'
 import { Director, distance, free } from '@ci-avatar/engine/walk'
 import { SCENES } from '../../../../packages/core/src/components/scene/environment/scenes'
-import { fieldScene } from '../../../../packages/core/src/components/scene/environment/live/episodes'
+import {
+  fieldScene,
+  hasJourney
+} from '../../../../packages/core/src/components/scene/environment/live/episodes'
 import { encounters, fieldEncounters, studioMarks } from './encounters'
 
-it('has a distinct hook and title on both stages of all 17 worlds', () => {
+it('has a distinct hook and title in all 21 worlds and all 17 supported outings', () => {
   const ids = SCENES.map((scene) => scene.id).sort()
-  expect(ids).toHaveLength(17)
+  const outings = SCENES.filter(hasJourney)
+    .map((scene) => scene.id)
+    .sort()
+  expect(ids).toHaveLength(21)
+  expect(outings).toHaveLength(17)
   expect(Object.keys(encounters).sort()).toEqual(ids)
-  expect(Object.keys(fieldEncounters).sort()).toEqual(ids)
+  expect(Object.keys(fieldEncounters).sort()).toEqual(outings)
   const stories = [...Object.values(encounters), ...Object.values(fieldEncounters)]
   for (const field of ['title', 'hook'] as const) {
     expect(new Set(stories.map((story) => story[field])).size).toBe(stories.length)
   }
 })
 
-const locations = SCENES.flatMap((scene) => [
-  { scene, story: encounters[scene.id] },
-  { scene: fieldScene(scene.id), story: fieldEncounters[scene.id] }
-])
+const locations = [
+  ...SCENES.map((scene) => ({ scene, story: encounters[scene.id] })),
+  ...SCENES.filter(hasJourney).map((scene) => ({
+    scene: fieldScene(scene.id),
+    story: fieldEncounters[scene.id]
+  }))
+]
 
 describe.each(locations)('$story.title', ({ scene, story }) => {
   it('offers two different playable paths and outcomes', () => {
@@ -58,6 +68,12 @@ describe.each(locations)('$story.title', ({ scene, story }) => {
           expect(activate).toBe(true)
           expect(thing?.use, prop).toBeDefined()
           expect(['guest', 'receiver']).not.toContain(prop)
+          // The old gate opens with lit bowls. A visitor can douse them before starting the story.
+          if (thing?.use?.running) {
+            expect(actor.using).toContain(prop)
+            expect(actor.operateAt(prop, false, actor.position), prop).toBe(true)
+            expect(actor.using).not.toContain(prop)
+          }
           expect(actor.operateAt(prop, true, actor.position), prop).toBe(true)
           expect(actor.using).toContain(prop)
         }

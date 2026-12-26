@@ -1,12 +1,12 @@
 import * as T from 'three'
 import { tau, type Kit, type V } from '../dioramas/kit'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { AnimalMesh } from './animalMesh'
 import { wildlife } from './wildlife'
 
 // A recirculating fish tank under the two sealed grow beds. The gravel,
 // intake and bubbles are in the centre, leaving an open swimming annulus.
-export function aquarium(k: Kit, id: EnvironmentPreset, at: V, r: number, h: number) {
+export function aquarium(k: Kit, id: JourneyId, at: V, r: number, h: number) {
   const { label, color } = wildlife[id]
   const cold = id === 'aurora-post'
   const tank = k.add(new T.Group(), at)

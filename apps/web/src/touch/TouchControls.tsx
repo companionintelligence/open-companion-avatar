@@ -20,6 +20,7 @@ import {
   direct,
   director,
   guestFor,
+  hasJourney,
   isDiorama,
   StageState,
   type Cast,
@@ -83,7 +84,7 @@ export function TouchControls({ drive, scene, name, cast, company, explore, duet
         ? cast.people[0]
         : { name, role: 'Your companion' },
     1: cast?.people[1],
-    2: company && guestFor(scene.id),
+    2: company && hasJourney(scene) && guestFor(scene.id),
     3: world && cast?.people[0]
   }
   const person = actors[role] || actors[0]

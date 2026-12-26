@@ -10,6 +10,7 @@ import {
   fieldScene,
   episodes,
   castFor,
+  hasJourney,
   prepareTurn,
   validProgress
 } from './sceneCast'
@@ -17,13 +18,14 @@ import { surveys, stalls } from './places'
 import { fieldStories } from './fieldStories'
 import { buildField } from './fieldSet'
 
+const journeys = SCENES.filter(hasJourney)
 it('has a distinct landmark, working finale, terrain profile and light direction for each environment', () => {
-  expect(SCENES).toHaveLength(17)
+  expect(journeys).toHaveLength(17)
   for (const key of ['structure', 'effect', 'sun', 'crest'] as const)
-    expect(new Set(SCENES.map((s) => String(surveys[s.id][key]))).size).toBe(SCENES.length)
-  expect(new Set(SCENES.map((s) => fieldStories[s.id].finish)).size).toBe(SCENES.length)
+    expect(new Set(journeys.map((s) => String(surveys[s.id][key]))).size).toBe(journeys.length)
+  expect(new Set(journeys.map((s) => fieldStories[s.id].finish)).size).toBe(journeys.length)
 })
-describe.each(SCENES)('journey in $label', (home) => {
+describe.each(journeys)('journey in $label', (home) => {
   it('keeps a named cast and builds an explorable second location', () => {
     const partner = castFor(home.id)!.people[1].model
     if (partner) expect(isRocketboxAvatar(AvatarOptions[partner as keyof typeof AvatarOptions])).toBe(true)

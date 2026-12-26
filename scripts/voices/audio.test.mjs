@@ -45,6 +45,12 @@ describe('the end of a line', () => {
     expect(left('vvvvhhhh.hhhhhh.', 'v')).toBe('vvvvhhhh........')
   })
 
+  it('is where the voice was done early, when all the time of a last vowel is a hiss', () => {
+    expect(left('vvvvhhhhhhh.....', 'A')).toBe('vvvv............')
+    // The last vowel of "Ruby" is breathed more than it is voiced.
+    expect(left('vv.vhhhhhhh.....', 'i')).toBe('vv.vhhhhhhh.....')
+  })
+
   it('keeps the hiss of a t after its silence, but no murmur after that, and not a hiss like that of an s', () => {
     expect(left('vvvh..hhhhvvvvv.', 't')).toBe('vvvh..hhhh......')
     expect(left('vvvv..hhhhhhhhh.', 'd')).toBe('vvvv..hhh.......')

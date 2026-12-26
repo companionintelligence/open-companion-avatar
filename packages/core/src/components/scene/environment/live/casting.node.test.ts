@@ -4,14 +4,16 @@ import { castFiles, ensembleSkin } from '../dioramas/cast'
 import { isDiorama } from '../environmentTypes'
 import { SCENES } from '../scenes'
 import { guestFor } from './guests'
-import { castFor } from './sceneCast'
+import { castFor, hasJourney } from './sceneCast'
 
 const face = (path: string) => path.split('/').at(-1)!.split('.')[0]
+
+const journeys = SCENES.filter(hasJourney)
 
 describe('casting the gallery', () => {
   it('gives each named performer one identity, even when they return in another story', () => {
     const people = new Map<string, string>()
-    for (const { id, host } of SCENES) {
+    for (const { id, host } of journeys) {
       const [lead, partner] = castFor(id)!.people
       const guest = guestFor(id)
       const [a, b] = isDiorama(id)
@@ -37,7 +39,7 @@ describe('casting the gallery', () => {
     }
   })
 
-  it.each(SCENES)('keeps a visitor’s selection distinct from the rest of the cast in $id', ({ id }) => {
+  it.each(journeys)('keeps a visitor’s selection distinct from the rest of the cast in $id', ({ id }) => {
     const guest = AvatarOptions[guestFor(id).model]
     const partner = castFor(id)!.people[1]
     const known = isDiorama(id)
