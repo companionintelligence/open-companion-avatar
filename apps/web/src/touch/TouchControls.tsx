@@ -245,7 +245,17 @@ export function TouchControls({ drive, scene, name, cast, company, explore, duet
 
   return (
     <div className="touch-controls" data-manual={manual || undefined} data-role={role}>
-      <div className="touch-stick">
+      <div
+        className="touch-stick"
+        onPointerDownCapture={(event) => {
+          // Steering closes the reply. Keep the stick where the thumb landed
+          // until that pointer lifts, even if another finger touches the pad.
+          const stick = event.currentTarget
+          if (!stick.querySelector('[data-active]')) {
+            stick.toggleAttribute('data-raised', !!result && !result.walking && !menu)
+          }
+        }}
+      >
         <Thumbstick key={role + '/' + grip} name={person.name} steer={steer} />
       </div>
       <div className="touch-buttons">

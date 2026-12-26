@@ -77,6 +77,18 @@ describe('the flat-screen camera', () => {
     expect(picture.camera.y).toBeCloseTo(framed.camera.y)
   })
 
+  it('tilts under the kitchen rafters on a short phone and restores the view when the header closes', () => {
+    const eye = new Onlooker()
+    const picture = { camera: { x: 0, y: 2.2, z: 3.65 }, target: { x: 0, y: 0.76, z: 0 } }
+    const limited = { ...phone, track: true, eyeHeight: 2.2, top: 0.42 }
+    run(eye, picture, 1, standing, limited)
+    expect(picture.camera.y).toBeLessThanOrEqual(2.2)
+    expect(seen(picture, { x: 0, y: 1.81, z: 0 }, phone).y).toBeLessThan(0.42)
+    run(eye, picture, 1, standing, { ...limited, top: 0.84 })
+    expect(picture.camera.y).toBeCloseTo(2.2)
+    expect(picture.target.y).toBeCloseTo(0.76)
+  })
+
   it('preserves the chosen orbit during a long manual walk, including after a drag', () => {
     const eye = new Onlooker()
     const camera = new Vector3(0, 2, 3)

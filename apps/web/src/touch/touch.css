@@ -282,14 +282,16 @@
   }
 }
 /* On short portrait screens the space above the stick is at eye level.
- * Let a completed exchange temporarily take the tour toolbar's place. */
+ * Let a completed exchange temporarily take the text input's place. */
 @media (max-height: 700px) and (orientation: portrait) {
-  .viewport-container:has(.touch-result:not([data-walking])) :is(.bay-console, .world-controls, .cast-invite, .cast-bar) {
+  .viewport-container:has(.touch-result:not([data-walking])) :is(.composer, .gallery-bar, .cast-invite) {
     visibility: hidden;
   }
+  .touch-controls:has(.touch-result:not([data-walking]), .touch-stick[data-raised] [data-active]) {
+    --bottom: calc(4.875rem + 29dvh + env(safe-area-inset-bottom));
+  }
   .touch-result:not([data-walking]) {
-    top: calc(0.5rem + env(safe-area-inset-top));
-    bottom: auto;
+    bottom: calc(4.375rem + env(safe-area-inset-bottom));
     max-height: 29dvh;
     padding-block: 0.5rem;
     line-height: 1.25;

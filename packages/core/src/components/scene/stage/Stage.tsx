@@ -395,7 +395,7 @@ export function Stage({
       if (manual || changingActor) {
         const orbit = scratch.back.subVectors(camera.position, view.target).setY(0).normalize()
         if (!orbit.lengthSq()) orbit.set(0, 0, 1)
-        const height = base + Math.min(2.55, 2.4 * life)
+        const height = base + Math.min(look.touchEyeHeight ?? 2.55, 2.4 * life)
         const pair = other && middle && fitConversation(person, other, orbit, half * aspect, life, (way, wanted) => {
           const from = { x: middle.x, y: height, z: middle.z }
           return Math.min(
@@ -443,6 +443,7 @@ export function Stage({
       view.target,
       {
         track: !!manual,
+        eyeHeight: look.touchEyeHeight,
         half,
         wide: half * aspect,
         landmark: real || watchingStory || manual ? undefined : look.landmark,

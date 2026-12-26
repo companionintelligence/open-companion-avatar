@@ -83,6 +83,8 @@ export interface Subject extends Point {
 export interface Lens {
   /** Carry a touch orbit with the walker to keep a held stick's heading stable. */
   track?: boolean
+  /** Maximum eye height above the floor during touch tracking. */
+  eyeHeight?: number
   /** Tangent of half the vertical field of view. */
   half: number
   /** Tangent of half the horizontal one. */
@@ -201,6 +203,8 @@ export class Onlooker {
   /** Holds the visitor's own view over the floor, and how much higher it is while it has been brought in close. */
   private readonly tether = new Tether()
   private lift = 0
+  /** How much of the lift could only be applied to the aim under a low ceiling. */
+  private tilt = 0
   /** How close and how far off the visitor can zoom there, metres. Undefined where nothing holds them. */
   held?: { near: number; far: number }
 
@@ -232,6 +236,7 @@ export class Onlooker {
     this.easing = easings()
     this.tether.drop()
     this.lift = 0
+    this.tilt = 0
   }
 
   /** Whether the picture is this camera's to choose. */
@@ -246,6 +251,7 @@ export class Onlooker {
   /** Walk to a view of the avatar, whose place is `here`, and leave it to the visitor there. */
   goTo([x, y, z]: Triple, [ax, ay, az]: Triple, here: Point) {
     this.lift = 0
+    this.tilt = 0
     this.view = { from: { x, y, z }, at: { x: ax - here.x, y: ay, z: az - here.z } }
     this.mode = 'return'
     this.quiet = undefined
@@ -268,6 +274,7 @@ export class Onlooker {
     const { added, last: avatar = target } = this
     // It sets off from where it is, raised or not.
     this.lift = 0
+    this.tilt = 0
     this.view ??= {
       from: { x: camera.x, y: camera.y, z: camera.z },
       at: { x: target.x - added.x - avatar.x, y: target.y - added.y, z: target.z - added.z - avatar.z }
@@ -351,8 +358,9 @@ export class Onlooker {
     target.x += dx - this.added.x
     target.y = ground + (target.y - ground - this.added.y - this.lift) * grown
     target.z += dz - this.added.z
-    camera.y -= this.lift
+    camera.y -= this.lift - this.tilt
     this.lift = 0
+    this.tilt = 0
     this.held = undefined
     // Match the walker even during the first frames of a handoff. Otherwise
     // the camera's yaw changes and a steady push on the stick steers in an arc.
@@ -386,7 +394,8 @@ export class Onlooker {
         const aboveFace = Math.max(0, half * top * 0.84 * gap(camera, target) - crown)
         const shift = clamp(target.y, avatar.head - aboveFace, avatar.head) - target.y
         target.y += shift
-        camera.y += shift
+        this.tilt = Math.max(0, camera.y + shift - ground - (lens.eyeHeight ?? Infinity))
+        camera.y += shift - this.tilt
         this.lift += shift
       }
     } else this.tether.drop()
