@@ -131,7 +131,10 @@ export function plantBed(
   const node = (p: V, c: T.Color, light: number, edge = 0, u = -1) => {
     uv.push(edge, u)
     points.push(p[0] * height, p[1] * height, p[2] * height)
-    const ambient = light * (0.57 + 0.53 * Math.min(1, p[1] * 1.8))
+    // A trailing stem grows away from the shaded crown below the rim.
+    // Signed height would turn the lower leaves black.
+    const exposure = plant === 'pothos' ? Math.abs(p[1]) : p[1]
+    const ambient = light * (0.57 + 0.53 * Math.min(1, exposure * 1.8))
     colors.push(c.r * ambient, c.g * ambient, c.b * ambient)
     flex.push(sway * Math.max(0, p[1]) ** 1.7)
     return flex.length - 1

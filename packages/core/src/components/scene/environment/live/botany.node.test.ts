@@ -36,6 +36,7 @@ describe('Planting beds', () => {
     expect(geo.index!.array.every((n) => n < geo.getAttribute('position').count)).toBe(true)
     for (const name of ['position', 'normal', 'color', 'uv', 'flex'])
       expect(geo.getAttribute(name).array.every(Number.isFinite)).toBe(true)
+    expect(geo.getAttribute('color').array.every((channel) => channel >= 0)).toBe(true)
     geo.computeBoundingBox()
     expect(geo.boundingBox!.min.y).toBeLessThanOrEqual(0)
     expect(geo.boundingBox!.max.y).toBeGreaterThan(0.15)
