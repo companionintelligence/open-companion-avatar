@@ -34,6 +34,7 @@ The guide verifies the speech endpoint during startup and on its loopback `/heal
 - Create a fresh mode 0700 directory per service. The socket is mode 0600. Both must belong to the current user. Use an absolute path and keep the resolved path within 102 bytes. The launcher refuses an occupied path. An absent or unsafe configured socket never starts replacement workers inside the guide.
 - Only the existing voice and text go to the local pair. Text is limited to 320 characters. There are at most four active jobs and twelve open connections. Each job has a 20 second deadline. A disconnected visitor cancels the request. The serial worker still drains a submitted result before accepting the next response.
 - A malformed sound or phoneme clock cannot win the race. The guide receives the selected worker’s 24 kHz PCM and IPA timings together and uses its existing WAV and viseme conversion. No browser, external voice provider or inference credential is needed by the speech service.
+- The speech service retires its own worker if startup takes over 60 seconds or a submitted line takes over 20 seconds to drain, even after a client disconnect. A surviving worker can continue serving requests. Losing both workers terminates the service. Supervise the service to restart it after a failure.
 - Stop the guide independently as usual. To retire this pair, use the following commands only in the shell that launched the still-running service. A normal stop removes the socket and signals its own Python workers.
 
 ```sh

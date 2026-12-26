@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request } from 'node:http'
+import { readWorkerLine, serialSpeech } from '../live-stories/speechWorkers.mjs'
 import { spoken } from './guide.mjs'
 import { museumSpeech, pairedSpeech, serveSpeechPool } from './speechPool.mjs'
 
@@ -164,7 +165,8 @@ unix('a valid spare wins over malformed IPA, and worker environments contain no 
   const primary = vi.fn(async () => ({ ...clip, ipa: [[0, 'b', -1]] }))
   const backup = vi.fn(async () => clip)
   let n = 0
-  const start = vi.fn((kind, stopped, env) => {
+  const start = vi.fn((kind, stopped, env, guarded) => {
+    expect(guarded).toBe(true)
     expect(kind).toBe('tts')
     expect(env.AVATAR_VOICES).toBe('fixture-voices')
     expect(Object.values(env)).not.toContain('fixture-secret')
@@ -205,4 +207,40 @@ unix('overload stays bounded, disconnect cancels work, and later speech uses a f
   expect((await blocked).every((x) => x.status === 'rejected')).toBe(true)
   await vi.waitFor(() => expect(waiting).toBe(0))
   expect(await client.call(phrase, timed())).toEqual(clip)
+})
+
+test('a cancelled request cannot leave a stalled child holding the worker forever', async () => {
+  vi.useFakeTimers()
+  try {
+    let close
+    const terminate = vi.fn(() => close({ done: true }))
+    const lines = {
+      next: () =>
+        new Promise((resolve) => {
+          close = resolve
+        })
+    }
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce({ ready: true })
+      .mockImplementation(async () => {
+        const row = await readWorkerLine(lines, terminate, 20000)
+        if (row.done) throw Error('closed')
+        return row.value
+      })
+    const worker = serialSpeech(read, vi.fn())
+    const visitor = new AbortController()
+    const pending = worker.call(phrase, visitor.signal)
+    const failure = expect(pending).rejects.toThrow('closed')
+    await vi.advanceTimersByTimeAsync(1)
+    visitor.abort()
+    await vi.advanceTimersByTimeAsync(19999)
+    await failure
+    expect(terminate).toHaveBeenCalledTimes(1)
+    await readWorkerLine({ next: async () => ({ done: false, value: clip }) }, terminate, 20000)
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(terminate).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
 })

@@ -72,7 +72,7 @@ export function pairedSpeech(start = startWorker) {
     if (process.env[name]) env[name] = process.env[name]
   }
   return speechWorkers('tts', true, (kind, stopped) => {
-    const worker = start(kind, stopped, env)
+    const worker = start(kind, stopped, env, true)
     return { ready: worker.ready, call: async (input, signal) => clip(await worker.call(input, signal)) }
   })
 }
