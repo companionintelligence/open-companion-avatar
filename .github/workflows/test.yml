@@ -66,6 +66,16 @@ jobs:
       - name: Build Storybook (smoke)
         run: pnpm build-storybook
 
+      # The edge gateway imports the same TypeScript safety rules as the app.
+      - name: Set up Node for the live museum tests
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Exercise live sessions and private voice relay
+        run: node --test ops/june/edge/gateway.test.mjs ops/june/host/relay.test.mjs
+
       - name: Summarize web verification
         run: |
           {

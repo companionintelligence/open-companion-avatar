@@ -48,7 +48,7 @@ import {
   writeLocalOverrides,
   writeTTSLocalOverrides
 } from '../../config/appConfigService'
-import { loadRuntimeConfig } from '../../config/runtimeConfig'
+import { hostedJune, loadRuntimeConfig } from '../../config/runtimeConfig'
 import { AppConfigState, initialAppConfig, keepSwitches } from '../../app/appConfig'
 import { useXRLayout } from '../../utils/useXRLayout'
 import { useVisibleViewportInsets } from '../../utils/useVisibleViewportInsets'
@@ -271,6 +271,8 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
   // Phone-width card: the footer has room for two buttons and a short link, not
   // a sentence. Matches the isMobile breakpoint used across the overlay.
   const isNarrow = typeof window !== 'undefined' && window.innerWidth <= 768
+  const visit = hostedJune()
+  const isolated = visit === 'live' || visit === 'unavailable'
   const [settings] = useSimpleStore(LLMSettingsState)
   const [appConfig] = useSimpleStore(AppConfigState)
   // Avatar selection. The shipping UI previously had none at all — the model was
@@ -428,7 +430,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
       return
     }
     keep()
-    if (connectionChanged) {
+    if (!isolated && connectionChanged) {
       // Preserve the existing model when a desktop user leaves WebLLM to try the tour.
       if (isDesktopShell() && settings.llm_provider === 'mlc' && provider !== 'mlc' && settings.mlc_model) {
         changes.mlc_model = settings.mlc_model
@@ -578,7 +580,21 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
             paddingRight: '0.15rem'
           }}
         >
-          <AccountSettings isXR={isXR} />
+          {visit === 'outside' ? <AccountSettings isXR={isXR} /> : (
+            <section aria-label="June live" style={{ marginBottom: '1rem' }}>
+              <SectionHeader plain icon={<AudioLines size={13} aria-hidden />}>June live</SectionHeader>
+              <p style={{ ...sharingNoteStyle, margin: 0 }}>
+                {visit === 'live' ? 'Qwen4 answers through Companion Hub. Your saved server and voice will return when you leave.'
+                  : visit === 'unavailable' ? 'Live chat is unavailable. Replies here are scripted. Sign in to try again.'
+                  : 'Start a new conversation with June through Companion Hub. Your current chat stays here.'}
+              </p>
+              <a href="/live" style={aboutRowStyle}>
+                {visit === 'live' || visit === 'available' ? 'Manage live chat or sign out' : 'Sign in for live chat'}
+                <ChevronRight size={15} aria-hidden />
+              </a>
+              {isolated && <a href="/" style={aboutRowStyle}>Return to my settings<ChevronRight size={15} aria-hidden /></a>}
+            </section>
+          )}
           <ErrorSharing />
           <MemoryHistorySection isXR={isXR} />
           {/* Near the account, whose sign-in the privacy policy covers too. */}
@@ -614,7 +630,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
           Connection
         </SectionHeader>
 
-        <div style={{ marginBottom: '0.9rem' }}>
+        <div hidden={isolated} style={{ marginBottom: '0.9rem' }}>
           <label style={labelStyle} htmlFor="settings-provider">
             Replies come from
           </label>
@@ -643,7 +659,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
           )}
         </div>
 
-        {fields.urlKey && (
+        {!isolated && fields.urlKey && (
           <div style={{ marginBottom: '0.9rem' }}>
             <label style={labelStyle} htmlFor="settings-url">
               {provider === 'proxy' ? 'Proxy URL' : 'Server URL'}
@@ -669,7 +685,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
           </div>
         )}
 
-        {fields.modelKey && (
+        {!isolated && fields.modelKey && (
           <div style={{ marginBottom: '1.25rem' }}>
             <label style={labelStyle} htmlFor="settings-model">
               Model
@@ -856,7 +872,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
         </div>
 
         <SectionHeader icon={<AudioLines size={13} aria-hidden />}>Voice</SectionHeader>
-        <VoicePicker
+        {isolated ? <p style={sharingNoteStyle}>{visit === 'live' ? 'Emma · Kokoro' : 'Browser voice'}</p> : <VoicePicker
           settings={ttsSettings}
           onChange={updateTTSSettings}
           character={characterFor(avatarState.selectedModel)}
@@ -864,7 +880,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
           piperVoices={localVoices}
           hear={hearVoice}
           isXR={isXR}
-        />
+        />}
 
         </div>
 
@@ -882,6 +898,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
         >
           <button
             type="button"
+            hidden={isolated}
             aria-label="Reset to defaults"
             onClick={handleReset}
             style={{

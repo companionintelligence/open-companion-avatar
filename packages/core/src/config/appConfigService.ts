@@ -1,5 +1,5 @@
 import { defaultLLMConfig, LLM_PROVIDERS, type LLMConfig } from '../services/llm/config/llmConfig'
-import type { RuntimeAppConfig } from './runtimeConfig'
+import { hostedJune, type RuntimeAppConfig } from './runtimeConfig'
 import {
   defaultTTSConfig,
   MOBILE_STORE_BUILD,
@@ -192,5 +192,20 @@ export function resolveLLMConfig(
     ...runtimeLlm,
     ...stripEmpty(overrides),
     llm_provider: firstKnown('llm.llm_provider', LLM_PROVIDERS, providers)
+  }
+}
+
+/** A live link starts a fresh visit. Leave personal servers and voice preferences on disk untouched. */
+export function visitSettings(runtime: RuntimeAppConfig) {
+  const visit = hostedJune(runtime)
+  const isolated = visit === 'live' || visit === 'unavailable'
+  // Never send the question to a saved server when the sign-in expired or config failed.
+  const source: RuntimeAppConfig = visit === 'unavailable'
+    ? { llm: { llm_provider: 'script' }, tts: { mode: 'browser' }, stt: { remote: false } }
+    : runtime
+  return {
+    llm: resolveLLMConfig(source, isolated ? {} : undefined),
+    tts: resolveTTSConfig(source, isolated ? {} : undefined),
+    stt: resolveSTTConfig(source)
   }
 }

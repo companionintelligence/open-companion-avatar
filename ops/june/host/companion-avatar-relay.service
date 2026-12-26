@@ -1,0 +1,25 @@
+[Unit]
+Description=Companion Avatar outward June bridge
+After=companion-avatar-speech.service
+Wants=companion-avatar-speech.service
+ConditionPathExists=%h/.config/companion-avatar/june-relay.secret
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=exec
+WorkingDirectory=%h/.local/share/companion-avatar/relay/current
+UMask=0077
+ExecStart=/usr/bin/env -i HOME=%h PATH=/usr/bin:/bin LANG=C.UTF-8 JUNE_RELAY_FILE=%h/.config/companion-avatar/june-relay.secret %h/.asdf/installs/nodejs/22.15.1/bin/node --no-warnings --experimental-strip-types ops/june/host/relay.mjs
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=64
+LimitCORE=0
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

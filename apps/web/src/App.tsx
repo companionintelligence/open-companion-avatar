@@ -51,6 +51,7 @@ import {
   connectionTargetFor,
   isAtWork,
   useAgent,
+  hostedJune,
   useRememberedConnection,
   useResponsiveLayout,
   AppConfigState,
@@ -221,7 +222,7 @@ export const App = () => {
   // Only the private museum server opts in. Verify its actual route before enabling questions.
   const museumGuide = Boolean(scene?.id.startsWith('museum-')) &&
     typeof document !== 'undefined' && !!document.querySelector('meta[name="avatar-live-museum"]')
-  useRememberedConnection(llmSettings, setActivationState, localGuide || museumGuide)
+  useRememberedConnection(llmSettings, setActivationState, localGuide || museumGuide || hostedJune() === 'live')
   // The WebXR emulator that comes with localhost puts its button over the logo. June's tour has no logo there, and its own
   // controls where the button would go.
   useEffect(() => (tour ? undefined : moveXREmulatorButton()), [tour])

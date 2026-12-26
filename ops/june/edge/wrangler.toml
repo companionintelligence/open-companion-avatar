@@ -1,0 +1,24 @@
+name = "june-voice-gateway"
+main = "worker.mjs"
+compatibility_date = "2026-06-01"
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "opencompanion.org/live", zone_name = "opencompanion.org" },
+  { pattern = "opencompanion.org/api/june/*", zone_name = "opencompanion.org" },
+  { pattern = "opencompanion.org/api/chat", zone_name = "opencompanion.org" },
+  { pattern = "opencompanion.org/api/tts/timed", zone_name = "opencompanion.org" },
+  { pattern = "opencompanion.org/api/health", zone_name = "opencompanion.org" },
+  { pattern = "opencompanion.org/config.json", zone_name = "opencompanion.org" }
+]
+
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "GUIDE"
+class_name = "June"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["June"]

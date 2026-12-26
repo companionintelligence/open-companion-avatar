@@ -11,6 +11,7 @@ import { mark as markLatency } from '../telemetry/latency'
 import { isIOSShell } from '../../config/nativeShell'
 import { inBay07 } from '../llm/config/bay07'
 import { cleanText } from './textUtils'
+import { takeJuneNotice } from './hostedNotice'
 import { CUT_OFF, deviceVoice } from './deviceVoice'
 import { offerVoice, type SayNow } from './hearVoice'
 import { recordingOf, type LineTimings } from './recordings'
@@ -431,7 +432,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
       const motion = (mode === 'neural' || mode === 'hybrid') &&
         (url === '/api/tts/timed' || url === globalThis.location?.origin + '/api/tts/timed')
       if (consentApplies()) await allowSpeech(url, message.controller.signal)
-      const response = await fetch(url, {
+      const response = takeJuneNotice(url, message.text) ?? await fetch(url, {
         method: 'POST',
         // Another speed needs the whole of the sound, which only the JSON answer has.
         headers: {

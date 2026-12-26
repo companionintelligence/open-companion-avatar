@@ -143,12 +143,21 @@ repo but `critical-recovery.yml` (`docs/CI.md`), so it runs only when someone di
 `apps/web/dist`, deploys it with wrangler and runs `scripts/cloudflare-domain.mjs` to make sure
 both hostnames are still wired up.
 
-### What "static" means here
+### Invited live visits on opencompanion.org
 
-This origin serves **files only** — there is no `/api/chat` on `opencompanion.org`. The
-container deployment gets a same-origin BFF because nginx reverse-proxies `/api/` to the
-proxy container; Pages has no such hop. So a Pages deploy needs a backend somewhere else,
-and the browser has to be told where. Two things make that work:
+The public tour starts in scripted mode by default. [Live chat](https://opencompanion.org/live)
+uses a separately deployed [Worker and private voice relay](../ops/june/edge/README.md).
+The Worker handles only the routes in [wrangler.toml](../ops/june/edge/wrangler.toml).
+It returns an empty runtime config to guests. Only an approved, invited session can use
+the hosted chat and speech endpoints. A direct live link with an expired session stays
+scripted. See the [gateway tests](../ops/june/edge/gateway.test.mjs) and
+[web session tests](../packages/core/src/config/hostedJune.dom.test.tsx).
+Changes to Pages do not publish the Worker or update the relay.
+
+### Static Pages without the Worker
+
+The container uses nginx to proxy same-origin API requests. An independent static
+Pages deployment needs its own backend. Two settings connect it:
 
 1. **`dist/config.json`** — written at build time by `scripts/pages-config.mjs` from
    `APP_*` env, the same variable names the container's nginx entrypoint uses. It sets
