@@ -177,6 +177,10 @@ export { fieldNote, localExchange, improvise, type Exchange, type FieldNote } fr
 export type { StoryLine } from './components/scene/environment/dioramas/stories'
 export { DIORAMAS, isDiorama, type DioramaId, type EnvironmentPreset } from './components/scene/environment/environmentTypes'
 export { MuseumView, exhibitNames } from './components/scene/environment/scenes/museumView'
+export * from './components/scene/environment/live/sceneCast'
+export { articulation } from './components/scene/environment/dioramas/voices'
+export type { Performance as CastPerformance } from './components/scene/environment/live/performance'
+export type { LLMState as CastLLMState } from './services/llm/llmTypes'
 export { SCENES, sceneFor, type SceneSpec } from './components/scene/environment/scenes'
 
 // The stage: where the avatar is, and everything it can be asked to do there

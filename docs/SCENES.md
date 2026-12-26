@@ -44,17 +44,38 @@ exercise the names in the table, including portable objects, both switches and t
 [Stage tests](../packages/core/src/components/scene/environment/dioramas/stage.node.test.ts)
 check the rendered prop, the effect clock and the searchlight on replay.
 
-For the optional local improvisation preview, start Ollama with the model used by
-[the studio script](../scripts/island_studio.py) available, then run these commands from the repository root.
+### Live cast
+
+Open a scene and choose **Live cast**. **Watch them improvise** lets the companions talk first.
+Use **Join conversation** to interrupt or choose **Join live scene** for a greeting. Try “Nell, remember
+that I collect postcards” in Maya’s kitchen, then ask “Nell, what do I collect?” Open **Cast memory**
+to check the note, switch automatic exchanges on or off, or **Forget this scene**.
+The [phone scenario](../tests/scenarios/live-cast.spec.ts) covers joining, clearing and leaving.
+
+The [cast tests](../packages/core/src/components/scene/environment/live/sceneCast.node.test.ts)
+check the two roles in each scene, their voices, accessible floor and available actions.
+The director handles movement and props. The model chooses from the current scene’s actions.
+Each scene keeps up to six completed exchanges and one note per speaker in this tab.
+[Session tests](../apps/web/src/ensemble/ensemble.node.test.ts) cover interruption, incomplete turns,
+separate notes, stale actions and local inference. Microphone input still uses the speech recognition
+provider configured in the app.
+
+For the named Phonon voices, start Ollama with the default model in
+[the studio script](../scripts/island_studio.py) available. Use a terminal at the repository root.
+The first run may download the model and voice presets.
 
 ```sh
 pnpm --filter @ci-avatar/web build
-uv run --with ptts==0.10.2 scripts/island_studio.py --port 4611
+uv run --with ptts==0.10.2 scripts/island_studio.py --port 4628
 ```
 
-Open the [local gallery](http://127.0.0.1:4611/?gallery=scenes). The static build uses the
-[recorded exchanges](../packages/core/src/components/scene/environment/dioramas/director.node.test.ts)
-without the local server. After editing the [dialogue](../packages/core/src/components/scene/environment/dioramas/dialogue.json),
+Open the [local gallery](http://127.0.0.1:4628/?gallery=scenes). On a static build, live dialogue needs
+an available browser model or a loaded WebLLM engine. Voices depend on the device. The
+[caption-only scenario](../tests/scenarios/live-cast.spec.ts) exercises the controls without a local voice.
+The [recorded exchanges](../packages/core/src/components/scene/environment/dioramas/director.node.test.ts)
+remain available without a model.
+
+After editing the [dialogue](../packages/core/src/components/scene/environment/dioramas/dialogue.json),
 run `uv run --with ptts==0.10.2 scripts/island_voices.py` with FFmpeg available. Review the generated
 banks with `uv run --python 3.12 --with faster-whisper scripts/check_island_voices.py` before rebuilding.
 

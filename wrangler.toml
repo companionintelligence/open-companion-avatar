@@ -18,9 +18,11 @@
 #   CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... \
 #     node scripts/cloudflare-domain.mjs --project avatars --domain opencompanion.org
 #
-# This deploy is STATIC — there is no /api on this origin. The SPA reads dist/config.json
-# (written at build time by scripts/pages-config.mjs from APP_* env) to find the
-# self-hosted proxy behind its Cloudflare tunnel. See docs/DEPLOYMENT.md.
+# Only the opt-in scene cast uses a Pages Function. The main companion's
+# configurable chat proxy and all other paths retain their static routing.
 name = "avatars"
 pages_build_output_dir = "apps/web/dist"
 compatibility_date = "2026-07-01"
+
+[ai]
+binding = "AI"

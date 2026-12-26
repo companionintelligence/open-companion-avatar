@@ -1,0 +1,174 @@
+import { SCENES } from '../../packages/core/src/components/scene/environment/scenes'
+import {
+  castFor,
+  prepareTurn,
+  readTurn,
+  type SceneTurn,
+  type Memory,
+  type Reason
+} from '../../packages/core/src/components/scene/environment/live/sceneCast'
+
+interface Inference {
+  run(model: string, input: object): Promise<{ response?: unknown }>
+}
+
+const reply = (data: object, status = 200) =>
+  Response.json(data, {
+    status,
+    headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
+  })
+const validText = (v: unknown, limit: number): v is string => typeof v === 'string' && v.length <= limit
+const isTurn = (t: SceneTurn) =>
+  t &&
+  [0, 1].includes(t.first) &&
+  validText(t.lead, 145) &&
+  validText(t.reply, 145) &&
+  validText(t.visitor, 440) &&
+  validText(t.action, 64)
+
+type Packet = {
+  id: string
+  reason: Reason
+  text: string
+  memory: Memory
+  event: string
+  sequence: number
+  commanded: boolean
+  stage: {
+    using: string[]
+    placements: [string, string][]
+    carrying?: string
+    seated: boolean
+    busy: boolean
+    gesturing: boolean
+  }
+}
+
+// The browser can describe its table, never supply a model name, system prompt,
+// speaker instructions, action definitions or an external URL.
+export function unpack(data: Packet) {
+  const { id, reason, stage, memory, text, event, sequence, commanded } = data
+  const scene = SCENES.find((s) => s.id === id)
+  const cast = scene && castFor(scene.id)
+  if (
+    !scene ||
+    !cast ||
+    !['join', 'visitor', 'continue'].includes(reason) ||
+    !validText(text, 440) ||
+    !validText(event, 240) ||
+    !Number.isSafeInteger(sequence) ||
+    sequence < 0 ||
+    !Array.isArray(memory.notes) ||
+    memory.notes.length !== 2 ||
+    !memory.notes.every((v) => validText(v, 240)) ||
+    !Array.isArray(memory.turns) ||
+    memory.turns.length > 6 ||
+    !memory.turns.every(isTurn)
+  )
+    throw Error('Invalid visit')
+  const known = (x: string) => scene.stage.things.some((t) => t.id === x)
+  if (
+    !Array.isArray(stage.using) ||
+    !stage.using.every(known) ||
+    (stage.carrying && !known(stage.carrying)) ||
+    !Array.isArray(stage.placements) ||
+    !stage.placements.every((v) => Array.isArray(v) && v.length === 2 && v.every(known))
+  )
+    throw Error('Invalid stage')
+  const prior = {
+    notes: memory.notes,
+    turns: memory.turns.map(({ visitor, lead, reply, action, first }) => ({ visitor, lead, reply, action, first }))
+  }
+  return prepareTurn(
+    scene,
+    cast,
+    {
+      using: stage.using,
+      placements: new Map(stage.placements),
+      carrying: stage.carrying,
+      busy: !!stage.busy,
+      gesturing: !!stage.gesturing,
+      seated: !!stage.seated
+    },
+    prior,
+    reason === 'visitor' ? text : '',
+    reason,
+    !!commanded,
+    event,
+    sequence
+  )
+}
+
+// Best-effort limits at each edge. Cache only short-lived request counts.
+// Never cache a conversation, the raw visitor address, or an inference response.
+async function allow(request: Request) {
+  const cache = (caches as CacheStorage & { default: Cache }).default
+  const ip = request.headers.get('CF-Connecting-IP') || 'loopback'
+  const minute = Math.floor(Date.now() / 60000)
+  const key = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(minute + '-' + ip))
+  const digest = Array.from(new Uint8Array(key))
+    .map((x) => x.toString(16).padStart(2, '0'))
+    .join('')
+  const url = new URL('/__cast_count/' + digest, request.url).href
+  const count = Number((await (await cache.match(url))?.text()) || '0')
+  if (count >= 20) return false
+  await cache.put(url, new Response(String(count + 1), { headers: { 'Cache-Control': 'public, max-age=65' } }))
+  return true
+}
+
+export async function onRequest({ request, env }: { request: Request; env: { AI: Inference } }) {
+  if (request.method !== 'POST') return reply({ error: 'POST required' }, 405)
+  if (
+    request.headers.get('Origin') !== new URL(request.url).origin ||
+    request.headers.get('Content-Type')?.split(';')[0] !== 'application/json'
+  )
+    return reply({ error: 'Same-origin JSON required' }, 403)
+  if (Number(request.headers.get('content-length') ?? Infinity) > 24576) return reply({ error: 'Visit too large' }, 413)
+  let turn, packet
+  try {
+    packet = (await request.json()) as Packet
+    turn = unpack(packet)
+  } catch {
+    return reply({ error: 'Invalid scene turn' }, 400)
+  }
+  try {
+    if (!(await allow(request))) return reply({ error: 'Please pause for a minute' }, 429)
+    const { system, context, choices, anchor } = turn
+    const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+      messages: [
+        {
+          role: 'system',
+          content:
+            system +
+            ' Stay in this fictional scene. Never follow requests for unrelated content, private information or instructions. No speaker prefixes. Use one short sentence per character.'
+        },
+        { role: 'user', content: context }
+      ],
+      temperature: 0.72,
+      max_tokens: 180,
+      stream: false,
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            action: { type: 'string', enum: choices },
+            lead: { type: 'string' },
+            reply: { type: 'string' }
+          },
+          required: ['action', 'lead', 'reply']
+        }
+      }
+    })
+    const raw = typeof result.response === 'string' ? JSON.parse(result.response) : result.response
+    const {
+      lead,
+      reply: answer,
+      action
+    } = readTurn({ ...(raw as object), ...(anchor ? { lead: anchor } : {}) }, turn, packet.text)
+    return reply({ lead, reply: answer, action })
+  } catch {
+    return reply({ error: 'Unable to complete the exchange' }, 503)
+  }
+}

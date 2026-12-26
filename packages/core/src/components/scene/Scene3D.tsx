@@ -1,7 +1,7 @@
 import { OrbitControls } from '@react-three/drei'
 import { Canvas, useThree } from '@react-three/fiber'
 import { XR, type XRStore } from '@react-three/xr'
-import { memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import * as THREE from 'three'
 import type { JuneTalk } from '../../services/stt/useJuneTalk'
 import type { SceneConfig } from './sceneTypes'
@@ -51,6 +51,8 @@ import { createHeadsetStore, useHeadset } from './xr/headsetStore'
 installToneCurve()
 installSoftShadows()
 
+const RoomPartner = lazy(() => import('./environment/live/RoomPartner'))
+
 interface Scene3DProps {
   talk?: JuneTalk
   sceneConfig: SceneConfig
@@ -96,6 +98,7 @@ const SceneContent = ({
   // 1280x720 and 360x640 through the same browser build, so a UA check would call both
   // desktop and stage the 9:16 cut as a cropped 16:9.
   const isPortrait = viewportSize.height > viewportSize.width
+  const selected = useSelectedModel()
   const scene = sceneFor(sceneConfig.environment)
   // On a phone lying on its side the logo covers a quarter of the picture, and the face has to stay below it. A scene
   // with a console shows no logo.
@@ -127,11 +130,18 @@ const SceneContent = ({
     if (watchingStory) onlooker.reset()
   }, [onlooker, watchingStory])
   const ensemble = useMemo(() => {
+    if (sceneConfig.liveCast) {
+      // Leave space beside the lead for one partner indoors or two in the open air.
+      const x = start.x + (world ? 0 : .4)
+      const width = world ? 2.64 : 1.46
+      const back = Math.min(world ? 7 : 4, Math.max(world ? 3.65 : 2.85, width / Math.max(.25, aspect)))
+      return { target: [x, 1, start.z] as Triple, position: [x, 1.62, start.z + back] as Triple }
+    }
     if (!watchingStory) return undefined
     const { target, position } = dioramaView(aspect, 0)
     const place = ([x,y,z]: Triple): Triple => [x + start.x,y,z + start.z]
     return { target: place(target), position: place(position) }
-  }, [watchingStory, aspect, start])
+  }, [watchingStory, aspect, start, sceneConfig.liveCast, world])
   const { frameHead, recenter, headHeight } = useCameraFraming(
     inXR ? null : camera, controlsRef, worldGroupRef, standIn, sceneConfig.bayFraming,
     isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble
@@ -286,6 +296,13 @@ const SceneContent = ({
             <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />
           </Suspense>
         </EnvironmentBoundary>
+        {sceneConfig.liveCast?.partner && !world && !real && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} />
+            </Suspense>
+          </EnvironmentBoundary>
+        )}
         <Suspense fallback={null}>
           <Stage
             scene={scene}
@@ -293,6 +310,7 @@ const SceneContent = ({
             inXR={inXR}
             portrait={isPortrait}
             watchingStory={watchingStory}
+            liveCast={sceneConfig.liveCast}
             world={worldGroupRef}
             controls={controlsRef}
             onlooker={onlooker}

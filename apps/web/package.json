@@ -17,10 +17,11 @@
     "storybook": "storybook dev -p 6006 --no-open",
     "build-storybook": "storybook build -o storybook-static",
     "test:stories": "STORYBOOK_DISABLE_TELEMETRY=1 vitest run",
-    "postbuild": "node ../../scripts/pages-poststrip.mjs dist && node ../../scripts/pages-config.mjs dist"
+    "postbuild": "node ../../scripts/pages-cast.mjs && node ../../scripts/pages-poststrip.mjs dist && node ../../scripts/pages-config.mjs dist"
   },
   "dependencies": {
     "@ci-avatar/core": "workspace:*",
+    "@ci-avatar/engine": "workspace:*",
     "@fontsource/manrope": "^5.2.8",
     "@hexafield/simple-store": "^1.0.1",
     "@react-three/drei": "^10.6.1",
@@ -28,10 +29,10 @@
     "@react-three/xr": "^6.6.29",
     "@sentry/react": "^10.69.0",
     "lucide-react": "^1.23.0",
+    "phonon-tts": "0.10.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "three": "^0.182.0",
-    "@ci-avatar/engine": "workspace:*"
+    "three": "^0.182.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.1",

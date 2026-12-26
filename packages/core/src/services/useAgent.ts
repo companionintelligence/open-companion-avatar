@@ -82,6 +82,10 @@ export interface AgentConfig {
 export interface AgentCallbacks {
   /** A visitor can explicitly address a story cast while ordinary stage orders remain available. */
   onStoryTurn?: (text: string) => boolean
+  /** A joined ensemble hears the visitor after direct orders have been applied. */
+  castSpeaking?: () => boolean
+  onCastInterrupt?: () => void
+  onCastTurn?: (text: string, order: ReturnType<typeof takeOrders>, danger: boolean) => boolean
   /** A stage may have its own recorded speaker for the line it just requested. */
   onStageLine?: (line: string) => boolean
   // VAD callbacks
@@ -600,7 +604,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     if (line) sayLine(line)
   }
 
-  const speakingNow = () => tts.actions.getQueueStatus().isProcessing
+  const speakingNow = () => tts.actions.getQueueStatus().isProcessing || !!callbacks.castSpeaking?.()
 
   /** A face that was asked for: "smile", "look surprised". */
   const look = (emotion: EmotionType) => emotes.actions.performAction({ emotion, holdTime: LOOK_MS })
@@ -635,6 +639,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     const heard = takeOrders(text, characterName(avatar))
     // "I cut myself, please stop" stops the avatar, and is answered all the same (llmService.ts).
     const danger = dangersIn(text).length > 0
+    if (callbacks.onCastTurn?.(text, heard, danger) && !danger) return
     if (!danger && !heard && callbacks.onStoryTurn?.(text)) return
     conversation.actions.addMessage(text, true)
     if (heard && !heard.question && !danger) {
@@ -776,7 +781,10 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     onConfirmedSpeech: () => {
       // A brief noise must not silence the guide. Interrupt the active answer
       // once VAD confirms speech, without dropping the incoming transcript.
-      if (appConfig.bargeInEnabled && speakingNow()) turnsRef.current.cancelTurn()
+      if (appConfig.bargeInEnabled && speakingNow()) {
+        callbacks.onCastInterrupt?.()
+        turnsRef.current.cancelTurn()
+      }
     },
     onSpeechEnd: (audio: ArrayBuffer) => {
       // This trace measures processing after the detector closes. Acoustic

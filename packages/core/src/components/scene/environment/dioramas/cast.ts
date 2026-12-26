@@ -19,8 +19,12 @@ export function castFiles(id: DioramaId, selected: string) {
       ? AvatarOptions[model === 'Trevor' ? 'Brad' : 'Trevor']
       : AvatarOptions['Tess']
   })
-  const moves = ['walking', 'Waving', 'Talking', 'idle-stable', 'F_Talking_Variations_001', 'F_Standing_Idle_001']
-  return [...models, ...moves.map(key => GLB_ALL_CLIPS[key].path)]
+  return [...models, ...castMoves()]
+}
+
+export function castMoves() {
+  return ['walking', 'Waving', 'Talking', 'idle-stable', 'F_Talking_Variations_001', 'F_Standing_Idle_001']
+    .map(key => GLB_ALL_CLIPS[key].path)
 }
 
 function makeClip(asset: Asset, body: T.Object3D, name: string) {
@@ -90,12 +94,23 @@ function armSolver(model: T.Object3D, side: 'Left' | 'Right') {
   }
 }
 
-export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 0 | 1, id: DioramaId) {
+type Pose = Omit<StoryFrame, 'line' | 'owner'> & {
+  line: Partial<StoryFrame['line']>
+  live?: boolean
+  visitor?: T.Vector3
+  fixture?: readonly number[]
+  ground?: number
+}
+
+export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 0 | 1,
+  part: DioramaId | { model: string; scale: number }) {
+  const person = typeof part === 'string' ? stories[part].cast[index] : undefined
+  const scale = typeof part === 'string' ? castScale : part.scale
   // A clone owns its skeleton and mixer. Geometry, materials and textures stay
   // in drei's cache and must survive a scene change or a second cast member.
   const body = clone(avatar.scene)
   const actor = new T.Group()
-  actor.scale.setScalar(castScale)
+  actor.scale.setScalar(scale)
   actor.add(body)
   stage.add(actor)
   const skeletons = new Set<T.Skeleton>()
@@ -107,11 +122,10 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
     }
   })
   const mixer = new T.AnimationMixer(body)
-  const female = isFeminineAvatar(AvatarOptions[stories[id].cast[index].model])
+  const female = isFeminineAvatar(typeof part === 'string' ? AvatarOptions[stories[part].cast[index].model] : part.model)
   const { clip: walkClip, stride: travel } = makeClip(moves[0], body, 'walk')
   const stride = travel > .1 ? travel : 1.38
-  const person = stories[id].cast[index]
-  const offset = (person.name.charCodeAt(0) * .23 + index * .7) % 2.11
+  const offset = ((person?.name ?? 'Partner').charCodeAt(0) * .23 + index * .7) % 2.11
   const listening = makeClip(moves[female ? 5 : 3], body, 'listen').clip
   const [walk, talk, listen, wave, opening] = [
     walkClip, makeClip(moves[female ? 4 : 2], body, 'talk').clip, listening, makeClip(moves[1], body, 'wave').clip, listening.clone()
@@ -135,24 +149,38 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
   const resting = freeArm.map(bone => bone.quaternion.clone())
   const arm = armSolver(body, index ? 'Left' : 'Right')
   const world = new T.Vector3()
+  let engagement = 0
+  let lastPose = 0
+  let interest = 0
+  const subject = new T.Vector3()
+  const guest = new T.Vector3()
 
   return {
     actor,
-    pose(frame: StoryFrame, target?: T.Vector3, speech?: Articulation) {
+    pose(frame: Pose, target?: T.Vector3, speech?: Articulation) {
       const { t, a, b, speaker, speaking, prop, effect } = frame
       const [mark, other] = index ? [b, a] : [a, b]
-      const { attention, asideTime } = frame
-      const here = { ...mark, weight: mark.weight * (1 - attention) }
+      if (frame.visitor) guest.copy(frame.visitor)
+      if (frame.fixture) subject.fromArray(frame.fixture)
+      const step = T.MathUtils.clamp(t - lastPose, 0, .1)
+      engagement = T.MathUtils.damp(engagement, frame.visitor ? 1 : 0, 6, step)
+      interest = T.MathUtils.damp(interest, frame.fixture ? .88 : 0, 4, step)
+      lastPose = t
+      const attention = frame.live !== undefined ? engagement * (1 - mark.weight) : frame.attention
+      const { asideTime } = frame
+      const guestX = frame.live === undefined ? -1.48 : guest.x
+      const guestZ = frame.live === undefined ? 1.32 : guest.z
+      const here = { ...mark, weight: mark.weight * (frame.live !== undefined ? 1 : 1 - attention) }
       const grip = index ? frame.secondGrip : frame.firstGrip
       actor.position.set(here.x, 0, here.z)
-      const audience = Math.atan2(-1.48 - here.x, 1.32 - here.z) - here.yaw
+      const audience = Math.atan2(guestX - here.x, guestZ - here.z) - here.yaw
       const respond = attention * (1 - grip) * (frame.line.reply === 0 || index === speaker ? 1 : .34)
       here.yaw += T.MathUtils.clamp(Math.atan2(Math.sin(audience), Math.cos(audience)), -1.52, 1.52) * respond
       actor.rotation.y = here.yaw
       const clock = t + asideTime
-      const talking = speaker === index ? (frame.line.turn === undefined
+      const talking = speaker === index && frame.live ? fade(speaking, -.06, .16) : speaker === index ? (frame.line.turn === undefined
         ? pulse(speaking, 0, .21, 2.32, 2.65) : attention * fade(speaking, -.1, .21)) : 0
-      const reaction = !frame.exploring ? stories[frame.line.id].cast[index].reaction : undefined
+      const reaction = !frame.exploring ? person?.reaction : undefined
       const [cue, start, end] = reaction ?? [undefined, 0, 1]
       const react = reaction ? (1 - attention) * pulse(t, start, start + 0.35, end - 0.37, end) : 0
       const waving = cue === 'wave' ? react * .89 : 0
@@ -160,7 +188,7 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
       const reset = frame.exploring ? 0 : (1 - attention) * fade(t, duration - 0.87, duration - 0.06)
       arm.restore()
       opening.time = offset % listening.duration
-      walk.time = (here.distance / (stride * castScale) % 1) * walkClip.duration
+      walk.time = (here.distance / (stride * scale) % 1) * walkClip.duration
       talk.time = (t + asideTime * attention + offset) % talk.getClip().duration
       listen.time = (t + asideTime * attention + offset) % listen.getClip().duration
       wave.time = T.MathUtils.clamp((t - start) / (end - start), 0, 1) * wave.getClip().duration
@@ -183,17 +211,18 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
       let floor = Infinity
       for (const foot of feet) {
         const y = stage.worldToLocal(foot.getWorldPosition(world)).y
-        floor = Math.min(floor, y - (foot.name.endsWith('Foot') ? 0.082 : 0.015) * castScale)
+        floor = Math.min(floor, y - (foot.name.endsWith('Foot') ? 0.082 : 0.015) * scale)
       }
-      actor.position.y = -floor
+      actor.position.y = (frame.ground ?? 0) - floor
 
       // Follow the other actor while listening, then look up at the reveal.
-      const focus = target ? (1 - attention) * pulse(effect, 0.3, 1.2, 7.51, 8.76) : 0
+      if (frame.live !== undefined && interest > .001) target = subject
+      const focus = frame.live !== undefined ? interest : target ? (1 - attention) * pulse(effect, 0.3, 1.2, 7.51, 8.76) : 0
       const inspect = grip * (1 - focus) * .78
       const gaze = (value: number, eye: number | undefined, user: number, item: number) =>
         T.MathUtils.lerp(T.MathUtils.lerp(T.MathUtils.lerp(value,eye ?? value,focus),user,respond),item,inspect)
-      const dx = gaze(other.x,target?.x,-1.48,prop[0]) - here.x
-      const dz = gaze(other.z,target?.z,1.32,prop[2]) - here.z
+      const dx = gaze(other.x,target?.x,guestX,prop[0]) - here.x
+      const dz = gaze(other.z,target?.z,guestZ,prop[2]) - here.z
       const dy = 1.26 - gaze(1.27,target?.y,1.32,prop[1])
       const look = Math.atan2(dx, dz) - here.yaw
       // As the target passes behind a shoulder, relax through neutral
@@ -201,7 +230,7 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
       const angle = Math.atan2(Math.sin(look),Math.cos(look))
       const yaw = T.MathUtils.clamp(angle,-.74,.74)*(1-fade(Math.abs(angle),2.34,Math.PI))
       const tilt = T.MathUtils.clamp(Math.atan2(dy, Math.hypot(dx, dz)), -.49,.47)
-      const future = frame.exploring ? here : routeAt(person.route,(t+.165)%duration)
+      const future = frame.exploring || !person ? here : routeAt(person.route,(t+.165)%duration)
       const turn = future.yaw-here.yaw
       const lead = T.MathUtils.clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-.43,.43)*(1-attention)
       const nod = .079*pulse(speaking,.27,.48,.5,.84)*(index === speaker ? .33 : 1)
