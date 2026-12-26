@@ -284,6 +284,44 @@ test('an explicit empty video stream falls back immediately without missing audi
   s.session.close()
 })
 
+test.each([true, false])(
+  'a split opening block gets a single bounded grace interval, remaining frames = %s',
+  async (resume) => {
+    const s = studio()
+    const drawImage = vi.fn()
+    Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+    const frames = Array.from({ length: 3 }, () => ({ width: 448, height: 448, close: vi.fn() }))
+    let decoded = 0
+    vi.stubGlobal('createImageBitmap', async () => frames[decoded++])
+    const frame = (seq: number) =>
+      s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: 40 * seq, jpeg: 'AQ==' })
+    s.ready('both')
+    await s.submit()
+    s.socket.receive(phrase)
+    s.socket.receive({ event: 'spoken' })
+    vi.advanceTimersByTime(638)
+    frame(0)
+    await vi.advanceTimersByTimeAsync(238)
+    expect(s.starts).toHaveLength(0)
+    if (resume) {
+      frame(1)
+      await vi.advanceTimersByTimeAsync(25)
+      frame(2)
+      await vi.advanceTimersByTimeAsync(5)
+      expect(s.state()).toMatchObject({ phase: 'Thinking', video: true })
+      expect(drawImage).toHaveBeenCalledWith(frames[0], 0, 0)
+      expect(s.starts[0]).toBeCloseTo(0.946)
+    } else {
+      await vi.advanceTimersByTimeAsync(220)
+      expect(drawImage).not.toHaveBeenCalled()
+      expect(s.starts[0]).toBeCloseTo(1.075)
+      expect(s.state()).toMatchObject({ phase: 'Speaking', video: false })
+    }
+    expect(s.starts).toHaveLength(1)
+    s.session.close()
+  },
+)
+
 test('a slow Hub turn paints frame zero before scheduling speech and plays subsequent audio continuously', async () => {
   const s = studio()
   const drawImage = vi.fn()
@@ -346,6 +384,44 @@ test('a reset during visible preroll stops audio and releases every queued image
   expect(drawImage).toHaveBeenCalledOnce()
   for (const bitmap of frames) expect(bitmap.close).toHaveBeenCalledOnce()
 })
+
+test.each([false, true])(
+  'a partial last frame has a bounded display interval with stalled decode = %s',
+  async (stall) => {
+    const s = studio()
+    const drawImage = vi.fn()
+    Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+    const frames = Array.from({ length: 4 }, (_, seq) => ({ seq, width: 448, height: 448, close: vi.fn() }))
+    let decoded = 0
+    let finish!: () => void
+    vi.stubGlobal('createImageBitmap', async () => {
+      const frame = frames[decoded++]
+      if (stall && frame.seq === 3) await new Promise<void>((resolve) => (finish = resolve))
+      return frame
+    })
+    s.ready('both')
+    await s.submit()
+    // The last 25 Hz frame overlaps the voice by just one sample.
+    s.socket.receive({ ...phrase, pcm: btoa('\0'.repeat(2 * (3 * 960 + 1))) })
+    s.socket.receive({ event: 'spoken' })
+    for (const { seq } of frames)
+      s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: seq * 40, jpeg: 'AQ==' })
+    s.socket.receive({ event: 'end', id: 'one', frames: frames.length })
+    await vi.advanceTimersByTimeAsync(180)
+    expect(s.starts).toEqual([0.045])
+    expect(s.session.active).toBeUndefined()
+    expect(s.state()).toMatchObject({ phase: 'Speaking', video: true })
+    const draws = () => drawImage.mock.calls.map(([frame]) => frame.seq)
+    expect(draws()).toEqual(stall ? [0, 1, 2] : [0, 1, 2, 3])
+    await vi.advanceTimersByTimeAsync(80)
+    expect(s.state()).toMatchObject({ phase: 'Ready', video: false })
+    if (stall) finish()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(draws()).toEqual(stall ? [0, 1, 2] : [0, 1, 2, 3])
+    for (const bitmap of frames) expect(bitmap.close).toHaveBeenCalledOnce()
+    s.session.close()
+  },
+)
 
 test('stopping while the first picture decodes cancels the delayed voice and releases the image', async () => {
   const s = studio()

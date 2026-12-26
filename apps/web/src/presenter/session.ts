@@ -74,6 +74,7 @@ export class PresenterSession {
   private framesIn = 0
   private samples = 0
   private previous = -1
+  private paintedAt = 0
   private animate = 0
   private retired = 0
   private until = 0
@@ -217,8 +218,14 @@ export class PresenterSession {
       )
         throw Error()
       this.queue.push(p)
-      if (!p.seq && this.video.mode === 'pending')
-        this.release = window.setTimeout(() => this.play(true), MAX_WAIT)
+      if (!p.seq && this.video.mode === 'pending') {
+        this.release = window.setTimeout(() => {
+          // A split packet burst can leave just the first image or two
+          // decoded. Grant one extension only when frame zero is present.
+          if (this.buffered) this.release = window.setTimeout(() => this.play(true), 200)
+          else this.play(true)
+        }, MAX_WAIT)
+      }
       this.play()
       return
     }
@@ -250,6 +257,26 @@ export class PresenterSession {
     }
     canvas.drawImage(frame, 0, 0)
     this.previous = index
+    this.paintedAt = this.context.currentTime
+  }
+  private finishedPainting() {
+    // The last source frame can overlap the voice by a single sample. Give
+    // the final one or two frames a paint interval without stretching audio
+    // or replaying a stale backlog after a stall.
+    const now = this.context.currentTime
+    const remaining = this.framesIn - 1 - this.previous
+    if (
+      !this.current.video ||
+      this.video.mode !== 'video' ||
+      this.previous < 0 ||
+      remaining > 2 ||
+      now - this.until >= 0.08
+    )
+      return true
+    if (now - this.paintedAt < 0.024) return false
+    if (!remaining) return true
+    this.draw(this.previous + 1)
+    return false
   }
   private schedule(expired: boolean) {
     const ctx = this.context
@@ -313,7 +340,7 @@ export class PresenterSession {
       if (this.current.caption !== c.text || this.current.phase !== 'Speaking' || this.current.video !== show)
         this.update({ phase: 'Speaking', caption: c.text, video: show })
     }
-    if (this.complete && this.rendered && this.context.currentTime >= this.until) {
+    if (this.complete && this.rendered && this.context.currentTime >= this.until && this.finishedPainting()) {
       this.reset()
       this.update({ phase: 'Ready', video: false })
       return
