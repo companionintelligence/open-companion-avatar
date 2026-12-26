@@ -1,10 +1,11 @@
 import * as T from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { AvatarOptions, isFeminineAvatar } from '../../avatar/AvatarOptions'
-import { bindAnimationClipToModel } from '../../avatar/animationTrackBinding'
-import { GLB_ALL_CLIPS } from '../../../../services/animation/config/animationClips'
+import { bipedBodyTracks } from '../../avatar/animationTrackBinding'
+import { bindClip } from '../../avatar/motionLibrary'
+import { turnToFront } from '../../avatar/headLocate'
 import type { DioramaId } from '../environmentTypes'
-import { fade, pulse, type V } from './kit'
+import { fade, pulse, radialMap, type V } from './kit'
 import type { Articulation } from './voices'
 import { castScale, duration, stories, walk as routeAt, type StoryFrame } from './stories'
 
@@ -15,35 +16,20 @@ export function castFiles(id: DioramaId, selected: string) {
     const path = AvatarOptions[model]
     if (path !== selected) return path
     // Keep the visitor's chosen face out of the supporting cast.
-    return !isFeminineAvatar(path)
-      ? AvatarOptions[model === 'Trevor' ? 'Brad' : 'Trevor']
-      : AvatarOptions['Tess']
+    return AvatarOptions[isFeminineAvatar(path) ? 'Rocketbox Female 07' : 'Rocketbox Male 07']
   })
   return [...models, ...castMoves()]
 }
 
 export function castMoves() {
-  return ['walking', 'Waving', 'Talking', 'idle-stable', 'F_Talking_Variations_001', 'F_Standing_Idle_001']
-    .map(key => GLB_ALL_CLIPS[key].path)
+  return ['male','female'].map(sex => `/assets/animations/rocketbox/rocketbox-anims-${sex}.glb`)
 }
 
 function makeClip(asset: Asset, body: T.Object3D, name: string) {
-  const clip = bindAnimationClipToModel(asset.animations[0], body, name, { sourceRoot: asset.scene, dropHeadAndNeck: true })
-  const hips = clip.tracks.find(t => t.name === 'Hips.position')
-  const stride = hips ? Math.hypot(hips.values.at(-3)! - hips.values[0], hips.values.at(-1)! - hips.values[2]) : 0
-  if (hips) {
-    // Capture files may start metres from the origin. Retain local sway and
-    // vertical weight transfer, and let the route supply all net travel.
-    for (let axis = 0; axis < 3; axis++) {
-      const from = hips.values[axis]
-      const delta = hips.values[hips.values.length - 3 + axis] - from
-      const neutral = body.getObjectByName('Hips')!.position.getComponent(axis)
-      hips.times.forEach((t, i) => {
-        hips.values[3 * i + axis] += neutral - from - delta * t / clip.duration
-      })
-    }
-  }
-  return { clip, stride }
+  const source = asset.animations.find(clip => clip.name === name)!
+  const clip = bindClip(source, asset.scene, body, name)
+  clip.tracks = bipedBodyTracks(clip.tracks)
+  return clip
 }
 
 // Swing a bone in its parent's frame. Use the actual joint vectors rather
@@ -59,9 +45,10 @@ function aim(bone: T.Object3D, child: T.Object3D, end: T.Vector3, blend: number)
 }
 
 function armSolver(model: T.Object3D, side: 'Left' | 'Right') {
-  const upper = model.getObjectByName(side + 'Arm')!
-  const forearm = model.getObjectByName(side + 'ForeArm')!
-  const wrist = model.getObjectByName(side + 'Hand')!
+  const prefix = 'Bip01_' + side[0] + '_'
+  const upper = model.getObjectByName(prefix + 'UpperArm')!
+  const forearm = model.getObjectByName(prefix + 'Forearm')!
+  const wrist = model.getObjectByName(prefix + 'Hand')!
   const upperPose = upper.quaternion.clone()
   const forearmPose = forearm.quaternion.clone()
   return {
@@ -109,9 +96,16 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
   // A clone owns its skeleton and mixer. Geometry, materials and textures stay
   // in drei's cache and must survive a scene change or a second cast member.
   const body = clone(avatar.scene)
+  turnToFront(body)
   const actor = new T.Group()
   actor.scale.setScalar(scale)
   actor.add(body)
+  const shadow = new T.Mesh(new T.PlaneGeometry(1.9,1.35),new T.MeshBasicMaterial({
+    map:radialMap(),color:'#130e19',opacity:.71,depthWrite:false,transparent:true
+  }))
+  shadow.rotation.x=-Math.PI/2
+  shadow.raycast=()=>{}
+  actor.add(shadow)
   stage.add(actor)
   const skeletons = new Set<T.Skeleton>()
   body.traverse(node => {
@@ -123,20 +117,23 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
   })
   const mixer = new T.AnimationMixer(body)
   const female = isFeminineAvatar(typeof part === 'string' ? AvatarOptions[stories[part].cast[index].model] : part.model)
-  const { clip: walkClip, stride: travel } = makeClip(moves[0], body, 'walk')
-  const stride = travel > .1 ? travel : 1.38
+  const bundle = moves[female ? 1 : 0]
+  const walkClip = makeClip(bundle,body,'walk')
+  const stride = female ? 1.29 : 1.4
   const offset = ((person?.name ?? 'Partner').charCodeAt(0) * .23 + index * .7) % 2.11
-  const listening = makeClip(moves[female ? 5 : 3], body, 'listen').clip
+  const listening = makeClip(bundle, body, 'listen')
   const [walk, talk, listen, wave, opening] = [
-    walkClip, makeClip(moves[female ? 4 : 2], body, 'talk').clip, listening, makeClip(moves[1], body, 'wave').clip, listening.clone()
+    walkClip, makeClip(bundle, body, 'talk'), listening, makeClip(bundle, body, 'wave'), listening.clone()
   ].map(clip => {
     const action = mixer.clipAction(clip).play()
     action.paused = true
     return action
   })
   const joint = (name: string) => body.getObjectByName(name)!
-  const feet = ['LeftToeBase', 'RightToeBase', 'LeftFoot', 'RightFoot'].map(joint)
-  const neck = joint('Neck')
+  const feet = ['Bip01_L_Toe0','Bip01_R_Toe0','Bip01_L_Foot','Bip01_R_Foot'].map(joint)
+  // Biped parents the clavicles under the neck. Turning it would drag both
+  // shoulders away from the handle when the actor looks at the listener.
+  const neck = joint('Bip01_Head')
   const neutral = neck.quaternion.clone()
   const faces: T.Mesh[] = []
   body.traverse(mesh => {
@@ -144,8 +141,8 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
   })
   // Wave with one arm. Sample the opposite shoulder from the listening
   // take, so crossfading into the greeting never lifts both hands.
-  const freeSide = index ? 'Right' : 'Left'
-  const freeArm = ['Arm','ForeArm','Hand'].map(name => joint(freeSide + name))
+  const freeSide = 'Bip01_L_'
+  const freeArm = ['UpperArm','Forearm','Hand'].map(name => joint(freeSide + name))
   const resting = freeArm.map(bone => bone.quaternion.clone())
   const arm = armSolver(body, index ? 'Left' : 'Right')
   const world = new T.Vector3()
@@ -214,6 +211,7 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
         floor = Math.min(floor, y - (foot.name.endsWith('Foot') ? 0.082 : 0.015) * scale)
       }
       actor.position.y = (frame.ground ?? 0) - floor
+      shadow.position.y=(floor+.007)/scale
 
       // Follow the other actor while listening, then look up at the reveal.
       if (frame.live !== undefined && interest > .001) target = subject
@@ -259,23 +257,26 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
           const i = face.morphTargetDictionary![key]
           if (i !== undefined) face.morphTargetInfluences![i] = value
         }
-        const detailed = face.morphTargetDictionary!.viseme_aa !== undefined
-        shape('mouthOpen', open * (detailed ? .17 : .62))
-        shape('viseme_aa', (open-round) * .57)
-        shape('viseme_O', round * .56)
-        shape('viseme_SS', hiss * .82)
-        shape('viseme_E', (open-round)*.28)
-        shape('eyeBlinkLeft', blink)
-        shape('eyeBlinkRight', blink*.98)
-        shape('browInnerUp', .22*react+.14*talking+.13*respond)
-        shape('browOuterUpLeft', .11*talking)
-        shape('eyeSquintRight', .12*focus)
-        shape('eyeSquintLeft', .12*focus)
-        shape('mouthSmile', (.063 + .29*respond + .18*react + .09*fade(effect,4,6))*(1-.65*amount))
+        shape('AA_VI_10_aa', (open-round) * .84)
+        shape('AA_VI_13_O', round * .8)
+        shape('AA_VI_07_SS', hiss * .82)
+        shape('AA_VI_11_E', (open-round)*.16)
+        shape('AK_09_EyeBlinkLeft', blink)
+        shape('AK_10_EyeBlinkRight', blink*.98)
+        shape('AK_03_BrowInnerUp', .22*react+.14*talking+.13*respond)
+        shape('AK_04_BrowOuterUpLeft', .11*talking)
+        shape('AK_20_EyeSquintRight', .12*focus)
+        shape('AK_19_EyeSquintLeft', .12*focus)
+        const smile = (.063 + .29*respond + .18*react + .09*fade(effect,4,6))*(1-.65*amount)
+        shape('AK_44_MouthSmileLeft', smile)
+        shape('AK_45_MouthSmileRight', smile*.93)
       }
     },
     dispose() {
       actor.removeFromParent()
+      shadow.geometry.dispose()
+      shadow.material.map?.dispose()
+      shadow.material.dispose()
       mixer.stopAllAction()
       mixer.uncacheRoot(body)
       for (const skeleton of skeletons) skeleton.dispose()

@@ -60,7 +60,16 @@ Each scene keeps up to six completed exchanges and one note per speaker in this 
 separate notes, stale actions and local inference. Microphone input still uses the speech recognition
 provider configured in the app.
 
-For the named Phonon voices, start Ollama with the default model in
+The [journey tests](../packages/core/src/components/scene/environment/live/episodes.node.test.ts) run
+both routes through each location. Finish the first action, decide which clue to follow, then use the
+travel button to take the cast to the second location. **Try the other path** reopens the story.
+
+On [Open Companion](https://opencompanion.org/?gallery=scenes), **Online cast** sends scene dialogue,
+actions and scene notes to Cloudflare Workers AI after you opt in. [The Pages tests](../apps/web/src/ensemble/hosted.node.test.ts)
+cover the allowed actions and visitor context. The [voice loader](../apps/web/src/ensemble/voices.ts)
+downloads about 70 MB to synthesize speech in the browser. The download can recur if the cache is cleared.
+
+For the optional local voice studio, start Ollama with the default model in
 [the studio script](../scripts/island_studio.py) available. Use a terminal at the repository root.
 The first run may download the model and voice presets.
 

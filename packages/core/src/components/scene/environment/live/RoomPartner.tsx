@@ -5,47 +5,59 @@ import type { Group } from 'three'
 import { director } from '../../../../services/stage'
 import { AvatarOptions, isFeminineAvatar } from '../../avatar/AvatarOptions'
 import type { SceneSpec } from '../scenes'
-import { castMoves, makeActor, type Asset } from '../dioramas/cast'
+import { isDiorama } from '../environmentTypes'
+import { castFiles, castMoves, makeActor, type Asset } from '../dioramas/cast'
 import { companionWalk, type Performance } from './performance'
 
 export default function RoomPartner({
   show,
   scene,
   selected,
+  role = 1,
   scale
 }: {
   show: Performance
   scene: SceneSpec
+  role?: 0 | 1
   selected: string
   scale: number
 }) {
-  const choice = AvatarOptions[show.partner as keyof typeof AvatarOptions]
-  const model = choice !== selected ? choice : isFeminineAvatar(choice) ? AvatarOptions.Tess : AvatarOptions.Brad
+  const choice = isDiorama(scene.id)
+    ? castFiles(scene.id, selected)[role]
+    : AvatarOptions[show.partner as keyof typeof AvatarOptions]
+  const model =
+    choice !== selected
+      ? choice
+      : isFeminineAvatar(choice)
+        ? AvatarOptions['Rocketbox Female 01']
+        : AvatarOptions['Rocketbox Male 04']
   const files = useMemo(() => [model, ...castMoves()], [model])
   const assets = useGLTF(files) as unknown as Asset[]
   const stage = useRef<Group>(null)
   const companion = useRef<ReturnType<typeof makeActor> | undefined>(undefined)
-  const walk = useMemo(() => companionWalk(scene.stage.floor, director.position, 1), [scene])
+  const walk = useMemo(() => companionWalk(scene.stage.floor, scene.stage.start, role ? 1 : -1), [scene, role])
   useLayoutEffect(() => {
     if (!stage.current || !walk) return
-    const person = makeActor(stage.current, assets[0], assets.slice(1), 1, { model, scale })
+    const person = makeActor(stage.current, assets[0], assets.slice(1), role, { model, scale })
     companion.current = person
     return () => {
       companion.current = undefined
       person.dispose()
     }
-  }, [assets, model, scale, walk])
+  }, [assets, model, scale, walk, role])
   useFrame(({ clock, camera }, dt) => {
     const lead = director.position
     const mark = walk?.(lead, dt)
     if (!mark || !companion.current) return
-    show.listeningTo = mark
+    if (role === 1) show.listeningTo = mark
+    const guide = { ...lead, yaw: director.yaw, weight: 0, distance: 0 }
     const speaking = show.speaking !== undefined
     companion.current.pose(
       {
         t: clock.elapsedTime,
-        a: { ...lead, yaw: director.yaw, weight: 0, distance: 0 },
-        b: mark,
+        a: role ? guide : mark,
+        b: role ? mark : guide,
+        ground: scene.floorHeight?.(mark.x, mark.z),
         speaker: show.speaking ?? 0,
         speaking: speaking ? (performance.now() - show.since) / 1000 : 100,
         live: speaking,

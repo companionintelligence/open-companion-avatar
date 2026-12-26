@@ -51,6 +51,7 @@ import { createHeadsetStore, useHeadset } from './xr/headsetStore'
 installToneCurve()
 installSoftShadows()
 
+const Field = lazy(()=>import('./environment/live/Field'))
 const RoomPartner = lazy(() => import('./environment/live/RoomPartner'))
 
 interface Scene3DProps {
@@ -99,7 +100,8 @@ const SceneContent = ({
   // desktop and stage the 9:16 cut as a cropped 16:9.
   const isPortrait = viewportSize.height > viewportSize.width
   const selected = useSelectedModel()
-  const scene = sceneFor(sceneConfig.environment)
+  const outing = !real && sceneConfig.outing
+  const scene = outing || sceneFor(sceneConfig.environment)
   // On a phone lying on its side the logo covers a quarter of the picture, and the face has to stay below it. A scene
   // with a console shows no logo.
   const isShort = !isPortrait && !scene.guide && viewportSize.height < 500
@@ -110,7 +112,7 @@ const SceneContent = ({
   const cameraTargetDrop = isPortrait ? look.portraitCameraTargetDrop : look.cameraTargetDrop * (isShort ? 0.3 : 1)
   // A scene's own light would be wrong in the visitor's room, which nothing here can match. Plain light, a little
   // below a studio's, is right most often.
-  const inMachineRoom = scene.id === 'datacenter-1970s' && !real
+  const inMachineRoom = scene.id === 'datacenter-1970s' && !real && !outing
   const [rigScale, iblIntensity] = real ? [0.7, 0.32] : [look.rigScale, look.iblIntensity]
   const lightRef = useRef<THREE.DirectionalLight>(null)
   const shadowRef = useRef<THREE.Mesh>(null)
@@ -125,7 +127,7 @@ const SceneContent = ({
   // In an ensemble the camera has to fit the actors at both ends of the handoff.
   // Keep measuring the selected avatar's head for speech, reaching and follow.
   const aspect = viewportSize.width / Math.max(1, viewportSize.height)
-  const watchingStory = !!world && !sceneConfig.diorama?.exploring
+  const watchingStory = !outing && !!world && !sceneConfig.diorama?.exploring
   useLayoutEffect(() => {
     if (watchingStory) onlooker.reset()
   }, [onlooker, watchingStory])
@@ -135,13 +137,13 @@ const SceneContent = ({
       const x = start.x + (world ? 0 : .4)
       const width = world ? 2.64 : 1.46
       const back = Math.min(world ? 7 : 4, Math.max(world ? 3.65 : 2.85, width / Math.max(.25, aspect)))
-      return { target: [x, 1, start.z] as Triple, position: [x, 1.62, start.z + back] as Triple }
+      return { target: [x, 1, start.z] as Triple, position: [x, outing ? 1.92 : 1.62, start.z + back] as Triple }
     }
     if (!watchingStory) return undefined
     const { target, position } = dioramaView(aspect, 0)
     const place = ([x,y,z]: Triple): Triple => [x + start.x,y,z + start.z]
     return { target: place(target), position: place(position) }
-  }, [watchingStory, aspect, start, sceneConfig.liveCast, world])
+  }, [watchingStory, aspect, start, sceneConfig.liveCast, world, outing])
   const { frameHead, recenter, headHeight } = useCameraFraming(
     inXR ? null : camera, controlsRef, worldGroupRef, standIn, sceneConfig.bayFraming,
     isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble
@@ -181,8 +183,8 @@ const SceneContent = ({
   // miss an order: what there is here to ask for is known before the character is there.
   useLayoutEffect(() => {
     enterStage(scene.stage)
-    return leaveStage
   }, [scene.stage])
+  useLayoutEffect(() => leaveStage, [])
   const nobody = useNobodyHere()
   useLayoutEffect(() => {
     awaitAvatar(!nobody)
@@ -293,9 +295,13 @@ const SceneContent = ({
             another avatar is on its way the room stays, as somebody in a headset is standing in it. */}
         <EnvironmentBoundary fallback={null}>
           <Suspense fallback={null}>
-            <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />
+            {outing ? <Field scene={outing}/> : <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />}
           </Suspense>
         </EnvironmentBoundary>
+        {outing && world && sceneConfig.liveCast && <Suspense fallback={null}>
+          <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={0}/>
+          <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={1}/>
+        </Suspense>}
         {sceneConfig.liveCast?.partner && !world && !real && (
           <EnvironmentBoundary fallback={null}>
             <Suspense fallback={null}>

@@ -143,7 +143,7 @@ describe('live cast session', () => {
     await vi.advanceTimersByTimeAsync(90001)
     expect(last.phase).toBe('Retry')
     expect(interruptGenerate).toHaveBeenCalledOnce()
-    create.mockResolvedValue(response('show-herbs'))
+    create.mockResolvedValue(response('start-stove'))
     await company.act('continue')
     expect(last.phase).toBe('Listening')
   })

@@ -19,7 +19,9 @@ function load(path: string) {
 }
 
 it('keeps ten distinct supporting models across the five worlds', () => {
-  expect(new Set(ids.flatMap(id => castFiles(id, '').slice(0, 2))).size).toBe(10)
+  const models = ids.flatMap(id => castFiles(id, '').slice(0, 2))
+  expect(new Set(models).size).toBe(10)
+  for (const path of models) expect(path).toMatch(/rocketbox\/.*\.hd\.glb$/)
 })
 
 describe.each(ids)('%s story', id => {
@@ -113,7 +115,7 @@ describe.each(ids)('%s story', id => {
     const player = makeActor(stage, avatar, clips, index, id)
     const position = (name: string) => stage.worldToLocal(
       player.actor.getObjectByName(name)!.getWorldPosition(new Vector3()))
-    const wrist = index ? 'LeftHand' : 'RightHand'
+    const wrist = index ? 'Bip01_L_Hand' : 'Bip01_R_Hand'
     const hand = (t: number) => {
       player.pose(at(t))
       return position(wrist)
@@ -124,7 +126,7 @@ describe.each(ids)('%s story', id => {
     expect(hand(reach).distanceTo(new Vector3(...at(reach).prop))).toBeLessThan(0.17)
     for (let t = 0; t < duration; t += 0.25) {
       player.pose(at(t))
-      const foot = Math.min(...['RightToeBase', 'LeftToeBase', 'LeftFoot', 'RightFoot'].map(name => position(name).y))
+      const foot = Math.min(...['Bip01_R_Toe0', 'Bip01_L_Toe0', 'Bip01_L_Foot', 'Bip01_R_Foot'].map(name => position(name).y))
       expect(foot).toBeGreaterThanOrEqual(0)
       expect(foot).toBeLessThan(0.08)
     }
@@ -134,7 +136,7 @@ describe.each(ids)('%s story', id => {
       const high = []
       for (let t = start; t < end; t += 0.06) {
         player.pose(at(t), new Vector3(1.8, 2.8, 0.2))
-        high.push(position('RightHand').y, position('LeftHand').y)
+        high.push(position('Bip01_R_Hand').y, position('Bip01_L_Hand').y)
       }
       expect(Math.max(...high)).toBeGreaterThan(1.06)
     }

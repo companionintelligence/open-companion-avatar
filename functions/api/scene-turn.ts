@@ -1,6 +1,9 @@
 import { SCENES } from '../../packages/core/src/components/scene/environment/scenes'
 import {
   castFor,
+  fieldScene,
+  validProgress,
+  type Progress,
   prepareTurn,
   readTurn,
   type SceneTurn,
@@ -27,6 +30,7 @@ const isTurn = (t: SceneTurn) =>
   validText(t.action, 64)
 
 type Packet = {
+  progress?: Progress
   id: string
   reason: Reason
   text: string
@@ -48,7 +52,10 @@ type Packet = {
 // speaker instructions, action definitions or an external URL.
 export function unpack(data: Packet) {
   const { id, reason, stage, memory, text, event, sequence, commanded } = data
-  const scene = SCENES.find((s) => s.id === id)
+  const start = SCENES.find((s) => s.id === id)
+  const { progress } = data
+  if (progress !== undefined && !validProgress(progress)) throw Error('Invalid chapter')
+  const scene = start && progress?.away ? fieldScene(start.id) : start
   const cast = scene && castFor(scene.id)
   if (
     !scene ||
@@ -95,7 +102,8 @@ export function unpack(data: Packet) {
     reason,
     !!commanded,
     event,
-    sequence
+    sequence,
+    progress
   )
 }
 

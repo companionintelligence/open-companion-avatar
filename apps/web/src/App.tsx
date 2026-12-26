@@ -183,9 +183,10 @@ export const App = () => {
   const playback = useMemo(() => company && story.playback
     ? { ...story.playback, exploring: true, paused: false, field: undefined, exchange: undefined, liveCast: company.show }
     : story.playback, [company, story.playback])
+  const outing=performance?.progress.away ? company?.location : undefined
   const activeSceneConfig = useMemo(
-    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: company?.show } : sceneConfig,
-    [scene, framing, playback, company]
+    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: company?.show, outing } : sceneConfig,
+    [scene, framing, playback, company, outing]
   )
   // Why voice input last failed to start, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
@@ -544,7 +545,7 @@ export const App = () => {
         {!(isMobile && controlsOpen) && (
           <MovePanel
             name={avatarName}
-            stage={inRoom ? room.stage : sceneFor(scene?.id).stage}
+            stage={inRoom ? room.stage : (outing??sceneFor(scene?.id)).stage}
             open={moveOpen}
             onOpenChange={openMoves}
           />

@@ -52,13 +52,13 @@ export const stories: Record<DioramaId, Story> = {
     take: 2.1, pass: 5.35, install: 8.55,
     ...stations['cinder-gate'],
     cast: [
-      { ...book['cinder-gate'].cast[0], model: 'Greg', route: [
+      { ...book['cinder-gate'].cast[0], model: 'Rocketbox Male 05', route: [
         [0, 0.5, -0.49, 0.72, 0.38], [1.65, 2.62, -1.04, -0.24, north],
         [4.43, 6.09, -0.32, 0.99, east], [7.47, 12.3, -0.97, 0.32, 1.75],
         [13.65, 17.9, -0.39, 1.19, 2.25], [18.91, 19.65, -0.97, 0.65, east],
         [20.5, 22, -0.49, 0.72, 0.38]
       ] },
-      { ...book['cinder-gate'].cast[1], model: 'Cara', reaction: ['wave', 10.68, 14.64], route: [
+      { ...book['cinder-gate'].cast[1], model: 'Rocketbox Female 09', reaction: ['wave', 10.68, 14.64], route: [
         [0, 2.17, 1.8, 0.54, -1.02], [4.22, 6, 0.54, 0.99, west],
         [7.28, 9.23, 1.04, 1.26, 0], [10.63, 14.72, 1.81, 0.63, -2.46],
         [16.39, 18.84, 0.61, 0.89, west], [20.46, 22, 1.8, 0.54, -1.02]
@@ -71,13 +71,13 @@ export const stories: Record<DioramaId, Story> = {
     take: 1.88, pass: 4.7, install: 8.95,
     ...stations['tidewatch'],
     cast: [
-      { ...book['tidewatch'].cast[0], model: 'Ashley', route: [
+      { ...book['tidewatch'].cast[0], model: 'Rocketbox Female 04', route: [
         [0, 0.36, -1.35, 0.06, 0.59], [1.43, 2.38, -1.35, -0.97, north],
         [3.94, 5.38, -1.15, 0.14, east], [6.58, 9.68, -1.69, -0.68, 1.35],
         [11.14, 16.5, -1.05, 0.31, 1.58], [17.69, 18.77, -1.6, -0.41, 1.19],
         [19.72, 22, -1.35, 0.06, 0.59]
       ] },
-      { ...book['tidewatch'].cast[1], model: 'Brad', reaction: ['wave', 12.52, 15.56], route: [
+      { ...book['tidewatch'].cast[1], model: 'Rocketbox Male 13', reaction: ['wave', 12.52, 15.56], route: [
         [0, 1.31, 0.53, 1.71, -1.88], [2.33, 2.53, -0.29, 1.56, north],
         [4.06, 5.23, -0.41, 0.14, west], [6.83, 6.96, -0.29, 1.58, east],
         [8.1, 10.15, 0.57, 1.73, 1.02], [11.33, 15.74, 0.11, 2.16, 2],
@@ -91,12 +91,12 @@ export const stories: Record<DioramaId, Story> = {
     take: 2.22, pass: 5.6, install: 8.92,
     ...stations['aurora-post'],
     cast: [
-      { ...book['aurora-post'].cast[0], model: 'Brit', route: [
+      { ...book['aurora-post'].cast[0], model: 'Rocketbox Female 02', route: [
         [0, 0.46, -0.68, 2.15, 1.86], [1.79, 2.79, -0.83, 1.13, north],
         [4.31, 6.28, -0.17, 1.65, east], [7.59, 12.8, -0.83, 1.18, 1.84],
         [14.23, 17.51, -0.07, 1.68, 2.54], [18.83, 22, -0.68, 2.15, 1.86]
       ] },
-      { ...book['aurora-post'].cast[1], model: 'Noor', reaction: ['shield-eyes', 13.08, 15.44], route: [
+      { ...book['aurora-post'].cast[1], model: 'Rocketbox Male 01', reaction: ['shield-eyes', 13.08, 15.44], route: [
         [0, 1.9, 1.8, 1.03, -1.45], [3.85, 6.17, 0.69, 1.65, west],
         [7.73, 9.21, 1.17, 1.48, 0], [10.46, 15.48, 0.6, 2.13, 2.98],
         [16.43, 18, 0.78, 1.55, west], [19.79, 22, 1.8, 1.03, -1.45]
@@ -109,12 +109,12 @@ export const stories: Record<DioramaId, Story> = {
     take: 2.01, pass: 4.96, install: 8.88,
     ...stations['storm-orchard'],
     cast: [
-      { ...book['storm-orchard'].cast[0], model: 'Courtney', reaction: ['wave', 14, 17.8], route: [
+      { ...book['storm-orchard'].cast[0], model: 'Rocketbox Female 01', reaction: ['wave', 14, 17.8], route: [
         [0, 0.45, 1.67, 1.25, -1.7], [1.58, 2.49, 1.38, 0.10, north],
         [4.25, 5.79, 0.78, 1.1, west], [7.08, 11.38, 1.65, 0.56, -1.96],
         [12.74, 18.41, 0.69, 1.08, -2.12], [19.79, 22, 1.67, 1.25, -1.7]
       ] },
-      { ...book['storm-orchard'].cast[1], model: 'Toby', route: [
+      { ...book['storm-orchard'].cast[1], model: 'Rocketbox Male 09', route: [
         [0, 1.83, -0.57, 0.18, 0.8], [3.84, 5.72, 0.04, 1.1, east],
         [7.63, 9.55, -0.77, 1.4, 0], [10.93, 15.72, -0.76, 0.35, 2.36],
         [16.87, 18.84, -0.12, 0.98, east], [20.29, 22, -0.57, 0.18, 0.8]
@@ -127,13 +127,13 @@ export const stories: Record<DioramaId, Story> = {
     take: 2.16, pass: 5.04, install: 8.8,
     ...stations['star-ferry'],
     cast: [
-      { ...book['star-ferry'].cast[0], model: 'Trevor', route: [
+      { ...book['star-ferry'].cast[0], model: 'Rocketbox Male 04', route: [
         [0, 0.49, -0.79, 0.8, 1.22], [1.64, 2.57, -1.22, -0.21, north],
         [4.39, 5.7, -0.14, 0.83, east], [7.37, 11.53, -0.67, 1.79, 2.8],
         [13.16, 17.84, -0.55, 0.64, 2.33], [19.24, 20.1, -0.08, 1.41, east],
         [21.21, 22, -0.79, 0.8, 1.22]
       ] },
-      { ...book['star-ferry'].cast[1], model: 'Ash', reaction: ['wave', 14.27, 18.05], route: [
+      { ...book['star-ferry'].cast[1], model: 'Rocketbox Female 13', reaction: ['wave', 14.27, 18.05], route: [
         [0, 1.9, 1.62, 0.03, -0.92], [3.94, 5.87, 0.72, 0.83, west],
         [7.86, 9.44, 1.38, 1, 0], [11.08, 18.6, 0.6, 1.75, -3],
         [19.79, 19.91, 1.11, 0.87, north], [21.11, 22, 1.62, 0.03, -0.92]

@@ -1,5 +1,11 @@
 import {
   availableBeats,
+  advance,
+  beginning,
+  validProgress,
+  chapter,
+  fieldScene,
+  type Progress,
   direct,
   onStageEvent,
   StageState,
@@ -21,6 +27,7 @@ import { generate, hosted, type Engine } from './inference'
 import { delay, perform } from './speech'
 
 export type Display = {
+  progress: Progress
   phase: 'Thinking' | 'Speaking' | 'Listening' | 'Paused' | 'Retry'
   lines: { name: string; text: string }[]
   notes: [string, string]
@@ -41,16 +48,28 @@ export class Ensemble {
   private pending?: AbortController
   private next?: number
   private ended = false
+  private finale = false
   private sequence = 0
   private unsubscribe: () => void
+  private home: SceneSpec
   private scene: SceneSpec
+  private journal: string
   private cast: Cast
   private agent: AgentService
   private engine: Engine
   private publish: (state: Display) => void
 
   constructor(scene: SceneSpec, cast: Cast, agent: AgentService, engine: Engine, publish: (state: Display) => void) {
-    this.scene = scene
+    this.home = scene
+    this.journal = 'ci.scene.journey.1.' + scene.id
+    let progress = beginning()
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(this.journal) ?? 'null')
+      if (validProgress(saved)) progress = { step: saved.step, choice: saved.choice, away: saved.away }
+    } catch {
+      /* storage is optional */
+    }
+    this.scene = progress.away ? fieldScene(scene.id) : scene
     this.cast = cast
     this.agent = agent
     this.engine = engine
@@ -58,6 +77,7 @@ export class Ensemble {
     this.memory = recall(scene.id)
     this.show = { partner: cast.people[1].model, since: 0 }
     this.state = {
+      progress,
       notes: this.memory.notes,
       lines: [],
       watching: false,
@@ -70,8 +90,71 @@ export class Ensemble {
     this.unsubscribe = onStageEvent((event) => {
       if (event.type === 'say') this.stageEvent = event.line
       if (event.type === 'refused') this.stageEvent = 'Could not complete that movement. ' + event.trouble
-      if (event.type === 'done') this.stageEvent = 'Finished ' + JSON.stringify(event.action)
+      if (event.type === 'done') {
+        this.stageEvent = 'Finished ' + JSON.stringify(event.action)
+        const next = advance(this.scene.id, this.state.progress, event.action)
+        if (next !== this.state.progress) {
+          this.finale = next.step === 6
+          this.record(next)
+        }
+      }
     })
+  }
+
+  get location() {
+    return this.scene
+  }
+  get story() {
+    return chapter(this.home.id, this.state.progress)
+  }
+  get objective() {
+    const target = this.story.target
+    if (!target) return
+    const status = StageState.get()
+    const beats = availableBeats(this.scene, status)
+    const action =
+      beats.find((b) => b.key === target) ??
+      beats.find((b) => b.key === 'stand' || (b.key.startsWith('stop-') && target === 'start-' + b.key.slice(5)))
+    return action?.label
+  }
+
+  private record(progress: Progress) {
+    try {
+      if (!progress.step && !progress.away && progress.choice === undefined) sessionStorage.removeItem(this.journal)
+      else sessionStorage.setItem(this.journal, JSON.stringify(progress))
+    } catch {
+      /* still playable without storage */
+    }
+    this.update({ progress })
+  }
+
+  travel(away: boolean) {
+    this.pause()
+    this.scene = away ? fieldScene(this.home.id) : this.home
+    this.stageEvent = 'Arrived at ' + this.scene.label
+    this.record({ ...this.state.progress, away })
+    this.update({ phase: 'Listening' })
+    this.schedule()
+  }
+
+  pursue(choice?: 0 | 1) {
+    if (this.ended) return
+    if (choice !== undefined && this.story.fork) {
+      this.record({ ...this.state.progress, choice })
+      this.stageEvent = 'The visitor chose ' + this.story.route
+    }
+    if (this.story.travel) return this.travel(!this.state.progress.away)
+    if (this.state.progress.step === 6) {
+      this.pause()
+      this.scene = this.home
+      this.record(beginning())
+      this.stageEvent = 'Revisit the story. Try another approach.'
+      this.finale = false
+      this.update({ phase: 'Listening', watching: false })
+      this.schedule()
+      return
+    }
+    void this.act('continue')
   }
 
   private update(changes: Partial<Display>) {
@@ -111,8 +194,11 @@ export class Ensemble {
   forget() {
     this.pause()
     keepTurns(this.scene.id)
+    this.scene = this.home
+    this.record(beginning())
     this.memory = { turns: [], notes: ['', ''] }
     this.sequence = 0
+    this.finale = false
     this.stageEvent = ''
     this.update({ lines: [], notes: this.memory.notes, remembered: false })
   }
@@ -129,7 +215,12 @@ export class Ensemble {
       const stage = StageState.get()
       if (document.hidden || this.state.phase !== 'Listening') return
       if (stage.busy || stage.gesturing || !stage.ready) this.schedule()
-      else void this.act('continue')
+      else if (this.story.travel) {
+        if (this.state.watching) this.travel(!this.state.progress.away)
+      } else if (this.finale) {
+        this.finale = false
+        void this.act('continue')
+      } else if (this.state.progress.step < 6 && (!this.story.fork || this.state.watching)) void this.act('continue')
     }, 5800)
   }
 
@@ -143,7 +234,11 @@ export class Ensemble {
       return false
     }
     if (order && !order.question && order.actions.some((a) => ['stop', 'stay', 'quiet'].includes(a.do))) this.pause()
-    else void this.act('visitor', text, !!order)
+    else if (!order && this.story.fork && !this.story.travel) {
+      const option = this.story.episode.routes.findIndex(([label]) => text.toLowerCase().includes(label.toLowerCase()))
+      if (option === 0 || option === 1) this.pursue(option)
+      else void this.act('visitor', text)
+    } else void this.act('visitor', text, !!order)
     return true
   }
 
@@ -172,7 +267,8 @@ export class Ensemble {
         reason,
         commanded,
         this.stageEvent,
-        this.sequence
+        this.sequence,
+        this.state.progress
       )
       const online = hosted(this.engine)
       if (online) void warmVoices(this.cast).catch(() => {})
@@ -185,6 +281,7 @@ export class Ensemble {
         online
           ? {
               id: this.scene.id,
+              progress: this.state.progress,
               reason,
               text: text.slice(0, 440),
               commanded,

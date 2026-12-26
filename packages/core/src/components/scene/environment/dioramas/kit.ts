@@ -20,7 +20,7 @@ type Batch = {
   pieces: { matrix: T.Matrix4; color: T.Color }[]
 }
 
-function radialMap() {
+export function radialMap() {
   const side = 64
   const pixels = new Uint8Array(side * side * 4)
   for (let i = 0; i < side * side; i++) {

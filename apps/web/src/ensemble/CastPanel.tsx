@@ -105,6 +105,9 @@ export function CastPanel({
       </div>
     )
 
+  const { episode, route, narrative, fork, travel } = company.story
+  const { step, away } = state.progress
+  const objective = company.objective
   const paused = state.phase === 'Paused' || state.phase === 'Retry'
   return (
     <>
@@ -129,6 +132,42 @@ export function CastPanel({
           {state.captionsOnly && ' · Captions only'}
           {state.action ? ' · ' + state.action : ''}
         </small>
+        {!history && (
+          <div className="cast-chapter">
+            <div className="cast-title">
+              <b>{episode.title}</b>
+              <span>{step} / 6</span>
+            </div>
+            <progress max={6} value={step} aria-label="Story progress" />
+            {route && (
+              <span>
+                {route} · {company.location.label}
+              </span>
+            )}
+            {narrative && <p>{narrative}</p>}
+            {travel ? (
+              <button onClick={() => company.travel(!away)}>
+                {away ? 'Return to the start' : 'Travel to ' + episode.place}
+              </button>
+            ) : fork ? (
+              <div className="cast-choices">
+                {episode.routes.map(([label], i) => (
+                  <button key={label} onClick={() => company.pursue(i as 0 | 1)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : step === 6 ? (
+              <button onClick={() => company.pursue()}>Try the other path</button>
+            ) : (
+              objective && (
+                <button disabled={state.phase === 'Thinking'} onClick={() => company.pursue()}>
+                  {objective}
+                </button>
+              )
+            )}
+          </div>
+        )}
         {state.watching && <button onClick={() => void company.act('join')}>Join conversation</button>}
         {history && (
           <div className="cast-history">
@@ -150,8 +189,19 @@ export function CastPanel({
               <input type="checkbox" checked={state.automatic} onChange={() => company.auto()} /> Keep improvising
               between questions
             </label>
+            <button
+              onClick={() => {
+                company.travel(!away)
+                setHistory(false)
+              }}
+            >
+              {away ? 'Return to the start' : 'Explore ' + episode.place}
+            </button>
             <p>Memory stays in this tab, separately for each scene. Say “Remember that…” to leave a note.</p>
-            <button disabled={!state.remembered && !state.lines.length} onClick={() => company.forget()}>
+            <button
+              disabled={!state.remembered && !state.lines.length && !step && !away}
+              onClick={() => company.forget()}
+            >
               <Trash2 size={15} /> Forget this scene
             </button>
           </div>
