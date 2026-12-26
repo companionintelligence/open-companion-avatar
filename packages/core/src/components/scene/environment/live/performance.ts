@@ -8,6 +8,8 @@ export type Performance = {
   reportPosition?: (point: Point) => void
   listeningTo?: Point
   addressing?: boolean
+  guestAt?: Point
+  guestSpeaking?: boolean
   speaking?: Role
   since: number
   voice?: () => Articulation | undefined

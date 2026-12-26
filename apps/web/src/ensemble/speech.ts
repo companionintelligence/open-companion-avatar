@@ -52,7 +52,7 @@ function deviceSpeech(person: Actor, words: string, signal: AbortSignal) {
 /** Route the lead through the existing analyser and use the cast rigs for the others. */
 export async function perform(
   person: Actor,
-  role: Role,
+  role: Role | 2,
   show: CastPerformance,
   words: string,
   clip: ArrayBuffer | undefined,
@@ -61,7 +61,8 @@ export async function perform(
   silent: () => void
 ) {
   signal.throwIfAborted()
-  show.speaking = role
+  show.guestSpeaking = role === 2
+  show.speaking = role === 2 ? undefined : role
   show.since = performance.now()
   try {
     if (clip && role === 0 && show.partner) {
@@ -112,6 +113,7 @@ export async function perform(
     await delay(Math.max(2100, words.length * 60), signal)
   } finally {
     if (!signal.aborted) {
+      show.guestSpeaking = false
       show.speaking = undefined
       show.voice = undefined
     }

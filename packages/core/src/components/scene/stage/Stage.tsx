@@ -279,11 +279,14 @@ export function Stage({
     body.position.set(position.x, ground, position.z)
     // Ease towards the person who took the floor. Never change the actual
     // path heading, a seated pose, a reach, or the direction of a gesture.
-    const partner = liveCast?.speaking === 1 && !liveCast.addressing ? liveCast.listeningTo : undefined
+    const partner = liveCast?.guestSpeaking
+      ? liveCast.guestAt
+      : liveCast?.speaking === 1 && !liveCast.addressing ? liveCast.listeningTo : undefined
     const freeToTurn = !director.busy && !director.steering && director.posture === 'stand' && !sight.gesturing
     const turn = partner && freeToTurn
       ? turnBetween(yaw, Math.atan2(partner.x-position.x, partner.z-position.z)) : 0
-    listeningTurn.current += (Math.max(-.86,Math.min(.86,turn))-listeningTurn.current) * (1-Math.exp(-6*dt))
+    const limit = liveCast?.guestSpeaking ? 1.66 : .86
+    listeningTurn.current += (Math.max(-limit,Math.min(limit,turn))-listeningTurn.current) * (1-Math.exp(-6*dt))
     body.rotation.y = yaw + (freeToTurn ? listeningTurn.current : 0)
     body.scale.setScalar(sight.size)
     setStageStatus({

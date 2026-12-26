@@ -1,6 +1,7 @@
 import { SCENES } from '../../packages/core/src/components/scene/environment/scenes'
 import {
   castFor,
+  speakingCast,
   fieldScene,
   validProgress,
   type Progress,
@@ -88,7 +89,7 @@ export function unpack(data: Packet) {
   }
   return prepareTurn(
     scene,
-    cast,
+    speakingCast(scene.id, cast, !!progress?.away, reason === 'visitor' ? text : ''),
     {
       using: stage.using,
       placements: new Map(stage.placements),
@@ -152,7 +153,12 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
   try {
     if (!(await allow(request))) return reply({ error: 'Please pause for a minute' }, 429)
     const { system, context, choices, anchor } = turn
-    const { people } = castFor(turn.id)!
+    const { people } = speakingCast(
+      packet.id as (typeof SCENES)[number]['id'],
+      castFor(turn.id)!,
+      !!packet.progress?.away,
+      packet.reason === 'visitor' ? packet.text : ''
+    )
     const names = people.map((p) => p.name.toLowerCase())
     const take = async (allowed: string[], retry = false) => {
       const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {

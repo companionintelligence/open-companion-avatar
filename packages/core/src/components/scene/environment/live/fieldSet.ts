@@ -12,6 +12,7 @@ import { daylight } from './daylight'
 import { episodes } from './episodes'
 import { grade, stalls, surveys } from './places'
 import { instrument, weather } from './weather'
+import { guestProp } from './guestProps'
 import { garden } from './garden'
 import { landmark } from './landmarks'
 
@@ -144,6 +145,8 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets, model?: T.Gro
       }
     }
   }
+  const [gx, , gz] = scene.stage.things.find((o) => o.id === 'guest')!.at
+  const guest = guestProp(k, scene.id, [gx, 0, gz])
   garden(k, scene.id)
   k.finish()
   tower(0, false)
@@ -162,6 +165,7 @@ export function buildField(scene: SceneSpec, assets?: WorldAssets, model?: T.Gro
       points.forEach((glow, i) => {
         glow.material.opacity = powered !== undefined && t - powered > (i % 30) * 0.095 ? 0.83 : 0.07
       })
+      guest(t, using.includes('guest'))
       tower(t, active)
       for (const tick of k.ticks) tick(t, active ? 5 : connected || enabled ? 1 : 0)
     }
