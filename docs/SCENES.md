@@ -180,11 +180,12 @@ things that scene has. The examples are from Maya's kitchen.
   to you there. To send it somewhere you are not, tap or point at the floor.
 - Words that only sound like an order stay conversation: “Follow me on social media”, “Walk me through it”.
 
-You can also tap the floor to send the avatar there, tap a seat to have it sit down, tap a thing to be shown it and once
-more to start or stop it, or steer with the arrow keys. What works a thing from afar counts as that thing, such as the
-bell that wakes the northern lights. A tap on the avatar gets a wave, and the next ones a nod, a cheer
-and a shrug. Drag to look around the room, and scroll or pinch to go nearer or back, as far as its walls. The gallery's
-**Things to say** page has buttons to try: orders for the scene you are in, questions for its host, and some small talk.
+You can also tap the floor to send the avatar there, tap a seat to have it sit down, tap a thing to be shown it and
+once more to start or stop it, or steer with the arrow keys. What works a thing from afar counts as that thing, such as
+the bell that wakes the northern lights. A tap on the avatar gets a wave, and the next ones a nod, a cheer and a shrug.
+On a touchscreen it opens what the avatar can do instead, and a stick in the corner steers it. Drag to look around the
+room, and scroll or pinch to go nearer or back, as far as its walls. The gallery's **Things to say** page has buttons
+to try: orders for the scene you are in, questions for its host, and some small talk.
 
 An orb has no arms and no face. It walks with you, shows you round and talks like the others, and asked for a gesture it
 glows.
@@ -223,12 +224,14 @@ three needs a renderer: they work from words, times and places alone.
 | The lights of an effect throw the shadow of the host, and never take more light from the floor than there is | [`Shade.dom.test.tsx`](../packages/core/src/components/scene/environment/Shade.dom.test.tsx) |
 | The light of an effect never flickers so much that it would flash, and stands still for a visitor who asked for less motion | [`levels.node.test.ts`](../packages/core/src/components/scene/environment/levels.node.test.ts) |
 | The light show keeps time with its music and answers its drums, with no more than three flashes in any second | [`clock.node.test.ts`](../packages/core/src/components/scene/environment/shows/concertStage/clock.node.test.ts), [`rig.node.test.ts`](../packages/core/src/components/scene/environment/shows/concertStage/rig.node.test.ts) |
-| A room and what is drawn besides it are seen together. When a file does not come it is asked for once more, and the room stands without it | [`rooms.dom.test.tsx`](../packages/core/src/components/scene/environment/scenes/rooms.dom.test.tsx), [`twice.node.test.ts`](../packages/core/src/components/scene/environment/twice.node.test.ts), [`pictures.dom.test.tsx`](../packages/core/src/components/scene/environment/pictures.dom.test.tsx) |
+| A room and what is drawn besides it are seen together, and its plants not before it. When a file does not come it is asked for once more, and the room stands without it | [`rooms.dom.test.tsx`](../packages/core/src/components/scene/environment/scenes/rooms.dom.test.tsx), [`twice.node.test.ts`](../packages/core/src/components/scene/environment/twice.node.test.ts), [`pictures.dom.test.tsx`](../packages/core/src/components/scene/environment/pictures.dom.test.tsx), [`HouseLight.dom.test.tsx`](../packages/core/src/components/scene/environment/live/HouseLight.dom.test.tsx) |
+| A second location that does not come takes nobody along, and the room is there again on the way back | [`SecondLocation.dom.test.tsx`](../packages/core/src/components/scene/SecondLocation.dom.test.tsx) |
 | In the rooms made by `scripts/rooms` nothing stands where the avatar can walk, and no arm, head or back goes through the furniture | [`rooms.test.mjs`](../scripts/rooms/rooms.test.mjs) |
 
 Orders are understood in English only. The avatar can operate fixed equipment. In the machine room, it can also carry
 the spare reel or punch cards. See [the prop tests](../packages/core/src/components/scene/environment/scenes/props.node.test.ts).
-Floors are flat, on one level.
+Floors are flat, on one level, except outdoors in Cinder Gate, Aurora Post and Storm Orchard and in the second
+locations of the live cast, where the ground rises.
 
 ## Moving things in the machine room
 

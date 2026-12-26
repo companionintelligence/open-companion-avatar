@@ -72,7 +72,8 @@ Browsers keep everything under `/assets/` for a year ([`_headers`](../apps/web/p
    `SCENES` in `index.ts` there, and its id in
    [`EnvironmentPreset`](../packages/core/src/components/scene/environment/environmentTypes.ts).
    A scene without a live cast has its id in `ShowId` there, and in the list in `live/sceneCast.node.test.ts`. Any
-   other needs two people in `live/players.json`, and an entry in each table that the type check then names.
+   other needs two people in `live/players.json`, an entry in each table that the type check then names, and a case
+   in `entryPlants.ts`, `landmarks.ts` and `stations.ts` there, which it does not name.
    `node scripts/floor-plan.mjs assets/environments/<room>.glb` prints a map of the floor and the
    outlines of what stands on it. A round thing on it that belongs to one with a name, such as the post of a bell,
    says so with `of`, and a tap on it counts for that.
@@ -94,7 +95,7 @@ Browsers keep everything under `/assets/` for a year ([`_headers`](../apps/web/p
    `node scripts/rooms/cards.mjs http://127.0.0.1:5173 <scene>`.
 8. Credit the room, its sounds and its card, and add the scene to the table in [SCENES.md](SCENES.md).
 9. Run the tests. They say what is missing, and whether the floor plan in the scene is that of the room:
-   `pnpm exec vitest run rooms scenes effectScenes levels scenesDoc galleryContent sceneCast episodes recordings third-party-notices release-candidate`.
+   `pnpm exec vitest run rooms scenes effectScenes levels scenesDoc galleryContent environment/live recordings third-party-notices release-candidate`.
 
 ## Avatars made in Blender
 
