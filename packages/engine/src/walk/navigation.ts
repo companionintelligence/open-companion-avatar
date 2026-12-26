@@ -79,7 +79,13 @@ const need = radius + 0.01 - 1e-9
 export function free(p: Point, area: Area, spare = 0) {
   const reach = need + spare
   const nearEdge = (poly: Point[]) =>
-    poly.some((a, i) => segmentDistance(p, a, poly[(i + 1) % poly.length]) < reach)
+    poly.some((a, i) => {
+      const b = poly[(i + 1) % poly.length]
+      // Straight walls have a cheap lower bound on clearance, even past either end of the segment.
+      if (a.x === b.x && Math.abs(p.x - a.x) >= reach) return false
+      if (a.z === b.z && Math.abs(p.z - a.z) >= reach) return false
+      return segmentDistance(p, a, b) < reach
+    })
   return (
     Number.isFinite(p.x) &&
     Number.isFinite(p.z) &&
@@ -346,9 +352,8 @@ export class Walker {
     return undefined
   }
   /** To where a visitor who stands sees it, and does not have it in their way. */
-  private intoView(area: Area, viewer: Point, look: number): Point[] {
+  private intoView(area: Area, viewer: Point, look: number, to: ReturnType<typeof waysFrom>): Point[] {
     const { off, far } = this.seen
-    const to = waysFrom(this.position, area)
     // Best to a side of what they look at, then nearer to it, then further off, and last where they turn their head.
     // It does not go all round the house for it.
     const places = [
@@ -383,13 +388,15 @@ export class Walker {
         this.looks = 0
         return
       }
+      // Check both the visible and fallback positions against one search, valid only during this plan.
+      const to = waysFrom(this.position, area)
       // Once, when they have asked it along or have stopped. Who only looks round has not lost it.
       if (this.solid && this.unplaced && !walking && this.visitor.still > 0.6) {
         const off = Math.abs(delta(look, heading(viewer, this.position)))
         // Asked along by somebody who has it close beside them it stays there.
         const edge = this.seen.view * (asked ? 1.2 : 1)
         const seen = d < Math.max(2.2, this.near) && off < edge && !(asked && off < this.seen.off * 0.6)
-        const way = seen && !walled(this.position) ? [] : this.intoView(area, viewer, look)
+        const way = seen && !walled(this.position) ? [] : this.intoView(area, viewer, look, to)
         // From far off it comes to them first.
         this.unplaced = !way.length && d > within
         if (way.length) {
@@ -428,7 +435,6 @@ export class Walker {
         look + Math.PI,
         ...[0.36, -0.36, 0.72, -0.72, 1.08, -1.08].map((angle) => toward + angle)
       ]
-      const to = waysFrom(this.position, area)
       // Prefer a reachable point on the same side of a table over circling it. With no way to any, go on to the last
       // place there was a way to, and wait there for the next.
       let best = Infinity
