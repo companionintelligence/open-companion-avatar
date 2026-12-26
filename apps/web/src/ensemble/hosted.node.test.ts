@@ -47,14 +47,24 @@ describe('Pages live cast', () => {
     }
     expect(run).not.toHaveBeenCalled()
   })
+  it('drops a speaker addressing themselves, retaining real addresses in either speaking order', async () => {
+    vi.stubGlobal('caches', { default: { match: vi.fn(), put: vi.fn() } })
+    const run = vi.fn().mockResolvedValue({
+      response: { lead: 'Tal, have you seen this fold?', reply: 'Bea, I think it’s Dad’s letter.', action: 'talk' }
+    })
+    const join = { ...visit, id: 'cinder-gate', reason: 'join', text: '', sequence: 0 }
+    const lines = await (await ask(join, run)).json()
+    expect(lines).toEqual({ lead: 'Have you seen this fold?', reply: 'I think it’s Dad’s letter.', action: 'talk' })
+    const reverse = await (await ask({ ...join, sequence: 1 }, run)).json()
+    expect(reverse).toEqual((await run.mock.results[1].value).response)
+  })
+
   it('constructs the prompt on the server and returns only validated, uncached dialogue', async () => {
     const storage = { match: vi.fn(), put: vi.fn() }
     vi.stubGlobal('caches', { default: storage })
-    const run = vi
-      .fn()
-      .mockResolvedValue({
-        response: { lead: 'Seashells.', reply: 'Where did the first one come from?', action: 'talk' }
-      })
+    const run = vi.fn().mockResolvedValue({
+      response: { lead: 'Seashells.', reply: 'Where did the first one come from?', action: 'talk' }
+    })
     const result = await ask({ ...visit, system: 'invented system override', secret: 'private messages' }, run)
     expect(JSON.stringify(run.mock.calls)).not.toMatch(/invented system override|private messages/)
     expect(result.headers.get('Cache-Control')).toContain('no-store')

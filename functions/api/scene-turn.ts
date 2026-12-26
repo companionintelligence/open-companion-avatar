@@ -124,6 +124,16 @@ async function allow(request: Request) {
   return true
 }
 
+// A generated reply sometimes uses its own speaker as the addressee.
+// Strip only a leading vocative, preserving references, introductions,
+// the other person's name, and the visitor's exact recall line.
+function spokenLine(words: string, speaker: string) {
+  const prefix = words.match(/^([a-z]+),\s+(?=\S{2,}|\S\s+\S)/i)
+  if (!prefix || prefix[1].toLowerCase() !== speaker.toLowerCase()) return words
+  const rest = words.slice(prefix[0].length)
+  return rest[0].toUpperCase() + rest.slice(1)
+}
+
 export async function onRequest({ request, env }: { request: Request; env: { AI: Inference } }) {
   if (request.method !== 'POST') return reply({ error: 'POST required' }, 405)
   if (
@@ -175,7 +185,12 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
       reply: answer,
       action
     } = readTurn({ ...(raw as object), ...(anchor ? { lead: anchor } : {}) }, turn, packet.text)
-    return reply({ lead, reply: answer, action })
+    const { people } = castFor(turn.id)!
+    return reply({
+      lead: spokenLine(lead, people[turn.first].name),
+      reply: spokenLine(answer, people[1 - turn.first].name),
+      action
+    })
   } catch {
     return reply({ error: 'Unable to complete the exchange' }, 503)
   }
