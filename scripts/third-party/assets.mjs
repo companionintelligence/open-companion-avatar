@@ -674,6 +674,17 @@ SOFTWARE.`,
     files: ['portal', 'water', 'frost', 'lightning', 'warp'].map(name => 'environments/worlds/forge_' + name + '.glb')
   },
   {
+    title: 'Story props of the second locations',
+    author: 'Companion Intelligence',
+    source: 'Built in Blender by scripts/story-artifacts.py, which loads no other files.',
+    license: 'PolyForm Noncommercial License 1.0.0, as the rest of the app',
+    files: [
+      'retrofutura', 'kitchen', 'workshop', 'observatory', 'record-shop', 'gaussian-workshop', 'none',
+      'datacenter-1970s', 'museum-1960s', 'museum-1970s', 'museum-1980s', 'museum-1990s',
+      'cinder-gate', 'tidewatch', 'aurora-post', 'storm-orchard', 'star-ferry'
+    ].map(id => 'environments/artifacts/' + id + '.glb')
+  },
+  {
     title: 'Interactive world gallery previews',
     author: 'Companion Intelligence',
     source: 'Frames from the five Companion worlds, with Ready Player Me avatars, Poly Haven materials and VFX Forge effects as credited above.',
