@@ -12,8 +12,24 @@
 
 import { askToSend, ConsentDeclinedError, consentApplies, serverDestination } from '../../consent/remoteConsent'
 import { linkSignals, readLatestInterrupt } from '../llmInterrupt'
-import type { LLMParams, LLMResult } from '../llmTypes'
-import { createBreathSplitter, MIN_BREATH_LENGTH } from './breathSplit'
+import type { LLMMessage, LLMParams, LLMResult } from '../llmTypes'
+import { hostedJune } from '../../../config/runtimeConfig'
+import { createBreathSplitter, hostedBreaths, MIN_BREATH_LENGTH } from './breathSplit'
+
+// Match the gateway's history window before serializing. Bound escaped UTF-8
+// bytes as well, leaving room for the envelope within the 32 KiB request.
+function hostedHistory(rows: LLMMessage[]) {
+  const keep: LLMMessage[] = []
+  const utf8 = new TextEncoder()
+  let budget = 30000
+  for (const row of rows.slice(-11).reverse()) {
+    if (row.role === 'system') continue
+    budget -= utf8.encode(JSON.stringify(row)).length + 1
+    if (budget < 0 && keep.length) break
+    keep.unshift(row)
+  }
+  return keep
+}
 
 export async function llmProxy(params: LLMParams): Promise<LLMResult> {
   const {
@@ -49,6 +65,7 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
   let fragmentCounter = 0
   let fullResponse = ''
   const splitter = createBreathSplitter()
+  const hosted = hostedJune() === 'live' && llmUrl === '/api/chat' ? hostedBreaths() : null
 
   const emitBreath = (breath: string) => {
     responseCallback?.({
@@ -68,7 +85,9 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
       return
     }
 
-    if (fragment) {
+    if (hosted) {
+      for (const breath of hosted(fragment ?? '', finished)) emitBreath(breath)
+    } else if (fragment) {
       let breath = splitter.push(fragment)
       // A server may emit the entire opening sentence as a single SSE event.
       // Do not wait for a second punctuation mark or a remote stream close.
@@ -101,7 +120,7 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        messages: allMessages.map((m) => ({ role: m.role, content: m.content })),
+        messages: (hosted ? hostedHistory(allMessages) : allMessages).map((m) => ({ role: m.role, content: m.content })),
         model: llmModel || undefined,
         sessionId
       }),

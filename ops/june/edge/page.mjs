@@ -69,6 +69,7 @@ find('begin')?.addEventListener('click',async()=>{
   return new Response(html, {
     headers: {
       ...headers,
+      'Referrer-Policy': 'same-origin',
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Security-Policy':
         "default-src 'none'; script-src 'nonce-" +

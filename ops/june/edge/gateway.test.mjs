@@ -63,6 +63,7 @@ test('ordinary visitors never have a configured shared proxy', async () => {
   const page = await send(request('/live'))
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/)
   assert.equal(page.headers.get('cache-control'), 'private, no-store')
+  assert.equal(page.headers.get('referrer-policy'), 'same-origin')
   assert(!(await page.text()).includes(email))
 })
 test('a verified email and an explicit invitation are both required', () => {

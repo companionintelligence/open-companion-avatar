@@ -1,6 +1,7 @@
 // @vitest-environment-options {"url":"https://opencompanion.org/"}
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { llmProxy } from '../services/llm/models/llmProxy'
 import { SettingsPanel } from '../components/control/SettingsPanel'
 import {
   readLocalOverrides,
@@ -86,4 +87,28 @@ it('does not offer managed sessions on custom deployments or lookalike hosts', a
   vi.stubGlobal('location', { origin: 'https://opencompanion.org.example', search: '?live=june' })
   expect(hostedJune()).toBe('outside')
   expect(visitSettings(await loadRuntimeConfig())).toMatchObject(live)
+})
+
+it('bounds hosted history on the wire and speaks the first phrase of a streamed answer', async () => {
+  await boot('?live=june', live)
+  let wire = ''
+  const text = 'A tape drive reads magnetic tape and a disk can jump between records.'
+  const frames = [{ type: 'chunk', content: text }, { type: 'done' }]
+  vi.stubGlobal('fetch', vi.fn(async (_url, req) => {
+    wire = req.body
+    return new Response(frames.map(f => 'data: ' + JSON.stringify(f) + '\n\n').join(''))
+  }))
+  const speech: string[] = []
+  const result = await llmProxy({
+    userMessage: 'What did you say?',
+    interrupt: 2,
+    latestInterrupt: () => 2,
+    messages: Array.from({ length: 30 }, () => ({ role: 'assistant' as const, content: '🎵'.repeat(1150) })),
+    responseCallback: event => { if (event.breath) speech.push(event.breath) }
+  })
+  expect(result.success).toBe(true)
+  expect(new TextEncoder().encode(wire).length).toBeLessThan(32768)
+  expect(JSON.parse(wire).messages.at(-1).content).toBe('What did you say?')
+  expect(speech[0]).toBe('A tape drive reads magnetic tape')
+  expect(speech.join('')).toBe(text)
 })
