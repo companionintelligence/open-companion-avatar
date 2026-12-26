@@ -36,20 +36,40 @@ export function serialSpeech(read, write) {
   }
 }
 
-function startWorker(kind, stopped) {
+// A cancelled visitor still owns the next line until that line has been
+// drained. Keep the watchdog alive for this read even if a spare wins.
+export async function readWorkerLine(lines, terminate, deadlineMs) {
+  if (!deadlineMs) return lines.next()
+  const guard = setTimeout(terminate, deadlineMs)
+  try {
+    return await lines.next()
+  } finally {
+    clearTimeout(guard)
+  }
+}
+
+export function startWorker(kind, stopped, env = process.env, guarded = false) {
   const child = spawn(
     process.env['AVATAR_' + kind.toUpperCase() + '_PYTHON'] || 'python3',
     [fileURLToPath(new URL('./speech.py', import.meta.url)), kind],
-    { stdio: ['pipe', 'pipe', 'inherit'] }
+    { env, stdio: ['pipe', 'pipe', 'inherit'] }
   )
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   child.on('error', () => child.stdout.destroy())
   child.once('close', stopped)
   child.stdin.on('error', () => child.kill())
   process.on('exit', () => child.kill())
+  let first = true
   return serialSpeech(
     async () => {
-      const line = await lines.next()
+      const line = await readWorkerLine(
+        lines,
+        () => {
+          if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+        },
+        guarded ? (first ? 60_000 : 20_000) : 0
+      )
+      first = false
       if (line.done) throw Error('Speech worker unavailable')
       return JSON.parse(line.value)
     },

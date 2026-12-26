@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Loopback companion for a private simulation. No client ever receives pool credentials. */
 import { randomUUID } from 'node:crypto'
-import { speechWorkers } from '../live-stories/speechWorkers.mjs'
+import { museumSpeech } from './speechPool.mjs'
 import { preparePool } from './preparePool.mjs'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -20,10 +20,12 @@ const turn = makeGuide(rooms)
 const voice = 'bf_emma'
 const localSlot = process.env.AVATAR_MUSEUM_DEDICATED_SOCKET
 const warmPool = process.env.AVATAR_MUSEUM_WARM_POOL === '1'
+const startRoom = process.env.AVATAR_MUSEUM_START_ROOM
+if (startRoom !== undefined && !warmPool) throw Error('Start room requires pool preparation')
 if (warmPool && (localSlot || process.env.AVATAR_MUSEUM_RELAY === '1'))
   throw Error('Pool preparation requires the direct HTTPS Hub configuration')
 
-const tts = speechWorkers('tts')
+const tts = museumSpeech()
 async function speak(text, signal) {
   if (typeof text !== 'string' || !text.trim() || text.length > 320) throw RangeError('Unsupported utterance')
   return spoken(await tts.call({ voice, text }, signal))
@@ -31,7 +33,10 @@ async function speak(text, signal) {
 
 // Only an explicitly configured Hub receives the one synthetic preparation
 // request. No visitor can connect until both readiness checks complete.
-const ready = Promise.all([tts.ready, warmPool && preparePool({ signal: AbortSignal.timeout(15_000) })])
+const ready = Promise.all([
+  tts.ready,
+  warmPool && preparePool({ signal: AbortSignal.timeout(15_000), rooms, startRoom })
+])
 const streamVoice = voiceGuide(rooms, { speak, ask: localSlot ? dedicated(localSlot) : undefined })
 await ready
 
@@ -103,7 +108,10 @@ const server = createServer(async (req, res) => {
         await inference([{ role: 'user', content: 'Reply with just ready.' }], randomUUID(), signal)
         return finish(200, { reachable: true, status: 'ok' })
       }
-      if (path === '/health') return finish(200, { speech: 'ready', expected: guideModel })
+      if (path === '/health') {
+        await tts.health?.(signal)
+        return finish(200, { speech: 'ready', expected: guideModel })
+      }
       const file = resolve(dist, path === '/' ? 'index.html' : decodeURIComponent(path.slice(1)))
       if (!file.startsWith(dist + sep) || !statSync(file, { throwIfNoEntry: false })?.isFile())
         return finish(404, {})
