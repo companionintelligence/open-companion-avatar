@@ -90,7 +90,17 @@ export const NobodyThere: Story = {
 
 export const Voices: Story = { beforeEach: at('voices') }
 
-export const Scenes: Story = { beforeEach: at('scenes') }
+export const Scenes: Story = {
+  beforeEach: at('scenes'),
+  play: async ({ canvasElement }) => {
+    const gallery = within(canvasElement)
+    const worlds = within(await gallery.findByRole('group', { name: 'Interactive worlds' }))
+    await expect(worlds.getAllByRole('link')).toHaveLength(5)
+    await expect(worlds.getByRole('link', { name: /Tidewatch/ })).toHaveAttribute('href', '?env=tidewatch')
+    await expect(gallery.getByRole('group', { name: 'Computer history' })).toBeInTheDocument()
+    await expect(gallery.getByRole('group', { name: 'Other scenes' })).toBeInTheDocument()
+  }
+}
 
 export const ThingsToSay: Story = { beforeEach: at('say') }
 

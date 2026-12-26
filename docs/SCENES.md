@@ -18,6 +18,11 @@ phone and desktop apps open in the scene they were left in, unless you have chos
 | 1970s · Who gets a computer? | `museum-1970s` | June | Cray, Altair, Apple Two, Vax | Run the program | |
 | 1980s · Pixels and sound | `museum-1980s` | June | Commodore, Amiga, Micro Vax, Macintosh | Start the demo | |
 | 1990s · Going online | `museum-1990s` | June | NeXT workstation, Pentium PC, iMac, ThinkPad | Go online | |
+| Cinder Gate | `cinder-gate` | | Sealed letter, Plinth, Dial, Aqueduct, Arch, Lantern, Searchlight | Open the gate, Start the searchlight | Bench |
+| Tidewatch | `tidewatch` | | Lamp, Bollard, Signal post, Boathouse, Windsock, Life ring, Searchlight | Call the tide, Start the searchlight | Bench |
+| Aurora Post | `aurora-post` | | Prism, Sample stand, Tripod, Lodge, Ice basin, Field case, Searchlight | Grow the ice, Start the searchlight | Bench |
+| Storm Orchard | `storm-orchard` | | Spindle, Workbench, Generator, Windmill, Coil, Pear tree, Searchlight | Light the mill, Start the searchlight | Bench |
+| Star Ferry | `star-ferry` | | Beacon, Charger, Console, Airlock, Dish, Landing pad, Searchlight | Call the ferry, Start the searchlight | Bench |
 | Gaussian workshop | `gaussian-workshop` | | Drill, Tape measure, Armchair, Plant | | |
 | Studio | `none` | | | | |
 
@@ -25,6 +30,33 @@ phone and desktop apps open in the scene they were left in, unless you have chos
 
 For a guided history of computing, [visit the museum](MUSEUM.md). Try “Give me a tour”, “Tell me a story” or
 “Quiz me” in any decade. Ask “What’s the answer?” to hear the explanation.
+
+### Interactive worlds
+
+Open **Gallery → Scenes → Interactive worlds**, then choose a card. **Join story** lets you address
+the two residents in the message box. **Explore** gives the selected companion the next action.
+Choose a task and press **Go**. **Replay story** restores the original prop and cast positions.
+The [browser scenarios](../tests/scenarios/dioramas.spec.ts) cover these paths and the phone controls.
+
+Try asking “Take the prism to the tripod” at Aurora Post, then “Grow the ice” and “Show me the lodge”.
+The [world tests](../packages/core/src/components/scene/environment/scenes/worlds.node.test.ts)
+exercise the names in the table, including portable objects, both switches and the bench.
+[Stage tests](../packages/core/src/components/scene/environment/dioramas/stage.node.test.ts)
+check the rendered prop, the effect clock and the searchlight on replay.
+
+For the optional local improvisation preview, start Ollama with the model used by
+[the studio script](../scripts/island_studio.py) available, then run these commands from the repository root.
+
+```sh
+pnpm --filter @ci-avatar/web build
+uv run --with ptts==0.10.2 scripts/island_studio.py --port 4611
+```
+
+Open the [local gallery](http://127.0.0.1:4611/?gallery=scenes). The static build uses the
+[recorded exchanges](../packages/core/src/components/scene/environment/dioramas/director.node.test.ts)
+without the local server. After editing the [dialogue](../packages/core/src/components/scene/environment/dioramas/dialogue.json),
+run `uv run --with ptts==0.10.2 scripts/island_voices.py` with FFmpeg available. Review the generated
+banks with `uv run --python 3.12 --with faster-whisper scripts/check_island_voices.py` before rebuilding.
 
 ### Gaussian workshop and local scenes
 

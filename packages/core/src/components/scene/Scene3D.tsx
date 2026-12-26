@@ -21,6 +21,9 @@ import { characterName } from '../../services/characters'
 import { StageState, awaitAvatar, direct, enterStage, leaveStage } from '../../services/stage'
 import { MachineRoomLight } from './environment/MachineRoomLight'
 import { sceneFor } from './environment/scenes'
+import { dioramaView } from './environment/dioramas/view'
+import { useWorldTravel } from './environment/dioramas/useWorldTravel'
+import { isDiorama } from './environment/environmentTypes'
 import { Room } from './environment/scenes/rooms'
 import { EnvironmentBoundary, StudioEnvironment } from './environment/StudioEnvironment'
 import { GraphicsFallback } from './GraphicsFallback'
@@ -97,6 +100,7 @@ const SceneContent = ({
   // On a phone lying on its side the logo covers a quarter of the picture, and the face has to stay below it. A scene
   // with a console shows no logo.
   const isShort = !isPortrait && !scene.guide && viewportSize.height < 500
+  const world = isDiorama(scene.id) ? scene.id : undefined
   const { look } = scene
   const { start } = scene.stage
   const cameraDistance = isPortrait ? look.portraitCameraDistance : look.cameraDistance
@@ -115,10 +119,24 @@ const SceneContent = ({
     const there = (place: Triple) => carry(place, middle, { ...start, y: 0, size: 1 })
     return { cameraTarget: there(cameraTarget), cameraPosition: there(cameraPosition) }
   }, [cameraDistance, cameraTargetDrop, start])
+  // In an ensemble the camera has to fit the actors at both ends of the handoff.
+  // Keep measuring the selected avatar's head for speech, reaching and follow.
+  const aspect = viewportSize.width / Math.max(1, viewportSize.height)
+  const watchingStory = !!world && !sceneConfig.diorama?.exploring
+  useLayoutEffect(() => {
+    if (watchingStory) onlooker.reset()
+  }, [onlooker, watchingStory])
+  const ensemble = useMemo(() => {
+    if (!watchingStory) return undefined
+    const { target, position } = dioramaView(aspect, 0)
+    const place = ([x,y,z]: Triple): Triple => [x + start.x,y,z + start.z]
+    return { target: place(target), position: place(position) }
+  }, [watchingStory, aspect, start])
   const { frameHead, recenter, headHeight } = useCameraFraming(
     inXR ? null : camera, controlsRef, worldGroupRef, standIn, sceneConfig.bayFraming,
-    isPortrait ? 0 : (look.shift ?? 0), onlooker
+    isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble
   )
+  useWorldTravel(inXR ? undefined : world, recenter, controlsRef)
 
   // Configure renderer on mount with quality settings.
   //
@@ -265,7 +283,7 @@ const SceneContent = ({
             another avatar is on its way the room stays, as somebody in a headset is standing in it. */}
         <EnvironmentBoundary fallback={null}>
           <Suspense fallback={null}>
-            <Room id={scene.id} small={!quality.useSSAO} />
+            <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />
           </Suspense>
         </EnvironmentBoundary>
         <Suspense fallback={null}>
@@ -274,6 +292,7 @@ const SceneContent = ({
             life={life}
             inXR={inXR}
             portrait={isPortrait}
+            watchingStory={watchingStory}
             world={worldGroupRef}
             controls={controlsRef}
             onlooker={onlooker}
@@ -285,6 +304,7 @@ const SceneContent = ({
             <group ref={avatarRef}>
               <AvatarModel
                 staged
+                quietEntrance={!!world}
                 visemeService={visemeService}
                 emoteService={emoteService}
                 animationService={animationService}

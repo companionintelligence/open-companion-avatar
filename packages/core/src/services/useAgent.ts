@@ -80,6 +80,10 @@ export interface AgentConfig {
 
 // Callback interfaces
 export interface AgentCallbacks {
+  /** A visitor can explicitly address a story cast while ordinary stage orders remain available. */
+  onStoryTurn?: (text: string) => boolean
+  /** A stage may have its own recorded speaker for the line it just requested. */
+  onStageLine?: (line: string) => boolean
   // VAD callbacks
   onVADResult?: (result: VADResult) => void
   onSpeechStart?: () => void
@@ -578,6 +582,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
 
   /** Say and show a line of the avatar's own, which no model wrote. */
   const sayLine = (line: string) => {
+    if (callbacks.onStageLine?.(line)) return
     // A reply being streamed owns the chat's open message, so the line follows it.
     if (replyRef.current.streaming) {
       heldLineRef.current = line
@@ -625,12 +630,13 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       offerCrisisHelp(text)
     }
     cancelTurn()
-    conversation.actions.addMessage(text, true)
     // An order to the avatar's body is carried out here, and never waits for a model. What is left of the
     // sentence is conversation.
     const heard = takeOrders(text, characterName(avatar))
     // "I cut myself, please stop" stops the avatar, and is answered all the same (llmService.ts).
     const danger = dangersIn(text).length > 0
+    if (!danger && !heard && callbacks.onStoryTurn?.(text)) return
+    conversation.actions.addMessage(text, true)
     if (heard && !heard.question && !danger) {
       const { actions } = heard
       const answer = StageState.get().ready ? acknowledge(actions, floatsWithoutBody(avatar)) : putOff(actions)

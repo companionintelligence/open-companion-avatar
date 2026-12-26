@@ -1,3 +1,5 @@
+import { DioramaControls } from './DioramaControls'
+import { useWorldStory } from './useWorldStory'
 import { SceneConsole } from './SceneConsole'
 import type { XRStore } from '@react-three/xr'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -6,6 +8,7 @@ import { ConversationMachine, toDisplayStatus } from '@ci-avatar/engine'
 
 import {
   Viewport3D,
+  isDiorama,
   keepScene,
   openScene,
   sceneFor,
@@ -129,10 +132,7 @@ export const App = () => {
     document.title = pageName
   }, [pageName])
   const [framing, setFraming] = useState<NonNullable<SceneConfig['bayFraming']>>('room')
-  const activeSceneConfig = useMemo(
-    () => (scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing } : sceneConfig),
-    [scene, framing]
-  )
+  const world = isDiorama(scene?.id) ? scene.id : undefined
   // A scene with a host has a script, a console and a sound of its own.
   const tour = Boolean(scene?.guide)
   const [{ selectedModel }] = useSimpleStore(AvatarState)
@@ -151,7 +151,7 @@ export const App = () => {
   // open control bar covers that corner at every width, so the pill hides while the bar is open. Once the user
   // toggles the bar, their choice wins over the default.
   const [controlsOverride, setControlsOverride] = useState<boolean | null>(null)
-  const controlsOpen = controlsOverride ?? (!isMobile && !tour)
+  const controlsOpen = controlsOverride ?? (!isMobile && !tour && !world)
   // The strip of moves and the control bar have the same place on the page.
   const openControls = (open: boolean) => {
     setControlsOverride(open)
@@ -171,6 +171,12 @@ export const App = () => {
   const [sttSettings] = useSimpleStore(STTSettingsState)
   const [sceneActions, setSceneActions] = useState<SceneActions | null>(null)
   const [showOnboarding, setShowOnboarding] = useState(false)
+  const story = useWorldStory(world, inRoom || galleryOpen || (showOnboarding && !appState.microphone))
+  const { playback } = story
+  const activeSceneConfig = useMemo(
+    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback } : sceneConfig,
+    [scene, framing, playback]
+  )
   // Why voice input last failed to start, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
   const [activationState, setActivationState] = useState<ActivationState>('unverified')
@@ -230,6 +236,8 @@ export const App = () => {
     setMicProblem(problem)
   }
   const agent = useAgent(agentConfig, {
+    onStoryTurn: story.speak,
+    onStageLine: story.narrate,
     onMicUnavailable: (error) => stopListeningBecause(microphoneProblem(error)),
     onSpeechRecognitionDenied: stopListeningBecause
   })
@@ -406,11 +414,15 @@ export const App = () => {
             lastReply,
             agentConfig.tts.recordings && !appState.microphone && !showOnboarding && !reportingId ? character : undefined
           )}
-          ask={agent.actions.submitMessage} /> : <LogoOverlay />}
+          ask={agent.actions.submitMessage} /> : !world && <LogoOverlay />}
+        {world && !galleryOpen && !controlsOpen && !moveOpen && !inRoom && !showOnboarding && (
+          <DioramaControls id={world} story={story} showDialogue={!transcriptOpen && !voiceCaption}
+            join={() => { agent.actions.stopSpeaking(); story.participate() }} />
+        )}
         <div className="transcript">
           <ChatPanel
             characterName={avatarName}
-            startCollapsed={tour}
+            startCollapsed={tour || !!world}
             // Beside a gallery or a keyboard the chat would cover the avatar.
             makeRoom={galleryOpen}
             low={low}

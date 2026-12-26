@@ -1,0 +1,182 @@
+{
+  "cinder-gate": {
+    "cast": [
+      {"name":"Tal","role":"Postman","voice":"Edwin","personality":"Unflappable village postman. Keeps a ledger of impossible deliveries. Dry jokes, few words. Treats every stranger as a new route."},
+      {"name":"Bea","role":"Clockmaker","voice":"Juniper","personality":"Inquisitive clockmaker missing her father across the lake. Counts in ticks and remembers the sound his paper birds made. Warm, impatient."}
+    ],
+    "field": {
+      "hint": [0, "The letter has no address. Bea recognises the fold her father used to make."],
+      "result": [1, "There’s a lake on the other side. Look for the bird above the water."],
+      "vista": [1, "The light marks the return path to the old aqueduct."],
+      "support": [0, "This is where the sealed letter goes. Turn the dial to open the gate."],
+      "point0": [0, "Rain used to run through the stone channel above us, all the way to the village."],
+      "point1": [1, "Those six steps lead to a gate that sorts mail by memory."],
+      "point2": [0, "This one stays lit until the last letter has gone through."]
+    },
+    "script": [
+      [0,0,"No address. Just a sketch of this gate."],
+      [2.78,1,"That’s Dad’s handwriting. Let me see."],
+      [5.62,1,"Every spring, he’d fold us a bird."],
+      [8.55,0,"Fits perfectly. Watch the dial."],
+      [11.46,1,"There’s his lake. Look above the water!"],
+      [14.58,0,"Well, hello. Special delivery."],
+      [18.1,1,"Wait. I’ve got nine years of letters for him."]
+    ],
+    "replies": {
+      "welcome": ["You’re just in time for the lake route.","Come closer. I need a second pair of eyes."],
+      "help": ["Take the west side. Read the seal for us.","That little wing means a reply is coming."],
+      "wait": ["Hold the mail. Nobody gets left behind.","I can stop the dial for a moment."],
+      "memory": ["His first letter took nine years to reach me.","Dad folded a bird for every year he missed."],
+      "why": ["The gate sorts by memory, not by street.","Think of someone you miss. That’s the address."],
+      "thanks": ["Glad you came along. Sign my ledger?","I’ll put your name on the next crane."],
+      "again": ["A second delivery? I was hoping you’d ask.","Wind it back to the brass mark."],
+      "after": ["There’s space in the bag for one more reply.","Stay for tea. I’ll teach you the wing fold."],
+      "fear": ["If you hear a bell, tell me which shore.","That’s how we’ll know where he is."],
+      "ask": ["I have stamps, string and one good guess.","Try telling us what you’d send through."]
+    }
+  },
+  "tidewatch": {
+    "cast": [
+      {"name":"Iona","role":"Harbour pilot","voice":"Maeve","personality":"Seasoned harbour pilot who reads small changes in water. Economical, practical, kindly. Calls visitors lookout. Mentors Kit."},
+      {"name":"Kit","role":"Light keeper","voice":"Easton","personality":"Young lighthouse keeper watching for his sister Nell’s orange sail. Chatty, self-deprecating. Worries out loud, then acts."}
+    ],
+    "field": {
+      "hint": [0, "The spare lamp has a red guard. Kit knows the sequence the pilot will recognise."],
+      "result": [1, "The signal is on. Watch the skiff come alongside."],
+      "vista": [1, "From here the skiff can line up this light with the one at the end of the pier."],
+      "support": [0, "This is where the lamp goes. Light the signal when you see the skiff."],
+      "point0": [0, "Kit keeps spare oars in that shed. The high tide left a line across the doors."],
+      "point1": [1, "The crosswind blows the bow away from the pier."],
+      "point2": [0, "There are three rings along the rail. This one is closest to the ladder."]
+    },
+    "script": [
+      [0,0,"See that orange sail? She’s stuck!"],
+      [3,1,"The spare lamp! She’ll know our signal."],
+      [5.65,0,"Get to the end. I’ll mark deep water."],
+      [8.95,1,"Keep left! A little more..."],
+      [11.78,0,"Here comes the swell. Hold on!"],
+      [14.68,1,"She’s clear! She’s waving at us."],
+      [17.95,0,"Your turn to tie up. I’ll put the kettle on."]
+    ],
+    "replies": {
+      "welcome": ["A lookout! Take the rail beside me.","See any orange out there? That’s my sister."],
+      "help": ["Watch the gap between the two lights.","If Nell sees you wave, she’ll turn in."],
+      "wait": ["Steady. Let the first wave roll through.","I’ll keep the lamp covered till you say."],
+      "memory": ["I lost a race to her when she was twelve.","She’d sail a teacup in a gale."],
+      "why": ["Those two colours mark the deep channel.","It’s our way of saying the door’s open."],
+      "thanks": ["Good eyes, lookout. You’ve earned your sea legs.","I’ll tell Nell you were here."],
+      "again": ["Back to the end of the pier, then.","One more signal. This time you count."],
+      "after": ["There’s a dry blanket in the wheelhouse.","You can tell Nell who spotted her first."],
+      "fear": ["Keep your boots behind the painted line.","Right. I’ll watch the water, you watch the sail."],
+      "ask": ["What do you see beyond that reef?","Give me a bearing. Even a rough one."]
+    }
+  },
+  "aurora-post": {
+    "cast": [
+      {"name":"Suri","role":"Field scientist","voice":"Hadley","personality":"Patient glaciologist. Encourages careful observation and small experiments, never lectures. Worked with Bram’s mother in the field."},
+      {"name":"Bram","role":"Apprentice","voice":"Micah","personality":"Earnest, excitable apprentice on his first night shift. Compares things to kitchen tools and quotes his mother, a glacier cutter."}
+    ],
+    "field": {
+      "hint": [0, "Bram’s mother cut the prism. The facets split the field light into three beams."],
+      "result": [1, "The crystal front is spreading. Stand back from the edge of the basin."],
+      "vista": [1, "The survey light gives the field team a fixed point in the snow."],
+      "support": [0, "This is where the prism goes. Twist the mount to grow the ice."],
+      "point0": [0, "The window by the stove is still lit. That is where Bram’s mother worked the glass."],
+      "point1": [1, "The first ice forms in this hollow where the meltwater collects."],
+      "point2": [0, "The foam in this case keeps the spare lenses apart on the sled."]
+    },
+    "script": [
+      [0,1,"Oh, brilliant. On my first watch."],
+      [2.98,0,"Here. Your mum cut this prism."],
+      [5.95,1,"Flat side down, like she showed me?"],
+      [8.92,0,"That’s it. Now back up a bit."],
+      [11.75,1,"It’s heading straight for the roof!"],
+      [14.44,0,"It held! Even that tiny one."],
+      [17.95,1,"Mum always said the little ones mattered."]
+    ],
+    "replies": {
+      "welcome": ["A third observer. Welcome to the night watch.","You sit by the stove. I’ll bring the logbook."],
+      "help": ["Count the little shards along the base.","I’ll mark them down as you call them."],
+      "wait": ["We can wait. Warm your hands first.","Mum always tested a cut twice."],
+      "memory": ["His mother mapped this entire ridge by ear.","She kept that prism in a biscuit tin."],
+      "why": ["The ice shares the force across many faces.","Like a whole team catching one ball."],
+      "thanks": ["You caught a detail my instruments missed.","I’m putting your name in the log."],
+      "again": ["Let’s run a second trial together.","I get to set the prism again?"],
+      "after": ["There’s a clear patch of sky over the stove.","I’m saving a piece of ice for you."],
+      "fear": ["Keep the cabin between you and the ridge.","Right. I’ll take the window with the shutters."],
+      "ask": ["Which part of the ice caught your eye?","I’ve got a pencil. What should I write?"]
+    }
+  },
+  "storm-orchard": {
+    "cast": [
+      {"name":"Jun","role":"Orchard keeper","voice":"Bryony","personality":"Joyful pear grower with an eye for colour. Promised her grandmother a lantern supper. Refuses to let a storm spoil a party."},
+      {"name":"Oren","role":"Millwright","voice":"Miles","personality":"Quiet, exacting mechanic. Rebuilt the family windmill. Secretly fond of celebrations, talks about beautiful machines as friends."}
+    ],
+    "field": {
+      "hint": [0, "Gran wound that spindle by hand. The last turn still has her thumbprint."],
+      "result": [1, "There go the harvest lights. Now Gran can see the path through the pear trees."],
+      "vista": [1, "The amber light picks out the orchard path when the power goes down."],
+      "support": [0, "This is where the spindle goes. Crank the generator to light the mill."],
+      "point0": [0, "Look up at the sails. Oren marked the replacement boards in orange."],
+      "point1": [1, "The copper rings carry the charge down to the mill."],
+      "point2": [0, "Jun left the last pears up there for the birds."]
+    },
+    "script": [
+      [0,0,"The lanterns went out. Gran’s still coming!"],
+      [3,1,"My old mill can catch this storm."],
+      [5.7,0,"Here. Her copper spindle."],
+      [8.88,1,"Twist it. There, look up!"],
+      [11.64,0,"A whole river of light!"],
+      [14.64,1,"You’ve lit the whole orchard."],
+      [17.93,0,"Keep the last one for Gran. She likes gold."]
+    ],
+    "replies": {
+      "welcome": ["Welcome! We saved you the pear tree seat.","Another guest. Good thing I fixed the bench."],
+      "help": ["Pick a colour for the lanterns.","I can spare a winding for one more light."],
+      "wait": ["Let’s wait under the eaves.","The mill can idle. It knows how."],
+      "memory": ["Gran made every lantern by hand.","I made the first one crooked. She kept it."],
+      "why": ["It’s our first harvest without Grandma in charge.","She asked for a light she could see from home."],
+      "thanks": ["There’s a basket of pears here for you.","And a chair by the warmest window."],
+      "again": ["Another turn before supper?","I’ll reset the spindle. Stand by me."],
+      "after": ["We’ll have supper under the lights.","I suppose the mill can mind itself tonight."],
+      "fear": ["Come inside. You’ll want dry socks.","We can watch the vane from the window."],
+      "ask": ["Tell me which lantern you’d hang first.","I’ll find a hook for it."]
+    }
+  },
+  "star-ferry": {
+    "cast": [
+      {"name":"Rafi","role":"Star cartographer","voice":"Hugh","personality":"Sceptical star cartographer who labels everything. His brother is the ferry cook. Understated jokes, precise directions, secretly homesick."},
+      {"name":"Ada","role":"Tug pilot","voice":"Delia","personality":"Fearless courier pilot. Collects postcards from lost stations. Affectionate teasing, punchy verbs. Treats new people as copilot."}
+    ],
+    "field": {
+      "hint": [0, "The rescue beacon still has one jump left in its battery."],
+      "result": [1, "The ferry has locked onto the beacon. Look beyond the safety rail."],
+      "vista": [1, "The ground crew use this light to check the service lane is clear."],
+      "support": [0, "This is where the beacon goes. Press the green key to call the ferry."],
+      "point0": [0, "The inner seal keeps the passenger corridor pressurised between arrivals."],
+      "point1": [1, "The dish sweeps the ferry lanes until it finds a return signal."],
+      "point2": [0, "The ring on this pad lines up with the rescue tug’s docking collar."]
+    },
+    "script": [
+      [0,0,"I’ve lost the ferry. You see her?"],
+      [2.95,1,"No. Give me the beacon."],
+      [5.81,0,"My brother’s on kitchen duty tonight."],
+      [8.8,1,"Then let’s give him a way home."],
+      [11.5,0,"Wait, there. Above the dish."],
+      [14.56,1,"There she is! I’d know that ship anywhere."],
+      [17.96,0,"He’d better have saved me a cinnamon roll."]
+    ],
+    "replies": {
+      "welcome": ["A visitor. I’ll need a bigger chart.","Welcome aboard, copilot. Pick a star."],
+      "help": ["Draw a line from the dish to the bright ring.","I’ll steer along it. Nice and easy."],
+      "wait": ["I’ll pencil in a short delay.","A good pilot knows when to drift."],
+      "memory": ["My brother packed bread for a three day crossing.","It’s been a week. I miss his terrible jokes."],
+      "why": ["The beacon gives the ship a fixed point.","Even a lost ship can follow a porch light."],
+      "thanks": ["I’ll name this route after you.","You’ve got a seat on my next flight."],
+      "again": ["One more orbit. Let me check those numbers.","Hang on, copilot. We’re going round again."],
+      "after": ["The ferry has room for three more.","Come on. I know the cook."],
+      "fear": ["Stay behind the dish till the dust settles.","The ring looks close. It’s a long way off."],
+      "ask": ["Where would you put the next station?","I’ll bring the postcards. You choose the view."]
+    }
+  }
+}

@@ -12,6 +12,17 @@ const phone = { half, wide: half * 0.46, top: 0.72, near: 3.2, far: 4.6 }
 const standing = { x: 0, z: 0, head: 1.6, size: 1, active: false }
 
 describe('the flat-screen camera', () => {
+  it('keeps its eye level and the full figure when the trail climbs to the aqueduct', () => {
+    const follower = new Onlooker()
+    const camera = new Vector3(0, 1.6, 4)
+    const target = new Vector3(0, 1.3, 0)
+    for (const ground of [0, .34, .66, 1.16]) {
+      follower.update(1 / 60, { ...standing, head: 1.6 + ground, ground }, camera, target, lens)
+      expect(camera.y - ground).toBeCloseTo(1.6)
+      expect(target.y - ground).toBeCloseTo(1.3)
+    }
+  })
+
   const view = () => ({ camera: { x: 0, y: 1.6, z: 2.27 }, target: { x: -0.24, y: 1.4, z: 0 } })
   type View = ReturnType<typeof view>
   const run = (
@@ -51,6 +62,27 @@ describe('the flat-screen camera', () => {
     const rise = (height: number) => Math.atan2(height - picture.camera.y, apart(picture))
     return Math.tan(rise(head * 1.12) - rise(picture.target.y)) / half
   }
+
+  it('keeps the mill blades and the visitor’s feet in view at the end of a trail', () => {
+    const eye = new Onlooker()
+    const picture = view()
+    const landmark = { x: 6.8, y: 4.52, z: -19, height: 7.1 }
+    const through = { ...lens, landmark }
+    const place = { ...standing, x: 5.62, z: -16.4, head: 2.76, ground: 1.16 }
+    run(eye, picture, 1)
+    hear(eye, picture, go)
+    walk(eye, picture, standing, place, through)
+    run(eye, picture, 3, place, through)
+    const camera = new PerspectiveCamera(50, 1.6, .01, 100)
+    camera.position.copy(picture.camera)
+    camera.lookAt(new Vector3().copy(picture.target))
+    camera.updateMatrixWorld()
+    for (const p of [new Vector3(6.8, 8.07, -17), new Vector3(place.x, place.ground, place.z)]) {
+      const screen = p.project(camera)
+      expect(Math.abs(screen.y)).toBeLessThan(.91)
+      expect(Math.abs(screen.x)).toBeLessThan(.9)
+    }
+  })
 
   it('does not move while the avatar stands still', () => {
     const picture = view()

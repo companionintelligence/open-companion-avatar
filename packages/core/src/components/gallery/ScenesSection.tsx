@@ -2,6 +2,7 @@ import { ArrowRight, Check } from 'lucide-react'
 import { useId } from 'react'
 
 import { characterName } from '../../services/characters'
+import { isDiorama } from '../scene/environment/environmentTypes'
 import { SCENES, type SceneSpec } from '../scene/environment/scenes'
 import type { GalleryProps } from './Gallery'
 import { Group } from './Group'
@@ -9,7 +10,8 @@ import { addressOf, titleOf } from './galleryContent'
 
 const isMuseum = (scene: SceneSpec) => scene.id.startsWith('museum-')
 const museum = SCENES.filter(isMuseum)
-const other = SCENES.filter((scene) => !isMuseum(scene))
+const worlds = SCENES.filter((scene) => isDiorama(scene.id))
+const other = SCENES.filter((scene) => !isMuseum(scene) && !isDiorama(scene.id))
 const guide = museum[0]?.host
 
 function SceneCard({ room, current }: { room: SceneSpec; current: boolean }) {
@@ -17,7 +19,7 @@ function SceneCard({ room, current }: { room: SceneSpec; current: boolean }) {
   const Icon = current ? Check : ArrowRight
   return (
     <li>
-      <a href={addressOf(room, decade ? undefined : 'scenes')} aria-current={current ? 'page' : undefined}>
+      <a href={addressOf(room, decade || isDiorama(room.id) ? undefined : 'scenes')} aria-current={current ? 'page' : undefined}>
         <img
           src={`/assets/environments/${room.id}/card.webp`}
           alt=""
@@ -48,6 +50,9 @@ export function ScenesSection({ scene }: GalleryProps) {
   return (
     <>
       <p>Opening a scene starts a new conversation.</p>
+      <Group title="Interactive worlds">
+        <ul className="gallery-scenes">{worlds.map(card)}</ul>
+      </Group>
       <div role="group" aria-labelledby={heading}>
         <div className="gallery-history-heading">
           <h3 id={heading}>Computer history</h3>

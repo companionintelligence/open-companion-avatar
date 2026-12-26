@@ -573,6 +573,81 @@ export const ASSET_GROUPS = [
     files: ['environments/gaussian-workshop-01.splat', 'environments/gaussian-workshop/card.webp']
   },
   {
+    title: 'Companion island cast recordings',
+    author: 'Companion Intelligence',
+    source: 'Original dialogue in packages/core/src/components/scene/environment/dioramas/dialogue.json, rendered by scripts/island_voices.py with https://huggingface.co/gradium/phonon-31m-en and named presets from https://huggingface.co/gradium/phonon-voices.',
+    license: 'PolyForm Noncommercial License 1.0.0 for the app scripts and recordings',
+    notes: ['Synthetic speech. The app assets contain the recordings only.'],
+    files: ['cinder-gate', 'tidewatch', 'aurora-post', 'storm-orchard', 'star-ferry'].map(id => 'environments/islands/' + id + '.mp3')
+  },
+  ...[
+    ['boulder_01', "Rico Cilliers", ['boulder_01.glb']],
+    ['coast_rocks_01', "Rob Tuytel, Rico Cilliers", ['coast_rocks_01.glb']],
+    ['fern_02', "Rob Tuytel, Rico Cilliers", ['fern_02.glb']],
+    ['grass_medium_01', "Rob Tuytel, Rico Cilliers", ['grass_medium_01.glb']],
+    ['namaqualand_cliff_01', "Jenelle van Heerden, Rico Cilliers", ['namaqualand_cliff_01.glb']],
+    ['old_military_crate', "Jack Mavar", ['old_military_crate.glb']],
+    ['shrub_01', "Rico Cilliers", ['shrub_01.glb']],
+    ['wooden_crate_01', "James Ray Cock", ['wooden_crate_01.glb']],
+    ['forest_ground_04', "Rob Tuytel, Rico Cilliers", ['forest_ground_04_diff_1k.jpg', 'forest_ground_04_nor_gl_1k.jpg']],
+    ['grassy_cobblestone', "Dario Barresi, Charlotte Baglioni", ['grassy_cobblestone_diff_1k.jpg', 'grassy_cobblestone_nor_gl_1k.jpg']],
+    ['mossy_stone_wall', "Amal Kumar", ['mossy_stone_wall_diff_1k.jpg', 'mossy_stone_wall_nor_gl_1k.jpg']],
+    ['rock_ground_02', "Rob Tuytel", ['rock_ground_02_diff_1k.jpg', 'rock_ground_02_nor_gl_1k.jpg']],
+    ['rustic_stone_wall', "Dimitrios Savva", ['rustic_stone_wall_diff_1k.jpg', 'rustic_stone_wall_nor_gl_1k.jpg']],
+    ['snow_02', "Rob Tuytel", ['snow_02_diff_1k.jpg', 'snow_02_nor_gl_1k.jpg']],
+    ['weathered_brown_planks', "Dimitrios Savva, Rico Cilliers", ['weathered_brown_planks_diff_1k.jpg', 'weathered_brown_planks_nor_gl_1k.jpg']],
+    ['autumn_forest_04', "Alexander Scholten", ['autumn_forest_04.jpg']],
+    ['fouriesburg_mountain_cloudy', "Dimitrios Savva, Jarod Guest", ['fouriesburg_mountain_cloudy.jpg']],
+    ['ivy_beach_dawn', "Jarod Guest, Dimitrios Savva", ['ivy_beach_dawn.jpg']],
+    ['sunset_in_the_chalk_quarry', "Sergej Majboroda", ['sunset_in_the_chalk_quarry.jpg']],
+    ['winter_lake_01', "Sergej Majboroda", ['winter_lake_01.jpg']]
+  ].map(([name, author, files]) => ({
+    title: 'Poly Haven • ' + name.replaceAll('_', ' '),
+    author,
+    source: 'https://polyhaven.com/a/' + name,
+    license: 'CC0 1.0 Universal (public domain dedication)',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    notes: ['Local web assets derived from 4k HDR panoramas and 1k texture and glTF sets. Some meshes have been simplified.'],
+    files: files.map(file => 'environments/worlds/' + file)
+  })),
+  {
+    title: 'VFX Forge scenery',
+    author: 'Kevin Ngo',
+    source: 'https://github.com/vibegameengine/vfx-forge/tree/52b2b79fe2ae3464f216405b782e8b49acbca236/effects',
+    license: 'MIT',
+    licenseUrl: 'https://github.com/vibegameengine/vfx-forge/blob/52b2b79fe2ae3464f216405b782e8b49acbca236/LICENSE',
+    credit: `MIT License
+
+Copyright (c) 2026 Kevin Ngo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`,
+    notes: ['Generated from the portal, water, frost, lightning and warp mesh builders. Converted to glTF with baked vertex colours, normalised normals, selective simplification and new materials.'],
+    files: ['portal', 'water', 'frost', 'lightning', 'warp'].map(name => 'environments/worlds/forge_' + name + '.glb')
+  },
+  {
+    title: 'Interactive world gallery previews',
+    author: 'Companion Intelligence',
+    source: 'Frames from the five Companion worlds, with Ready Player Me avatars, Poly Haven materials and VFX Forge effects as credited above.',
+    license: 'PolyForm Noncommercial License 1.0.0 for our work. Avatars retain CC BY-NC 4.0, materials CC0 and effects MIT.',
+    files: ['cinder-gate', 'tidewatch', 'aurora-post', 'storm-orchard', 'star-ferry'].map(id => 'environments/' + id + '/card.webp')
+  },
+  {
     title: 'Studio lighting (HDRI)',
     author: 'Greg Zaal (Poly Haven)',
     source:
