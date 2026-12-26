@@ -76,6 +76,23 @@ describe('Pages live cast', () => {
     expect(repeated).toHaveBeenCalledTimes(2)
   })
 
+  it.each([
+    ['Nell', 'Maya'],
+    ['Nell!', 'I’ll cover the radio.'],
+    ['Will the bell carry?', 'Should we test the start-beacon now?']
+  ])('keeps bare cast names and internal actions out of speech (%s)', async (lead, reply) => {
+    vi.stubGlobal('caches', { default: { match: vi.fn(), put: vi.fn() } })
+    const next = { ...visit, reason: 'continue', text: '', sequence: 3, progress: { step: 2, choice: 1, away: false } }
+    const line = { lead: 'That chair was Dad’s.', reply: 'I’ll put the lamp beside it.', action: 'start-lamp' }
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce({ response: { lead, reply, action: line.action } })
+      .mockResolvedValueOnce({ response: line })
+    expect(await (await ask(next, run)).json()).toEqual(line)
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(run.mock.calls[1][1].response_format.json_schema.properties.action.enum).toEqual([line.action])
+  })
+
   it('constructs the prompt on the server and returns only validated, uncached dialogue', async () => {
     const storage = { match: vi.fn(), put: vi.fn() }
     vi.stubGlobal('caches', { default: storage })
