@@ -5,6 +5,7 @@ import { createServer, request } from 'node:http'
 import { dirname, isAbsolute, join, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { speechWorkers, startWorker } from '../live-stories/speechWorkers.mjs'
+import { synthesize } from '../live-stories/voiceFailover.mjs'
 import { timedSpeech } from '../live-stories/timedSpeech.mjs'
 
 const voice = 'bf_emma'
@@ -19,7 +20,7 @@ function check(ok) {
 
 // Require a real, owner-only directory. Canonicalize /tmp on macOS, then check the
 // actual socket again before every connection, including the initial handshake.
-function endpoint(path, opening) {
+function socketAddress(path) {
   check(
     typeof process.getuid === 'function' &&
       typeof path === 'string' &&
@@ -31,6 +32,11 @@ function endpoint(path, opening) {
   check(info.isDirectory() && info.uid === process.getuid() && (info.mode & 0o777) === 0o700)
   const address = join(realpathSync(dir), basename(path))
   check(Buffer.byteLength(address) <= 102 && !['.', '..'].includes(basename(path)))
+  return address
+}
+
+function endpoint(path, opening) {
+  const address = socketAddress(path)
   const stat = lstatSync(address, { throwIfNoEntry: false })
   if (opening) check(!stat)
   else check(stat?.isSocket() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600)
@@ -118,7 +124,34 @@ async function exchange(socketPath, input, signal) {
   }
 }
 
-export function museumSpeech(socketPath = process.env.AVATAR_MUSEUM_SPEECH_SOCKET) {
+export function museumSpeech(
+  socketPath = process.env.AVATAR_MUSEUM_SPEECH_SOCKET,
+  backupPath = process.env.AVATAR_MUSEUM_SPEECH_BACKUP_SOCKET
+) {
+  if (backupPath !== undefined) {
+    // Pin both private directories before probing either service. One socket
+    // may be absent during restart, but aliases must never double-submit.
+    const primary = socketAddress(socketPath)
+    const backup = socketAddress(backupPath)
+    check(primary !== backup)
+    const a = lstatSync(primary, { throwIfNoEntry: false })
+    const b = lstatSync(backup, { throwIfNoEntry: false })
+    check(!a?.isSymbolicLink() && !b?.isSymbolicLink() && (!a || !b || a.dev !== b.dev || a.ino !== b.ino))
+    const health = (signal = new AbortController().signal) =>
+      Promise.any([exchange(primary, null, signal), exchange(backup, null, signal)])
+    return {
+      ready: health(),
+      health,
+      async call(input, signal) {
+        const job = phrase(input)
+        return synthesize(
+          (scoped) => exchange(primary, job, scoped),
+          (scoped) => exchange(backup, job, scoped),
+          signal
+        )
+      }
+    }
+  }
   if (socketPath === undefined) return speechWorkers('tts')
   const health = (signal = new AbortController().signal) => exchange(socketPath, null, signal)
   return {
