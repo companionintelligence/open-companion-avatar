@@ -31,6 +31,7 @@ import { setEars, setVoicePosition } from '../../../services/tts/audioGraph'
 import { AvatarState, nobodyHere } from '../avatar/avatarState'
 import { floatsWithoutBody } from '../avatar/orb/orbCatalog'
 import { avatarName, type SceneSpec } from '../environment/scenes'
+import type { Glide } from '../useCameraFraming'
 import { handTurn, hands, hold } from '../xr/link'
 import { stageAnchors } from './anchors'
 import { farthest, headroom, overFloor, retreat } from './clearance'
@@ -74,7 +75,7 @@ interface StageProps {
   controls: RefObject<ViewControls | null>
   onlooker: Onlooker
   /** Bring the opening view back to the avatar. */
-  recenter: (glide?: boolean) => void
+  recenter: (glide?: Glide) => void
   headHeight: () => number
   /** The light that casts the avatar's shadow, and what it falls on. Both go where the avatar goes. */
   light: RefObject<DirectionalLight | null>
@@ -195,13 +196,24 @@ export function Stage({
         Math.min(...stage.floor.bounds.map((outline) => overFloor(outline, from, way)))),
     [look, stage]
   )
+  /** On whose order the avatar is going back, and how near to its start the view goes ahead of it. */
+  const later = useRef<{ order?: Action; from: number }>(undefined)
   useEffect(
     () =>
       onStageEvent((event) => {
-        if (event.type === 'done' && event.action.do === 'home' && !inXR) recenter(true)
+        // Back to where the scene is composed for goes the view as well, and ahead of one who has started something that
+        // fills the scene. If the visitor took hold of it meanwhile it stays theirs, and so does one from too far
+        // round, unless the way back is what they asked for.
+        const asked = director.current?.do === 'home'
+        if (!inXR && (asked || !onlooker.taken)) {
+          // A picture that is narrower than it is high would have nobody in it so early, and waits until halfway.
+          const from = portrait ? distance(director.position, director.stage.start) / 2 : Infinity
+          if (event.type === 'return') later.current = { order: director.current, from }
+          if (event.type === 'home') recenter(asked || 'or stay')
+        }
         if (event.type === 'met' && event.way === 'five' && !floats) playClap(placed ? sight.palm : undefined)
       }),
-    [floats, inXR, placed, recenter]
+    [floats, inXR, onlooker, placed, portrait, recenter]
   )
   useEffect(() => {
     const surface = controls.current?.domElement
@@ -274,6 +286,11 @@ export function Stage({
     }
     const { position, yaw, walker, current } = director
     const { start } = director.stage
+    const { current: due } = later
+    if (due && (due.order !== current || distance(position, start) <= due.from)) {
+      later.current = undefined
+      if (due.order === current && !onlooker.taken) recenter('ahead')
+    }
     const less = calm?.matches
     // It grows no further than the ceiling lets it. That of the visitor's own room is not known.
     const asked = StageState.get().size
@@ -362,6 +379,7 @@ export function Stage({
       scratch.free = uncovered(picture)
     }
     const { showing, posture } = director
+    const doing = manual ? undefined : director.steering ? 'steer' : current
     const role = manual && touch?.role
     const actor = role && touch?.position(role)
     const base = actor ? scene.floorHeight?.(actor.x, actor.z) ?? 0 : ground
@@ -398,6 +416,7 @@ export function Stage({
         active:
           director.moving || director.steering || growing || posture === 'sitting' || posture === 'rising',
         busy: director.busy || sight.gesturing,
+        same: order.current === doing,
         floats,
         shows: showing && {
           ...scratch.shown.fromArray(showing).applyMatrix4(group.matrixWorld),
@@ -440,8 +459,9 @@ export function Stage({
       view.minDistance = Math.min(view.minDistance, held.near)
       view.maxDistance = Math.min(farthest, held.far)
     }
-    const doing = manual ? undefined : director.steering ? 'steer' : current
     if (order.current !== doing) {
+      // Where they had turned the view before counts no more.
+      if (!order.current) onlooker.taken = false
       order.current = doing
       if (doing) onlooker.heed(doing, camera.position, view.target, room, director.last)
     }
@@ -459,7 +479,7 @@ export function Stage({
       </>}
       {!scene.room && !real && <StudioFloor always={inXR} />}
       <group ref={mover} name={avatarName}>
-        {(scene.softShadow || real) && <FootShadow faint={real} />}
+        {(scene.softShadow || real) && <FootShadow faint={real} deep={!real && scene.softShadow === 'deep'} />}
         {/* A headset's rays are cast every frame, and a skinned body is far too much to cast them at. */}
         <group pointerEvents={inXR ? 'none' : undefined}>{children}</group>
         <AvatarTouch floats={floats} touch={touch} />

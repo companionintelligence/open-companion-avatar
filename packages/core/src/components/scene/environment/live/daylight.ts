@@ -1,11 +1,11 @@
 import * as T from 'three'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import type { Kit } from '../dioramas/kit'
 import { surveys } from './places'
 
 // Horizon colour, zenith, solar azimuth/elevation in radians, diffuse sky
 // transmission, direct illuminance and the share of the scanned sky to retain.
-const skies: Record<EnvironmentPreset, [string, string, number, number, number, number, number]> = {
+const skies: Record<JourneyId, [string, string, number, number, number, number, number]> = {
   retrofutura: ['#dd754c', '#182347', 0.51, 0.043, 0.45, 1.56, 0.26],
   kitchen: ['#ffb85d', '#604364', -0.45, 0.086, 0.58, 2.12, 0.26],
   workshop: ['#e4c893', '#4589bc', 0.69, 0.31, 0.92, 3.1, 0.61],
@@ -26,7 +26,7 @@ const skies: Record<EnvironmentPreset, [string, string, number, number, number, 
 }
 export function daylight(
   k: Kit,
-  id: EnvironmentPreset,
+  id: JourneyId,
   sun: T.DirectionalLight,
   ambient: T.HemisphereLight,
   sky: T.ShaderMaterial

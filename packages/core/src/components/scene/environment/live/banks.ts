@@ -1,9 +1,9 @@
 import * as T from 'three'
 import { fade, fract, type Kit, type V } from '../dioramas/kit'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { grade, surveys } from './places'
 
-export const bankNames: Record<EnvironmentPreset, string> = {
+export const bankNames: Record<JourneyId, string> = {
   kitchen: 'Market millrace',
   workshop: 'Grassy chalk bluffs',
   observatory: 'Slate scree and snowmelt',
@@ -46,7 +46,7 @@ function profile(
 
 // Side selects the channel's bank, zero for dry sites. Width is the typical
 // half-width of the channel in metres. Each outer ridge has its own relief.
-const banksById: Record<EnvironmentPreset, Bank> = {
+const banksById: Record<JourneyId, Bank> = {
   kitchen: profile('grass', -1, 1.15, 2.2, '#8d994f', '#a08763', '#437367'),
   workshop: profile('grass', 0, 0, 2.7, '#799449', '#dbcfab'),
   observatory: profile('ledge', 1, 0.68, 4.8, '#829085', '#667283', '#468fa6'),
@@ -76,7 +76,7 @@ const { sin, cos, abs } = Math
 
 // The water follows a single descending centreline, independent of the local
 // crossfall of the promenade. The coastal pools are split by bars of exposed rock.
-function channel(id: EnvironmentPreset, z: number) {
+function channel(id: JourneyId, z: number) {
   const { side, width, form } = banksById[id]
   const bend = surveys[id].bend
   const basin = form === 'garden'
@@ -91,7 +91,7 @@ function channel(id: EnvironmentPreset, z: number) {
   }
 }
 
-function sample(id: EnvironmentPreset, x: number, z: number) {
+function sample(id: JourneyId, x: number, z: number) {
   const { form, side, rise } = banksById[id]
   const basin = form === 'garden'
   const ax = abs(x)
@@ -130,7 +130,7 @@ function sample(id: EnvironmentPreset, x: number, z: number) {
 
 // Interpolate the exact triangle under a root or stone. Sampling the continuous
 // erosion field directly would leave gaps on steep, fractured rock faces.
-function seat(id: EnvironmentPreset, x: number, z: number) {
+function seat(id: JourneyId, x: number, z: number) {
   if (id === 'star-ferry') return sample(id, x, z).y
   const dx = (outside - inside) / columns,
     dz = (last - first) / rows
@@ -146,7 +146,7 @@ function seat(id: EnvironmentPreset, x: number, z: number) {
   return (a + b - 1) * sample(id, x0 + dx, z0 + dz).y + (1 - a) * left + (1 - b) * right
 }
 
-export function bankHeight(id: EnvironmentPreset, x: number, z: number): number | undefined {
+export function bankHeight(id: JourneyId, x: number, z: number): number | undefined {
   if (id === 'star-ferry' || abs(x) < inside || abs(x) > 23.5 || z < first + 2 || z > last - 2) return
   const s = sample(id, x, z)
   if (!s.wet || abs(s.u) > 1.34) return seat(id, x, z)
@@ -154,7 +154,7 @@ export function bankHeight(id: EnvironmentPreset, x: number, z: number): number 
 
 // Scatter windblown clumps at exposed roots and along the actual wet edge.
 // The garden grows these as a single batch, separate from the short turf.
-export function shoreline(id: EnvironmentPreset) {
+export function shoreline(id: JourneyId) {
   const { side, form } = banksById[id]
   const tufts: V[] = []
   if (id === 'aurora-post') return tufts
@@ -214,7 +214,7 @@ function grit() {
   return map
 }
 
-function earth(id: EnvironmentPreset, sign: number) {
+function earth(id: JourneyId, sign: number) {
   const { form, cover, stone } = banksById[id]
   const basin = form === 'garden'
   const g = new T.PlaneGeometry(1, 1, basin ? 24 : columns, basin ? 48 : rows)
@@ -254,7 +254,7 @@ function earth(id: EnvironmentPreset, sign: number) {
 
 // Use a single instanced weathered cobble, varying flattening, bedding angle
 // and size. The vertex offsets are a function of position to keep seams shut.
-function deposits(parent: T.Group, id: EnvironmentPreset, mat: T.MeshStandardMaterial) {
+function deposits(parent: T.Group, id: JourneyId, mat: T.MeshStandardMaterial) {
   const { form, side, stone, cover } = banksById[id]
   const basin = form === 'garden'
   const g = new T.IcosahedronGeometry(1, 1)
@@ -310,7 +310,7 @@ function deposits(parent: T.Group, id: EnvironmentPreset, mat: T.MeshStandardMat
   parent.add(mesh)
 }
 
-function flow(k: Kit, id: EnvironmentPreset, parent: T.Group, texture: T.DataTexture) {
+function flow(k: Kit, id: JourneyId, parent: T.Group, texture: T.DataTexture) {
   const { side, water, form } = banksById[id]
   const basin = form === 'garden'
   const g = new T.PlaneGeometry(1, 1, 12, basin ? 44 : 128)
@@ -361,7 +361,7 @@ function flow(k: Kit, id: EnvironmentPreset, parent: T.Group, texture: T.DataTex
 
 // Floating crowns cluster on the slack water at the foot of the grade.
 // Notched pads and two staggered rings of petals share one lit draw.
-function lilies(id: EnvironmentPreset, parent: T.Group) {
+function lilies(id: JourneyId, parent: T.Group) {
   const p: number[] = [],
     colors: number[] = [],
     faces: number[] = []
@@ -423,7 +423,7 @@ function lilies(id: EnvironmentPreset, parent: T.Group) {
   parent.add(pads)
 }
 
-export function banks(k: Kit, id: EnvironmentPreset): void {
+export function banks(k: Kit, id: JourneyId): void {
   const { form, side } = banksById[id]
   const texture = grit()
   k.cleanup.push(() => texture.dispose())

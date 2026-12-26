@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { free } from '@ci-avatar/engine/walk'
 import { AvatarOptions } from '../../avatar/AvatarOptions'
 import { castMoves, makeActor } from '../dioramas/cast'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { fieldScene } from './episodes'
 import { guestModels } from './guestModels'
 import { guestMotion } from './guestMotion'
@@ -44,7 +44,7 @@ describe.each(Object.entries(guestModels))('%s attendant', (id, key) => {
     expect(visitor).toEqual(near)
   })
   it('returns to the table before handling a cue received while away from it', () => {
-    const { stage } = fieldScene(id as EnvironmentPreset)
+    const { stage } = fieldScene(id as JourneyId)
     const item = stage.things.find((t) => t.id === 'guest')!
     const move = guestMotion(item.at, id)
     const [x, , z] = item.at

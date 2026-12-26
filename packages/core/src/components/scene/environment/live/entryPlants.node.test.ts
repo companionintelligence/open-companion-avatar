@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { Kit } from '../dioramas/kit'
 import { SCENES } from '../scenes'
 import { entryPlants } from './entryPlants'
+import { hasJourney } from './episodes'
 import { habitats } from './planting'
 
 describe('Opening vegetation', () => {
-  it.each(SCENES)('connects $label to its garden without covering story targets', ({ id, stage }) => {
+  it.each(SCENES.filter(hasJourney))('connects $label to its garden without covering story targets', ({ id, stage }) => {
     const kit = new Kit()
     try {
       entryPlants(kit, id)

@@ -1,7 +1,7 @@
 import { CylinderGeometry, Mesh, MeshStandardMaterial } from 'three'
 import { elevation } from '../dioramas/ground'
 import { polar, tau, type Kit, type V } from '../dioramas/kit'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import { birds } from './birds'
 import { aquarium } from './aquarium'
 import { wildlife } from './wildlife'
@@ -46,7 +46,7 @@ function nursery(k: Kit, plant: Plant, [x, y, z]: V, seed: number, aquaponic = f
 
 // Echo the botanical clue at the far destination in the opening set. The
 // desks, benches and loudspeaker use the baked room's world-space heights.
-export function entryPlants(k: Kit, id: EnvironmentPreset) {
+export function entryPlants(k: Kit, id: JourneyId) {
   const { flower } = wildlife[id]
   const [plant, companion] = habitats[id].greens
   // Over the outdoor clearings the same species can be seen before

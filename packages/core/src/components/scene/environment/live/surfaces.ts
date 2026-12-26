@@ -1,11 +1,11 @@
 import * as T from 'three'
 import { Kit, type V } from '../dioramas/kit'
 import { scatter } from '../dioramas/terrain'
-import type { SceneSpec } from '../scenes/sceneSpec'
+import type { JourneyId } from '../environmentTypes'
 import { grade, stalls, surveys } from './places'
 import { paintPlan } from './pavingPlans'
 
-type Site = SceneSpec['id']
+type Site = JourneyId
 type Finish = {
   name: string
   scan: 'stone' | 'timber' | 'ground'

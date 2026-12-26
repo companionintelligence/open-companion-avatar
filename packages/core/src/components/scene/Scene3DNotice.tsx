@@ -6,6 +6,8 @@ import { AvatarState, keepStandIn, nobodyHere } from './avatar/avatarState'
 
 /** The models a room is made of. Its light is replaced when it is missing, and nobody needs to hear of it. */
 const ofRoom = /\/assets\/(environments|props)\/.*\.glb$/
+/** What is drawn besides them: a sky, fire, smoke. `scenes/rooms.tsx` gives it this name. */
+const ofShow = /\/assets\/environments\/.*\/show$/
 
 const standIn = 'That avatar could not be loaded. Here is the usual one instead.'
 
@@ -50,6 +52,7 @@ export function Scene3DNotice({ lost }: { lost: boolean }) {
   if (gone) trouble = 'The 3D view has stopped.'
   else if (nobodyHere(avatar)) trouble = 'The avatar could not be loaded.'
   else if (missing.some((url) => ofRoom.test(url))) trouble = 'The room could not be loaded.'
+  else if (missing.some((url) => ofShow.test(url))) trouble = 'Part of the scene could not be loaded.'
   else if (avatar.failedModel) trouble = standIn
 
   if (trouble)

@@ -12,6 +12,8 @@ import {
 } from 'three'
 import { distance, inside, type Point, type Stage } from '@ci-avatar/engine/walk'
 
+type Triple = readonly [number, number, number]
+
 /** Furniture is taken for as high as this, so that a tap on what stands on a table is a tap on the table. */
 const furniture = 1.3
 /** The top of a desk. What is seen above it is on it, or behind it. */
@@ -27,17 +29,28 @@ export const outline = (points: readonly Point[]) => {
   return shape
 }
 
-/** What stands on a scene's floor, and the seat it is, if it is one. */
-export const standing = ({ floor, seats }: Stage): { block: BufferGeometry; seat?: string }[] => [
+/** Round the hand that starts a thing some way off, a tap is for that thing: this wide, high and deep. */
+export const handle = [0.5, 0.9, 0.5] as const
+
+/** How far outside of a box a point is, metres. */
+export const gap = (point: Triple, middle: Triple, size: Triple) =>
+  Math.hypot(...point.map((v, i) => Math.max(0, Math.abs(v - middle[i]) - size[i] / 2)))
+
+/** What stands on a scene's floor, and the seat it is, if it is one, or the thing that it belongs to, and where. */
+export const standing = ({
+  floor,
+  seats
+}: Stage): { block: BufferGeometry; seat?: string; part?: { of: string; middle: Point } }[] => [
   ...floor.objects.map((object) => ({
     block: new ExtrudeGeometry(outline(object), { depth: furniture, bevelEnabled: false }).rotateX(
       -Math.PI / 2
     ),
     seat: seats.find((seat) => inside(seat, object))?.id
   })),
-  ...floor.circles.map(({ radius, ...middle }) => ({
+  ...floor.circles.map(({ radius, of, ...middle }) => ({
     block: new CylinderGeometry(radius, radius, furniture, 16).translate(middle.x, furniture / 2, middle.z),
-    seat: seats.find((seat) => distance(seat, middle) < radius)?.id
+    seat: seats.find((seat) => distance(seat, middle) < radius)?.id,
+    part: of ? { of, middle } : undefined
   }))
 ]
 

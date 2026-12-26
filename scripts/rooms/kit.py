@@ -50,6 +50,18 @@ class Room:
         # Where anyone's eyes can be, as (left, back, right, front) in x and z. What cannot be seen from in there is
         # left out of the file, and what is near it gets the finer part of the texture.
         self.inside = (-3, -3, 3, 3)
+        # The light that comes and goes, by name, and the air that far things fade into: see `layer` and `haze`.
+        self.layers = {}
+        self.lit_by = None
+        self.air = None
+        # What stands beyond the room, in a picture all round, from `low` to `high` degrees above the horizon: see `far`.
+        self.distance = []
+        self.distant = False
+        self.far_air = None
+        self.low, self.high = -14, 34
+        # The brightest light the texture can hold, as a multiple of white. The app multiplies it back. None is as much as
+        # this room has, which is for a night: a dark room kept on a bright scale shows bands.
+        self.headroom = 2.0
 
     # --- where things go -------------------------------------------------------------------------------------------
 
@@ -67,10 +79,11 @@ class Room:
 
         return Spot()
 
-    def moving(self, at, turn=0, tilt=0, spin=None, thing=None, when=None):
+    def moving(self, at, turn=0, tilt=0, spin=None, swing=None, thing=None, when=None):
         """`with room.moving(...):` makes one piece of everything inside it, placed relative to that spot.
 
         spin   radians a second about the spot's own x, y and z.
+        swing  radians about the same: how far it swings out from there, and back again, whenever its thing is switched.
         thing  the id of the scene's thing it belongs to. It then turns only while that thing is in use.
         when   'on' or 'off': it is there only while the thing is in use, or only while it is not.
 
@@ -82,7 +95,7 @@ class Room:
             def __enter__(self):
                 self.outer = room.frame, room.mover
                 room.frame = room.frame @ place(at, turn, tilt)
-                extras = {'spin': spin and list(spin), 'thing': thing, 'when': when}
+                extras = {'spin': spin and list(spin), 'swing': swing and list(swing), 'thing': thing, 'when': when}
                 room.movers.append((AXES @ room.frame, {k: v for k, v in extras.items() if v}))
                 room.mover = len(room.movers)
 
@@ -91,12 +104,71 @@ class Room:
 
         return Spot()
 
+    def layer(self, name):
+        """`with room.layer('fire'):` bakes the light of every lamp and `glow` made inside it into a picture of its own.
+
+        The app adds that picture to the room's, as bright as the fire is at that moment, so it can be lit, put out and
+        flicker, and still falls on every stone as Cycles worked it out. It costs the room one more look at a texture,
+        so a room has three at most. The picture is `<room>/light-<name>.webp`.
+        """
+        room = self
+
+        class Spot:
+            def __enter__(self):
+                self.outer = room.lit_by
+                room.lit_by = name
+                room.layers.setdefault(name, None)
+
+            def __exit__(self, *_):
+                room.lit_by = self.outer
+
+        return Spot()
+
+    def far(self):
+        """`with room.far():` makes what stands beyond the room: hills, a forest, a cabin across the lake.
+
+        None of it is in the room's file. It is drawn once, all round, as seen from `room.eye`, and the app shows that
+        picture behind everything. So it can have thousands of trees, and costs the app one look at a picture. It does
+        not shift as the visitor walks, so it starts 12 metres away. Where there is nothing the picture is clear, and
+        the app draws its own sky there. Each `layer` that reaches it has a picture of its own as well.
+        """
+        room = self
+
+        class Spot:
+            def __enter__(self):
+                self.outer = room.distant
+                room.distant = True
+
+            def __exit__(self, *_):
+                room.distant = self.outer
+
+        return Spot()
+
+    def copies(self, mesh, mat, places, smooth=None):
+        """The same mesh many times over, for `far`: trees, stones, stars. `places` are (at, turn, size). Cycles keeps the
+        mesh once, so ten thousand of them cost little more than one."""
+        for at, turn, size in places:
+            thing = self.add(mesh, at, mat, turn=turn, smooth=smooth)
+            smooth = None
+            thing.matrix_world = thing.matrix_world @ Matrix.Diagonal((*(size if hasattr(size, '__len__') else (size,) * 3), 1))
+
+    def haze(self, color, near, far, most=0.85, strength=1.0, height=None):
+        """Air between here and there. What is `near` metres from the middle is clear, and what is `far` from it has
+        `most` of its colour taken by the air's. Hills need it to look far off. With a `height`, in metres, it lies low,
+        as mist does, and is a third as thick that much higher up. Inside `far` it is the air out there."""
+        air = (linear(color), near, far, most, strength, height)
+        if self.distant:
+            self.far_air = air
+        else:
+            self.air = air
+
     def add(self, mesh, at, mat, turn=0, tilt=0, roll=0, smooth=None, bevel=0, detail=1, name='part'):
         """Puts a mesh, whose points are in the app's axes, into the room. Every shape below ends here."""
         thing = bpy.data.objects.new(name, mesh)
         bpy.context.collection.objects.link(thing)
         thing.matrix_world = AXES @ self.frame @ place(at, turn, tilt, roll)
-        thing.data.materials.append(mat if isinstance(mat, bpy.types.Material) else self.paint(mat))
+        if not mesh.materials:
+            mesh.materials.append(mat if isinstance(mat, bpy.types.Material) else self.paint(mat))
         if bevel:
             edges = thing.modifiers.new('bevel', 'BEVEL')
             edges.width = bevel
@@ -108,7 +180,7 @@ class Room:
             mesh.set_sharp_from_angle(angle=math.radians(smooth))
         thing['detail'] = detail
         thing['mover'] = self.mover
-        self.parts.append(thing)
+        (self.distance if self.distant else self.parts).append(thing)
         return thing
 
     # --- shapes ----------------------------------------------------------------------------------------------------
@@ -312,6 +384,8 @@ class Room:
             aim = spot @ Vector(toward) - here
             thing.rotation_euler = aim.to_track_quat('-Z', 'Y').to_euler()
         light.cycles.max_bounces = 1024
+        if self.lit_by:
+            thing['layer'] = self.lit_by
         return thing
 
     def sky(self, color='#9db8d6', strength=0.4):
@@ -326,6 +400,8 @@ class Room:
     # --- surfaces --------------------------------------------------------------------------------------------------
 
     def surface(self, key, color, rough, metal=0, build=None, coat=0):
+        # The air out there is another, so the same paint is another surface there.
+        key = (key, 'far') if self.distant else key
         if key in self.materials:
             return self.materials[key]
         mat = bpy.data.materials.new(str(key))
@@ -337,6 +413,7 @@ class Room:
         shader.inputs['Coat Weight'].default_value = coat
         if build:
             build(Nodes(mat.node_tree, shader))
+        mat['far'] = self.distant
         self.materials[key] = mat
         return mat
 
@@ -346,14 +423,18 @@ class Room:
     def metal(self, color='#c9ccd0', rough=0.3):
         return self.surface(('metal', color, rough), color, rough, metal=1)
 
-    def glow(self, color, strength=2):
-        """Something lit: a bulb, a screen, a sign. It also lights the bake around it."""
+    def glow(self, color, strength=2, off='#000000'):
+        """Something lit: a bulb, a screen, a sign. It also lights the bake around it. In a `layer` it goes out with it, and
+        then has the colour `off`."""
 
         def build(n):
             n.shader.inputs['Emission Color'].default_value = linear(color)
             n.shader.inputs['Emission Strength'].default_value = strength
 
-        return self.surface(('glow', color, strength), '#000000', 0.5, build=build)
+        mat = self.surface(('glow', color, strength, off, self.lit_by), off, 0.5, build=build)
+        if self.lit_by:
+            mat['layer'] = self.lit_by
+        return mat
 
     def mottled(self, color, other, scale=6, amount=0.5, rough=0.7, coat=0):
         """Two colours in soft patches, so that a big plain surface is not one flat colour: plaster, stone, leather."""

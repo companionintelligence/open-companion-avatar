@@ -1,6 +1,6 @@
 import { Mesh, Raycaster, Vector3 } from 'three'
 import { expect, it } from 'vitest'
-import { fieldScene } from '../environment/live/episodes'
+import { fieldScene, hasJourney } from '../environment/live/episodes'
 import { SCENES, sceneFor, type SceneSpec } from '../environment/scenes'
 import { walkFloor } from './walkFloor'
 
@@ -29,7 +29,7 @@ it.each(['kitchen', 'star-ferry', 'tidewatch'] as const)('keeps the flat floor o
   expect(surface.miss(x, z)).toBeLessThan(0.001)
 })
 
-it.each(SCENES)('picks the walk uphill in $label from an oblique view', ({ id }) => {
+it.each(SCENES.filter(hasJourney))('picks the walk uphill in $label from an oblique view', ({ id }) => {
   const surface = floor(fieldScene(id))
   expect(surface.triangles).toBeLessThan(2048)
   for (const x of [-8, 0, 8]) {

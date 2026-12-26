@@ -1,10 +1,10 @@
 import * as T from 'three'
 import { type Kit, type V, tau } from '../dioramas/kit'
 import { assemble, box, cyl, graphic, group, motion, ring, wire } from '../museum/kit'
-import type { SceneSpec } from '../scenes/sceneSpec'
+import type { JourneyId } from '../environmentTypes'
 import { grade, surveys } from './places'
 
-type Site = SceneSpec['id']
+type Site = JourneyId
 const ink = '#19232b',
   steel = '#7c8c92',
   ivory = '#eddcba',

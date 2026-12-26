@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { Director, free } from '@ci-avatar/engine/walk'
 import { SCENES } from '../scenes'
 import { bedsFor, habitats } from './planting'
-import { fieldScene, availableBeats } from './sceneCast'
+import { fieldScene, availableBeats, hasJourney } from './sceneCast'
+
+const journeys = SCENES.filter(hasJourney)
 
 it('gives each cast its own botanical discovery', () => {
   for (const key of ['label', 'line'] as const)
-    expect(new Set(SCENES.map(({ id }) => habitats[id][key])).size).toBe(SCENES.length)
+    expect(new Set(journeys.map(({ id }) => habitats[id][key])).size).toBe(journeys.length)
 })
 
-describe.each(SCENES)('planting in $label', ({ id }) => {
+describe.each(journeys)('planting in $label', ({ id }) => {
   it('keeps planted areas apart from one another and the working sets', () => {
     const beds = bedsFor(id)
     const { floor } = fieldScene(id).stage

@@ -6,10 +6,10 @@ import { SCENES } from '../scenes'
 import { pollinators } from './pollinators'
 import { garden } from './garden'
 import { wildlife } from './wildlife'
-import { availableBeats, fieldScene, prepareTurn, castFor } from './sceneCast'
+import { availableBeats, fieldScene, hasJourney, prepareTurn, castFor } from './sceneCast'
 import { bedsFor } from './planting'
 
-describe.each(SCENES)('Wildlife in $label', ({ id }) => {
+describe.each(SCENES.filter(hasJourney))('Wildlife in $label', ({ id }) => {
   const animal = wildlife[id]
   const focus = bedsFor(id)[0]
 

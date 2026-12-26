@@ -119,6 +119,9 @@ test('the help names what is really here', () => {
   expect(full).toContain('I can show you the stove, the window or the radio.')
   expect(full).toContain('I could light the stove or play the radio, too.')
   // A name keeps its capitals in the middle of a sentence.
+  const on = { on: 'Light the fires', off: 'Douse the fires', line: 'There.', running: true }
+  expect(helpLine({ things: [{ ...thing('Fires'), use: on }], seats: [] })).toContain('I could douse the fires, too.')
+
   const lab = helpLine({ things: [thing('Tape unit'), thing('RAMAC 305'), thing('Xerox Alto')], seats: [] })
   expect(lab).toContain('the tape unit, the RAMAC 305 or the Xerox Alto.')
   const bare = helpLine({ things: [], seats: [] })

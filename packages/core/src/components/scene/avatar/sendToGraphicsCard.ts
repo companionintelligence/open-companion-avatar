@@ -15,6 +15,8 @@ interface View {
   scene: THREE.Scene
   /** Whether effects have the scene drawn into a buffer of theirs, see startShaders. */
   intoBuffer: boolean
+  /** Pictures that its shaders read besides those of its materials. */
+  pictures?: readonly THREE.Texture[]
   /** Ends it early, for an avatar that is taken away again. */
   signal: AbortSignal
 }
@@ -27,18 +29,19 @@ const isBuilt = (renderer: THREE.WebGLRenderer, material: THREE.Material): boole
 
 /**
  * Has the graphics card build an avatar's programs and take its pictures while the avatar cannot be seen yet. Left to the
- * first frame that shows it, the page would stand still until both are done.
+ * first frame that shows it, the page would stand still until both are done. A room comes the same way (Ready.tsx).
  */
 export const sendToGraphicsCard = async (
   avatar: THREE.Object3D,
-  { renderer, camera, scene, intoBuffer, signal }: View
+  { renderer, camera, scene, intoBuffer, pictures: more = [], signal }: View
 ): Promise<void> => {
   const materials = new Set<THREE.Material>()
   avatar.traverse((child) => {
-    const mesh = child as THREE.Mesh
-    if (mesh.isMesh) [mesh.material].flat().forEach((material) => materials.add(material))
+    // Points and lines have one too
+    const { material } = child as THREE.Mesh
+    if (material) [material].flat().forEach((one) => materials.add(one))
   })
-  const pictures = [...new Set([...materials].flatMap(texturesOf))]
+  const pictures = [...new Set([...more, ...[...materials].flatMap(texturesOf)])]
 
   // After the effects of the frame that brought the avatar in, which may still set the renderer up
   await letThePageDraw()

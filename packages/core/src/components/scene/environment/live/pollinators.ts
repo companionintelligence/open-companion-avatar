@@ -1,12 +1,12 @@
 import * as T from 'three'
 import { type Kit, type V } from '../dioramas/kit'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 import type { Perch } from './botany'
 import { AnimalMesh } from './animalMesh'
 import { bedsFor, habitats } from './planting'
 import { wildlife } from './wildlife'
 
-function insect(id: EnvironmentPreset) {
+function insect(id: JourneyId) {
   const { color, kind } = wildlife[id]
   const body = new AnimalMesh()
   const dart = kind === 'dragonfly'
@@ -123,7 +123,7 @@ function insect(id: EnvironmentPreset) {
 
 // Four to eight visitors share three draws. Different wingbeat frequencies,
 // short glides and long hovering pauses keep the paths out of phase.
-export function pollinators(k: Kit, id: EnvironmentPreset, perches: Perch[]) {
+export function pollinators(k: Kit, id: JourneyId, perches: Perch[]) {
   const { kind, label } = wildlife[id]
   if (kind === 'fish') return
   const dart = kind === 'dragonfly',

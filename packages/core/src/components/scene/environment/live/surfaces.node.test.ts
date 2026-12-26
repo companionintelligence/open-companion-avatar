@@ -2,13 +2,15 @@ import * as T from 'three'
 import { describe, expect, it } from 'vitest'
 import { Kit } from '../dioramas/kit'
 import { SCENES } from '../scenes'
-import { fieldScene } from './episodes'
+import { fieldScene, hasJourney } from './episodes'
 import { paving } from './surfaces'
+
+const journeys = SCENES.filter(hasJourney)
 
 describe('Destination surfaces', () => {
   it('gives every site a different surface and releases each ground mesh', () => {
     const names = new Set<string>()
-    for (const { id } of SCENES) {
+    for (const { id } of journeys) {
       const k = new Kit()
       paving(k, id)
       const floor = k.root.children.find((c) => c instanceof T.Mesh && c.geometry instanceof T.PlaneGeometry) as T.Mesh
@@ -21,9 +23,9 @@ describe('Destination surfaces', () => {
       k.dispose()
       expect(disposed).toBe(true)
     }
-    expect(names.size).toBe(SCENES.length)
+    expect(names.size).toBe(journeys.length)
   })
-  it.each(SCENES)(
+  it.each(journeys)(
     'keeps the authored site plan on grade at the start, walls and interaction points in $label',
     ({ id }) => {
       const scene = fieldScene(id)

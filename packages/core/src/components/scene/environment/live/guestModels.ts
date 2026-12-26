@@ -1,9 +1,9 @@
 import type { AvatarOptions } from '../../avatar/AvatarOptions'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { JourneyId } from '../environmentTypes'
 
 // Reserve a distinct adult performer for each visitor to the second location.
 // Use catalog keys so the renderer can keep the same rig and clip selection.
-export const guestModels: Record<EnvironmentPreset, keyof typeof AvatarOptions> = {
+export const guestModels: Record<JourneyId, keyof typeof AvatarOptions> = {
   kitchen: 'Rocketbox Gardener Male 01',
   workshop: 'Rocketbox Medical Female 03',
   observatory: 'Rocketbox Male Adult 11',

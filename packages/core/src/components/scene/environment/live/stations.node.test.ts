@@ -4,7 +4,7 @@ import { Kit } from '../dioramas/kit'
 import { fieldScene } from './episodes'
 import { stalls, surveys } from './places'
 import { station, counter } from './stations'
-import type { SceneSpec } from '../scenes/sceneSpec'
+import type { JourneyId } from '../environmentTypes'
 
 // The camera, walk graph and click targets all depend on these actual
 // footprints. Include the moving parts and ignore only light billboards.
@@ -34,7 +34,7 @@ function footprint(g: T.Group) {
   })
   return { radius, width, minZ, maxZ }
 }
-const ids = Object.keys(surveys) as SceneSpec['id'][]
+const ids = Object.keys(surveys) as JourneyId[]
 it.each(ids)('fits the radio and the instruments inside the %s walk obstacles', (id) => {
   const k = new Kit()
   try {

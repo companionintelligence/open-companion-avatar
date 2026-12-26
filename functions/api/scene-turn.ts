@@ -3,6 +3,7 @@ import {
   castFor,
   speakingCast,
   fieldScene,
+  hasJourney,
   validProgress,
   type Progress,
   prepareTurn,
@@ -53,7 +54,7 @@ type Packet = {
 // speaker instructions, action definitions or an external URL.
 export function unpack(data: Packet) {
   const { id, reason, stage, memory, text, event, sequence, commanded } = data
-  const start = SCENES.find((s) => s.id === id)
+  const start = SCENES.filter(hasJourney).find((s) => s.id === id)
   const { progress } = data
   if (progress !== undefined && !validProgress(progress)) throw Error('Invalid chapter')
   const scene = start && progress?.away ? fieldScene(start.id) : start
@@ -154,7 +155,7 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
     if (!(await allow(request))) return reply({ error: 'Please pause for a minute' }, 429)
     const { system, context, choices, anchor } = turn
     const { people } = speakingCast(
-      packet.id as (typeof SCENES)[number]['id'],
+      turn.id,
       castFor(turn.id)!,
       !!packet.progress?.away,
       packet.reason === 'visitor' ? packet.text : ''
