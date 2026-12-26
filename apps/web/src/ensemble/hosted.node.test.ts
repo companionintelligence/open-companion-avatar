@@ -111,3 +111,20 @@ describe('Pages live cast', () => {
     expect(run).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('guest dialogue at the destination', () => {
+  it('selects a known guest, personal note and resolved outcome from the validated scene', () => {
+    const text = 'Hugo, what do I collect?'
+    const progress = { step: 0, guest: 1 as const, away: true }
+    const turn = unpack({ ...visit, text, progress })
+    expect(turn.first).toBe(1)
+    expect(turn.guest).toBe('Hugo')
+    expect(turn.anchor).toBe('You collect postcards.')
+    expect(turn.system).toContain('Hugo, Allotment gardener')
+    expect(turn.system).toContain('Nell labels the starter')
+    expect(unpack({ ...visit, text }).guest).toBeUndefined()
+    expect(() => unpack({ ...visit, text, progress: { ...progress, guest: 'other' as never } })).toThrow(
+      'Invalid chapter'
+    )
+  })
+})

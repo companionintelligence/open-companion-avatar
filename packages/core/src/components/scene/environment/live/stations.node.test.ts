@@ -48,7 +48,14 @@ it.each(ids)('fits the radio and the instruments inside the %s walk obstacles', 
     k.ticks.forEach((tick) => tick(1, 1))
     expect(footprint(k.root.getObjectByName('Relay radio') as T.Group).radius).toBeLessThanOrEqual(post.radius)
     const benches = k.root.children.filter((c) => c instanceof T.Group && c.name !== 'Relay radio') as T.Group[]
-    expect(benches.length).toBe(floor.objects!.length)
+    expect(benches).toHaveLength(stalls(id).length)
+    expect(floor.objects).toHaveLength(benches.length + 1)
+    const guest = fieldScene(id).stage.things.find((t) => t.id === 'guest')!
+    const aisle = floor.objects.at(-1)!
+    expect(aisle[0].x).toBeLessThanOrEqual(guest.at[0] - 0.825)
+    expect(aisle[1].x).toBeGreaterThanOrEqual(guest.at[0] + 0.825)
+    expect(aisle[0].z).toBeLessThanOrEqual(guest.at[2] - 2.2)
+    expect(aisle[2].z).toBeGreaterThanOrEqual(guest.at[2] + 0.44)
     for (const [i, g] of benches.entries()) {
       const bounds = footprint(g)
       const rect = floor.objects![i]

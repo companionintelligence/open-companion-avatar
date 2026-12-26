@@ -5,7 +5,9 @@ import type { SceneSpec } from '../scenes/sceneSpec'
 import stories from '../dioramas/dialogue.json'
 import players from './players.json'
 import { chapter, type Progress } from './episodes'
+import { encounters } from './guests'
 export * from './episodes'
+export { guestFor, speakingCast, encounters } from './guests'
 
 export type Actor = { name: string; voice: string; role: string; personality: string; model?: string }
 export type Cast = { people: [Actor, Actor]; plot: string }
@@ -163,6 +165,7 @@ function recallLine(note: string, question: string) {
 }
 
 export type TurnRequest = {
+  guest?: string
   anchor?: string
   id: string
   first: Role
@@ -187,6 +190,8 @@ export function prepareTurn(
   const owner = memory.notes.findIndex((note) => !!recallLine(note, visitor))
   const first = named ?? (owner >= 0 ? (owner as Role) : ((sequence % 2) as Role))
   const names = cast.people.map((p) => p.name)
+  const visitorRole = encounters[scene.id].person
+  const guest = progress?.away && cast.people[1].name === visitorRole.name ? visitorRole.name : undefined
   const beats = availableBeats(scene, state)
   // “What did I help with?” asks about the shared activity. Including a
   // personal fact here made the actors recite it in place of the result.
@@ -254,6 +259,25 @@ export function prepareTurn(
           progress.step >= 4 && progress.choice !== undefined
             ? 'Remember what brought you here: ' + arc.episode.routes[progress.choice][3]
             : '',
+          progress.away
+            ? guest
+              ? 'You work here as ' +
+                guest +
+                '. Speak for yourself when addressed. The other speaker is ' +
+                names[0] +
+                '.'
+              : visitorRole.name +
+                ', the ' +
+                visitorRole.role.toLowerCase() +
+                ', is here at the ' +
+                arc.encounter.object.toLowerCase() +
+                '. Do not speak for them.'
+            : '',
+          arc.outcome
+            ? 'The visitor decided this. Keep its consequences in the story. ' + arc.outcome
+            : progress.guest === 'asked'
+              ? 'No decision has been made about this question yet. ' + arc.encounter.question
+              : '',
           arc.route ? 'The decision was ' + arc.route + '.' : '',
           arc.fork
             ? 'Disagree gently over these alternatives: ' + arc.episode.routes.map((r) => r[0]).join(' or ') + '.'
@@ -350,7 +374,7 @@ export function prepareTurn(
   ]
     .filter(Boolean)
     .join('\n')
-  return { id: scene.id, first, system, context, anchor, choices: menu.map((b) => b.key) }
+  return { id: scene.id, ...(guest ? { guest } : {}), first, system, context, anchor, choices: menu.map((b) => b.key) }
 }
 
 export function readTurn(raw: unknown, request: TurnRequest, visitor: string): SceneTurn {
@@ -367,7 +391,7 @@ export function readTurn(raw: unknown, request: TurnRequest, visitor: string): S
   )
     throw Error('Invalid performance')
   const clean = (text: string, index: number) => {
-    const name = castFor(request.id)?.people[index].name
+    const name = index === 1 && request.guest ? request.guest : castFor(request.id)?.people[index].name
     return text
       .trim()
       .replace(/^["“]+|["”]+$/g, '')

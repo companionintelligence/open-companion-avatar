@@ -1,15 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StageEvent } from '@ci-avatar/engine/walk'
 import type { AgentService, StageStatus } from '@ci-avatar/core'
 import { SCENES } from '../../../../packages/core/src/components/scene/environment/scenes'
 import { castFor, recall } from '../../../../packages/core/src/components/scene/environment/live/sceneCast'
 import { Ensemble, type Display } from './ensemble'
 import { browserReady, source, studioHere, type Engine } from './inference'
 
+let deliver: (event: StageEvent) => void
 const stage = vi.hoisted(() => ({ get: vi.fn(), direct: vi.fn(), spoken: vi.fn(), unsubscribe: vi.fn() }))
 
 vi.mock('@ci-avatar/core', async () => ({
   ...(await import('../../../../packages/core/src/components/scene/environment/live/sceneCast')),
-  onStageEvent: () => stage.unsubscribe,
+  onStageEvent: (cb: typeof deliver) => {
+    deliver = cb
+    return stage.unsubscribe
+  },
   direct: stage.direct,
   StageState: { get: stage.get },
   resumeAudioGraph: vi.fn()
@@ -207,7 +212,8 @@ describe('directing an ensemble', () => {
       group.travel(true)
       const cues = group.headset.commands
       expect(new Set(cues.map((c) => c.id)).size).toBe(cues.length)
-      expect(cues.filter((c) => c.id.startsWith('inspect-'))).toHaveLength(6)
+      expect(cues.filter((c) => c.id.startsWith('inspect-'))).toHaveLength(7)
+      expect(cues.some((c) => c.id === 'inspect-guest')).toBe(true)
       expect(cues.some((c) => c.id === 'inspect-garden')).toBe(true)
       for (const cue of group.directions.inspect) {
         cue.run()
@@ -216,5 +222,68 @@ describe('directing an ensemble', () => {
       group.close()
       expect(group.show.station).toBeUndefined()
     }
+  })
+})
+
+describe('the guest at the workbench', () => {
+  it.each([0, 1] as const)('waits for contact before decision %i and keeps it across a return', async (pick) => {
+    company.travel(true)
+    const meet = company.guestCues[0]
+    meet.run()
+    expect(stage.direct).toHaveBeenCalledWith([{ do: 'use', what: 'guest', on: true }])
+    expect(company.story.outcome).toBe('')
+    expect(company.guestCues.map((c) => c.id)).toEqual(['meet-guest'])
+    deliver({ type: 'done', action: { do: 'use', what: 'guest', on: true } })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(last.lines.at(-1)?.name).toBe('Hugo')
+    const answers = company.guestCues
+    expect(answers).toHaveLength(2)
+    expect(company.headset.commands.some((c) => c.id === 'guest-answer-1')).toBe(true)
+    answers[pick].run()
+    await vi.advanceTimersByTimeAsync(1)
+    const result = company.story.encounter.options[pick][3]
+    expect(company.story.outcome).toBe(result)
+    expect(last.lines.slice(-2).map((l) => l.name)).toEqual(['Hugo', 'Nell'])
+    expect(stage.spoken.mock.calls.map((c) => c[1])).toEqual([2, 2, 1])
+    expect(company.rehearsal().guestOutcome).toBe(result)
+    expect(company.rehearsal().progress.step).toBe(0)
+    answers[1 - pick].run()
+    expect(company.story.outcome).toBe(result)
+    company.travel(false)
+    company.close()
+    company = open()
+    expect(company.story.outcome).toBe(result)
+    company.travel(true)
+    expect(company.guestCues).toEqual([])
+    company.forget()
+    expect(company.story.outcome).toBe('')
+    expect(sessionStorage.getItem('ci.scene.journey.1.kitchen')).toBeNull()
+  })
+  it('routes live dialogue by guest name only at the destination and forgets their separate note', async () => {
+    company.travel(true)
+    await company.act('visitor', 'Hugo, remember that I collect shells.')
+    expect(stage.spoken.mock.calls.map((c) => c[0].name)).toEqual(['Hugo', 'Maya'])
+    expect(stage.spoken.mock.calls[0][1]).toBe(2)
+    expect(last.notes).toEqual(['', ''])
+    expect(last.guestNote).toContain('shells')
+    company.close()
+    company = open()
+    await company.act('visitor', 'Hugo, what do I collect?')
+    expect(stage.spoken.mock.calls.at(-2)?.[3]).toBe('You collect shells.')
+    company.travel(false)
+    await company.act('visitor', 'Is Hugo working?')
+    expect(stage.spoken.mock.calls.at(-2)?.[0].name).not.toBe('Hugo')
+    expect(stage.spoken.mock.calls.at(-1)?.[0].name).not.toBe('Hugo')
+    company.forget()
+    expect(recall('kitchen.guest').turns).toEqual([])
+    expect(last.guestNote).toBe('')
+  })
+  it('ignores a stale guest action on another stage', () => {
+    company.travel(true)
+    const meet = company.guestCues[0]
+    company.travel(false)
+    stage.direct.mockClear()
+    meet.run()
+    expect(stage.direct).not.toHaveBeenCalled()
   })
 })
