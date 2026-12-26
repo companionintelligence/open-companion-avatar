@@ -1,6 +1,25 @@
 import type { TTSConfig } from '../tts/ttsConfig'
 import { DEFAULT_VITS_VOICE } from '../tts/vitsVoice'
-import type { Character } from './characters'
+import { AvatarOptions } from '../../components/scene/avatar/AvatarOptions'
+import { characterFor, type Character } from './characters'
+
+// A voice for the default avatar in rooms without a host. This does not assign a host
+// to those rooms or override the visitor's choice of avatar.
+export const greg: Character = {
+  id: 'greg',
+  source: AvatarOptions.Greg,
+  name: 'Greg',
+  role: 'Gallery companion',
+  about: 'a guide to the gallery',
+  voice: { kokoro: 'am_echo', gender: 'male', accent: 'en-US' }
+}
+
+export function sceneVoice(settings: TTSConfig, avatar: string, host: string | undefined, scripted: boolean) {
+  if (!host && scripted && settings.mode === 'browser' && avatar === greg.source)
+    return castVoice(settings, greg, true)
+  const character = characterFor(avatar)
+  return castVoice(settings, character, scripted && !!character && character === characterFor(host))
+}
 
 /** Voices like the cast's, in the engines that have others. Pocket TTS does not say where its men come from. */
 const PIPER = {

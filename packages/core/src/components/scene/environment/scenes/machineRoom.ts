@@ -173,7 +173,7 @@ export const machineRoom: SceneSpec = {
         at: [3.07, 0.8, -4.25],
         stand: { x: 2, z: -3.55 },
         size: [1.2, 1.4, 0.8],
-        line: 'Rows of IBM 1401s. In the middle of the sixties, close to half of all the computers in the world were one of these.'
+        line: 'Those rows of machines are IBM 1401 computers. In the middle of the sixties, close to half of all the computers in the world were one of these.'
       },
       {
         id: 'spare',

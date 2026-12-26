@@ -65,6 +65,14 @@ describe('island conversations', () => {
     expect(original.line.turn).toBeUndefined()
   })
 
+  it('keeps a family question with both speakers and honours the first name addressed', () => {
+    const pair = localExchange('tidewatch', 'Kit, tell me about your sister.', 2, 2)
+    expect(pair.map(part => part.words)).toEqual([...book.tidewatch.replies.memory].reverse())
+    expect(localExchange('tidewatch', 'Where is the kitchen?', 2, 1)[0].who).toBe(0)
+    expect(localExchange('tidewatch', 'Iona, can Kit help?', 2, 1)[0].who).toBe(0)
+    expect(localExchange('cinder-gate', 'Tal, what is that on the beach?', 2, 1)[0].who).toBe(0)
+  })
+
   it('accepts a pair of new spoken replies, rejecting duplicate speakers', async () => {
     const one = { who: 0, audio: 'YWJj', duration: 2, words: 'You found my letter!' }
     const two = { ...one, who: 1, words: 'Do you recognise the seal?' }

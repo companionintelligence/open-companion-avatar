@@ -39,7 +39,8 @@ export function localExchange(id: DioramaId, visitor: string, index: number, tur
     [/\b(help|do|ready|yes|go|start|try|count|wave)\b/, 'help'],
     [/\b(hello|hey|hi|join)\b/, 'welcome']
   ]
-  const first: Role = text.includes(cast[1].name.toLowerCase()) ? 1 : 0
+  const addressed = text.split(/[^a-z]+/).find(word => cast.some(person => person.name.toLowerCase() === word))
+  const first: Role = addressed === cast[1].name.toLowerCase() ? 1 : 0
   const match = intents.find(([pattern]) => pattern.test(text))?.[1]
   const themes: Intent[] = index >= 5 ? ['after', 'thanks', 'memory'] : ['help', 'why', 'ask', 'memory']
   const subject = !visitor ? 'welcome' : match ?? themes[turn % themes.length]
@@ -48,7 +49,9 @@ export function localExchange(id: DioramaId, visitor: string, index: number, tur
     after: 'thanks', thanks: 'after', again: 'help', ask: 'why'
   }
   const pair = prior.startsWith(subject) ? related[subject] : subject
-  const response = first === 1 || (turn > 1 && turn % 3 === 0) ? related[pair] : pair
+  // The second speaker completes the first speaker's thought. Jun's next line
+  // about Gran's harvest follows Oren's memory of making her first lantern.
+  const response = id === 'storm-orchard' && first === 1 && pair === 'memory' ? 'why' : pair
   function clip(who: Role, intent: Intent): Part {
     const cue = intent + who
     return { who, cue, duration: voiceCue(id, cue)[1], words: replies[intent][who] }

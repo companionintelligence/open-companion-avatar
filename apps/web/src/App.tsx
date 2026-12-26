@@ -13,7 +13,7 @@ import {
   openScene,
   sceneFor,
   AvatarState,
-  castVoice,
+  sceneVoice,
   characterFor,
   characterName,
   MovePanel,
@@ -208,8 +208,7 @@ export const App = () => {
       },
       // Live voice config, same precedence as the LLM: an appliance pointed at
       // its HeadTTS sidecar gets phoneme-accurate lip-sync with no rebuild.
-      // A host's own scene is the one place where all they can say in the demo is recorded.
-      tts: castVoice(ttsSettings, character, llmSettings.llm_provider === 'script' && !!character && character === characterFor(scene?.host)),
+      tts: sceneVoice(ttsSettings, selectedModel, scene?.host, llmSettings.llm_provider === 'script'),
       stt: sttSettings,
       autoSubmitEnabled: appState.autoSubmitEnabled,
       bargeInEnabled: appState.bargeInEnabled,
@@ -218,7 +217,7 @@ export const App = () => {
         microphoneEnabled: appState.microphone
       }
     }),
-    [scene, character, sessionState, appState.autoSubmitEnabled, appState.bargeInEnabled, appState.microphone, llmSettings, ttsSettings, sttSettings]
+    [scene, selectedModel, sessionState, appState.autoSubmitEnabled, appState.bargeInEnabled, appState.microphone, llmSettings, ttsSettings, sttSettings]
   )
 
   // In WKWebView even an empty utterance can block the UI while iOS starts
