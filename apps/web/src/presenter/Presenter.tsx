@@ -10,34 +10,62 @@ const PresenterRoom = lazy(() => import('./PresenterRoom'))
 const title = (id: string) => id[0].toUpperCase() + id.slice(1)
 const voices = { john: 'George', jane: 'Heart', jack: 'Michael', sasha: 'Emma' }
 
+function fadeToPortrait(live: HTMLCanvasElement | null, layer: HTMLCanvasElement | null) {
+  if (!live || !layer || !layer.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    return
+  // Dissolve the final displayed image into the neutral portrait. Keep this
+  // layer separate from the live canvas and never advance its speech clock.
+  try {
+    layer.width = live.width
+    layer.height = live.height
+    layer.getContext('2d')?.drawImage(live, 0, 0)
+    layer.animate([{ opacity: 1 }, { opacity: 0 }], 100)
+  } catch {
+    // Returning to idle should also work when the transition is unavailable.
+  }
+}
+
 export function Presenter({ actor }: { actor: string }) {
   const id = actorName(actor)
   const source = 'orb:' + id
   const route = presenterRoute()
   const worker = document.head.querySelector('meta[name="avatar-recognition"][content="private-worker"]')
   const live = useRef<HTMLCanvasElement>(null)
+  const portrait = useRef<HTMLCanvasElement>(null)
+  const ending = useRef<HTMLCanvasElement>(null)
   const [session, setSession] = useState<PresenterSession>()
   const [compare, setCompare] = useState(false)
-  const [{ phase, caption, error, video }, setState] = useState({
+  const [{ phase, caption, error, video, idle }, setState] = useState({
     phase: 'Connecting' as Phase,
     caption: '',
     video: false,
+    idle: false,
     error: '',
   })
   useEffect(() => {
     let stream: PresenterSession
+    let showingLive = false
     try {
-      stream = new PresenterSession(id, live.current!, (next) => {
-        // Commit the opening canvas before the audio thread gets a start time.
-        if (next.phase === 'Thinking' && next.video) flushSync(() => setState(next))
-        else setState(next)
-      })
+      stream = new PresenterSession(
+        id,
+        live.current!,
+        (next) => {
+          if (showingLive && !next.video && next.phase === 'Ready' && next.idle)
+            fadeToPortrait(live.current, ending.current)
+          showingLive = next.video
+          // Commit the opening canvas before the audio thread gets a start time.
+          if (next.phase === 'Thinking' && next.video) flushSync(() => setState(next))
+          else setState(next)
+        },
+        portrait.current!,
+      )
     } catch {
       setState({
         phase: 'Offline',
         caption: '',
         error: 'Audio is unavailable. Check your browser settings.',
         video: false,
+        idle: false,
       })
       return
     }
@@ -68,8 +96,14 @@ export function Presenter({ actor }: { actor: string }) {
   const interrupt = phase === 'Speaking' || phase === 'Thinking'
   const ready = phase === 'Ready'
   const name = title(id)
+  const resting = idle && connected && phase !== 'Speaking' && !video
   return (
-    <main className="presenter" data-phase={phase} data-renderer={video ? 'both' : 'gaussian'}>
+    <main
+      className="presenter"
+      data-phase={phase}
+      data-renderer={video ? 'both' : 'gaussian'}
+      data-idle={resting}
+    >
       <header>
         <a aria-label="Back to Avatar" href="/">
           <ArrowLeft size={21} />
@@ -87,7 +121,7 @@ export function Presenter({ actor }: { actor: string }) {
         </button>
       </header>
       <div className={'pr-views' + (compare ? ' pr-split' : '')}>
-        <div className="pr-local" data-visible={!video || compare}>
+        <div className="pr-local" data-visible={(!video && !resting) || compare}>
           {session && room === session && (
             <Suspense fallback={null}>
               <PresenterRoom source={source} session={session} />
@@ -95,9 +129,18 @@ export function Presenter({ actor }: { actor: string }) {
           )}
           <span>Gaussian · Local</span>
         </div>
-        <div className="pr-video" data-visible={video || compare}>
+        <div className="pr-video" data-visible={video || resting || compare}>
           <canvas ref={live} hidden={!video} aria-label="FlashHead video" />
-          {!video && compare && (
+          <canvas
+            ref={portrait}
+            className="pr-portrait"
+            hidden={!resting && !video}
+            aria-hidden={!resting}
+            aria-label="FlashHead idle portrait"
+          />
+          <canvas ref={ending} className="pr-ending" hidden={!resting} aria-hidden="true" />
+          {resting && <span>FlashHead · Idle portrait</span>}
+          {!video && !resting && compare && (
             <div className="pr-standby">
               <ScanFace size={44} strokeWidth={1.4} />
               <strong>FlashHead</strong>

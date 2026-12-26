@@ -75,7 +75,8 @@ function studio() {
 
   const changes: State[] = []
   const canvas = document.createElement('canvas')
-  const session = new PresenterSession('john', canvas, (s) => changes.push(s))
+  const portrait = document.createElement('canvas')
+  const session = new PresenterSession('john', canvas, (s) => changes.push(s), portrait)
   const socket = Socket.current
   socket.onopen()
   const state = () => changes.at(-1)
@@ -110,6 +111,7 @@ function studio() {
   }
   return {
     canvas,
+    portrait,
     session,
     socket,
     state,
@@ -141,6 +143,75 @@ afterEach(() => {
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+test('one cached silent portrait persists across turns without entering the live frame or audio clock', async () => {
+  const s = studio()
+  const still = vi.fn()
+  const live = vi.fn()
+  Object.defineProperty(s.portrait, 'getContext', { value: () => ({ drawImage: still }) })
+  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage: live }) })
+  const frames = Array.from({ length: 4 }, () => ({ width: 448, height: 448, close: vi.fn() }))
+  let decoded = 0
+  vi.stubGlobal('createImageBitmap', async () => frames[decoded++])
+  s.ready('both')
+  const packet = { event: 'idle', id: 'one', seq: 0, pts_ms: 0, jpeg: 'AQ==' }
+  s.socket.receive({ ...packet, id: 'prior' })
+  for (let seq = 0; seq < 32; seq++) s.socket.receive({ ...packet, seq, pts_ms: seq * 40 })
+  await vi.advanceTimersByTimeAsync(1)
+  expect(decoded).toBe(1)
+  expect(still).toHaveBeenCalledWith(frames[0], 0, 0)
+  expect(frames[0].close).toHaveBeenCalledOnce()
+  expect(s.state()).toMatchObject({ phase: 'Ready', idle: true, video: false })
+  await s.submit()
+  expect(s.state()).toMatchObject({ phase: 'Thinking', idle: true, video: false })
+  expect(s.starts).toHaveLength(0)
+  expect(live).not.toHaveBeenCalled()
+  s.socket.receive(phrase)
+  s.socket.receive({ event: 'spoken' })
+  for (let seq = 0; seq < 3; seq++) s.socket.receive({ ...packet, event: 'frame', seq, pts_ms: 40 * seq })
+  s.socket.receive({ event: 'end', id: 'one', frames: 3 })
+  await vi.advanceTimersByTimeAsync(5)
+  expect(live).toHaveBeenCalledWith(frames[1], 0, 0)
+  expect(s.state()?.video).toBe(true)
+  expect(s.starts).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(250)
+  expect(s.state()).toMatchObject({ phase: 'Ready', idle: true, video: false })
+  await s.submit()
+  s.socket.receive({ event: 'ready', id: 'two', renderer: 'both' })
+  s.socket.receive({ ...packet, id: 'two' })
+  await vi.advanceTimersByTimeAsync(1)
+  expect(still).toHaveBeenCalledOnce()
+  expect(decoded).toBe(4)
+  s.session.close()
+  for (const frame of frames) expect(frame.close).toHaveBeenCalledOnce()
+})
+
+test('bad idle data and a late idle decode cannot interrupt fallback speech', async () => {
+  const s = studio()
+  const still = vi.fn()
+  Object.defineProperty(s.portrait, 'getContext', { value: () => ({ drawImage: still }) })
+  const bitmap = { width: 448, height: 448, close: vi.fn() }
+  let finish!: () => void
+  vi.stubGlobal('createImageBitmap', async () => {
+    await new Promise<void>((resolve) => (finish = resolve))
+    return bitmap
+  })
+  s.ready('both')
+  const packet = { event: 'idle', id: 'one', seq: 0, pts_ms: 0, jpeg: 'AQ==' }
+  s.socket.receive({ ...packet, jpeg: '!' })
+  s.socket.receive(packet)
+  await s.submit()
+  s.socket.receive(phrase)
+  s.socket.receive({ event: 'spoken' })
+  s.socket.receive({ event: 'end', id: 'one', frames: 0 })
+  finish()
+  await vi.advanceTimersByTimeAsync(55)
+  expect(s.state()).toMatchObject({ phase: 'Speaking', idle: false, video: false })
+  expect(s.starts).toEqual([0.025])
+  expect(still).not.toHaveBeenCalled()
+  expect(bitmap.close).toHaveBeenCalledOnce()
+  s.session.close()
 })
 
 test('Gaussian playback uses the voice clock and waits for a fresh turn id before forwarding follow-up PCM', async () => {

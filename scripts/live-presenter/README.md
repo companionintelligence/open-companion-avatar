@@ -41,12 +41,15 @@ The [client](../../apps/web/src/presenter/session.ts) opens one same-origin WebS
 | Service | `event: intro` and `event: ready` | Confirm the configured `via` route (default `pool`) and return a per-turn `id`. Set `renderer: gaussian` while the worker is unavailable. Either event can arrive first. |
 | App | Send question | One binary message of signed 16-bit mono PCM at 16 kHz. For later questions, `op: next` precedes PCM and waits for a new ready ID. Keep the conversation alive. |
 | Service | `heard`, `speech`, `spoken` | Transcribed text, then sequential phrases with `seq`, sample `offset`, `rate: 24000`, `text`, base64 `pcm` and [timings](../live-stories/timedSpeech.mjs). Finish with `spoken`. |
+| Service | Optional `idle` | After `ready`, send the current turn ID, `seq: 0`, `pts_ms: 0` and a base64 JPEG from silent inference. Extra idle frames are ignored. |
 | Service | Optional `frame` and `end` | Use the current `id`. Supply sequential base64 JPEGs at 25 fps with `pts_ms = seq * 40`, an optional normalized mouth aperture and an end frame count. Finish the stream even if the client stops displaying it. |
 | Either | End session | Send `failure` on service errors. On disconnect, cancel outstanding work and release session resources. |
 
 Ask opens the microphone. Discard, leaving the page and the 19-second recording limit drop unsent audio. Stop and reset ends the conversation. The [session tests](../../apps/web/src/presenter/session.dom.test.ts) cover late permissions, timeout, disposal, malformed speech and follow-up turns.
 
 ## Startup and playback
+
+The [presenter](../../apps/web/src/presenter/Presenter.tsx) labels the cached silent image **FlashHead · Idle portrait** while ready, listening or awaiting a reply. It uses a separate canvas and sets `data-idle="true"` while that portrait is on screen. Only live speech frames set `data-renderer="both"`. Missing or unusable idle artwork leaves the local renderer available. The [session tests](../../apps/web/src/presenter/session.dom.test.ts) verify one decode across turns, stale packets, the distinct live canvas and audio fallback.
 
 When the service offers video, the presenter waits for three consecutive decoded images starting with frame zero. It draws the first image and reveals the canvas during Thinking, before scheduling the audio. The usual lead is 45 ms. If more speech is expected and the first phrase is too short to supply two 16-frame blocks plus four frames of lookahead, the lead is 150 ms. The [session tests](../../apps/web/src/presenter/session.dom.test.ts) cover delayed images, gapless scheduling and stopping during this interval.
 

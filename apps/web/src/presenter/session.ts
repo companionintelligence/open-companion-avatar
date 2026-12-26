@@ -3,7 +3,7 @@ import { opening, pictureAt } from './clock'
 import { MAX_WAIT, PictureTurn, videoLead, type ActorName } from './turn'
 
 export type Phase = 'Connecting' | 'Ready' | 'Opening mic' | 'Listening' | 'Thinking' | 'Speaking' | 'Offline'
-type State = { phase: Phase; caption: string; video: boolean; error: string }
+type State = { phase: Phase; caption: string; video: boolean; idle: boolean; error: string }
 type Speech = {
   text: string
   rate: number
@@ -53,10 +53,11 @@ export class PresenterSession {
   private socket: WebSocket
   private context: AudioContext
   private analyser: AnalyserNode
-  private current = { phase: 'Connecting', caption: '', video: false, error: '' } as State
+  private current: State = { phase: 'Connecting', caption: '', video: false, idle: false, error: '' }
   private sink: (s: State) => void
   private actor: ActorName
   private image: HTMLCanvasElement
+  private portrait?: HTMLCanvasElement
   private id = ''
   private primed = false
   private sent = false
@@ -85,9 +86,15 @@ export class PresenterSession {
   private recorder?: AudioContext
   private node?: AudioWorkletNode
 
-  constructor(actor: ActorName, image: HTMLCanvasElement, sink: (s: State) => void) {
+  constructor(
+    actor: ActorName,
+    image: HTMLCanvasElement,
+    sink: (s: State) => void,
+    portrait?: HTMLCanvasElement,
+  ) {
     this.actor = actor
     this.image = image
+    this.portrait = portrait
     this.sink = sink
     this.socket = new WebSocket(
       (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/session',
@@ -154,6 +161,37 @@ export class PresenterSession {
       this.update({ phase: 'Ready' })
     }
   }
+  private async cachePortrait(p: Packet) {
+    // The worker seeds silent and spoken inference from the same reference.
+    // Hold that first neutral image instead of looping a short motion clip.
+    const target = this.portrait
+    if (
+      !target ||
+      this.current.idle ||
+      !this.id ||
+      p.id !== this.id ||
+      this.video.mode !== 'pending' ||
+      p.seq !== 0 ||
+      p.pts_ms !== 0
+    )
+      return
+    let bitmap: ImageBitmap | undefined
+    try {
+      bitmap = await createImageBitmap(new Blob([bytes(p.jpeg)], { type: 'image/jpeg' }))
+      if (this.disposed || this.id !== p.id || this.video.mode !== 'pending' || this.current.idle) return
+      if (!bitmap.width || !bitmap.height || bitmap.width > 2048 || bitmap.height > 2048) return
+      const context = target.getContext('2d')
+      if (!context) return
+      target.width = bitmap.width
+      target.height = bitmap.height
+      context.drawImage(bitmap, 0, 0)
+      this.update({ idle: true })
+    } catch {
+      // Optional artwork has no effect on the voice or the live decoder.
+    } finally {
+      bitmap?.close()
+    }
+  }
   private receive(p: Packet) {
     if (this.disposed) return
     if (p.event === 'failure') throw Error()
@@ -174,7 +212,11 @@ export class PresenterSession {
       } else this.ready()
       return
     }
-    if (p.event === 'idle' || (p.id && p.id !== this.id && (p.event === 'frame' || p.event === 'end'))) return
+    if (p.event === 'idle') {
+      void this.cachePortrait(p)
+      return
+    }
+    if (p.id && p.id !== this.id && (p.event === 'frame' || p.event === 'end')) return
     if (!this.sent) throw Error()
     if (p.event === 'heard') {
       this.update({ caption: p.text })
@@ -187,7 +229,12 @@ export class PresenterSession {
       this.gaps[p.seq] = opening(p.aperture, this.actor)
       void createImageBitmap(new Blob([bytes(p.jpeg)], { type: 'image/jpeg' }))
         .then((bitmap) => {
-          if (this.disposed || this.frames !== frames || this.video.mode === 'gaussian' || p.seq < this.retired) {
+          if (
+            this.disposed ||
+            this.frames !== frames ||
+            this.video.mode === 'gaussian' ||
+            p.seq < this.retired
+          ) {
             bitmap.close()
             return
           }

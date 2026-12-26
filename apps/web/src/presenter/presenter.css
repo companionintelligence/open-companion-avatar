@@ -102,6 +102,15 @@
   object-fit: scale-down;
   position: absolute;
 }
+.pr-video .pr-ending,
+.presenter[data-renderer='both'] .pr-portrait {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .presenter[data-renderer='both'] .pr-portrait {
+    transition: opacity 32ms linear;
+  }
+}
 .pr-split .pr-local {
   right: 50.1%;
 }
