@@ -1,10 +1,12 @@
 import shared from '../../../../../apps/web/public/assets/directed-responses.json'
 import { SCENES } from '../../components/scene/environment/scenes'
-import { characterFor, type Character } from '../characters'
+import { isDiorama } from '../../components/scene/environment/environmentTypes'
+import { characterFor, greg, type Character } from '../characters'
 import { guideSentences } from '../llm/config/guide'
 import { HEARD, saidByEveryHost, type DirectedConfig } from '../llm/config/scriptedReply'
 import { unclearReply, urgentReply } from '../llm/config/urgentReply'
 import { helpLine, movementSentences, sentencesOf } from '../stage/stageReplies'
+import { duetSources, rehearsals } from './duet'
 import { voiceSample } from './hearVoice'
 
 export interface Part {
@@ -44,6 +46,16 @@ export function linesToRecord(): Part[] {
     if (!character) continue
     const said = parts.get(character.id)?.lines ?? saidByAll()
     parts.set(character.id, { character, lines: [...new Set([...said, ...guideSentences(scene)])] })
+  }
+  // The five story casts supply their own field notes. Only the companion's
+  // ordinary movement replies and help are needed alongside those voices.
+  const gallery = SCENES.filter(scene => !scene.host).flatMap(scene =>
+    isDiorama(scene.id) ? sentencesOf(helpLine(scene.stage)) : guideSentences(scene)
+  )
+  parts.set(greg.id, { character: greg, lines: [...new Set([...saidByAll(), ...gallery])] })
+  for (const source of duetSources) {
+    const character = characterFor(source)!
+    parts.set(character.id, { character, lines: rehearsals.flatMap(({ lines }) => [...lines]) })
   }
   return [...parts.values()]
 }

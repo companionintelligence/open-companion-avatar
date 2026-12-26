@@ -132,6 +132,7 @@ export function enterStage(stage: Stage): void {
   // A spot that was pointed at in another place means nothing here.
   if (stage !== director.stage) aim = undefined
   director.enter(stage)
+  sight.ground = 0
   growing = false
   const { ready, size, visit } = StageState.get()
   setStageStatus({ ...atRest, ready, size, visit: visit + 1, using: director.using })
@@ -140,6 +141,7 @@ export function enterStage(stage: Stage): void {
 /** The scene has gone, or could not be drawn. */
 export function leaveStage(): void {
   director.enter(emptyStage)
+  sight.ground = 0
   sensed = early = undefined
   setStageStatus({ ...atRest })
 }
@@ -163,6 +165,7 @@ interface Place {
  * a gesture has its hands; and the palm it is holding out to the visitor.
  */
 export const sight = {
+  ground: 0,
   visitor: { x: 0, y: 1.6, z: 1.8 } as Place,
   size: 1,
   life: 1,
@@ -192,7 +195,8 @@ export function direct(actions: Action | readonly Action[]): boolean {
  * The first thing an avatar does when it can be seen: what it was asked for meanwhile, or a wave. False when no scene
  * can carry it out.
  */
-export function begin(): boolean {
+export function begin(wave = true): boolean {
+  if (!wave && !early) return false
   if (!director.busy && !direct(early ?? { do: 'perform', move: 'wave' })) return false
   early = undefined
   return true

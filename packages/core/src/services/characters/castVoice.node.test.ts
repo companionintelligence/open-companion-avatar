@@ -2,12 +2,26 @@ import { PATH_MAP } from '@diffusionstudio/vits-web'
 import { describe, expect, it } from 'vitest'
 
 import { defaultTTSConfig, type TTSMode } from '../tts/ttsConfig'
-import { CAST, castVoice, characterFor } from '.'
+import { CAST, castVoice, characterFor, greg, sceneVoice } from '.'
 
 const [june] = CAST
 const settings = (mode: TTSMode, change = {}) => ({ ...defaultTTSConfig, mode, voice: '', ...change })
 
 describe('the voice of a character', () => {
+  it('gives Greg recordings in a scripted room without overriding the visitor or the resident', () => {
+    const browser = settings('browser')
+    expect(sceneVoice(browser, greg.source, undefined, true).recordings).toBe('greg')
+    expect(sceneVoice(browser, june.source, june.source, true).recordings).toBe('june')
+    expect(sceneVoice(browser, greg.source, june.source, true).recordings).toBeUndefined()
+    expect(sceneVoice(browser, greg.source, undefined, false).recordings).toBeUndefined()
+    const own = settings('browser', { voice: 'My voice' })
+    expect(sceneVoice(own, greg.source, undefined, true)).toBe(own)
+    for (const mode of ['local', 'headtts', 'pocket', 'remote'] as const) {
+      const other = settings(mode)
+      expect(sceneVoice(other, greg.source, undefined, true)).toBe(other)
+    }
+  })
+
   it('is recorded only where every word is written in advance', () => {
     expect(castVoice(settings('browser'), june, true).recordings).toBe('june')
     expect(castVoice(settings('browser'), june, false).recordings).toBeUndefined()

@@ -86,8 +86,7 @@ function mural(parent: Group, era: number, narrow: boolean) {
         // Rows of punches, including the two zone rows at the top of a card.
         for (let i = 0; i < 32; i++)
           for (let j = 0; j < 12; j++) {
-            c.fillStyle =
-              (i * 5 + i * i * 3 + 11) % 12 === j || (i % 3 === 1 && j === 1) ? '#ffcd8a' : '#ffdfb923'
+            c.fillStyle = (i * 5 + i * i * 3 + 11) % 12 === j || (i % 3 === 1 && j === 1) ? '#ffcd8a' : '#ffdfb923'
             c.fillRect(1215 + i * 21, 38 + j * 40, 9, 22)
           }
       } else if (era === 1) {
@@ -106,12 +105,7 @@ function mural(parent: Group, era: number, narrow: boolean) {
         for (let i = 0; i < 18; i++) {
           c.fillStyle = ['#fa6468', '#f9904a', '#f8d662', '#4cc3ad', '#3e96d2', '#9977c1'][i % 6]
           for (let j = 0; j < 6; j++)
-            c.fillRect(
-              1200 + i * 42 + j * 18,
-              330 - Math.round(2.8 * Math.sin(i * 0.53)) * 36 - j * 36,
-              38,
-              32
-            )
+            c.fillRect(1200 + i * 42 + j * 18, 330 - Math.round(2.8 * Math.sin(i * 0.53)) * 36 - j * 36, 38, 32)
         }
       } else {
         c.strokeStyle = '#80d8c9'
@@ -358,8 +352,7 @@ function ceiling(root: Group, era: number) {
         const light = ring(root, warm, x, 3.058, z, r * 0.74, 0.029)
         light.rotation.x = -Math.PI / 2
         light.userData.batch = 'lit'
-        if (era === 1)
-          for (let k = -1; k <= 1; k++) luminous(root, warm, x + k * 0.11, 3.055, z, 0.07, 0.09, 0.34)
+        if (era === 1) for (let k = -1; k <= 1; k++) luminous(root, warm, x + k * 0.11, 3.055, z, 0.07, 0.09, 0.34)
       } else {
         box(root, p.trim, x, 3.515, z, 1.26, 0.08, 0.6)
         for (let k = -1; k <= 1; k++) luminous(root, warm, x, 3.465, z + k * 0.177, 1.17, 0.048, 0.143)
@@ -371,6 +364,43 @@ export function shell(root: Group, era: number, narrow: boolean) {
   tiles(root, era)
   walls(root, era, narrow)
   ceiling(root, era)
+  const p = palettes[era]
+  // Each wing has a different load-bearing system above the exhibit bays.
+  // Behind the displays the piers sit outside the visitor's floor polygon.
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      const z = -3.84 + i * 2.49
+      const x = 4.67 * s
+      if (era === 0) {
+        box(root, porcelain, x, 1.61, z, 0.34, 3.22, 0.51)
+        box(root, p.edge, x, 2.93, z, 0.43, 0.12, 0.68)
+        box(root, steel, 0, 3.27, z, 9.5, 0.23, 0.42)
+      } else if (era === 1) {
+        for (let j = 0; j < 7; j++) box(root, j % 2 ? '#764a33' : '#ae7548', x, 1.6, z + j * 0.094, 0.21, 3.2, 0.063)
+        const knee = box(root, p.trim, x * 0.86, 2.97, z, 0.14, 1.65, 0.19)
+        knee.rotation.z = s * 0.91
+      } else if (era === 2) {
+        box(root, p.trim, x, 1.6, z, 0.2, 3.2, 0.29)
+        luminous(root, i % 2 ? '#81e6ea' : '#f8ae92', x - s * 0.11, 1.6, z, 0.028, 2.92, 0.052)
+        for (const delta of [-0.23, 0.23])
+          wire(root, steel, 0.042, [
+            [x, 2.56, z + delta],
+            [x * 0.77, 3.3, z + delta],
+            [0, 3.31, z + delta]
+          ])
+      } else {
+        for (let j = 0; j < 5; j++)
+          wire(root, j % 2 ? p.edge : steel, 0.028, [
+            [x, 0.22, z + j * 0.068],
+            [x, 2.46, z + j * 0.068],
+            [s * 4.31, 3.02, z + j * 0.068],
+            [s * 3.2, 3.39, z + j * 0.068]
+          ])
+      }
+    }
+    if (era === 1) for (let j = 0; j < 9; j++) box(root, '#815239', s * (2.64 + j * 0.241), 3.46, 0, 0.055, 0.165, 9.6)
+    if (era === 3) for (const d of [0, 0.13, 0.26]) box(root, steel, s * (3.13 + d), 3.38, 0, 0.069, 0.11, 9.62)
+  }
 }
 
 function deskLamp(parent: Group, color: string) {
@@ -404,16 +434,7 @@ function portable(parent: Group) {
   for (let i = 0; i < 6; i++) box(pc, '#c6b795', 0.111 + i * 0.019, 0.139, 0.132, 0.012, 0.02, 0.015)
   for (let i = 0; i < 17; i++)
     for (let j = 0; j < 4; j++)
-      box(
-        pc,
-        i > 13 ? '#737269' : '#e3d9bc',
-        -0.247 + i * 0.03,
-        0.124,
-        0.113 + j * 0.031,
-        0.026,
-        0.014,
-        0.025
-      )
+      box(pc, i > 13 ? '#737269' : '#e3d9bc', -0.247 + i * 0.03, 0.124, 0.113 + j * 0.031, 0.026, 0.014, 0.025)
   label(pc, 'IBM   5110', porcelain, 0.166, 0.283, 0.12, 0.14, 0.025, '#28282a')
   contact(pc, 0, 0.001, 0, 0.91, 0.75)
 }
@@ -432,8 +453,7 @@ export function table(parent: Group, id: string, era: number) {
   box(desk, p.trim, 0, -0.331, -0.372, 1.47, 0.472, 0.056)
   contact(desk, 0, 0.001, 0, 1.46, 0.997, 0.65)
   if (id === 'apple') portable(desk)
-  if (['altair', 'c64', 'mac', 'pentium', 'thinkpad'].includes(id))
-    deskLamp(desk, era === 3 ? '#6f6ba4' : p.edge)
+  if (['altair', 'c64', 'mac', 'pentium', 'thinkpad'].includes(id)) deskLamp(desk, era === 3 ? '#6f6ba4' : p.edge)
   return desk
 }
 

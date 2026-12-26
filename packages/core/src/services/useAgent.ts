@@ -81,6 +81,16 @@ export interface AgentConfig {
 
 // Callback interfaces
 export interface AgentCallbacks {
+  /** A visitor can explicitly address a story cast while ordinary stage orders remain available. */
+  onStoryTurn?: (text: string) => boolean
+  /** Whether an ensemble has joined. A yes is then for them, and no longer for the host's greeting. */
+  castHere?: () => boolean
+  /** A joined ensemble hears the visitor after direct orders have been applied. */
+  castSpeaking?: () => boolean
+  onCastInterrupt?: () => void
+  onCastTurn?: (text: string, order: ReturnType<typeof takeOrders>, danger: boolean) => boolean
+  /** A stage may have its own recorded speaker for the line it just requested. */
+  onStageLine?: (line: string) => boolean
   // VAD callbacks
   onVADResult?: (result: VADResult) => void
   onSpeechStart?: () => void
@@ -579,6 +589,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
 
   /** Say and show a line of the avatar's own, which no model wrote. */
   const sayLine = (line: string) => {
+    if (callbacks.onStageLine?.(line)) return
     // A reply being streamed owns the chat's open message, so the line follows it.
     if (replyRef.current.streaming) {
       heldLineRef.current = line
@@ -596,7 +607,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     if (line) sayLine(line)
   }
 
-  const speakingNow = () => tts.actions.getQueueStatus().isProcessing
+  const speakingNow = () => tts.actions.getQueueStatus().isProcessing || !!callbacks.castSpeaking?.()
 
   /** A face that was asked for: "smile", "look surprised". */
   const look = (emotion: EmotionType) => emotes.actions.performAction({ emotion, holdTime: LOOK_MS })
@@ -626,12 +637,15 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       offerCrisisHelp(text)
     }
     cancelTurn()
-    conversation.actions.addMessage(text, true)
     // An order to the avatar's body is carried out here, and never waits for a model. What is left of the
     // sentence is conversation.
     const name = characterName(avatar)
     const danger = dangersIn(text).length > 0
-    const heard = takeOrders(takenUp(text, name) ?? text, name, danger)
+    const offered = takenUp(text, name)
+    const heard = takeOrders((!callbacks.castHere?.() && offered) || text, name, danger)
+    if (callbacks.onCastTurn?.(text, heard, danger) && !danger) return
+    if (!danger && !heard && callbacks.onStoryTurn?.(text)) return
+    conversation.actions.addMessage(text, true)
     // "I cut myself, please stop" stops the avatar, and is answered all the same (llmService.ts).
     if (heard && !heard.question && !danger) {
       const { actions } = heard
@@ -774,7 +788,10 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     onConfirmedSpeech: () => {
       // A brief noise must not silence the guide. Interrupt the active answer
       // once VAD confirms speech, without dropping the incoming transcript.
-      if (appConfig.bargeInEnabled && speakingNow()) turnsRef.current.cancelTurn()
+      if (appConfig.bargeInEnabled && speakingNow()) {
+        callbacks.onCastInterrupt?.()
+        turnsRef.current.cancelTurn()
+      }
     },
     onSpeechEnd: (audio: ArrayBuffer) => {
       // This trace measures processing after the detector closes. Acoustic

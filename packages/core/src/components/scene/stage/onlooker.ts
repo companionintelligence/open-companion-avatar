@@ -21,7 +21,8 @@ export const seatDrop = 0.42
 
 /** What the flat-screen camera needs to know about the avatar. */
 export interface Subject extends Point {
-  /** Height of its head above the floor. */
+  /** Height of the ground under the feet and of the head, in scene coordinates. */
+  ground?: number
   head: number
   /** How large it is now, against life. */
   size: number
@@ -49,6 +50,8 @@ export interface Lens {
   near: number
   /** How much floor the avatar may put between them before the camera comes along, metres. */
   far: number
+  /** Keep a tall backdrop in the shot while walking up to it. */
+  landmark?: Place & { height: number }
   /** How far there is floor from a place in a direction, in a room where the visitor's view has to stay over it. */
   floor?: (from: Point, way: Point) => number
   /** How far that view can be above what is looked at, metres. The ceiling is there. */
@@ -133,6 +136,7 @@ interface View {
  */
 export class Onlooker {
   private last?: Point
+  private ground = 0
   /** How large the avatar was a frame ago. */
   private size?: number
   /** Without one, the view is the visitor's own and only goes along with the avatar. */
@@ -159,6 +163,7 @@ export class Onlooker {
   /** A new scene or a new character: nothing to carry over. */
   reset() {
     this.last = undefined
+    this.ground = 0
     this.size = undefined
     this.letGo()
   }
@@ -305,6 +310,17 @@ export class Onlooker {
       this.soon = this.last = undefined
     }
     const avatar = { ...subject, ...this.soon }
+    const ground = avatar.ground ?? 0
+    const rise = ground - this.ground
+    this.ground = ground
+    // Move the saved orbit with the live one so returning from a glance
+    // does not take the visitor back below the hillside.
+    camera.y += rise
+    target.y += rise
+    if (this.view) {
+      this.view.from.y += rise
+      this.view.at.y += rise
+    }
     const from = this.last ?? avatar
     const [dx, dz] = [avatar.x - from.x, avatar.z - from.z]
     // Of a body that grows or shrinks, the look keeps to the same part.
@@ -312,7 +328,7 @@ export class Onlooker {
     this.last = { x: avatar.x, z: avatar.z }
     this.size = avatar.size
     target.x += dx - this.added.x
-    target.y = (target.y - this.added.y - this.lift) * grown
+    target.y = ground + (target.y - ground - this.added.y - this.lift) * grown
     target.z += dz - this.added.z
     camera.y -= this.lift
     this.lift = 0
@@ -343,28 +359,39 @@ export class Onlooker {
       if (this.quiet > settle) this.mode = 'return'
     }
     const { view, managing, watching } = this
-    if (view) view.at.y *= grown
+    if (view) view.at.y = ground + (view.at.y - ground) * grown
     const returning = managing && !watching
     if (view && returning) {
       view.from.x += dx
       view.from.z += dz
     }
-    ease(easing.camera, camera, this.stand(avatar, camera, lens), eager, pace)
+    // Only the automatic follow shot widens on the approach. A drag or zoom releases it.
+    const building = watching ? lens.landmark : undefined
+    const t = building ? clamp((11 - flat(avatar, building)) / 8, 0, 1) : 0
+    const blend = t * t * (3 - 2 * t)
+    const extra = building ? Math.max(0, .66 * building.height / half - lens.far) : 0
+    const through = blend ? { ...lens, far: lens.far + extra * blend } : lens
+    ease(easing.camera, camera, this.stand(avatar, camera, through), eager, pace)
 
     // From afar the whole body is the picture. Up close it is the face, which must never leave the frame:
     // look no lower than leaves the head just inside the top edge. It is round, and of a tall avatar close by the
     // brow is higher in the picture than the crown.
     const away = flat(camera, target)
-    const [up, round] = [avatar.head - camera.y, avatar.head * 0.12]
+    const [up, round] = [avatar.head - camera.y, (avatar.head - ground) * 0.12]
     const highest = Math.atan2(up, away) + Math.asin(Math.min(1, round / Math.hypot(up, away)))
     const lowest = camera.y + away * Math.tan(highest - Math.atan(half) * top)
     // Where there is a bar over the top of the picture there are buttons over the foot of it, too.
-    const middle = avatar.head * (avatar.floats ? 1 : top < 0.8 ? 0.5 : 0.6)
+    const middle = ground + (avatar.head - ground) * (avatar.floats ? 1 : top < 0.8 ? 0.5 : 0.6)
     const low = target.y < lowest && (watching || (!managing && avatar.active))
     const y = low ? lowest : watching ? Math.max(middle, lowest) : target.y
     const at = view
       ? { x: avatar.x + view.at.x, y: returning ? view.at.y : y, z: avatar.z + view.at.z }
       : { x: target.x, y, z: target.z }
+    if (building && blend) {
+      at.x += (building.x - at.x) * blend * .8
+      at.y += (building.y - at.y) * blend * .83
+      at.z += (building.z - at.z) * blend * .45
+    }
     ease(easing.target, target, at, low ? 8 : 4)
 
     const { aside } = this

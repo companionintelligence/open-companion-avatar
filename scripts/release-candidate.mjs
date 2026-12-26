@@ -122,7 +122,7 @@ export function matrix(candidate, channels, webVersion, proxyVersion) {
 // All the sound an app may carry: June's room and her tour, the sounds of the other rooms, and what the hosts are
 // recorded saying, which scripts/voices/record.mjs names by a hash.
 const sounds =
-  /^assets\/(?:environments\/(?:bay07(?:\.wav|\/june-(?:0\d|10)\.mp3)|(?:kitchen|workshop|observatory|record-shop|old-gate|northern-lights|star-deck|concert-stage)\/[a-z]+(?:-[a-z]+)*\.mp3)|voices\/[a-z]+\/[\da-f]{8}\.mp3)$/;
+  /^assets\/(?:environments\/(?:islands\/(?:cinder-gate|tidewatch|aurora-post|storm-orchard|star-ferry)\.mp3|bay07(?:\.wav|\/june-(?:0\d|10)\.mp3)|(?:kitchen|workshop|observatory|record-shop|old-gate|northern-lights|star-deck|concert-stage)\/[a-z]+(?:-[a-z]+)*\.mp3)|voices\/[a-z]+\/[\da-f]{8}\.mp3)$/;
 
 // Walk explicitly so a symlink can never pull in a file outside the payload.
 export function auditFiles(dir, prefix = "") {

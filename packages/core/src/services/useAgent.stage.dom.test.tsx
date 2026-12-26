@@ -3,7 +3,7 @@ import type { Stage } from '@ci-avatar/engine/walk'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import type { PerformanceData } from './emote/emoteTypes'
-import type { AgentConfig } from './useAgent'
+import type { AgentCallbacks, AgentConfig } from './useAgent'
 
 /**
  * Orders to the avatar's body through the real agent: what the visitor types reaches the scene's director, the
@@ -136,7 +136,7 @@ const config: AgentConfig = {
 
 const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)))
 
-async function mount(place = kitchen, settings = config) {
+async function mount(place = kitchen, settings = config, callbacks?: AgentCallbacks) {
   const [{ useAgent }, stage, { aiNoticeTold }] = await Promise.all([
     import('./useAgent'),
     import('./stage'),
@@ -145,7 +145,7 @@ async function mount(place = kitchen, settings = config) {
   if (told) aiNoticeTold()
   stage.enterStage(place)
   stage.setStageStatus({ ready: true })
-  const hook = renderHook(() => useAgent(settings))
+  const hook = renderHook(() => useAgent(settings, callbacks))
   // The model service becomes ready 100 ms after mounting.
   await wait(150)
   const say = async (text: string) => {
@@ -257,6 +257,36 @@ it('starts what a host offers in their greeting when the answer is a plain yes',
     await say('Yes, please')
     expect(stage.director.current).toEqual({ do: 'use', what: 'gate', on: true })
     expect(chat().at(-2)).toBe('You: Yes, please')
+  } finally {
+    window.history.replaceState(null, '', '/')
+  }
+})
+
+it.each([
+  ['a host who stands there alone', false],
+  ['a live cast that has joined since', true]
+])('takes a yes after the greeting for an answer to %s', async (_, joins) => {
+  window.history.replaceState(null, '', '/?env=record-shop')
+  let joined = false
+  const onCastTurn = vi.fn(() => joined)
+  try {
+    const { sceneFor } = await import('../components/scene/environment/scenes')
+    const { stage, say, chat } = await mount(
+      sceneFor('record-shop')!.stage,
+      { ...config, llm: { llm_provider: 'script', activation_state: 'chat-only' } },
+      { castHere: () => joined, onCastTurn }
+    )
+    await say('Hello')
+    for (let i = 0; i < 50 && !/Shall I put a record on,/.test(chat().at(-1)!); i++) await wait(100)
+    joined = joins
+    await say('Yes, please')
+    const record = { do: 'use', what: 'turntable', on: true }
+    expect(stage.director.current).toEqual(joins ? undefined : record)
+    expect(onCastTurn).toHaveBeenLastCalledWith(
+      'Yes, please',
+      joins ? undefined : { actions: [record], question: '' },
+      false
+    )
   } finally {
     window.history.replaceState(null, '', '/')
   }

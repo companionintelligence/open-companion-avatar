@@ -6,6 +6,7 @@ import { ConversationStatusState } from '../../services/conversation/conversatio
 import { director, enterStage, setStageStatus } from '../../services/stage'
 import { defaultTTSConfig } from '../../services/tts/ttsConfig'
 import { AvatarState, setSelectedAvatarModel } from '../scene/avatar/avatarState'
+import { isDiorama } from '../scene/environment/environmentTypes'
 import { SCENES, sceneFor } from '../scene/environment/scenes'
 import { Gallery, GalleryButton, GalleryRow } from './Gallery'
 import { GalleryState, type Section } from './galleryState'
@@ -271,10 +272,26 @@ describe('the scene cards', () => {
     const other = await screen.findByRole('group', { name: 'Other scenes' })
     const links = within(other).getAllByRole('link')
     expect(links.map((link) => link.getAttribute('href'))).toEqual(
-      SCENES.filter(({ id }) => !id.startsWith('museum-')).map(({ id }) => `?env=${id}&gallery=scenes`)
+      SCENES.filter(({ id }) => !id.startsWith('museum-') && !isDiorama(id)).map(({ id }) => `?env=${id}&gallery=scenes`)
     )
     expect(screen.getAllByRole('link')).toHaveLength(SCENES.length)
     expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent('Kitchen')
+  })
+
+  it('offers direct world links, previews and a single current world', async () => {
+    show('scenes', sceneFor('storm-orchard'))
+    const group = await screen.findByRole('group', { name: 'Interactive worlds' })
+    const links = within(group).getAllByRole('link')
+    const worlds = SCENES.filter(({ id }) => isDiorama(id))
+    expect(links).toHaveLength(5)
+    expect(links).toHaveLength(worlds.length)
+    for (const [i, { id, label, about }] of worlds.entries()) {
+      expect(links[i]).toHaveAttribute('href', `?env=${id}`)
+      expect(links[i]).toHaveTextContent(label)
+      expect(links[i]).toHaveTextContent(about)
+      expect(links[i].querySelector('img')).toHaveAttribute('src', `/assets/environments/${id}/card.webp`)
+    }
+    expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent('Storm Orchard')
   })
 
   it('offers four direct room links under Computer history, with the current decade marked', async () => {

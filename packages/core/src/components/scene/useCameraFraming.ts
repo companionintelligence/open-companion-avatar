@@ -62,7 +62,8 @@ export function useCameraFraming(
   { cameraTarget, cameraPosition }: HeadView,
   bayFraming: Framing = 'room',
   flatShiftX = 0,
-  onlooker?: Onlooker
+  onlooker?: Onlooker,
+  ensemble?: CameraView
 ) {
   const standIn = useMemo(() => ({ target: cameraTarget, position: cameraPosition }), [cameraTarget, cameraPosition])
   const [headView, setView] = useState<(CameraView & { glide?: Glide }) | null>(null)
@@ -73,7 +74,10 @@ export function useCameraFraming(
   // ratio and entering XR always start from the true position of the head.
   const shot = camera && headViewRef.current ? bayFraming : 'room'
   const shift = camera ? flatShiftX : 0
-  const { position, target } = useMemo(() => composeView(view, shot, shift), [view, shot, shift])
+  const { position, target } = useMemo(
+    () => ensemble && shot === 'room' ? ensemble : composeView(view, shot, shift),
+    [ensemble, view, shot, shift]
+  )
   const previous = useRef<{ camera: THREE.Camera; shot: Framing; view: CameraView } | null>(null)
   /** The page's own angle of view, degrees. */
   const angle = useRef<number>(undefined)
@@ -95,7 +99,7 @@ export function useCameraFraming(
     const same = prior?.camera === camera
     const asked = prior?.shot !== shot || (prior.view !== view && view.glide !== undefined)
     // Turning a phone changes what the opening view is, and not what the visitor is watching.
-    if (same && !asked && onlooker?.watching) return
+    if (same && !ensemble && !asked && onlooker?.watching) return
     const controls = controlsRef.current
     if (controls) {
       // Damping still owes the rest of the last drag, and would carry it on from the new view.
@@ -176,7 +180,7 @@ export function useCameraFraming(
     controls.addEventListener?.('start', stop)
     frame = requestAnimationFrame(advance)
     return stop
-  }, [view, position, target, shot, camera, controlsRef, worldGroupRef, anchors, onlooker])
+  }, [view, position, target, shot, camera, controlsRef, worldGroupRef, anchors, onlooker, ensemble])
 
   const frameHead = useCallback(
     (target: Vec3, position: Vec3) => {

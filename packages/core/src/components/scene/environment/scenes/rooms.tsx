@@ -1,7 +1,8 @@
 import { useXR } from '@react-three/xr'
 import { lazy, Suspense, useCallback, useEffect, useState, type ComponentType } from 'react'
 import { DefaultLoadingManager } from 'three'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { SceneConfig } from '../../sceneTypes'
+import { isDiorama, type EnvironmentPreset } from '../environmentTypes'
 import { roomName } from './sceneSpec'
 import { sceneFor } from '.'
 import { BakedRoom } from '../BakedRoom'
@@ -14,6 +15,7 @@ import { EnvironmentBoundary } from '../StudioEnvironment'
 import type { ShowProps } from '../shows/shaderKit'
 import { twice } from '../twice'
 
+const World = lazy(() => import('../dioramas/Diorama'))
 const MuseumRoom = lazy(() => import('../museum/MuseumRoom').then(({ MuseumRoom }) => ({ default: MuseumRoom })))
 
 /** The rooms with a component of their own. The others use a baked model or the Studio's local capture. */
@@ -73,7 +75,7 @@ function Lost({ tell }: { tell: () => void }) {
  * so this one is put away, and is back at once when they leave. `small` is for phones and tablets, where a room has a
  * smaller picture for them.
  */
-export function Room({ id, small }: { id: EnvironmentPreset; small?: boolean }) {
+export function Room({ id, small, playback }: { id: EnvironmentPreset; small?: boolean; playback?: SceneConfig['diorama'] }) {
   const real = useXR((state) => state.mode === 'immersive-ar')
   /** The place whose walls are ready to be seen, and the one whose show is, or will not come. */
   const [walls, setWalls] = useState<EnvironmentPreset>()
@@ -81,6 +83,9 @@ export function Room({ id, small }: { id: EnvironmentPreset; small?: boolean }) 
   const onWalls = useCallback(() => setWalls(id), [id])
   const onShow = useCallback(() => setShow(id), [id])
   if (id === 'none') return real ? null : <LocalRoom />
+  if (isDiorama(id)) {
+    return <group name={roomName} visible={!real}><World id={id} playback={playback} /></group>
+  }
   const [Walls, Show] = [rooms[id], shows[id]]
   const scene = sceneFor(id)
   const { baked, effects } = scene

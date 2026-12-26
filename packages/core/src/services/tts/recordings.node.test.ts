@@ -4,8 +4,11 @@ import { describe, expect, it } from 'vitest'
 
 import { ScheduledSpeechSource, selectSpeechSource } from '../face/speechSource'
 import type { VisemeWeights } from '../visemes/visemeTable'
+import { sceneFor } from '../../components/scene/environment/scenes'
+import { guideSentences } from '../llm/config/guide'
 import { linesToRecord } from './linesToRecord'
 import { recordingOf } from './recordings'
+import { duetSources, rehearsals } from './duet'
 
 /** `/assets/…` in the repository, from which every app is packed. */
 const fileOf = (url: string) => fileURLToPath(new URL('../../../../..' + url, import.meta.url))
@@ -50,6 +53,17 @@ describe.each(cast)('what $character.name says', ({ character, lines }) => {
   })
 })
 
+describe('walking without a system voice', () => {
+  it.each(['gaussian-workshop', 'datacenter-1970s', 'none'] as const)(
+    'has real recordings for every scripted stop in %s',
+    (id) => {
+      const scene = sceneFor(id)
+      const phrases = [...guideSentences(scene), 'Coming.']
+      expect(phrases.filter(text => !recordingOf('greg', text))).toEqual([])
+    }
+  )
+})
+
 describe('a recording', () => {
   const say = 'Those reels hold magnetic tape.'
 
@@ -89,7 +103,15 @@ describe('a recording', () => {
   })
 
   it('is somebody’s own voice, even for words that others say too', () => {
-    const urls = cast.map(({ character }) => recordingOf(character.id, 'Coming.')?.url)
-    expect(new Set(urls).size).toBe(cast.length)
+    const duet = new Set<string>(duetSources)
+    const distinctVoices = (speakers: typeof cast, line: string) => {
+      const urls = speakers.map(({ character }) => recordingOf(character.id, line)?.url)
+      expect(urls).not.toContain(undefined)
+      expect(new Set(urls).size).toBe(speakers.length)
+    }
+    distinctVoices(cast.filter(({ character }) => !duet.has(character.source)), 'Coming.')
+    const pairings = cast.filter(({ character }) => duet.has(character.source))
+    expect(pairings).toHaveLength(duet.size)
+    for (const { lines } of rehearsals) for (const line of lines) distinctVoices(pairings, line)
   })
 })

@@ -22,6 +22,11 @@ phone and desktop apps open in the scene they were left in, unless you have chos
 | 1970s · Who gets a computer? | `museum-1970s` | June | Cray, Altair, Apple Two, Vax | Run the program | |
 | 1980s · Pixels and sound | `museum-1980s` | June | Commodore, Amiga, Micro Vax, Macintosh | Start the demo | |
 | 1990s · Going online | `museum-1990s` | June | NeXT workstation, Pentium PC, iMac, ThinkPad | Go online | |
+| Cinder Gate | `cinder-gate` | | Sealed letter, Plinth, Dial, Aqueduct, Arch, Lantern, Searchlight | Open the gate, Start the searchlight | Bench |
+| Tidewatch | `tidewatch` | | Lamp, Bollard, Signal post, Boathouse, Windsock, Life ring, Searchlight | Call the tide, Start the searchlight | Bench |
+| Aurora Post | `aurora-post` | | Prism, Sample stand, Tripod, Lodge, Ice basin, Field case, Searchlight | Grow the ice, Start the searchlight | Bench |
+| Storm Orchard | `storm-orchard` | | Spindle, Workbench, Generator, Windmill, Coil, Pear tree, Searchlight | Light the mill, Start the searchlight | Bench |
+| Star Ferry | `star-ferry` | | Beacon, Charger, Console, Airlock, Dish, Landing pad, Searchlight | Call the ferry, Start the searchlight | Bench |
 | Gaussian workshop | `gaussian-workshop` | | Drill, Tape measure, Armchair, Plant | | |
 | Studio | `none` | | | | |
 
@@ -29,6 +34,64 @@ phone and desktop apps open in the scene they were left in, unless you have chos
 
 For a guided history of computing, [visit the museum](MUSEUM.md). Try “Give me a tour”, “Tell me a story” or
 “Quiz me” in any decade. Ask “What’s the answer?” to hear the explanation.
+
+### Interactive worlds
+
+Open **Gallery → Scenes → Interactive worlds**, then choose a card. **Join story** lets you address
+the two residents in the message box. **Explore** gives the selected companion the next action.
+Choose a task and press **Go**. **Replay story** restores the original prop and cast positions.
+The [browser scenarios](../tests/scenarios/dioramas.spec.ts) cover these paths and the phone controls.
+
+Try asking “Take the prism to the tripod” at Aurora Post, then “Grow the ice” and “Show me the lodge”.
+The [world tests](../packages/core/src/components/scene/environment/scenes/worlds.node.test.ts)
+exercise the names in the table, including portable objects, both switches and the bench.
+[Stage tests](../packages/core/src/components/scene/environment/dioramas/stage.node.test.ts)
+check the rendered prop, the effect clock and the searchlight on replay.
+
+### Live cast
+
+Open a scene and choose **Live cast**. **Watch them improvise** lets the companions talk first.
+Use **Join conversation** to interrupt or choose **Join live scene** for a greeting. Try “Nell, remember
+that I collect postcards” in Maya’s kitchen, then ask “Nell, what do I collect?” Open **Cast memory**
+to check the note, switch automatic exchanges on or off, or **Forget this scene**.
+The [phone scenario](../tests/scenarios/live-cast.spec.ts) covers joining, clearing and leaving.
+
+The [cast tests](../packages/core/src/components/scene/environment/live/sceneCast.node.test.ts)
+check the two roles in each scene, their voices, accessible floor and available actions. They also name the
+four scenes without a live cast: the old gate, the frozen lake, the star deck and Simon’s stage.
+The director handles movement and props. The model chooses from the current scene’s actions.
+Each scene keeps up to six completed exchanges and one note per speaker in this tab.
+[Session tests](../apps/web/src/ensemble/ensemble.node.test.ts) cover interruption, incomplete turns,
+separate notes, stale actions and local inference. Microphone input still uses the speech recognition
+provider configured in the app.
+
+The [journey tests](../packages/core/src/components/scene/environment/live/episodes.node.test.ts) run
+both routes through each location. Finish the first action, decide which clue to follow, then use the
+travel button to take the cast to the second location. **Try the other path** reopens the story.
+
+On [Open Companion](https://opencompanion.org/?gallery=scenes), **Online cast** sends scene dialogue,
+actions and scene notes to Cloudflare Workers AI after you opt in. [The Pages tests](../apps/web/src/ensemble/hosted.node.test.ts)
+cover the allowed actions and visitor context. The [voice loader](../apps/web/src/ensemble/voices.ts)
+downloads about 70 MB to synthesize speech in the browser. The download can recur if the cache is cleared.
+
+For the optional local voice studio, start Ollama with the default model in
+[the studio script](../scripts/island_studio.py) available. Use a terminal at the repository root.
+The first run may download the model and voice presets.
+
+```sh
+pnpm --filter @ci-avatar/web build
+uv run --with ptts==0.10.2 scripts/island_studio.py --port 4628
+```
+
+Open the [local gallery](http://127.0.0.1:4628/?gallery=scenes). On a static build, live dialogue needs
+an available browser model or a loaded WebLLM engine. Voices depend on the device. The
+[caption-only scenario](../tests/scenarios/live-cast.spec.ts) exercises the controls without a local voice.
+The [recorded exchanges](../packages/core/src/components/scene/environment/dioramas/director.node.test.ts)
+remain available without a model.
+
+After editing the [dialogue](../packages/core/src/components/scene/environment/dioramas/dialogue.json),
+run `uv run --with ptts==0.10.2 scripts/island_voices.py` with FFmpeg available. Review the generated
+banks with `uv run --python 3.12 --with faster-whisper scripts/check_island_voices.py` before rebuilding.
 
 ### Gaussian workshop and local scenes
 

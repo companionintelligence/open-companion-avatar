@@ -12,6 +12,7 @@ import { recordShop } from './recordShop'
 import type { SceneSpec } from './sceneSpec'
 import { starDeck } from './starDeck'
 import { studio } from './studio'
+import { worlds } from './worlds'
 import { workshop } from './workshop'
 
 export { avatarName, roomName, type SceneLook, type SceneSpec } from './sceneSpec'
@@ -29,6 +30,7 @@ export const SCENES: readonly SceneSpec[] = [
   concertStage,
   machineRoom,
   ...museumScenes,
+  ...worlds,
   gaussianWorkshop,
   studio
 ]

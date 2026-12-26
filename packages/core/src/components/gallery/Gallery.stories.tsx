@@ -61,7 +61,12 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const People: Story = {}
+export const People: Story = {
+  args: { duet: true },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('link', { name: /Two voices/ })).toHaveAttribute('href', '?duet=1')
+  }
+}
 
 export const Moves: Story = { beforeEach: at('moves') }
 
@@ -85,7 +90,17 @@ export const NobodyThere: Story = {
 
 export const Voices: Story = { beforeEach: at('voices') }
 
-export const Scenes: Story = { beforeEach: at('scenes') }
+export const Scenes: Story = {
+  beforeEach: at('scenes'),
+  play: async ({ canvasElement }) => {
+    const gallery = within(canvasElement)
+    const worlds = within(await gallery.findByRole('group', { name: 'Interactive worlds' }))
+    await expect(worlds.getAllByRole('link')).toHaveLength(5)
+    await expect(worlds.getByRole('link', { name: /Tidewatch/ })).toHaveAttribute('href', '?env=tidewatch')
+    await expect(gallery.getByRole('group', { name: 'Computer history' })).toBeInTheDocument()
+    await expect(gallery.getByRole('group', { name: 'Other scenes' })).toBeInTheDocument()
+  }
+}
 
 export const ThingsToSay: Story = { beforeEach: at('say') }
 
