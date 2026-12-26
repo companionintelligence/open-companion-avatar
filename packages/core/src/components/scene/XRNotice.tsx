@@ -2,7 +2,7 @@ import { useXR, XRSpace } from '@react-three/xr'
 import { useEffect, useMemo } from 'react'
 
 import { closeCrisisHelp, useCrisisHelpFor } from '../../services/crisis/crisisHelp'
-import { useAnswerNotice } from '../../services/llm/useModelAnswers'
+import { MODEL_NOTICE, useAnswerNotice } from '../../services/llm/useModelAnswers'
 import { helpSign, noticeSign, paintSign, SIGN_PIXELS_PER_METRE, type Paragraph } from './signs'
 
 /** A sign one metre ahead of the viewer, over everything else. `bottom` is its lower edge, in metres from eye level. */
@@ -25,8 +25,9 @@ function Sign({ paragraphs, bottom, onSelect }: { paragraphs: Paragraph[]; botto
   )
 }
 
-function Signs() {
-  const notice = useAnswerNotice()
+function Signs({ live }: { live: boolean }) {
+  const usual = useAnswerNotice()
+  const notice = live ? MODEL_NOTICE : usual
   const paragraphs = useMemo(() => noticeSign(notice), [notice])
   const dangers = useCrisisHelpFor()
   const help = useMemo(() => helpSign(dangers), [dangers])
@@ -43,7 +44,7 @@ function Signs() {
  * and AR nothing of the page is in sight. The signs keep to the lower part of the view. The links are on the page, where
  * the card is still open when the person comes back to it. A phone shows the page over its camera, and so needs no signs.
  */
-export function XRNotice() {
+export function XRNotice({ live = false }: { live?: boolean }) {
   const alone = useXR(({ session }) => Boolean(session) && session?.domOverlayState?.type !== 'screen')
-  return alone ? <Signs /> : null
+  return alone ? <Signs live={live} /> : null
 }

@@ -38,11 +38,13 @@ export type Display = {
   remembered: boolean
   automatic: boolean
   watching: boolean
+  inspection?: { label: string; text?: string }
 }
 
 export class Ensemble {
   readonly show: CastPerformance
   private state: Display
+  private take: { location: string; step: number; actor: string; text: string }[] = []
   private memory: ReturnType<typeof recall>
   private stageEvent = ''
   private pending?: AbortController
@@ -120,9 +122,141 @@ export class Ensemble {
     return action?.label
   }
 
+  private note(actor: string, text: string) {
+    this.take.push({ location: this.scene.label, step: this.state.progress.step, actor, text })
+    if (this.take.length > 160) this.take.shift()
+  }
+
+  rehearsal() {
+    return {
+      scene: this.home.id,
+      title: this.story.episode.title,
+      route: this.story.route,
+      progress: { ...this.state.progress },
+      discovery: this.story.discovery,
+      cast: this.cast.people.map(({ name, role, voice }) => ({ name, role, voice })),
+      events: this.take.slice()
+    }
+  }
+
+  // Desktop, touch and headset controls all point into the same local action list.
+  // Never dispatch a stale action after a location change or a completed use.
+  get directions() {
+    const state = StageState.get()
+    const scene = this.scene
+    const actors = this.cast.people
+    const props = scene.stage.things.filter((t) => t.stand && !t.portable)
+    const inspect = props.map((item) => ({
+      id: 'inspect-' + item.id,
+      label: item.label,
+      run: () => {
+        if (this.ended || this.scene !== scene || !item.stand) return
+        clearTimeout(this.next)
+        this.show.station = item.stand
+        this.update({ inspection: { label: item.label }, automatic: false })
+        this.note('Director', actors[1].name + ' to ' + item.label)
+        this.show.reportPosition = (position) => {
+          if (
+            this.show.station !== item.stand ||
+            !item.stand ||
+            Math.hypot(position.x - item.stand.x, position.z - item.stand.z) > 0.34
+          )
+            return
+          this.show.reportPosition = undefined
+          const text = item.line || 'In position at ' + item.label + '.'
+          this.stageEvent = actors[1].name + ' inspected ' + item.label + '. ' + text
+          this.note(actors[1].name, text)
+          this.update({ inspection: { label: item.label, text } })
+        }
+      }
+    }))
+    const moves = availableBeats(scene, state)
+      .filter((b) => b.actions.length)
+      .map((b) => ({
+        id: 'perform-' + b.key,
+        label: b.label,
+        run: () => {
+          if (this.ended || this.scene !== scene) return
+          const current = availableBeats(scene, StageState.get()).find((v) => v.key === b.key)
+          if (!current?.actions.length) return
+          this.pause()
+          if (direct(current.actions)) {
+            this.note('Director', current.label)
+            this.update({ action: current.label, automatic: false })
+          }
+        }
+      }))
+    const follow = {
+      id: 'cast-follow',
+      label: 'Regroup',
+      run: () => {
+        this.stopInspection()
+        this.note('Director', 'Regroup')
+      }
+    }
+    return { inspect, moves, follow }
+  }
+
+  get headset() {
+    const { assignment, plans, episode, fork, travel } = this.story
+    const { progress, phase, watching, inspection } = this.state
+    const paused = phase === 'Paused' || phase === 'Retry'
+    const tasks = travel
+      ? [progress.away ? 'Return home' : 'Travel to ' + episode.place]
+      : assignment
+        ? plans
+        : fork
+          ? episode.routes.map((r) => r[0])
+          : progress.step === 6
+            ? ['Try the other path']
+            : this.objective
+              ? [this.objective]
+              : []
+    const { inspect, moves, follow } = this.directions
+    const commands = (phase === 'Thinking' ? [] : tasks).map((label, i) => ({
+      id: 'cast-step-' + progress.step + '-' + i,
+      label: 'Story · ' + label,
+      run: () => {
+        if (this.state.progress === progress) this.pursue(tasks.length > 1 ? (i as 0 | 1) : undefined)
+      }
+    }))
+    if (watching) commands.push({ id: 'cast-join', label: 'Join conversation', run: () => void this.act('join') })
+    commands.push({
+      id: 'cast-pause',
+      label: paused ? 'Resume' : 'Pause cast',
+      run: () => (paused ? void this.act('continue') : this.pause())
+    })
+    if (inspection) commands.push(follow)
+    commands.push(
+      ...inspect.map((item) => ({ ...item, label: this.cast.people[1].name + ' · ' + item.label })),
+      ...moves
+    )
+    const line = this.state.lines.at(-1)
+    const status =
+      phase === 'Speaking' && line
+        ? line.name + ' · ' + line.text
+        : inspection?.text || this.state.action || episode.title + ' · ' + progress.step + '/6 · ' + phase
+    return { status, commands }
+  }
+
+  private stopInspection() {
+    this.show.station = undefined
+    this.show.reportPosition = undefined
+    if (this.state.inspection) this.update({ inspection: undefined })
+  }
+
   // Dispatch the partner to the complementary workstation. The actor
   // steers there on the same floor graph and rejoins for the last action.
   private assign(progress: Progress) {
+    if (this.state.inspection) {
+      if (
+        this.state.progress.away === progress.away &&
+        progress.step !== 6 &&
+        progress.plan === this.state.progress.plan
+      )
+        return
+      this.stopInspection()
+    }
     const id = progress.plan === 0 ? (progress.choice ? 'cargo' : 'radio-post') : 'desk'
     this.show.station =
       progress.away && progress.step === 4 && progress.plan !== undefined
@@ -145,6 +279,7 @@ export class Ensemble {
     this.pause()
     this.scene = away ? fieldScene(this.home.id) : this.home
     this.stageEvent = 'Arrived at ' + this.scene.label
+    this.note('Travel', this.scene.label)
     this.record({ ...this.state.progress, away })
     this.update({ phase: 'Listening' })
     this.schedule()
@@ -159,6 +294,7 @@ export class Ensemble {
       this.record({ ...this.state.progress, choice })
       this.stageEvent = 'The visitor chose ' + this.story.route
     }
+    if (choice !== undefined) this.note('Decision', this.stageEvent)
     if (this.story.travel) return this.travel(!this.state.progress.away)
     if (this.state.progress.step === 6) {
       this.pause()
@@ -203,12 +339,15 @@ export class Ensemble {
   close() {
     if (this.ended) return
     this.pause()
+    this.stopInspection()
     this.unsubscribe()
     this.ended = true
   }
 
   forget() {
     this.pause()
+    this.stopInspection()
+    this.take = []
     keepTurns(this.scene.id)
     this.scene = this.home
     this.record(beginning())
@@ -349,6 +488,8 @@ export class Ensemble {
         )
       }
       signal.throwIfAborted()
+      if (text) this.note('You', text.slice(0, 440))
+      for (const [who, words] of parts) this.note(this.cast.people[who].name, words)
       this.memory = remember(this.memory, { ...turn, action }, this.cast)
       keepTurns(this.scene.id, this.memory)
       this.update({ phase: 'Listening', notes: this.memory.notes, remembered: true })

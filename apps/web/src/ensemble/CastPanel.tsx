@@ -3,9 +3,11 @@ import { browserReady } from './inference'
 import { ChevronDown, ChevronUp, Pause, Play, Sparkles, Trash2, X } from 'lucide-react'
 import type { Cast } from '@ci-avatar/core'
 import type { Display, Ensemble } from './ensemble'
+import { Rehearsal } from './Rehearsal'
 import './cast.css'
 
 export function CastPanel({
+  xr,
   cast,
   source,
   loading,
@@ -15,6 +17,7 @@ export function CastPanel({
   leave,
   room
 }: {
+  xr?: import('@react-three/xr').XRStore | null
   cast: Cast
   source?: string
   loading: boolean
@@ -25,6 +28,8 @@ export function CastPanel({
   room: boolean
 }) {
   const [intro, setIntro] = useState(false)
+  const [directing, direct] = useState(false)
+  const [folded, fold] = useState(false)
   const [history, setHistory] = useState(false)
   const [supported, setSupported] = useState<boolean>()
   useEffect(() => {
@@ -39,6 +44,40 @@ export function CastPanel({
       closed = true
     }
   }, [intro, source])
+  useEffect(() => {
+    if (!company) {
+      direct(false)
+      setHistory(false)
+      fold(false)
+    }
+  }, [company])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (
+        !company ||
+        e.defaultPrevented ||
+        e.repeat ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        (e.target instanceof HTMLElement &&
+          (e.target.isContentEditable || e.target.closest('input,textarea,select,[role=textbox]')))
+      )
+        return
+      if (e.key === 'Escape') {
+        direct(false)
+        setHistory(false)
+      }
+      if (e.key.toLowerCase() === 'd' && e.shiftKey) {
+        e.preventDefault()
+        direct((v) => !v)
+        setHistory(false)
+        fold(false)
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [company])
   const names = cast.people.map((p) => p.name).join(' & ')
   if (!company || !state)
     return (
@@ -111,7 +150,7 @@ export function CastPanel({
   const paused = state.phase === 'Paused' || state.phase === 'Retry'
   return (
     <>
-      <section className="cast-bar" aria-label="Live cast controls">
+      <section className={'cast-bar' + (directing ? ' cast-open' : '')} aria-label="Live cast controls">
         <div className="cast-row">
           <strong>{names}</strong>
           <button
@@ -120,7 +159,15 @@ export function CastPanel({
           >
             {paused ? <Play size={17} /> : <Pause size={17} />}
           </button>
-          <button aria-label="Cast memory" aria-expanded={history} onClick={() => setHistory(!history)}>
+          <button
+            aria-label="Cast memory"
+            aria-expanded={history}
+            onClick={() => {
+              direct(false)
+              fold(false)
+              setHistory(!history)
+            }}
+          >
             {history ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
           </button>
           <button aria-label="Leave live scene" title="Leave live scene" onClick={leave}>
@@ -133,6 +180,27 @@ export function CastPanel({
           {state.action ? ' · ' + state.action : ''}
         </small>
         {!history && (
+          <div className="cast-tools-row">
+            <button
+              aria-expanded={directing}
+              aria-keyshortcuts="Shift+D"
+              title="Director (Shift+D)"
+              onClick={() => {
+                direct(!directing)
+                fold(false)
+              }}
+            >
+              {directing ? 'Back to story' : 'Director'}
+            </button>
+            {!directing && (
+              <button aria-expanded={!folded} onClick={() => fold(!folded)}>
+                {folded ? 'Show story' : 'Collapse'}
+              </button>
+            )}
+          </div>
+        )}
+        {directing && <Rehearsal xr={xr} company={company} state={state} cast={cast} />}
+        {!history && !directing && !folded && (
           <div className="cast-chapter">
             <div className="cast-title">
               <b>{episode.title}</b>
@@ -208,7 +276,7 @@ export function CastPanel({
           </div>
         )}
       </section>
-      {!history && (
+      {!history && !directing && (
         <aside className="cast-line" aria-label="Live dialogue" aria-live="polite" aria-atomic="true">
           {state.phase === 'Retry' ? (
             <p>

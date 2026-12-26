@@ -44,7 +44,7 @@ export const episodes: Record<EnvironmentPreset, Episode> = {
       'Call the market',
       'start-radio',
       'start-lamp',
-      'A grower has a damaged crate. He’ll swap it for a hot meal after his shift.',
+      'A grower has bruised pears to spare. He’ll swap them for a hot meal after his shift.',
       'The grower takes the spare chair. Nell writes his name on Dad’s old place card.'
     ],
     'Lantern market',
@@ -528,8 +528,8 @@ export function fieldScene(id: EnvironmentPreset): SceneSpec {
   const field = fieldStories[id]
   const [desk, on, clue] = station[id]
 
-  const cargo = side * (5.1 + bend * 0.69)
-  const post = -side * (7.65 - 0.64 * bend)
+  const cargo = side * (3.54 + bend * 0.51)
+  const post = -side * (5.64 - 0.64 * bend)
 
   const terrain = { x: -side * 0.6, z: 5.1, yaw: 0 }
   return {
@@ -544,7 +544,7 @@ export function fieldScene(id: EnvironmentPreset): SceneSpec {
       portraitCameraDistance: 6.5,
       cameraTargetDrop: 0.04,
       portraitCameraTargetDrop: 0.2,
-      iblIntensity: 0.23,
+      iblIntensity: 0.085,
       rigScale: 0.36
     },
     stage: {
@@ -574,11 +574,11 @@ export function fieldScene(id: EnvironmentPreset): SceneSpec {
         {
           id: 'cargo',
           label: e.cargo,
-          words: [e.cargo.toLowerCase(), 'crate', 'cargo'],
-          at: [cargo, 0.55, 1],
-          size: [1.3, 1.1, 1.2],
+          words: [e.cargo.toLowerCase(), 'evidence', 'cargo'],
+          at: [cargo, 0.86, 1],
+          size: [1.55, 1.76, 1.55],
           stand: { x: cargo, z: 2.35 },
-          line: 'The crate is marked “' + e.cargo + '”.',
+          line: field.hook,
           lineOnArrival: true
         },
         {

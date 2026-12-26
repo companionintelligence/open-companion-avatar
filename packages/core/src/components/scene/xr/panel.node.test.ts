@@ -21,8 +21,7 @@ import {
 import { PanelPlace, covers, hangPanel, type Hanging, type Hung } from './panelPlace'
 import { facingAvatar, type Stand } from './visitor'
 
-const choices = (count: number) =>
-  Array.from({ length: count }, (_, i) => ({ id: 'c' + i, label: 'Command ' + i }))
+const choices = (count: number) => Array.from({ length: count }, (_, i) => ({ id: 'c' + i, label: 'Command ' + i }))
 const view: PanelView = {
   talk: { label: 'Talk to June', live: false },
   busy: true,
@@ -35,6 +34,20 @@ const view: PanelView = {
 const apart = (a: Box, b: Box) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
 
 describe('the panel’s buttons', () => {
+  test('offers the fifth cast tab and both route choices as distinct ray targets', () => {
+    const options = Object.entries(titles).map(([id, label]) => ({ id, label }))
+    const cues = [
+      { id: 'cast-step-1-0', label: 'Open the ledger' },
+      { id: 'cast-step-1-1', label: 'Ask the courier' }
+    ]
+    const buttons = layoutPanel({ ...view, tabs: options, tab: 'cast', commands: cues })
+    for (const item of [...options, ...cues]) {
+      const b = buttons.find((c) => c.id === item.id)!
+      expect(Math.min(b.w, b.h)).toBeGreaterThanOrEqual(smallest)
+      expect(buttonAt(buttons, b.x + b.w / 2, b.y + b.h / 2)?.id).toBe(item.id)
+    }
+  })
+
   test('are big enough, inside the panel and never on top of each other', () => {
     const problems: string[] = []
     for (const count of [0, 1, 9, 10, 14, 23])
@@ -105,8 +118,7 @@ describe('the panel’s buttons', () => {
     for (const id of ['hide', 'talk', 'recenter', 'leave'])
       for (const change of [{ commands: choices(20) }, { waiting: true }, { busy: false }, { tab: 'tab-c2' }])
         expect(placeOf(id, change)).toEqual(placeOf(id, {}))
-    for (const id of ['hide', 'leave'])
-      expect(placeOf(id, { choosing: { old: true } })).toEqual(placeOf(id, {}))
+    for (const id of ['hide', 'leave']) expect(placeOf(id, { choosing: { old: true } })).toEqual(placeOf(id, {}))
     // The way on after a loss is where Stop was.
     expect(placeOf('carry-on', { waiting: true })).toEqual(placeOf('stop', {}))
   })
@@ -228,12 +240,7 @@ describe('where the panel hangs', () => {
   test('stays put while the visitor looks at it, or leans about', () => {
     const place = new PanelPlace()
     const first = settle(place, eyes, 1)
-    for (const lean of [
-      { yaw: eyes.yaw - 0.7 },
-      { yaw: eyes.yaw + 0.8 },
-      { x: eyes.x + 0.25 },
-      { y: eyes.y - 0.2 }
-    ])
+    for (const lean of [{ yaw: eyes.yaw - 0.7 }, { yaw: eyes.yaw + 0.8 }, { x: eyes.x + 0.25 }, { y: eyes.y - 0.2 }])
       expect(settle(place, { ...eyes, ...lean }, 3)).toEqual(first)
   })
 
