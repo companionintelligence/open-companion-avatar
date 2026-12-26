@@ -1,9 +1,27 @@
 import * as T from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { Kit } from '../dioramas/kit'
-import { plantBed, type Plant } from './botany'
+import { plantBed, type Specimen } from './botany'
 
-const species: Plant[] = ['basil', 'lavender', 'fern', 'ivy', 'poppy', 'daisy', 'lupine', 'grass', 'reed', 'lettuce']
+const species: Specimen[] = [
+  'palm',
+  'pothos',
+  'nasturtium',
+  'flax',
+  'thrift',
+  'rudbeckia',
+  'coneflower',
+  'basil',
+  'lavender',
+  'fern',
+  'ivy',
+  'poppy',
+  'daisy',
+  'lupine',
+  'grass',
+  'reed',
+  'lettuce'
+]
 
 describe('Planting beds', () => {
   it.each(species)('keeps %s grounded in a single bounded mesh even at high density', (plant) => {

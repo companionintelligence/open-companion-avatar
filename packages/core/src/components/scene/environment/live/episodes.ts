@@ -1,6 +1,7 @@
 import { surveys, grade, stalls } from './places'
 import { encounters } from './guests'
 import { bedsFor, habitats } from './planting'
+import { wildlife } from './wildlife'
 import { fieldStories } from './fieldStories'
 import type { Action } from '@ci-avatar/engine/walk'
 import type { DioramaId, EnvironmentPreset } from '../environmentTypes'
@@ -407,7 +408,13 @@ export const episodes: Record<EnvironmentPreset, Episode> = {
   )
 }
 
-export type Progress = { guest?: 'asked' | 0 | 1; step: number; choice?: 0 | 1; plan?: 0 | 1; away: boolean }
+export type Progress = {
+  guest?: 'asked' | 0 | 1
+  step: number
+  choice?: 0 | 1
+  plan?: 0 | 1
+  away: boolean
+}
 export const beginning = (): Progress => ({ step: 0, away: false })
 export function validProgress(p: Progress) {
   return (
@@ -541,6 +548,9 @@ export function fieldScene(id: EnvironmentPreset): SceneSpec {
 
   const planting = bedsFor(id)
   const focus = planting[0]
+  const animal = wildlife[id]
+  const tank = animal.kind === 'fish'
+  const stand = { x: focus.x - Math.sign(focus.x) * 1.08, z: focus.z + 0.18 }
   const { label, line } = habitats[id]
   const host = encounters[id]
   const gx = -side * Math.min(3.62 - 0.12 * bend, Math.abs(post) - 1.93),
@@ -643,7 +653,12 @@ export function fieldScene(id: EnvironmentPreset): SceneSpec {
           size: [2.8, 1.94, 1.2],
           stand: { x: work, z: -2.86 },
           line: 'The ' + desk.toLowerCase() + ' is ready to use.',
-          use: { on, off: 'Switch off the ' + desk.toLowerCase(), hand: [work, 1.14, -3.44], line: clue }
+          use: {
+            on,
+            off: 'Switch off the ' + desk.toLowerCase(),
+            hand: [work, 1.14, -3.44],
+            line: clue
+          }
         },
         {
           id: 'overlook',
@@ -674,10 +689,20 @@ export function fieldScene(id: EnvironmentPreset): SceneSpec {
           id: 'garden',
           label,
           words: [label.toLowerCase(), focus.plant, 'garden', 'plants'],
-          at: [focus.x, 0.68, focus.z],
-          size: [1.18, 1.36, 1.18],
-          stand: { x: focus.x - Math.sign(focus.x) * 1.08, z: focus.z + 0.18 },
+          at: [focus.x, tank ? 0.94 : 0.52, focus.z],
+          size: [1.18, tank ? 0.84 : 1.04, 1.18],
+          stand,
           line,
+          lineOnArrival: true
+        },
+        {
+          id: 'wildlife',
+          label: animal.label,
+          words: [animal.label.toLowerCase(), animal.kind, 'wildlife', 'animals'],
+          at: [focus.x, tank ? 0.26 : 1.31, focus.z],
+          size: [1.18, 0.51, 1.18],
+          stand,
+          line: animal.line,
           lineOnArrival: true
         }
       ],

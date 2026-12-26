@@ -4,7 +4,9 @@ import { type Kit, type V, tau, up } from '../dioramas/kit'
 export type TreeSite = {
   at: V
   height: number
-  kind: 'birch' | 'willow' | 'apple' | 'pine' | 'oak'
+  kind: keyof typeof profiles
+  shrub?: boolean
+  distant?: boolean
   color: string
   seed: number
 }
@@ -12,7 +14,7 @@ export type TreeSite = {
 type Spray = 'broadleaf' | 'catkin' | 'needle'
 type Batch = { matrix: T.Matrix4; color: T.Color }[]
 
-function sequence(seed: number) {
+export function treeRandom(seed: number) {
   return () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
     return seed / 4294967296
@@ -24,7 +26,7 @@ function sequence(seed: number) {
 function sprig(style: Spray) {
   const side = 256
   const data = new Uint8Array(side * side * 4)
-  const random = sequence(281)
+  const random = treeRandom(281)
   const willow = style === 'catkin'
   const pine = style === 'needle'
   // The transparent margin retains leaf colour across the smaller mip levels.
@@ -64,13 +66,13 @@ function sprig(style: Spray) {
       y += Math.cos(a) * step
       for (const sign of [-1, 1]) {
         const direction = a + sign * (0.39 + random() * 0.98)
-        const span = (pine ? 11 : willow ? 14 : 9) * (0.5 + 0.7 * random())
+        const span = (pine ? 9 : willow ? 11 : 7.3) * (0.5 + 0.7 * random())
         mark(
           x + Math.sin(direction) * span * 0.72,
           y + Math.cos(direction) * span * 0.72,
           direction,
           span,
-          pine ? 1.5 : willow ? 2.1 : 4.4,
+          pine ? 1.16 : willow ? 1.65 : 3.24,
           86 + random() * 93 + i * 3.8
         )
       }
@@ -86,29 +88,78 @@ function sprig(style: Spray) {
 
 const radial = (a: number, r: number, y: number) => new T.Vector3(Math.sin(a) * r, y, Math.cos(a) * r)
 
+// Height-normalised spread, stem radius and bark. Tree form changes
+// with the species, from narrow uprights to multi-stemmed coppice.
+const profiles = {
+  oak: [0.35, 0.028, '#695542'],
+  pine: [0.23, 0.012, '#774e37'],
+  birch: [0.22, 0.013, '#e3dece'],
+  apple: [0.42, 0.036, '#684438'],
+  willow: [0.35, 0.028, '#5e5441'],
+  alder: [0.27, 0.019, '#68554b'],
+  poplar: [0.115, 0.016, '#938572'],
+  cypress: [0.092, 0.017, '#726152'],
+  cedar: [0.31, 0.023, '#663f2d'],
+  juniper: [0.38, 0.023, '#834a30'],
+  dogwood: [0.41, 0.019, '#9a3728'],
+  hazel: [0.36, 0.018, '#715543'],
+  buckthorn: [0.42, 0.015, '#958365'],
+  lemon: [0.32, 0.036, '#8c7159']
+} as const
+
+// Long furrows fork and meet as they climb the stem. Keep the texture
+// periodic around its circumference and share it across every branch.
+function barkMap() {
+  const size = 128
+  const data = new Uint8Array(size * size * 4)
+  const rand = treeRandom(687)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x * tau) / size,
+        v = (y * tau) / size
+      const grain = u + 0.044 * Math.sin(v + 3 * u) + 0.019 * Math.cos(7 * u - 2 * v)
+      const fissure = Math.max(0, Math.sin(17 * grain) + 0.4 * Math.cos(7 * grain - v) - 0.25)
+      const c = Math.round(216 - 72 * fissure + 13 * Math.sin(29 * grain) + 24 * (rand() - 0.5))
+      data.set([c, c, c, 255], (y * size + x) * 4)
+    }
+  }
+  const map = new T.DataTexture(data, size, size)
+  map.generateMipmaps = true
+  map.minFilter = T.LinearMipmapLinearFilter
+  map.magFilter = T.LinearFilter
+  map.wrapS = map.wrapT = T.RepeatWrapping
+  map.needsUpdate = true
+  return map
+}
+
 // Use one batch per leaf habit and one for all the woody growth. Each tree has
 // an independent random stream, so editing the planting plan never regrows its neighbours.
 export function trees(k: Kit, sites: TreeSite[]) {
   if (!sites.length) return
   const wood: Batch = [],
     fruit: Batch = []
-  const crowns: Record<Spray, Batch> = { broadleaf: [], needle: [], catkin: [] }
+  const crowns: Record<Spray, Batch> = {
+    broadleaf: [],
+    needle: [],
+    catkin: []
+  }
   const pose = new T.Object3D()
   const write = (batch: Batch, color: T.Color) => {
     pose.updateMatrix()
     batch.push({ matrix: pose.matrix.clone(), color })
   }
-  for (const { at, height, kind, color, seed } of sites) {
+  for (const { at, height, kind, color, seed, shrub, distant } of sites) {
     const pivot = new T.Vector3(...at)
-    const pine = kind === 'pine',
-      birch = kind === 'birch',
-      willow = kind === 'willow',
-      apple = kind === 'apple'
-    const random = sequence(seed)
-    const green = new T.Color(color)
-    const bark = new T.Color(birch ? '#c9beaa' : pine ? '#643b2c' : apple ? '#563a32' : '#564537')
-    const spread = (pine ? 0.23 : birch ? 0.22 : apple ? 0.42 : 0.35) * (0.9 + 0.2 * random())
-    const radius = pine ? 0.012 : birch ? 0.013 : apple ? 0.036 : 0.028
+    const [width, radius, skin] = profiles[kind]
+    const random = treeRandom(seed)
+    const green = new T.Color(color).offsetHSL((random() - 0.5) * 0.032, 0, 0).multiplyScalar(0.85 + 0.32 * random())
+    const bark = new T.Color(skin)
+    const spread = width * (0.88 + 0.24 * random())
+    const pine = kind === 'pine' || kind === 'cedar' || kind === 'juniper' || kind === 'cypress'
+    const upright = kind === 'poplar' || kind === 'cypress'
+    const droop = kind === 'willow' || kind === 'birch'
+    const fruiting = kind === 'apple' || kind === 'lemon' || kind === 'buckthorn'
+    const compact = shrub || distant
     // Work in units of tree height until writing each instance.
     function limb(a: T.Vector3, b: T.Vector3, r: number) {
       pose.position.lerpVectors(a, b, 0.5).multiplyScalar(height).add(pivot)
@@ -131,77 +182,105 @@ export function trees(k: Kit, sites: TreeSite[]) {
           .multiplyScalar(light)
       )
     }
-    // Slightly curved central leaders and spreading buttress roots.
+    // Reserve the fine forks, buttress roots and fruit for trees along
+    // the walk. The far bank gets fewer, larger sprays on the same batches.
     const bearing = random() * tau
-    const lean = (random() - 0.5) * (pine ? 0.035 : 0.16)
+    const lean = (random() - 0.5) * (upright ? 0.032 : shrub ? 0.31 : pine ? 0.08 : 0.16)
     const trunk = [new T.Vector3(0, -0.04, 0)]
-    const top = pine ? 0.99 : willow ? 0.77 : apple ? 0.79 : 0.89
-    for (let j = 1; j <= 9; j++) {
-      const h = (top * j) / 9
-      const b = radial(bearing, h * lean, h).add(radial(random() * tau, random() * radius * (apple ? 1.2 : 0.69), 0))
-      limb(trunk[j - 1], b, radius * (1.05 - j * 0.092) * (j === 1 ? 1.45 : 1))
+    const top = shrub ? 0.68 : pine ? 0.99 : fruiting || kind === 'willow' ? 0.77 : 0.89
+    const segments = compact ? 5 : 9
+    for (let j = 1; j <= segments; j++) {
+      const h = (top * j) / segments
+      const b = radial(bearing, h * lean, h).add(radial(random() * tau, random() * radius * (fruiting ? 1.2 : 0.69), 0))
+      limb(trunk[j - 1], b, radius * (1.05 - (j / segments) * 0.81) * (j === 1 ? 1.45 : 1))
       trunk.push(b)
     }
-    for (let j = 0; j < 6; j++)
-      limb(
-        trunk[1].clone().multiplyScalar(0.73),
-        radial(j * 1.047, radius * (1.6 + random() * 1.3), -0.013),
-        radius * 0.68
-      )
-    const count = pine ? 45 : birch ? 20 : 23
+    if (!compact)
+      for (let j = 0; j < 6; j++)
+        limb(
+          trunk[1].clone().multiplyScalar(0.73),
+          radial(j * 1.047, radius * (1.6 + random() * 1.3), -0.013),
+          radius * 0.68
+        )
+
+    const count = shrub ? 11 : distant ? (pine ? 27 : 16) : pine ? 42 : 23
     for (let i = 0; i < count; i++) {
       const u = i / count
-      const layer = 1.75 + u * 6.96 + (random() - 0.5) * 0.56
+      const level = shrub ? 0.11 + 0.72 * u : 0.19 + 0.77 * u
+      const layer = (level + (random() - 0.5) * 0.061) * segments
       const base = trunk[Math.floor(layer)].clone().lerp(trunk[Math.ceil(layer)], layer % 1)
-      const reach = spread * (pine ? 1 - u * 0.93 : Math.sqrt(1 - u * u)) * (0.58 + 0.45 * random())
+      const taper = pine && !upright ? 1 - u * 0.89 : Math.sqrt(1 - u * u)
+      const reach = spread * taper * (0.58 + 0.45 * random())
       const a = bearing + i * 2.4 + random() * 0.53
-      const lift = pine ? -0.041 * random() : (0.32 - 0.23 * u) * (0.5 + 0.58 * random())
+      const rise = shrub ? 0.37 - 0.21 * u : upright ? 0.21 - 0.13 * u : pine ? -0.046 : 0.32 - 0.23 * u
+      const lift = rise * (0.55 + 0.53 * random())
       const knee = base.clone().add(radial(a + (random() - 0.5) * 0.94, reach * 0.47, lift * (0.22 + 0.44 * random())))
       const tip = base.clone().add(radial(a, reach, lift))
-      limb(base, knee, radius * (pine ? 0.22 : 0.48) * (1 - 0.59 * u))
-      limb(knee, tip, radius * (pine ? 0.15 : 0.28) * (1 - 0.55 * u))
+      if (compact) {
+        knee.lerpVectors(base, tip, 0.5)
+        limb(base, tip, radius * (pine ? 0.22 : 0.46) * (1 - 0.57 * u))
+      } else {
+        limb(base, knee, radius * (pine ? 0.22 : 0.48) * (1 - 0.59 * u))
+        limb(knee, tip, radius * (pine ? 0.15 : 0.28) * (1 - 0.55 * u))
+      }
       if (pine) {
         for (const side of [-1, 1]) {
+          // Sweeping, downturned fans on cedar and a tight spire on cypress.
+          const extension = kind === 'cedar' ? -0.064 : upright ? 0.12 : 0.028
           spray(
             'needle',
             knee,
-            radial(a + side * 0.41, reach * 0.72, 0.028 + random() * 0.041),
-            reach * 0.96,
+            radial(a + side * 0.41, reach * 0.72, extension + random() * 0.041),
+            reach * (compact ? 1.45 : 0.96),
             side * 0.41
           )
-          spray('needle', base, radial(a, reach * 0.8, 0.065), reach * 0.98, side * 1.2)
+          if (!compact || side > 0)
+            spray('needle', base, radial(a, reach * 0.8, upright ? 0.22 : 0.065), reach * 1.1, side * 1.2)
         }
         continue
       }
-      const size = (birch ? 0.16 : apple ? 0.25 : 0.21) * (0.76 + 0.4 * random())
+      const size =
+        (upright ? 0.13 : kind === 'birch' ? 0.16 : fruiting ? 0.25 : 0.21) *
+        (compact ? 1.27 : 1) *
+        (0.76 + 0.4 * random())
       for (const side of [-1, 1]) {
-        const fork = knee.clone().add(radial(a + side * 0.74, reach * 0.43, lift * 0.59))
-        limb(knee, fork, radius * 0.14)
-        for (const start of [fork, tip]) {
+        const fork = compact
+          ? side > 0
+            ? knee
+            : tip
+          : knee.clone().add(radial(a + side * 0.74, reach * 0.43, lift * 0.59))
+        if (!compact) limb(knee, fork, radius * 0.14)
+        for (const start of compact ? [fork] : [fork, tip]) {
           const ri = a + side * random() * 1.25
           const length = Math.max(0.06, Math.min(1.04 - start.y, size * (0.54 + random() * 0.54)))
-          spray('broadleaf', start, radial(ri, size * 0.43, length), size * 1.18, random() * tau)
-          if (willow || birch) {
+          const habit = kind === 'buckthorn' ? 'catkin' : 'broadleaf'
+          spray(habit, start, radial(ri, size * 0.43, length), size * 1.18, random() * tau)
+          if (droop) {
+            const curtain = kind === 'willow'
             spray(
               'catkin',
               start,
               radial(
                 ri,
-                size * (willow ? 0.58 : 0.36),
-                willow ? -Math.min(start.y - 0.04, 0.19 + 0.32 * random()) : -0.095
+                size * (curtain ? 0.58 : 0.36),
+                curtain ? -Math.min(start.y - 0.04, 0.19 + 0.32 * random()) : -0.095
               ),
-              size * (willow ? 0.43 : 0.7),
+              size * (curtain ? 0.38 : 0.7),
               random() * tau
             )
           } else {
-            spray('broadleaf', start, radial(ri, size * 0.7, (random() - 0.6) * size * 0.82), size, random() * tau)
+            spray(habit, start, radial(ri, size * 0.7, (random() - 0.6) * size * 0.82), size, random() * tau)
           }
         }
-        if (apple) {
+        if (fruiting && !distant) {
+          const lemon = kind === 'lemon',
+            berry = kind === 'buckthorn'
+          const r = berry ? 0.012 : lemon ? 0.026 : 0.047
           pose.position.copy(fork).multiplyScalar(height).add(pivot)
-          pose.position.y -= 0.047
-          pose.scale.set(0.048, 0.044, 0.047)
-          write(fruit, new T.Color(random() < 0.5 ? '#d74822' : '#f2b32e'))
+          pose.position.y -= r
+          pose.rotation.set(0, 0, side * random() * 0.41)
+          pose.scale.set(r, r * (lemon ? 1.34 : 0.96), r)
+          write(fruit, new T.Color(lemon ? '#f8cc36' : berry ? '#dd8127' : random() < 0.5 ? '#d74822' : '#f2b32e'))
         }
       }
     }
@@ -217,20 +296,48 @@ export function trees(k: Kit, sites: TreeSite[]) {
     })
     // Trunks are inside reserved beds or off the walking surface. Keep the camera clear of leaf card hits.
     mesh.raycast = () => {}
-    k.add(mesh, [0, 0, 0])
+    return k.add(mesh, [0, 0, 0])
   }
-  draw('Tree limbs', new T.CylinderGeometry(0.63, 1, 1, 7, 1, true), wood, new T.MeshLambertMaterial())
+  const bark = barkMap()
+  k.cleanup.push(() => bark.dispose())
+  const trunks = draw(
+    'Tree limbs',
+    new T.CylinderGeometry(0.63, 1, 1, 7, 1, true),
+    wood,
+    new T.MeshStandardMaterial({
+      map: bark,
+      bumpMap: bark,
+      bumpScale: 0.005,
+      roughness: 0.97
+    })
+  )
+  const shrubs = sites.filter((t) => t.shrub).length
+  trunks.userData = {
+    trees: sites.length - shrubs,
+    shrubs,
+    species: [...new Set(sites.map((t) => t.kind))]
+  }
   if (fruit.length)
-    draw('Orchard apples', new T.IcosahedronGeometry(1), fruit, new T.MeshStandardMaterial({ roughness: 0.52 }))
+    draw(
+      sites.some((s) => s.kind === 'apple') ? 'Orchard apples' : 'Fruit',
+      new T.IcosahedronGeometry(1),
+      fruit,
+      new T.MeshStandardMaterial({ roughness: 0.52 })
+    )
   const clock = { value: 0 }
-  k.ticks.push((t) => {
-    clock.value = t
-  })
+  if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    k.ticks.push((t) => {
+      clock.value = t
+    })
   for (const habit of Object.keys(crowns) as Spray[]) {
     if (!crowns[habit].length) continue
     const map = sprig(habit)
     k.cleanup.push(() => map.dispose())
-    const mat = new T.MeshLambertMaterial({ map, side: T.DoubleSide, alphaTest: 0.32 })
+    const mat = new T.MeshLambertMaterial({
+      map,
+      side: T.DoubleSide,
+      alphaTest: 0.32
+    })
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.windClock = clock
       shader.vertexShader =
