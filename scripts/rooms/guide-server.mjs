@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /** Loopback companion for a private simulation. No client ever receives pool credentials. */
 import { randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { speechWorkers } from '../live-stories/speechWorkers.mjs'
+import { preparePool } from './preparePool.mjs'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
-import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { dedicated } from './dedicated.mjs'
 import { voiceGuide } from './liveVoice.mjs'
@@ -18,35 +18,22 @@ const dist = fileURLToPath(new URL('../../apps/web/dist', import.meta.url))
 const { rooms } = JSON.parse(readFileSync(process.argv[2], 'utf8'))
 const turn = makeGuide(rooms)
 const voice = 'bf_emma'
-const worker = spawn(
-  process.env.AVATAR_TTS_PYTHON || 'python3',
-  [fileURLToPath(new URL('../live-stories/speech.py', import.meta.url)), 'tts'],
-  { stdio: ['pipe', 'pipe', 'inherit'] }
-)
-worker.on('error', () => process.exit(1))
-worker.on('exit', () => process.exit(1))
-process.on('exit', () => worker.kill())
-const result = createInterface({ input: worker.stdout })[Symbol.asyncIterator]()
-// Load speech and initialize the guide's safety checks in parallel. Nothing
-// listens on loopback until both have completed, even on the first visit.
-const startup = result.next()
-let pending = Promise.resolve()
-function speak(text, signal) {
+const localSlot = process.env.AVATAR_MUSEUM_DEDICATED_SOCKET
+const warmPool = process.env.AVATAR_MUSEUM_WARM_POOL === '1'
+if (warmPool && (localSlot || process.env.AVATAR_MUSEUM_RELAY === '1'))
+  throw Error('Pool preparation requires the direct HTTPS Hub configuration')
+
+const tts = speechWorkers('tts')
+async function speak(text, signal) {
   if (typeof text !== 'string' || !text.trim() || text.length > 320) throw RangeError('Unsupported utterance')
-  const current = pending.then(async () => {
-    signal.throwIfAborted()
-    worker.stdin.write(JSON.stringify({ voice, text }) + '\n')
-    const output = JSON.parse((await result.next()).value)
-    signal.throwIfAborted()
-    return spoken(output)
-  })
-  pending = current.catch(() => {})
-  return current
+  return spoken(await tts.call({ voice, text }, signal))
 }
 
-const localSlot = process.env.AVATAR_MUSEUM_DEDICATED_SOCKET
+// Only an explicitly configured Hub receives the one synthetic preparation
+// request. No visitor can connect until both readiness checks complete.
+const ready = Promise.all([tts.ready, warmPool && preparePool({ signal: AbortSignal.timeout(15_000) })])
 const streamVoice = voiceGuide(rooms, { speak, ask: localSlot ? dedicated(localSlot) : undefined })
-if (!JSON.parse((await startup).value).ready) throw Error('No local voice')
+await ready
 
 const types = {
   '.html': 'text/html',

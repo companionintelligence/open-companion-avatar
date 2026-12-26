@@ -1,3 +1,4 @@
+import { completeTranscript, firstVoice, localBackup } from './voiceRace.js'
 import type { ResolvedConfig } from '../config.js'
 
 /**
@@ -79,7 +80,14 @@ const localWhisper = new Set([
   'localhost', '127.0.0.1', '[::1]', 'host.docker.internal', 'whisper', 'faster-whisper', 'speaches', 'ci-whisper'
 ])
 
+const alternate = (base: string) => localBackup(base, localWhisper, process.env.APP_STT_BACKUP_PORT)
+
 export async function warmLocalAsr(cfg: ResolvedConfig): Promise<void> {
+  const backup = alternate(cfg.sttUrl)
+  await Promise.all([warmDecoder(cfg), backup && warmDecoder({ ...cfg, sttUrl: backup })])
+}
+
+async function warmDecoder(cfg: ResolvedConfig): Promise<void> {
   if (process.env.APP_WARM_LOCAL_ASR !== 'true') return
   try {
     const url = new URL(cfg.sttUrl)
@@ -105,21 +113,33 @@ export async function warmLocalAsr(cfg: ResolvedConfig): Promise<void> {
 export function createWhisperAdapter(cfg: ResolvedConfig): SttAdapter {
   const base = cfg.sttUrl
 
+  const backup = alternate(base)
+  const transcribe = async (url: string, req: SttRequest, signal: AbortSignal): Promise<SttResult> => {
+    let res: Response
+    try {
+      res = await fetch(url + '/v1/audio/transcriptions', {
+        method: 'POST', body: transcriptionForm(req, cfg.sttModel), signal,
+        ...(backup && { redirect: 'error', credentials: 'omit' })
+      })
+    } catch (err) {
+      throw new Error(`whisper request failed: ${(err as Error).message}`)
+    }
+    if (!res.ok) throw new Error(`whisper responded ${res.status}`)
+    const payload = await res.json() as SttResult
+    if (backup && !completeTranscript(payload)) throw Error('Incomplete transcript')
+    return { text: typeof payload.text === 'string' ? payload.text.trim() : '' }
+  }
+
   return {
     name: 'whisper',
 
-    async transcribe(req: SttRequest, signal: AbortSignal): Promise<SttResult> {
-      const form = transcriptionForm(req, cfg.sttModel)
-      let res: Response
-      try {
-        res = await fetch(`${base}/v1/audio/transcriptions`, { method: 'POST', body: form, signal })
-      } catch (err) {
-        throw new Error(`whisper request failed: ${(err as Error).message}`)
-      }
-      if (!res.ok) throw new Error(`whisper responded ${res.status}`)
-
-      const payload = (await res.json()) as { text?: string }
-      return { text: typeof payload.text === 'string' ? payload.text.trim() : '' }
+    transcribe(req: SttRequest, signal: AbortSignal) {
+      if (!backup) return transcribe(base, req, signal)
+      return firstVoice(signal,
+        scoped => transcribe(base, req, scoped),
+        scoped => transcribe(backup, req, scoped),
+        completeTranscript
+      )
     },
 
     async health() {

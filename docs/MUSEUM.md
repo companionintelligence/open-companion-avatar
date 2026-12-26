@@ -143,6 +143,10 @@ Native simulator clients can opt into [phrase playback](../scripts/rooms/liveVoi
 
 Read the newline-delimited JSON response in order. The first live row contains the verified `route`. Queue each following `text` phrase with its base64 WAV in `audio.audio` and phrase-relative `audio.timings`. Play the first phrase while the model finishes the rest. Only a final `done: true` row confirms a complete answer. A local safety response is a single terminal text row. On cancellation or an incomplete stream, discard queued audio and mouth cues. Never retry a visitor question automatically. Streamed and whole-answer sessions keep separate histories, so use one mode throughout a visit.
 
+For one authenticated startup probe set `AVATAR_MUSEUM_WARM_POOL=1` before launching the guide. It runs alongside speech loading. The server waits for a complete reply from the configured Ollama worker, with a 15-second probe timeout. The probe uses a new session and a fixed prompt, discards its reply and never replaces per-turn verification. Use this only with the pinned HTTPS Hub. The relay and dedicated socket are incompatible with this setting. A failed probe prevents startup. See the [pool preparation tests](../scripts/rooms/preparePool.test.mjs).
+
+If the host can keep a second local Kokoro process resident, set `AVATAR_VOICE_FAILOVER=1`. The second process starts in parallel and can take over a delayed or invalid phrase. See [local speech workers](../scripts/live-stories/README.md#local-speech-workers). Both options default to off.
+
 A successful `GET /health` confirms speech startup only. Check that a real answer has `live: true`, that `served` matches `AVATAR_EXPECTED_NODE` and that `model` is `qwen4:35b-a3b`. The guide rejects incomplete replies and other serving nodes. Urgent messages use the app's local safety response. The [guide tests](../scripts/rooms/guide.test.mjs) exercise these distinctions, session separation, cancellation and audio timing. Close the server and revoke the temporary account key after the session.
 
 ### Dedicated museum worker
