@@ -1,4 +1,5 @@
 import { surveys, grade, stalls } from './places'
+import { bedsFor, habitats } from './planting'
 import { fieldStories } from './fieldStories'
 import type { Action } from '@ci-avatar/engine/walk'
 import type { DioramaId, JourneyId } from '../environmentTypes'
@@ -534,6 +535,9 @@ export function fieldScene(id: JourneyId): JourneyScene {
   const cargo = side * (3.54 + bend * 0.51)
   const post = -side * (5.64 - 0.64 * bend)
 
+  const planting = bedsFor(id)
+  const focus = planting[0]
+  const { label, line } = habitats[id]
   const terrain = { x: -side * 0.6, z: 5.1, yaw: 0 }
   return {
     id,
@@ -570,7 +574,8 @@ export function fieldScene(id: JourneyId): JourneyScene {
         circles: [
           { x: cargo, z: 1, radius: 0.8 },
           { x: post, z: -1, radius: 0.58 },
-          { x: tower, z: -13, radius: 0.55 }
+          { x: tower, z: -13, radius: 0.55 },
+          ...planting.map(({ x, z, radius }) => ({ x, z, radius }))
         ]
       },
       things: [
@@ -632,6 +637,16 @@ export function fieldScene(id: JourneyId): JourneyScene {
           size: [2, 2.4, 3],
           stand: { x: -12.4, z: -15 },
           line: 'From here you can see both terraces of ' + e.place + '.',
+          lineOnArrival: true
+        },
+        {
+          id: 'garden',
+          label,
+          words: [label.toLowerCase(), focus.plant, 'garden', 'plants'],
+          at: [focus.x, 0.68, focus.z],
+          size: [1.18, 1.36, 1.18],
+          stand: { x: focus.x - Math.sign(focus.x) * 1.08, z: focus.z + 0.18 },
+          line,
           lineOnArrival: true
         }
       ],

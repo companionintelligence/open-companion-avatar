@@ -20,6 +20,7 @@ import { resolveAvatarScale } from '../avatar/avatarSizing'
 import { characterName } from '../../services/characters'
 import { StageState, awaitAvatar, direct, enterStage, leaveStage } from '../../services/stage'
 import { MachineRoomLight } from './environment/MachineRoomLight'
+import { hasJourney } from './environment/live/episodes'
 import { sceneFor } from './environment/scenes'
 import { dioramaView } from './environment/dioramas/view'
 import { useWorldTravel } from './environment/dioramas/useWorldTravel'
@@ -303,8 +304,8 @@ const SceneContent = ({
             {outing ? <Field scene={outing}/> : <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />}
           </Suspense>
         </EnvironmentBoundary>
-        {sceneConfig.liveCast && !outing && !real && !world && (
-          <Suspense fallback={null}><HouseLight scene={scene}/></Suspense>
+        {!outing && !real && !world && hasJourney(scene) && (scene.id !== 'none' || sceneConfig.liveCast) && (
+          <Suspense fallback={null}><HouseLight scene={scene} live={!!sceneConfig.liveCast} /></Suspense>
         )}
         {outing && world && sceneConfig.liveCast && <Suspense fallback={null}>
           <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={0}/>

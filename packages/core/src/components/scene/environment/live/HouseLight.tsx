@@ -4,9 +4,9 @@ import { useLayoutEffect, useRef } from 'react'
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import { LocalRoomState } from '../../splats/localRoomState'
 import { director } from '../../../../services/stage'
-import type { SceneSpec } from '../scenes/sceneSpec'
 import { Kit, fract } from '../dioramas/kit'
-import { episodes, hasJourney } from './episodes'
+import { episodes, type JourneyScene } from './episodes'
+import { entryPlants } from './entryPlants'
 import { surveys } from './places'
 
 // The theatre exists only while the cast is performing in an unscanned studio.
@@ -54,42 +54,47 @@ function rehearsal(k: Kit) {
   k.box([0, 4.51, 0], [9, 0.1, 10], iron)
 }
 
+function stageLighting(k: Kit, scene: JourneyScene) {
+  const studio = scene.id === 'none'
+  if (studio) rehearsal(k)
+  const device = episodes[scene.id].first.replace(/^(show|start)-/, '')
+  const item = scene.stage.things.find((t) => t.id === device) ?? scene.stage.things[0]
+  const [x, y, z] = item?.at ?? [0, 2, -3.45]
+  const { accent, warmth, bend } = surveys[scene.id]
+  const light = k.add(new T.PointLight(accent, 0, 3.2), [x, y + 0.42, z + 0.36])
+  const rim = k.add(new T.PointLight(warmth, 0.84, 5.4), [bend, 2.47, -1.12])
+  const steam = scene.id === 'kitchen'
+  k.particles(92, [warmth, accent, '#f8eed2'], (o, i, t, phase) => {
+    const a = fract(i * 0.7223 + t * (0.035 + 0.016 * Math.sin(i))),
+      u = fract(0.6316 * i) - 0.5
+    const rise = steam && phase > 0 && i < 48
+    const v = rise ? fract(t * 0.32 + i * 0.51) : a
+    o.position.set(
+      rise ? x + 0.125 * Math.sin(9 * v + i) : x + u * 2.8 + 0.3 * Math.sin(i + t * 0.24),
+      rise ? y + 0.13 + v * 0.83 : 0.22 + v * 2.42,
+      rise ? z + 0.084 * Math.cos(i) : z + 0.7 + Math.cos(i * 5.2 + t * 0.088) * 1.25
+    )
+    o.scale.setScalar((rise ? 0.008 : 0.0025) * Math.sin(v * Math.PI))
+  })
+  k.ticks.push((t, active) => {
+    light.intensity = active ? 1.94 + 0.15 * Math.sin(t * 4.2) : 0.19
+    if (studio) rim.intensity = 0.82 + 0.23 * Math.sin(t * 2.7)
+  })
+}
+
 // Raking colour from the active appliance and motes lit only inside its cone.
 // Keep a stable light count while the actor opens and closes switches.
-export default function HouseLight({ scene }: { scene: SceneSpec }) {
+export default function HouseLight({ scene, live }: { scene: JourneyScene; live: boolean }) {
   const [{ data }] = useSimpleStore(LocalRoomState)
   const target = useRef<T.Group>(null)
   const current = useRef<Kit | null>(null)
   useLayoutEffect(() => {
-    if (!hasJourney(scene) || (scene.id === 'none' && data)) return
+    if (scene.id === 'none' && data) return
     const k = new Kit(),
       parent = target.current!
     current.current = k
-    const studio = scene.id === 'none'
-    if (studio) rehearsal(k)
-    const device = episodes[scene.id].first.replace(/^(show|start)-/, '')
-    const item = scene.stage.things.find((t) => t.id === device) ?? scene.stage.things[0]
-    const [x, y, z] = item?.at ?? [0, 2, -3.45]
-    const { accent, warmth, bend } = surveys[scene.id]
-    const light = k.add(new T.PointLight(accent, 0, 3.2), [x, y + 0.42, z + 0.36])
-    const rim = k.add(new T.PointLight(warmth, 0.84, 5.4), [bend, 2.47, -1.12])
-    const steam = scene.id === 'kitchen'
-    k.particles(92, [warmth, accent, '#f8eed2'], (o, i, t, phase) => {
-      const a = fract(i * 0.7223 + t * (0.035 + 0.016 * Math.sin(i))),
-        u = fract(0.6316 * i) - 0.5
-      const rise = steam && phase > 0 && i < 48
-      const v = rise ? fract(t * 0.32 + i * 0.51) : a
-      o.position.set(
-        rise ? x + 0.125 * Math.sin(9 * v + i) : x + u * 2.8 + 0.3 * Math.sin(i + t * 0.24),
-        rise ? y + 0.13 + v * 0.83 : 0.22 + v * 2.42,
-        rise ? z + 0.084 * Math.cos(i) : z + 0.7 + Math.cos(i * 5.2 + t * 0.088) * 1.25
-      )
-      o.scale.setScalar((rise ? 0.008 : 0.0025) * Math.sin(v * Math.PI))
-    })
-    k.ticks.push((t, active) => {
-      light.intensity = active ? 1.94 + 0.15 * Math.sin(t * 4.2) : 0.19
-      if (studio) rim.intensity = 0.82 + 0.23 * Math.sin(t * 2.7)
-    })
+    if (live) stageLighting(k, scene)
+    entryPlants(k, scene.id)
     k.finish()
     parent.add(k.root)
     return () => {
@@ -97,7 +102,7 @@ export default function HouseLight({ scene }: { scene: SceneSpec }) {
       parent.remove(k.root)
       k.dispose()
     }
-  }, [scene, data])
+  }, [scene, data, live])
   useFrame(({ clock }) => {
     const phase = director.using.length || director.showing ? 1 : 0
     for (const tick of current.current?.ticks ?? []) tick(clock.elapsedTime, phase)
