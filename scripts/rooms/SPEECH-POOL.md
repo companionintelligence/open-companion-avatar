@@ -1,6 +1,6 @@
 # Reuse June’s local Kokoro workers
 
-The museum guide can connect to a separate speech process on the same machine. Restarting the guide leaves the pair running. The default with `AVATAR_MUSEUM_SPEECH_SOCKET` unset is unchanged. Use Node 24 and a Unix host with filesystem sockets.
+The museum guide can connect to a separate speech process on the same machine. Restarting the guide leaves the pair running. Leave both socket settings unset to use the original in-process worker setup. Use Node 24 and a Unix host with filesystem sockets.
 
 ## Start before the first visitor
 
@@ -28,6 +28,12 @@ node scripts/rooms/guide-server.mjs "$MUSEUM_CATALOG"
 ```
 
 The guide verifies the speech endpoint during startup and on its loopback `/health` check. Starting or restarting the guide does not run the synthetic speech line again. The model, speech, renderer and browser have different startup costs. Count the service preparation separately in performance reports. A warm speech restart does not measure the time to load Kokoro from storage.
+
+## Optional second pool
+
+Start a second copy of the service in its own shell using the same setup, voice and a separate private directory. Keep the first path in `AVATAR_MUSEUM_SPEECH_SOCKET` and set `AVATAR_MUSEUM_SPEECH_BACKUP_SOCKET` to the second absolute path **only in the guide shell**. Both directories must exist. A backup without a primary or two paths to the same endpoint are refused.
+
+The guide needs one healthy pool at startup and on health checks. It gives the primary 75 ms, tries the spare earlier on failure and cancels the losing request. Only the validated speech clip and its own timings are returned. This can run four local Kokoro workers in total. Stop each pool separately. See the [guide failover tests](speechPool.test.mjs).
 
 ## Scope and recovery
 
