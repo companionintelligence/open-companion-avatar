@@ -5,6 +5,7 @@ import type { Role } from './sceneCast'
 export type Performance = {
   partner?: string
   station?: Point
+  reportPosition?: (point: Point) => void
   listeningTo?: Point
   addressing?: boolean
   speaking?: Role

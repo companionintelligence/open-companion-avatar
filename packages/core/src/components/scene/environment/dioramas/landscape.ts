@@ -35,6 +35,10 @@ varying vec3 local;
 uniform float time, energy, yaw;
 uniform sampler2D photo;
 uniform vec3 exposure;
+#ifdef VISTA
+uniform vec3 skyline, zenith, disc;
+uniform float daylight, cloudCover;
+#endif
 ${noise}
 // Planet seen from the observation deck. Sample the sphere in 3D, including
 // the atmospheric limb, so the clouds foreshorten towards the horizon.
@@ -140,6 +144,25 @@ void main() {
     }
     #endif
     c+=vec3(.032,.052,.082)*(.51+.61*mist(p*34.))*exp(-abs(h-.052)*21.);
+  #endif
+  #ifdef VISTA
+    // A horizontal cloud layer, with forward scattering around the light.
+    float elevation=clamp(h,0.,1.);
+    vec3 tint=mix(skyline,zenith,1.-exp(-elevation*5.6));
+    float delta=length(d-disc);
+    vec2 wind=d.xz/(.09+elevation)+vec2(time*.006,0.);
+    float bands=mist(wind*vec2(.85,1.68)+7.*yaw);
+    if(daylight>0.){
+      vec3 env=texture2D(photo,uv).rgb;
+      float lightCover=smoothstep(.35,.82,bands);
+      vec3 sky=tint*mix(.55,1.22,bands);
+      c=mix(sky,env*mix(tint,vec3(1.),.37),daylight*.62);
+      c+=skyline*(.092/(.031+delta*delta*7.))*(1.-lightCover*.83);
+      c+=vec3(1.,.86,.66)*2.5*(1.-smoothstep(.012,.014,delta))*(1.-lightCover);
+    }else{
+      c=mix(c,tint*(.15+.48*bands),.68-.5*cloudCover);
+    }
+    c+=skyline*(.025+.18*bands)*exp(-abs(h-.047)*16.);
   #endif
   gl_FragColor = vec4(c,1.);
   #include <colorspace_fragment>

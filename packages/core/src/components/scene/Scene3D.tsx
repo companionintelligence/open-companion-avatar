@@ -137,8 +137,8 @@ const SceneContent = ({
       // Leave space beside the lead for one partner indoors or two in the open air.
       const x = start.x + (world ? 0 : .4)
       if (outing) {
-        const distance = Math.min(6.7, Math.max(4.45, (world ? 2.64 : 1.65) / Math.max(.25, aspect)))
-        return { target: [x, 1.38, start.z] as Triple, position: [x, 1.19, start.z + distance] as Triple }
+        const distance = Math.min(7.7, Math.max(5.18, (world ? 3.12 : 2.1) / Math.max(.25, aspect)))
+        return { target: [x, 1.54, start.z] as Triple, position: [x, 1.53, start.z + distance] as Triple }
       }
       const width = world ? 2.64 : 1.46
       const back = Math.min(world ? 7 : 4, Math.max(world ? 3.65 : 2.85, width / Math.max(.25, aspect)))
@@ -220,7 +220,7 @@ const SceneContent = ({
       {startQuality && !webGPU && (
         <AdaptivePicture quality={startQuality} avatar={avatarRef} animation={animationService?.state} />
       )}
-      <Headset talk={talk} stage={scene.stage} headHeight={headHeight} />
+      <Headset talk={talk} castMenu={sceneConfig.castMenu} floorHeight={scene.floorHeight} stage={scene.stage} headHeight={headHeight} />
       {!inXR && (
         // What it looks at is not a prop: it moves with the avatar, and useCameraFraming sets it. The stage sets how
         // far off and how far down the visitor can go from there.

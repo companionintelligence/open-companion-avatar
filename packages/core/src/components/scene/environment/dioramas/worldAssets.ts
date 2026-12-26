@@ -34,8 +34,6 @@ const scans = {
   shrub_01: '/assets/environments/worlds/shrub_01.glb',
   coast_rocks_01: '/assets/environments/worlds/coast_rocks_01.glb',
   boulder_01: '/assets/environments/worlds/boulder_01.glb',
-  wooden_crate_01: '/assets/environments/worlds/wooden_crate_01.glb',
-  old_military_crate: '/assets/environments/worlds/old_military_crate.glb',
   namaqualand_cliff_01: '/assets/environments/worlds/namaqualand_cliff_01.glb'
 }
 
@@ -55,23 +53,23 @@ type Place = {
 export const locations: Record<DioramaId, Place> = {
   'cinder-gate': {
     sky: 'autumn_forest_04', yaw: .47, ground: 'forest_ground_04', stone: 'mossy_stone_wall',
-    portal: 'ivy_beach_dawn', scans: ['forge_portal', 'fern_02', 'grass_medium_01', 'shrub_01', 'wooden_crate_01']
+    portal: 'ivy_beach_dawn', scans: ['forge_portal', 'fern_02', 'grass_medium_01', 'shrub_01']
   },
   tidewatch: {
     sky: 'ivy_beach_dawn', yaw: .69, ground: 'weathered_brown_planks', stone: 'rustic_stone_wall',
-    scans: ['forge_water', 'coast_rocks_01', 'namaqualand_cliff_01', 'wooden_crate_01']
+    scans: ['forge_water', 'coast_rocks_01', 'namaqualand_cliff_01']
   },
   'aurora-post': {
     sky: 'winter_lake_01', yaw: .62, ground: 'snow_02', stone: 'rustic_stone_wall',
-    scans: ['forge_frost', 'boulder_01', 'old_military_crate']
+    scans: ['forge_frost', 'boulder_01']
   },
   'storm-orchard': {
     sky: 'fouriesburg_mountain_cloudy', yaw: .36, ground: 'grassy_cobblestone', stone: 'rustic_stone_wall',
-    scans: ['forge_lightning', 'grass_medium_01', 'shrub_01', 'namaqualand_cliff_01', 'wooden_crate_01']
+    scans: ['forge_lightning', 'grass_medium_01', 'shrub_01', 'namaqualand_cliff_01']
   },
   'star-ferry': {
     sky: 'sunset_in_the_chalk_quarry', yaw: .55, ground: 'rock_ground_02', stone: 'rustic_stone_wall',
-    scans: ['forge_warp', 'old_military_crate']
+    scans: ['forge_warp']
   }
 }
 

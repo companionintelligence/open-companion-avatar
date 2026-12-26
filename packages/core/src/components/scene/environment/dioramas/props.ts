@@ -1,6 +1,5 @@
 import * as T from 'three'
 import { worldPlans } from '../scenes/worlds'
-import { scatter } from './terrain'
 import type { DioramaId } from '../environmentTypes'
 import { fade, Kit, polar, pulse, tau, type V } from './kit'
 import { duration, stories, type StoryFrame } from './stories'
@@ -92,12 +91,25 @@ export function storyProps(k: Kit, id: DioramaId) {
   const glow = k.halo([0, 0.04, 0], 0.99, accent, 0.58, prop)
   const spot = k.add(new T.PointLight(accent, 0, 1.67), start)
   const shadows = [0, 1].map(() => k.shadow([0, 0.008, 0], 1.07, 0.57))
-  if (id === 'star-ferry' || id === 'aurora-post') {
-    scatter(k, 'old_military_crate', [[-2.67,0,-1.58,1.52,-.37],[2.65,0,-1.66,1.53,.35]])
+  // Place the remnants off the actors' approach to the socket.
+  if (id === 'tidewatch') {
+    for(let i=0;i<7;i++) k.ring([-1.82,.024+.043*i,2.85],.24+.016*Math.sin(i),.023,'#bc9367')
+    k.ring([-1.74,.08,-1.35],.24,.065,'#bc4829')
+  } else if (id === 'cinder-gate') {
+    for(let i=0;i<16;i++) {
+      const z = .79 + Math.sin(i*2.8)*.41
+      k.box([2.51+.24*Math.cos(i*1.45),.01+.006*i,z],[.22,.006,.15],i%3 ? '#bbc4b7' : '#ca9757',[0,i*1.7,0])
+    }
+  } else if (id === 'storm-orchard') {
+    for(let i=0;i<12;i++) k.drum([-1.87+.18*Math.cos(i*2.4),.06,-.91+i*.056],.05,.046,.097,i%2 ? '#b05c28' : '#a78b2a',12)
+  } else if(id === 'aurora-post'){
+    for(let i=0;i<4;i++) k.drum([-2.67+i*.17,.083,-1.58],.082,.084,1.22,'#b3c9d5',18,undefined,false,[Math.PI/2,0,0])
   } else {
-    scatter(k, 'wooden_crate_01', id === 'tidewatch'
-      ? [[-1.74,0,-1.35,.52,-.16],[-1.82,0,2.85,.69,0]]
-      : [[-1.87,0,-.91,.64,.33],[2.51,0,.79,.7,.1]])
+    for(const x of [-2.67,2.65]) {
+      k.drum([x,.075,-1.58],.29,.35,.15,'#405976',24)
+      k.ring([x,.15,-1.58],.23,.015,'#89d8ff',undefined,undefined,true)
+      k.drum([x,.31,-1.58],.08,.11,.32,'#869bac',20)
+    }
   }
   // Activation lifts the letter into the portal. The other instruments stay locked in their sockets.
   const letter = new T.CatmullRomCurve3([new T.Vector3(...socket), new T.Vector3(0.63, 1.35, 1.1),

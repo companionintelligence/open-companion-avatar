@@ -49,7 +49,10 @@ export default function RoomPartner({
     const lead = director.position
     const mark = walk?.(lead, dt, undefined, role === 1 ? show.station : undefined)
     if (!mark || !companion.current) return
-    if (role === 1) show.listeningTo = mark
+    if (role === 1) {
+      show.listeningTo = mark
+      show.reportPosition?.(mark)
+    }
     const guide = { ...lead, yaw: director.yaw, weight: 0, distance: 0 }
     const speaking = show.speaking !== undefined
     companion.current.pose(

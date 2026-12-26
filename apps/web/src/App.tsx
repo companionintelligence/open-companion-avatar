@@ -185,8 +185,8 @@ export const App = () => {
     : story.playback, [company, story.playback])
   const outing=performance?.progress.away ? company?.location : undefined
   const activeSceneConfig = useMemo(
-    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: company?.show, outing } : sceneConfig,
-    [scene, framing, playback, company, outing]
+    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: company?.show, castMenu: performance && stage.ready ? company?.headset : undefined, outing } : sceneConfig,
+    [scene, framing, playback, company, outing, performance, stage]
   )
   // Why voice input last failed to start, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
@@ -449,7 +449,7 @@ export const App = () => {
           onSceneActionsReady={setSceneActions}
         />
         {cast && !galleryOpen && !inRoom && !showOnboarding && !moveOpen && (!controlsOpen || (!tour && !world)) && (
-          <CastPanel cast={cast} company={company} state={performance} room={!tour && !world}
+          <CastPanel xr={xrStore.current} cast={cast} company={company} state={performance} room={!tour && !world}
             source={source(engine)} loading={!stage.ready || agent.state.llmLoading} start={startCast} leave={leaveCast} />
         )}
         {!company && (scene && tour ? !controlsOpen && <SceneConsole

@@ -222,3 +222,94 @@
   flex: 1;
   align-self: stretch;
 }
+
+.cast-tools-row,
+.cast-select,
+.cast-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.34rem;
+  margin: 0.2rem 0.4rem 0.45rem;
+}
+.cast-tools-row button,
+.cast-rehearsal button {
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+.cast-tools-row button:first-child {
+  color: #a1f9dc;
+  background: #245452;
+}
+.cast-bar.cast-open {
+  width: 22rem;
+}
+.cast-rehearsal {
+  max-height: min(58dvh, 37rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.cast-brief,
+.cast-found {
+  padding: 0.6rem 0.55rem;
+  border-top: 1px solid #ffffff1e;
+}
+.cast-rehearsal p {
+  margin: 0.24rem 0;
+  font-size: 0.83rem;
+  color: #cbdfdf;
+  overflow-wrap: anywhere;
+}
+.cast-rehearsal b,
+.cast-brief strong {
+  color: #a8eed9;
+}
+.cast-brief button,
+.cast-found button {
+  width: 100%;
+}
+.cast-select button[aria-pressed='true'] {
+  color: #0d2a2d;
+  background: #a1edda;
+}
+.cast-tools svg {
+  flex-shrink: 0;
+}
+.cast-found {
+  background: #3c787a38;
+  border-radius: 0.68rem;
+}
+.cast-rehearsal button::first-letter {
+  text-transform: uppercase;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .cast-bar button,
+  .cast-invite button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .cast-bar.cast-open {
+    max-width: calc(100% - 1rem);
+    z-index: 12;
+    top: calc(3.85rem + env(safe-area-inset-top));
+  }
+  .cast-choices {
+    flex-direction: column;
+  }
+  .cast-rehearsal {
+    max-height: max(6rem, calc(100dvh - 23rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  }
+}
+@media (max-height: 500px) {
+  .cast-bar {
+    max-height: calc(100dvh - 1.5rem);
+    overflow: auto;
+  }
+  .cast-bar.cast-open {
+    top: 0.4rem;
+    max-width: min(22rem, 100% - 7.35rem);
+  }
+  .cast-open .cast-rehearsal {
+    max-height: calc(100dvh - 9.6rem);
+  }
+}

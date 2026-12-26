@@ -166,3 +166,54 @@ describe('live cast session', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 })
+
+describe('directing an ensemble', () => {
+  it('waits for the partner to arrive, records a single observation and clears it on forget', () => {
+    company.travel(true)
+    const cue = company.directions.inspect.find((item) => item.id === 'inspect-cargo')!
+    cue.run()
+    const spot = company.show.station!
+    expect(spot).toBeDefined()
+    company.show.reportPosition?.({ x: spot.x + 3, z: spot.z })
+    expect(last.inspection?.text).toBeUndefined()
+    company.show.reportPosition?.(spot)
+    expect(last.inspection?.text).toMatch(/cold bowl/)
+    expect(company.show.reportPosition).toBeUndefined()
+    expect(company.rehearsal().events.at(-1)?.actor).toBe(cast.people[1].name)
+    company.directions.follow.run()
+    expect(company.show.station).toBeUndefined()
+    company.forget()
+    expect(company.rehearsal().events).toEqual([])
+    cue.run()
+    expect(company.show.station).toBeUndefined()
+  })
+  it('revalidates a stage cue, including when called through the headset', () => {
+    const cue = company.headset.commands.find((cmd) => cmd.id === 'perform-wave')!
+    stage.get.mockReturnValue({ ...local, busy: true })
+    cue.run()
+    expect(stage.direct).not.toHaveBeenCalled()
+    stage.get.mockReturnValue(local)
+    cue.run()
+    expect(stage.direct).toHaveBeenCalledWith([{ do: 'perform', move: 'wave' }])
+    expect(last.automatic).toBe(false)
+    company.travel(true)
+    cue.run()
+    expect(stage.direct).toHaveBeenCalledTimes(1)
+  })
+  it('offers one independent inspection target per field object with clear names', () => {
+    for (const scene of SCENES) {
+      const cast = castFor(scene.id)!
+      const group = new Ensemble(scene, cast, {} as AgentService, model, () => {})
+      group.travel(true)
+      const cues = group.headset.commands
+      expect(new Set(cues.map((c) => c.id)).size).toBe(cues.length)
+      expect(cues.filter((c) => c.id.startsWith('inspect-'))).toHaveLength(5)
+      for (const cue of group.directions.inspect) {
+        cue.run()
+        expect(group.show.station).toBeDefined()
+      }
+      group.close()
+      expect(group.show.station).toBeUndefined()
+    }
+  })
+})
