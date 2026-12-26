@@ -283,3 +283,22 @@
     max-width: 6.2rem;
   }
 }
+
+.june-hair {
+  margin-bottom: 0.42rem;
+}
+.june-hair .bay-camera {
+  display: flex;
+  flex: 1 1 auto;
+}
+.june-hair .bay-framing {
+  width: 100%;
+  padding-left: 1.85rem;
+}
+.june-hair button[aria-pressed='true'] {
+  color: var(--bay-panel);
+  background: var(--bay-lamp);
+}
+.museum-console .june-hair .bay-framing {
+  max-width: none;
+}

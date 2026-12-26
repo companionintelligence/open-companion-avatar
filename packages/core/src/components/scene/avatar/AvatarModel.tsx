@@ -14,6 +14,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { mixSpeech } from '../../../services/face/neuralSpeech'
 import { AvatarOptions, isFeminineAvatar, isRocketboxAvatar, JUNE } from './AvatarOptions'
 import { AvatarState, useNobodyHere, useSelectedModel } from './avatarState'
+import { useJuneHair } from './hair/useJuneHair'
 import { AvatarBoundary } from './AvatarBoundary'
 import { standInScene } from './avatarInScene'
 import { VRM0_HEAD_OFFSET_X, locateAvatarHead, turnToFront } from './headLocate'
@@ -896,16 +897,20 @@ const AvatarModelComponent = ({
       acoustic: acousticWeights,
       isSpeaking
     })
-    // June has both native visemes and ARKit targets. Keep other rigs and the
-    // default URL on their existing path. The current utterance owns its track.
+    // June's dual rig needs the same vowel limits for recorded phonemes as it
+    // does for a streamed face track. Leave word-only timing and other rigs alone.
     const motion = source === JUNE ? timings?.motion : undefined
     const sample = motion && isSpeaking ? motion.sample(spokenElapsed) : null
     const hasMotion = sample && sample.blend > 0 && !scheduledSpeechRef.current.silentAt(spokenElapsed)
-    if (motion && scheduleLoaded && isSpeaking && (speech.kind === 'scheduled' || hasMotion)) {
+    const calibrated = motion || (source === JUNE && timings?.visemes?.length)
+    if (calibrated && scheduleLoaded && isSpeaking && (speech.kind === 'scheduled' || hasMotion)) {
       const timed = speech.kind === 'scheduled' ? speech.contributions : {}
       speech.contributions = mixSpeech(
-        motion.mode, timed, hasMotion ? sample.weights : null,
-        audioState ? audioState.energy / .26 : 1, sample?.blend
+        motion?.mode ?? 'timed',
+        timed,
+        hasMotion ? sample.weights : null,
+        motion && audioState ? audioState.energy / .26 : 1,
+        sample?.blend
       )
       speech.claimsMouth = Object.values(speech.contributions).some(weight => weight > 0)
       if (hasMotion) speech.kind = 'neural'
@@ -1011,6 +1016,8 @@ const AvatarModelComponent = ({
     },
     [animationService, emoteService, avatarCatalog, idleClip, staged]
   )
+
+  useJuneHair(avatarScene, source)
 
   const avatar = (
     <primitive

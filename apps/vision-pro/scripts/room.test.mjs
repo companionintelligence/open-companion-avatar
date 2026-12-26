@@ -25,6 +25,7 @@ test('package a mixed space alongside the pinned SDK window and volume', (t) => 
   assert.ok(main.includes('in: .mixed') && main.includes('.windowStyle(.volumetric)'))
   for (const file of [
     'JuneRig.swift',
+    'JuneHair.swift',
     'JuneMotion.swift',
     'JuneSpace.swift',
     'JuneAudio.swift',
@@ -40,9 +41,25 @@ test('package a mixed space alongside the pinned SDK window and volume', (t) => 
   const { joints, parts, clips } = JSON.parse(readFileSync(join(dir, 'June.json'), 'utf8'))
   assert.equal(joints.length, 80)
   assert.equal(parts.length, 3)
+  assert.equal(parts.filter((part) => part.cropped).length, 2)
+  assert.equal(readFileSync(join(dir, 'silk.png')).toString('ascii', 1, 4), 'PNG')
+  for (const style of ['bob', 'pony', 'waves']) {
+    const data = readFileSync(join(dir, style + '.bin'))
+    assert.ok(data.length > 0 && data.length / 18 <= 65535 && data.length % (18 * 32) === 0)
+    for (let i = 0; i < data.length; i += 18) {
+      const weight = data.readInt16LE(i + 16)
+      assert.ok(weight >= 0)
+      if ((i / 18) % 32 < 2) assert.equal(weight, 0)
+    }
+  }
   for (const part of parts) {
     assert.equal(readFileSync(join(dir, part.texture)).toString('ascii', 8, 12), 'WEBP')
     const vertices = floats(part.vertices)
+    if (part.cropped) {
+      assert.ok(part.cropped.length > 0 && part.cropped.length < part.triangles.length)
+      assert.equal(part.cropped.length % 3, 0)
+      assert.ok(part.cropped.every((x) => x >= 0 && x < vertices.length / 16))
+    }
     assert.equal(vertices.length % 16, 0)
     assert.ok(part.triangles.length > 0 && part.triangles.every((x) => x >= 0 && x < vertices.length / 16))
     for (let k = 0; k < vertices.length; k += 16) {

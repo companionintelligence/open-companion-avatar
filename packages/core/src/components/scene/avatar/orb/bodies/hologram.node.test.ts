@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { blinkAt, HologramFace, type FaceInput } from './hologramFace'
 import { readHologram } from './hologramFile'
+import { hairRibbons, HologramHair } from './hologramHair'
 
 const FILE = fileURLToPath(new URL('../../../../../../../../assets/avatars/drawn/hologram-01.bin', import.meta.url))
 const bytes = () => new Uint8Array(readFileSync(FILE)).buffer
@@ -35,15 +36,19 @@ describe('the hologram\'s face', () => {
     let shut = 0
     let blinks = 0
     let before = 0
+    let least = Infinity
+    let most = -Infinity
     const minutes = 10
     for (let t = 0; t < 60 * minutes; t += 0.01) {
       const now = blinkAt(t)
-      expect(now).toBeGreaterThanOrEqual(0)
-      expect(now).toBeLessThanOrEqual(1)
+      least = Math.min(least, now)
+      most = Math.max(most, now)
       if (now > 0) shut++
       if (now > 0 && before === 0) blinks++
       before = now
     }
+    expect(least).toBeGreaterThanOrEqual(0)
+    expect(most).toBeLessThanOrEqual(1)
     expect(blinks / minutes).toBeGreaterThan(12)
     expect(blinks / minutes).toBeLessThan(20)
     expect(shut / (60 * minutes * 100)).toBeLessThan(0.1)
@@ -73,5 +78,71 @@ describe('the hologram\'s face', () => {
       expect(pose.yaw + pose.eyeYaw).toBeGreaterThan(0.15)
       expect(pose.pitch + pose.eyePitch).toBeGreaterThan(0.2)
     }
+  })
+})
+
+describe('the hologram’s hair', () => {
+  it('trails a turn, settles, and clears stale movement after a pause', () => {
+    const hair = new HologramHair()
+    hair.step(0, 0, 0)
+    const { x, y } = hair.step(0.15, 0, 1 / 30)
+    expect(x).toBeLessThan(0)
+    expect(y).toBeLessThan(x)
+    for (let i = 0; i < 60; i++) hair.step(0.15, 0, 1 / 30)
+    expect(hair.lag.length()).toBeLessThan(0.00001)
+    hair.step(-0.6, 0.1, 1 / 30)
+    expect(hair.lag.x).toBeLessThanOrEqual(0.022)
+    expect(hair.lag.y).toBeLessThanOrEqual(0.022)
+    expect(hair.step(0.6, 0, 30).length()).toBe(0)
+  })
+
+  it('keeps the tip response within a tenth of a millimetre from 24 to 120 Hz', () => {
+    const turn = (fps: number) => {
+      const hair = new HologramHair()
+      for (let i = 0; i <= fps; i++) hair.step(0.3 * Math.sin(3 * i / fps), 0, 1 / fps)
+      return hair.lag
+    }
+    expect(turn(24).distanceTo(turn(120))).toBeLessThan(0.0001)
+  })
+
+  it('absorbs a nod independently of yaw and drops any residual momentum on resume', () => {
+    const hair = new HologramHair()
+    hair.step(0, 0, 0)
+    expect(hair.step(0, 0, 1 / 30, 0.3).length()).toBe(0)
+    expect(hair.nod).toBeLessThan(0)
+    expect(hair.nod).toBeGreaterThanOrEqual(-0.013)
+    const previous = hair.nod
+    hair.step(0, 0, 0, -0.3)
+    expect(hair.nod).toBe(previous)
+    hair.step(0, 0, 1, -0.3)
+    expect(hair.nod).toBe(0)
+    hair.step(0, 0, 1 / 60, -0.3)
+    expect(hair.nod).toBe(0)
+  })
+
+  it('keeps front-to-back lag consistent when frame times vary', () => {
+    const nod = (fps: number) => {
+      const hair = new HologramHair()
+      for (let i = 0; i <= fps; i++) hair.step(0, 0, 1 / fps, 0.26 * Math.sin(2 * i / fps))
+      return hair.nod
+    }
+    expect(Math.abs(nod(24) - nod(120))).toBeLessThan(0.0001)
+  })
+
+  it.each([1, 2])('follows the entire guide without stitching two locks together at detail %i', subdivisions => {
+    const { strands, nodes } = readHologram(bytes())
+    const geometry = hairRibbons(strands, nodes, subdivisions)
+    const position = geometry.getAttribute('position')
+    const index = geometry.index!
+    expect(index.count).toBe(6 * strands * (nodes - 1) * subdivisions)
+    let intact = true
+    for (let i = 0; i < index.count; i += 3) {
+      const strand = position.getX(index.getX(i))
+      intact &&= strand === position.getX(index.getX(i + 1)) && strand === position.getX(index.getX(i + 2))
+    }
+    expect(intact).toBe(true)
+    expect(position.getY(0)).toBe(0)
+    expect(position.getY(position.count - 1)).toBe(1)
+    geometry.dispose()
   })
 })

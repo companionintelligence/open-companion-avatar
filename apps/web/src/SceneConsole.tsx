@@ -3,6 +3,8 @@ import {
   Bike,
   BookOpen,
   Camera,
+  Scissors,
+  Wind,
   ChevronLeft,
   ChevronRight,
   ScanSearch,
@@ -29,6 +31,11 @@ import {
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import {
   AvatarState,
+  JUNE,
+  JuneHair,
+  chooseJuneStyle,
+  juneStyles,
+  type JuneStyle,
   SCENES,
   StageState,
   MuseumView,
@@ -97,7 +104,9 @@ export function SceneConsole({
     MuseumView.set({ room: scene.id, exhibit: cases[(i + cases.length) % cases.length].id })
   const action = exhibit?.use && (using.includes(exhibit.id) ? exhibit.use.off : exhibit.use.on)
   const control = playback && transport[playback.action]
-  const nobody = nobodyHere(useSimpleStore(AvatarState)[0])
+  const [avatar] = useSimpleStore(AvatarState)
+  const nobody = nobodyHere(avatar)
+  const [hair] = useSimpleStore(JuneHair)
   const [sound, setSound] = useState(false)
   const [error, setError] = useState(false)
   const bed = useRef<HTMLAudioElement>(null)
@@ -187,6 +196,33 @@ export function SceneConsole({
           <button aria-label="Next exhibit" onClick={() => inspect(index + 1)}>
             <ChevronRight />
           </button>
+        </div>
+      )}
+      {museum && !exhibit && !nobody && avatar.selectedModel === JUNE && (
+        <div className="bay-switches june-hair">
+          <div className="bay-camera">
+            <Scissors size={17} aria-hidden="true" />
+            <select
+              className="bay-framing"
+              aria-label="June’s hairstyle"
+              value={hair.style}
+              onChange={(event) => chooseJuneStyle(event.currentTarget.value as JuneStyle)}
+            >
+              {Object.entries(juneStyles).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
+            </select>
+          </div>
+          {hair.style !== 'original' && (
+            <button
+              type="button"
+              aria-pressed={hair.breeze}
+              onClick={() => JuneHair.set((s) => ({ ...s, breeze: !s.breeze }))}
+            >
+              <Wind size={17} aria-hidden="true" /> Breeze
+            </button>
+          )}
+          {hair.unavailable && <span role="status">Style unavailable. Showing original.</span>}
         </div>
       )}
       <div className="bay-switches">

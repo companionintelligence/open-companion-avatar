@@ -1,9 +1,12 @@
-import { expect, test, vi } from 'vitest'
-import { serializeInference, makeGuide, validateReply, guideModel, spoken } from './guide.mjs'
+import { beforeEach, afterEach, expect, test, vi } from 'vitest'
+import { serializeInference, makeGuide, validateReply, guideModel, museumPool, spoken } from './guide.mjs'
+
+beforeEach(() => { vi.stubEnv('AVATAR_EXPECTED_NODE', 'museum-test') })
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
 const result = {
   choices: [{ finish_reason: 'stop', message: { content: 'The job read cards.' } }],
-  route: { request_id: 'test', status: 200, served: 'beta-max', done: true, model: guideModel },
+  route: { request_id: 'test', status: 200, served: 'museum-test', done: true, model: guideModel },
   model: guideModel
 }
 const rooms = ['1960s', '1980s'].map((era, i) => ({
@@ -16,7 +19,7 @@ const request = { room: 'museum-1960s', session: 'unity-trial', question: 'Which
 const signal = new AbortController().signal
 
 test('reject other nodes, wrong models, missing evidence, partial output and hidden reasoning', () => {
-  expect(validateReply(result)).toMatchObject({ served: 'beta-max', live: true, model: guideModel })
+  expect(validateReply(result)).toMatchObject({ served: 'museum-test', live: true, model: guideModel })
   for (const overrides of [
     { served: 'somewhere-else' },
     { request_id: '' },
@@ -117,4 +120,29 @@ test('two simulators share one inference slot and can cancel while queued', asyn
   const results = await Promise.allSettled([a, b, c])
   expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected', 'fulfilled'])
   expect(events).toEqual(['start A', 'end A', 'start C', 'end C'])
+})
+
+test('fails closed when a museum deployment lacks a specific worker', () => {
+  for (const value of [undefined, '', 'local', 'unknown', 'example.test', 'bad node']) {
+    vi.stubEnv('AVATAR_EXPECTED_NODE', value)
+    expect(() => validateReply(result)).toThrow('expected museum worker')
+  }
+})
+
+test('requires an exact trusted HTTPS origin before reading a key or contacting the Hub', async () => {
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  vi.stubEnv('AVATAR_POOL_SOCKET', undefined)
+  vi.stubEnv('AVATAR_KEY_FILE', 'unreadable-test-key')
+  for (const [origin, target] of [
+    [undefined, 'https://museum.invalid'],
+    ['https://museum.invalid', 'https://another.invalid'],
+    ['http://museum.invalid', 'http://museum.invalid'],
+    ['https://museum.invalid/path', 'https://museum.invalid/path']
+  ]) {
+    vi.stubEnv('AVATAR_MUSEUM_TRUSTED_HUB', origin)
+    vi.stubEnv('AVATAR_HUB', target)
+    await expect(museumPool({}, signal).next()).rejects.toThrow('trusted private HTTPS Hub')
+  }
+  expect(fetch).not.toHaveBeenCalled()
 })

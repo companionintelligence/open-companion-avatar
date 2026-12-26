@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HeadView } from './avatar/headLocate'
-import type { Framing } from './bayFraming'
+import type { CameraView, Framing } from './bayFraming'
 import { useCameraFraming } from './useCameraFraming'
 
 /** The view until the head is found. */
@@ -14,7 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function mount() {
+function mount(ensemble?: CameraView, museum = false) {
   vi.useFakeTimers()
   const camera = new THREE.PerspectiveCamera(50)
   const orbit = new OrbitControls(camera, document.createElement('div'))
@@ -24,13 +24,28 @@ function mount() {
   const world = { current: new THREE.Group() }
   const { result, rerender, unmount } = renderHook(
     ({ shot, xr }: { shot: Framing; xr: boolean }) =>
-      useCameraFraming(xr ? null : camera, controls, world, standIn, shot, -0.24),
+      useCameraFraming(xr ? null : camera, controls, world, standIn, shot, -0.24, undefined, ensemble, museum),
     { initialProps: { shot: 'room' as Framing, xr: false } }
   )
   act(() => result.current.frameHead([0, 1.405, 0], [0, 1.6, 2.27]))
   const select = (shot: Framing, xr = false) => rerender({ shot, xr })
   return { camera, orbit, select, result, unmount }
 }
+
+it('frames the cast in a museum room and keeps June clear of the controls on close-ups', () => {
+  const ensemble: CameraView = { target: [0.4, 1, 0], position: [0.4, 1.62, 3.65] }
+  const { camera, orbit, select } = mount(ensemble, true)
+  expect(camera.position.z).toBeCloseTo(3.65)
+  expect(orbit.target.x).toBeCloseTo(0.4)
+  select('head')
+  vi.advanceTimersByTime(700)
+  expect(camera.position.z).toBeCloseTo(0.73)
+  expect(orbit.target.x).toBeCloseTo(-0.44 * 0.73 / 2.27)
+  select('room')
+  vi.advanceTimersByTime(700)
+  expect(camera.position.z).toBeCloseTo(3.65)
+  expect(orbit.target.x).toBeCloseTo(0.4)
+})
 
 it('moves the camera and orbit pivot together and replaces a pending shot from its current position', () => {
   const { camera, orbit, select, result } = mount()
