@@ -7,6 +7,8 @@ import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { dedicated } from './dedicated.mjs'
+import { voiceGuide } from './liveVoice.mjs'
 import { guideModel, makeGuide, spoken, inference } from './guide.mjs'
 
 const port = Number(process.env.AVATAR_MUSEUM_PORT || 53967)
@@ -25,7 +27,9 @@ worker.on('error', () => process.exit(1))
 worker.on('exit', () => process.exit(1))
 process.on('exit', () => worker.kill())
 const result = createInterface({ input: worker.stdout })[Symbol.asyncIterator]()
-if (!JSON.parse((await result.next()).value).ready) throw Error('No local voice')
+// Load speech and initialize the guide's safety checks in parallel. Nothing
+// listens on loopback until both have completed, even on the first visit.
+const startup = result.next()
 let pending = Promise.resolve()
 function speak(text, signal) {
   if (typeof text !== 'string' || !text.trim() || text.length > 320) throw RangeError('Unsupported utterance')
@@ -39,6 +43,10 @@ function speak(text, signal) {
   pending = current.catch(() => {})
   return current
 }
+
+const localSlot = process.env.AVATAR_MUSEUM_DEDICATED_SOCKET
+const streamVoice = voiceGuide(rooms, { speak, ask: localSlot ? dedicated(localSlot) : undefined })
+if (!JSON.parse((await startup).value).ready) throw Error('No local voice')
 
 const types = {
   '.html': 'text/html',
@@ -144,6 +152,17 @@ const server = createServer(async (req, res) => {
     const last = input.messages?.at?.(-1)
     const question = native ? input.question : last?.role === 'user' ? last.content : null
     const session = native ? input.session : input.sessionId
+    if (native && input.stream === true) {
+      // Opt in at the native loopback endpoint. Keep whole WAV replies for
+      // older clients. A missing terminal row always means interruption.
+      const emit = (row) => {
+        signal.throwIfAborted()
+        if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'application/x-ndjson' })
+        res.write(JSON.stringify(row) + '\n')
+      }
+      await streamVoice({ room, session, question }, emit, signal)
+      return res.end()
+    }
     const reply = await turn({ room, session, question }, signal)
     // The local safety message should reach the screen immediately, even with a busy speech worker.
     if (native && !reply.live && reply.served === 'local-safety') return finish(200, reply)
@@ -168,6 +187,7 @@ const server = createServer(async (req, res) => {
     console.log(JSON.stringify({ at: new Date(), room, native, ...audit }))
   } catch (e) {
     console.error('Turn unavailable', e.name)
+    if (res.headersSent) return res.end()
     finish(e instanceof RangeError || e instanceof SyntaxError ? 400 : 503, {
       error: 'No verified tour reply'
     })

@@ -152,7 +152,7 @@ const SceneContent = ({
   }, [watchingStory, aspect, start, sceneConfig.liveCast, world, outing])
   const { frameHead, recenter, headHeight } = useCameraFraming(
     inXR ? null : camera, controlsRef, worldGroupRef, standIn, sceneConfig.bayFraming,
-    isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble
+    isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble, scene.id.startsWith('museum-')
   )
   useWorldTravel(inXR ? undefined : world, recenter, controlsRef)
 

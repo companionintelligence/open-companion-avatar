@@ -116,7 +116,7 @@ In another terminal, run the exporter and the [room](../packages/core/src/compon
 ```sh
 export MUSEUM="$(mktemp -d)"
 node scripts/rooms/export-museum.mjs "$MUSEUM" http://127.0.0.1:5173
-pnpm exec vitest run scripts/rooms/guide.test.mjs packages/core/src/components/scene/environment/museum/
+pnpm exec vitest run scripts/rooms/{guide,liveVoice,dedicated}.test.mjs packages/core/src/components/scene/environment/museum/
 ```
 
 Stop Vite once the four room summaries print. Keep the output together. The root `museum.json` holds the guide facts and controls. Unity uses the self-contained GLBs with named moving parts. The Unreal authoring tools use the per-room mesh JSON and PNG files. Mesh positions and pivots use the web scene's world coordinates in metres with Y up. The export leaves out the host character, camera and account data. Import June separately in each engine.
@@ -125,10 +125,10 @@ Stop Vite once the four room summaries print. Keep the output together. The root
 
 Try “How do the hours on my time card become a paycheck?” Then ask “What would happen if the card never reached the reader?” Compare June's answers with the labels. Select **Wind the reels** yourself. The [guide](../scripts/rooms/guide.mjs) treats model output as speech. The app handles the exhibit controls.
 
-Use a trusted single-user machine. Set up Kokoro and the four voice files as in [Live stories](../scripts/live-stories/README.md#run). Only its speech synthesizer is needed here. Set `AVATAR_TTS_PYTHON` and `AVATAR_VOICES` for that environment. Unset `AVATAR_ROOM` and `AVATAR_ROOM_ONNX` so the British voice is available. Keep the inference-only key in a private, owner-readable file outside the project and web root. Set `AVATAR_KEY_FILE` to its path on the server alone. Use a test account authorized for the beta-max Hub.
+Use a trusted single-user machine. Set up Kokoro and the four voice files as in [Live stories](../scripts/live-stories/README.md#run). Only its speech synthesizer is needed here. Set `AVATAR_TTS_PYTHON` and `AVATAR_VOICES` for that environment. Unset `AVATAR_ROOM` and `AVATAR_ROOM_ONNX` so the British voice is available. Keep the inference-only key in a private, owner-readable file outside the project and web root. Set `AVATAR_KEY_FILE` to its path on the server alone. Use a test account authorized for your Hub. Pin its exact HTTPS origin without a trailing slash in a private environment file as `AVATAR_MUSEUM_TRUSTED_HUB`. Set `AVATAR_EXPECTED_NODE` to the worker’s short name in that file. If the pinned Hub is also the selected worker and reports itself as local under a different hostname, set `AVATAR_MUSEUM_LOCAL=1` after verifying the alias.
 
 ```sh
-export AVATAR_HUB=https://hub-beta-max-aa.ci0.pw
+export AVATAR_HUB="$AVATAR_MUSEUM_TRUSTED_HUB"
 export AVATAR_CONTEXT_TIER=1m
 node scripts/rooms/guide-server.mjs "$MUSEUM/museum.json"
 ```
@@ -139,4 +139,76 @@ node scripts/rooms/guide-server.mjs "$MUSEUM/museum.json"
 
 The [loopback server](../scripts/rooms/guide-server.mjs) receives a typed question, room ID and session ID from a native client. The Hub sees the room facts, question and up to four earlier exchanges for that room. The server drops idle histories after fifteen minutes on the next turn. Local speech synthesis produces a mono 24 kHz WAV and mouth timings. The server logs route and timing information without recording the dialogue. Treat the browser and native chat displays as private.
 
-A successful `GET /health` confirms speech startup only. Check a real answer for `live: true`, `served: beta-max` and `model: qwen4:35b-a3b`. The guide rejects incomplete replies and other serving nodes. Urgent messages use the app's local safety response. The [guide tests](../scripts/rooms/guide.test.mjs) exercise these distinctions, session separation, cancellation and audio timing. Close the server and revoke the temporary account key after the session.
+Native simulator clients can opt into [phrase playback](../scripts/rooms/liveVoice.mjs) by adding `"stream": true` to the `POST /museum` JSON body with `room`, `session` and `question`. Use the HTTPS Hub settings above. The whole-answer relay does not support streaming. The default clients still receive a single WAV.
+
+Read the newline-delimited JSON response in order. The first live row contains the verified `route`. Queue each following `text` phrase with its base64 WAV in `audio.audio` and phrase-relative `audio.timings`. Play the first phrase while the model finishes the rest. Only a final `done: true` row confirms a complete answer. A local safety response is a single terminal text row. On cancellation or an incomplete stream, discard queued audio and mouth cues. Never retry a visitor question automatically. Streamed and whole-answer sessions keep separate histories, so use one mode throughout a visit.
+
+A successful `GET /health` confirms speech startup only. Check that a real answer has `live: true`, that `served` matches `AVATAR_EXPECTED_NODE` and that `model` is `qwen4:35b-a3b`. The guide rejects incomplete replies and other serving nodes. Urgent messages use the app's local safety response. The [guide tests](../scripts/rooms/guide.test.mjs) exercise these distinctions, session separation, cancellation and audio timing. Close the server and revoke the temporary account key after the session.
+
+### Dedicated museum worker
+
+The [dedicated adapter](../scripts/rooms/dedicated.mjs) is optional. Set `AVATAR_MUSEUM_DEDICATED_SOCKET` to an absolute path to an owner-only Unix socket on the simulator host to opt in for streamed `POST /museum` turns. The operator must provision an authenticated private transport to the designated worker. The bridge must pin its destination and check residency and model identity. Never set this variable in the public build.
+
+The bridge accepts `POST /api/chat` with streaming Qwen4 35B A3B, a 4,096-token context, thinking disabled and `keep_alive: -1`. It must set `X-June-Host` to the verified worker name, send `X-June-Route: dedicated` and `X-June-Backend: ollama` and return newline-delimited Ollama records. The [contract tests](../scripts/rooms/dedicated.test.mjs) cover private socket permissions, placement, model, completion, early speech and interruption. Request IDs for this mode are generated locally. Missing or invalid configuration fails the opted-in turn. Normal browser chat and whole-answer calls continue through the existing Hub settings.
+
+For live measurement, prepare the service once and create separate room sessions for visitors. Log process readiness, last input to first audible output and player startup separately. The private server holds recent turns in process memory. Close it and the transport after a private test.
+
+## Hair and portrait view
+
+Choose **June’s hairstyle** in any decade before entering VR. **Velvet bob** is the starting
+look. Try **High ponytail** to watch the tail swing on a turn or **Long waves** to check the
+ends against the blazer. **Breeze** adds air movement. **Original** restores June’s original
+mesh. Choose **Close-up** to inspect the hairline. Switching to a different guide hides these
+controls. The museum remembers a look in this tab when browser storage is available.
+The [controls test](../apps/web/src/SceneConsole.dom.test.tsx) and
+[framing tests](../packages/core/src/components/scene/bayFraming.node.test.ts) cover these views.
+
+The [web solver](../packages/core/src/components/scene/avatar/hair/motion.ts) updates paired
+vertices along sixteen sample points per lock. The existing head and eyelash meshes keep
+their morph buffers. A temporary triangle mask hides the tie and the rear strands.
+The ends respond to acceleration and turn with the jacket. Highlights follow the bend of
+each lock. Shoulder, collar and skull contacts use rounded volumes. The solver settles the
+ends at load and after a large jump. An OS reduced-motion preference suppresses spring lag
+and wind. Loose ends can still cross clothing in extreme poses.
+
+[Motion tests](../packages/core/src/components/scene/avatar/hair/motion.node.test.ts) cover
+pinned roots, gusts, pause recovery, reduced motion and the first two frames at 24–120 Hz.
+A second test turns the shoulders relative to the head during a stride. It checks the lock
+centres against both shoulders and compares the tips at matching times at 24 and 90 Hz.
+
+June uses the same vowel limits for recorded phoneme timings and the timed fallback of a
+streamed face track. Full closures for sounds such as **p** remain possible.
+
+### Rebuild privately
+
+From the repository root with the workspace dependencies installed, use a scratch directory.
+The first command writes uncompressed guide data for interchange and the web assets. Each web
+style adds one cutout draw. The bob and waves include a short web-only underlayer at the part.
+The [generator](../scripts/june-hair.mjs) draws the fibre atlas and creates the guides from
+June’s neutral head measurements in metres.
+
+```sh
+out="$(mktemp -d)"
+node scripts/june-hair.mjs "$out" packages/core/src/components/scene/avatar/hair
+```
+
+The optional [Unreal export](../scripts/export-june-strands.mjs) uses Bun and a separate
+[mesh-2-hair checkout at 7024f03](https://github.com/vibegameengine/mesh-2-hair/tree/7024f0399b3382e0c490a2a0fcf12e113f9886e9)
+with its dependencies installed. The exporter expands each base guide into 72 curves,
+including two guides. It writes head-relative Alembic files in centimetres for the museum
+FBX with Unreal XYZ corresponding to glTF ZXY. Keep the exported files in the scratch
+directory. Only the packed cards and atlas belong in the web application.
+
+```sh
+bun scripts/export-june-strands.mjs "$out" /path/to/mesh-2-hair
+```
+
+With a local museum server running, the [Quest 3 simulator test](../scripts/check-june-hair.mjs)
+visits four rooms, switches hairstyles, checks the original face indices return, watches the
+position buffer update in XR and operates one exhibit per room with a simulated controller.
+It measures the walk in world space and the tips relative to the head, then asks for an
+explanation and checks that speech shapes move during audio playback with the mic off.
+
+```sh
+node scripts/check-june-hair.mjs http://127.0.0.1:5173
+```

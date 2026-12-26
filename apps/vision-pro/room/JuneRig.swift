@@ -15,6 +15,7 @@ struct JuneAsset: Decodable {
     struct Surface: Decodable {
         let vertices: Data
         let triangles: [UInt32]
+        let cropped: [UInt32]?
         let texture: String
         let alpha: Bool
     }
@@ -85,6 +86,33 @@ struct JuneMouth {
     @MainActor final class JuneRig {
         let entity = Entity()
         private let surfaces: [ModelEntity]
+        private var hair: JuneHair?
+        private var headChain = [Int]()
+        private var cropped = [(surface: ModelEntity, original: MeshResource, alternate: MeshResource)]()
+
+        @discardableResult func selectHair(_ style: JuneHairStyle) -> Bool {
+            let next = style == .original ? nil : try? JuneHair(style: style)
+            let usedCards = hair != nil
+            hair?.entity.removeFromParent()
+            hair = nil
+            let useCards = next != nil && cropped.count == 2 && !headChain.isEmpty
+            for pair in cropped where useCards != usedCards {
+                pair.surface.model?.mesh = useCards ? pair.alternate : pair.original
+                pair.surface.jointTransforms = transforms
+            }
+            if useCards, let next {
+                hair = next
+                updateHair(0)
+                entity.addChild(next.entity)
+            }
+            return style == .original || useCards
+        }
+        private func updateHair(_ dt: Float) {
+            guard let hair else { return }
+            var head = matrix_identity_float4x4
+            for i in headChain { head = transforms[i].matrix * head }
+            hair.update(head, heading: entity.orientation, dt: dt)
+        }
         private let idle, breath, stroll, walk, greet, present, turnLeft, turnRight: JuneClip
         private let masks: [Float]
         private let neck, jaw: Int
@@ -190,6 +218,18 @@ struct JuneMouth {
                 surface.components.set(GroundingShadowComponent(castsShadow: true))
                 surface.name = s.texture
                 models.append(surface)
+                if let subset = s.cropped, !subset.isEmpty, subset.count.isMultiple(of: 3),
+                    subset.allSatisfy({ Int($0) < xyz.count })
+                {
+                    part.triangleIndices = .init(subset)
+                    var cut = MeshResource.Contents()
+                    cut.skeletons.insert(skeleton)
+                    cut.models.insert(.init(id: "cropped", parts: [part]))
+                    cut.instances.insert(.init(id: "June", model: "cropped"))
+                    if let alternate = try? MeshResource.generate(from: cut) {
+                        cropped.append((surface, mesh, alternate))
+                    }
+                }
             }
             surfaces = models
             guard let model = models.first, models.allSatisfy({ $0.jointNames == model.jointNames }) else {
@@ -202,6 +242,12 @@ struct JuneMouth {
             }
             guard let jawIndex = order.firstIndex(of: "Bip01_MJaw") else {
                 throw CocoaError(.fileReadCorruptFile)
+            }
+            if var j = order.firstIndex(of: "Bip01_Head") {
+                while j >= 0 {
+                    headChain.append(j)
+                    j = source.joints[j].parent
+                }
             }
             jaw = jawIndex
             feet = try JuneFeet(names: order, parents: source.joints.map(\.parent))
@@ -292,6 +338,7 @@ struct JuneMouth {
                 }
             #endif
             for surface in surfaces { surface.jointTransforms = transforms }
+            updateHair(dt)
         }
     }
 #endif
