@@ -57,3 +57,17 @@ test('never starts after cancellation', async () => {
   await expect(preparePool({ signal: AbortSignal.abort(), ask })).rejects.toThrow()
   expect(ask).not.toHaveBeenCalled()
 })
+
+test('can warm the selected exhibit without sending any visitor history or another room', async () => {
+  const room = { id: 'one', label: 'Tape hall', guide: { setting: 'A rack', topics: [] }, things: [] }
+  const ask = vi.fn(() => [{ meta }, token, done])
+  const rooms = [{ id: 'two', label: 'Unselected hall' }, room]
+  await preparePool({ signal, ask, rooms, startRoom: 'one' })
+  const { messages } = ask.mock.calls[0][0]
+  expect(messages).toHaveLength(2)
+  expect(messages[0]).toMatchObject({ role: 'system', content: expect.stringContaining('Tape hall') })
+  expect(messages[0].content).not.toContain('Unselected hall')
+  expect(messages[1]).toEqual({ role: 'user', content: 'Respond with just the word ready.' })
+  await expect(preparePool({ signal, ask, rooms, startRoom: 'absent' })).rejects.toThrow('Unknown museum')
+  expect(ask).toHaveBeenCalledTimes(1)
+})

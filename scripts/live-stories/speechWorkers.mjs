@@ -36,11 +36,11 @@ export function serialSpeech(read, write) {
   }
 }
 
-function startWorker(kind, stopped) {
+export function startWorker(kind, stopped, env = process.env) {
   const child = spawn(
     process.env['AVATAR_' + kind.toUpperCase() + '_PYTHON'] || 'python3',
     [fileURLToPath(new URL('./speech.py', import.meta.url)), kind],
-    { stdio: ['pipe', 'pipe', 'inherit'] }
+    { env, stdio: ['pipe', 'pipe', 'inherit'] }
   )
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   child.on('error', () => child.stdout.destroy())

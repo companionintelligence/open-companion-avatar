@@ -15,7 +15,7 @@ async function* checkedRows(source) {
   }
 }
 
-function spokenPrompt(room) {
+export function spokenPrompt(room) {
   return instruction(room) + '\nStart with a useful four to six word answer. Then give one short detail.'
 }
 
