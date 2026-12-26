@@ -2,6 +2,8 @@ import { ANIMATION_CLIPS } from "../../services/animation/config/animationClips"
 import { AvatarOptions } from "./avatar/AvatarOptions"
 import type { AvatarLightingPreset } from '../avatar/AvatarLightingRig'
 import type { AvatarSizePreset } from '../avatar/avatarSizing'
+import type { Exchange, FieldNote } from './environment/dioramas/director'
+import type { StoryLine } from './environment/dioramas/stories'
 import type { EnvironmentPreset } from "./environment/environmentTypes"
 
 export interface SceneConfig {
@@ -12,6 +14,20 @@ export interface SceneConfig {
   roomLighting?: boolean
   /** Which built environment surrounds the avatar. Left out, it is 'none': the plain studio. */
   environment?: EnvironmentPreset
+  /** Stage transport is independent of the chat companion and orbit. */
+  diorama?: {
+    paused: boolean
+    exploring?: boolean
+    replay: number
+    waiting?: boolean
+    audio?: AudioContext
+    exchange?: Exchange
+    field?: FieldNote
+    onLine?: (line: StoryLine) => void
+    onComplete?: (serial: number) => void
+    onVoiceFailure?: () => void
+    onEpilogue?: () => void
+  }
   /** Flat-screen Bay 07 composition. Immersive cameras always track the viewer. */
   bayFraming?: 'room' | 'full' | 'mid' | 'upper' | 'head'
   /** Optional standalone lighting preset for embeds and product-shot scenes. */

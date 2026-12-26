@@ -65,6 +65,8 @@ interface StageProps {
   life: number
   inXR: boolean
   portrait: boolean
+  /** An ensemble needs the whole scene visible until the visitor directs the avatar. */
+  watchingStory?: boolean
   world: RefObject<Group | null>
   controls: RefObject<ViewControls | null>
   onlooker: Onlooker
@@ -104,6 +106,7 @@ export function Stage({
   life,
   inXR,
   portrait,
+  watchingStory,
   world,
   controls,
   onlooker,
@@ -268,7 +271,9 @@ export function Stage({
     sight.life = life
     sight.size = growing && !less ? sight.size + (size - sight.size) * Math.min(1, dt * 5) : size
     body.visible = here && (inXR || !inspecting)
-    body.position.set(position.x, 0, position.z)
+    const ground = real ? 0 : scene.floorHeight?.(position.x, position.z) ?? 0
+    sight.ground = ground
+    body.position.set(position.x, ground, position.z)
     body.rotation.y = yaw
     body.scale.setScalar(sight.size)
     setStageStatus({
@@ -338,6 +343,7 @@ export function Stage({
         x: now.x,
         z: now.z,
         head,
+        ground,
         size: sight.size,
         active:
           director.moving || director.steering || growing || posture === 'sitting' || posture === 'rising',
@@ -353,10 +359,11 @@ export function Stage({
       {
         half,
         wide: half * aspect,
+        landmark: real || watchingStory ? undefined : look.landmark,
         top: Math.min(clear[portrait ? 'portrait' : 'landscape'], scratch.free.top),
         right: scratch.free.right,
         near: away * scale,
-        far: Math.max(4.2, away * 1.45) * scale,
+        far: watchingStory ? farthest + 2 : Math.max(4.2, away * 1.45) * scale,
         floor: indoors || undefined,
         over: scratch.over,
         jump: less
@@ -391,7 +398,7 @@ export function Stage({
 
   return (
     <>
-      {!real && <StageTouch stage={stage} inXR={inXR} headHeight={headHeight} />}
+      {!real && <StageTouch stage={stage} floorHeight={scene.floorHeight} inXR={inXR} headHeight={headHeight} />}
       <GoalMark />
       {!scene.room && !real && <StudioFloor always={inXR} />}
       <group ref={mover} name={avatarName}>

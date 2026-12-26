@@ -1,6 +1,7 @@
 import { useXR } from '@react-three/xr'
 import { lazy, type ComponentType } from 'react'
-import type { EnvironmentPreset } from '../environmentTypes'
+import type { SceneConfig } from '../../sceneTypes'
+import { isDiorama, type EnvironmentPreset } from '../environmentTypes'
 import { roomName } from './sceneSpec'
 import { sceneFor } from '.'
 import { BakedRoom } from '../BakedRoom'
@@ -9,6 +10,7 @@ import { DatacenterDiorama } from '../DatacenterDiorama'
 import { LocalRoom } from '../../splats/LocalRoom'
 import { Effects } from '../Effects'
 
+const World = lazy(() => import('../dioramas/Diorama'))
 const MuseumRoom = lazy(() => import('../museum/MuseumRoom').then(({ MuseumRoom }) => ({ default: MuseumRoom })))
 
 /** The rooms with a component of their own. The others use a baked model or the Studio's local capture. */
@@ -31,9 +33,12 @@ const rooms: Partial<Record<EnvironmentPreset, ComponentType<{ small?: boolean }
  * so this one is put away, and is back at once when they leave. `small` is for phones and tablets, where a room has a
  * smaller picture for them.
  */
-export function Room({ id, small }: { id: EnvironmentPreset; small?: boolean }) {
+export function Room({ id, small, playback }: { id: EnvironmentPreset; small?: boolean; playback?: SceneConfig['diorama'] }) {
   const real = useXR((state) => state.mode === 'immersive-ar')
   if (id === 'none') return real ? null : <LocalRoom />
+  if (isDiorama(id)) {
+    return <group name={roomName} visible={!real}><World id={id} playback={playback} /></group>
+  }
   const Walls = rooms[id]
   const scene = sceneFor(id)
   const { baked, effects } = scene

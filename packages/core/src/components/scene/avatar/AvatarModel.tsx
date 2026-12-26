@@ -170,6 +170,8 @@ interface AvatarModelProps {
    * avatar shown by itself, which stands where it is put and looks straight ahead.
    */
   staged?: boolean
+  /** In an ensemble the performance is already under way when this avatar arrives. */
+  quietEntrance?: boolean
   /** How finely the screen can show the avatar; see RenderQuality. Without it the pictures keep their size. */
   pixelsPerMetre?: number
   /** How much of an avatar drawn in code this device can draw, 0..1. */
@@ -261,6 +263,7 @@ const AvatarModelComponent = ({
   spatialAudio = false,
   selfShadows = true,
   staged = false,
+  quietEntrance = false,
   pixelsPerMetre
 }: AvatarModelProps) => {
   const { camera: viewerCamera, gl: renderer, scene, internal } = useThree()
@@ -727,12 +730,12 @@ const AvatarModelComponent = ({
     rest.hurry(greetClip.name)
     startupTimer = setTimeout(() => {
       // A host has a greeting of their own.
-      if (staged && begin()) startupPlayedRef.current = true
+      if (staged && (begin(!quietEntrance) || quietEntrance)) startupPlayedRef.current = true
       else welcome(60)
     }, 500)
 
     return () => clearTimeout(startupTimer)
-  }, [animationsEnabled, animationService, actions, mixer, rest, emoteService, isAvatarVisible, greetClip, idleClip, staged])
+  }, [animationsEnabled, animationService, actions, mixer, rest, emoteService, isAvatarVisible, greetClip, idleClip, staged, quietEntrance, avatarScene, emotesEnabled])
 
   // 60 FPS Render & Animation Loop: Lip-sync + Autonomous Vitality + Animations
   // This cleanup must run before the mixer's subscriber (useExternalAnimations). The mixer

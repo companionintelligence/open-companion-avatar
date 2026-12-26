@@ -173,13 +173,16 @@ export type { XRStore } from '@react-three/xr'
 export { DatacenterDiorama } from './components/scene/environment/DatacenterDiorama'
 export { MachineRoomLight } from './components/scene/environment/MachineRoomLight'
 export { StudioEnvironment } from './components/scene/environment/StudioEnvironment'
-export type { EnvironmentPreset } from './components/scene/environment/environmentTypes'
+export { fieldNote, localExchange, improvise, type Exchange, type FieldNote } from './components/scene/environment/dioramas/director'
+export type { StoryLine } from './components/scene/environment/dioramas/stories'
+export { DIORAMAS, isDiorama, type DioramaId, type EnvironmentPreset } from './components/scene/environment/environmentTypes'
 export { MuseumView, exhibitNames } from './components/scene/environment/scenes/museumView'
 export { SCENES, sceneFor, type SceneSpec } from './components/scene/environment/scenes'
 
 // The stage: where the avatar is, and everything it can be asked to do there
 export {
   StageState,
+  enterStage,
   direct,
   director,
   onStageEvent,

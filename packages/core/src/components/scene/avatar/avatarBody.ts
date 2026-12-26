@@ -213,7 +213,7 @@ export class AvatarBody {
       acts: this.gestures.update(dt),
       point: point && this.own(point),
       touch: touch && this.own(touch),
-      palm: palm && { ...palm, eyes: sight.visitor.y / sight.size },
+      palm: palm && { ...palm, eyes: (sight.visitor.y - sight.ground) / sight.size },
       weight: poised.weight,
       lean: poised.lean,
       talk: this.talk.update(dt, {
@@ -234,14 +234,14 @@ export class AvatarBody {
     const { position, yaw } = this.stage
     const [dx, dz] = [x - position.x, z - position.z]
     const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)]
-    return new Vector3(dx * cos - dz * sin, y, dx * sin + dz * cos).divideScalar(sight.size)
+    return new Vector3(dx * cos - dz * sin, y - sight.ground, dx * sin + dz * cos).divideScalar(sight.size)
   }
 
   /** The other way: a place on the avatar as the scene has it. */
   private out({ x, y, z }: Vector3) {
     const { position, yaw } = this.stage
     const [sin, cos] = [Math.sin(yaw) * sight.size, Math.cos(yaw) * sight.size]
-    return { x: position.x + x * cos + z * sin, y: y * sight.size, z: position.z - x * sin + z * cos }
+    return { x: position.x + x * cos + z * sin, y: sight.ground + y * sight.size, z: position.z - x * sin + z * cos }
   }
 
   /** The nod or the shake that was asked for, while it lasts. */

@@ -66,6 +66,8 @@ export interface Thing {
   size?: Vec3
   /** What the avatar says about it when no reply engine answers. */
   line?: string
+  /** Describe the view beside the destination, after the walk has finished. */
+  lineOnArrival?: boolean
   /** Its home is a fixture with a slot. Only these loose objects can travel. */
   portable?: { home: string }
   /** One support surface, its resting point and a clear approach, in metres. */
@@ -1388,11 +1390,15 @@ export class Director {
     this.mention(id)
     this.showing = thing.at
     yield* this.rise()
-    // A guide talks on the way over. Waiting for the walk to end would leave the visitor in silence.
-    if (speak) this.onEvent({ type: 'say', line: thing.line ?? `${about('This is', thing)}.` })
+    // A guide normally talks on the way over. Some lines need a detail visible only on arrival.
+    const say = () => this.onEvent({ type: 'say', line: thing.line ?? `${about('This is', thing)}.` })
+    // A visitor already pointing at it ("what's that?") gets an immediate answer.
+    const onArrival = thing.lineOnArrival && this.pointedAt?.id !== id
+    if (speak && !onArrival) say()
     // Out of reach is still worth showing from here.
     yield* this.goTo(thing)
     this.note = about('Showing', thing)
+    if (speak && onArrival) say()
     this.gaze = thing.at
     yield* this.turnTo(this.open(thing.at), 0.15)
     this.point = thing.at

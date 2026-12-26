@@ -34,6 +34,8 @@ export interface SceneLook {
   portraitCameraTargetDrop: number
   /** Metres the camera looks to the side of the head on a wide screen, to show what stands beside the avatar. */
   shift?: number
+  /** Centre and height of a building to frame on the final approach to it. */
+  landmark?: { x: number; y: number; z: number; height: number }
   /** The nearest the visitor can bring the camera, metres. 1 when left out. */
   closest?: number
   /** Keeps the visitor's camera over the floor, in a room that is only finished on the inside. */
@@ -135,6 +137,8 @@ export interface SceneSpec {
   look: SceneLook
   /** Open floor, furniture, and what can be shown, sat on and asked about. */
   stage: Stage
+  /** Ground under the feet, in metres. Defaults to the level room floor. */
+  floorHeight?: (x: number, z: number) => number
   /** Whether there is a room around the avatar, which a voice should come from inside of. */
   room: boolean
   /** For a room lit from all over, where the avatar has a soft shadow at its feet and casts none. */
