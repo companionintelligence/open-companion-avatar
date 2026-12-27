@@ -226,6 +226,9 @@ export function SceneConsole({
         </div>
       )}
       <div className="bay-switches">
+        <button onClick={() => window.open('?roomReplay=1', '_blank', 'noopener,noreferrer')}>
+          <ScanSearch /> Room replay
+        </button>
         {museum && !exhibit && (
           <button onClick={() => inspect(0)}>
             <ScanSearch /> Exhibits
