@@ -27,6 +27,27 @@ The [native relay and adaptive controller](transport/README.md) let a private Fl
 
 For a startup test, measure launch to usable controls separately from the end of a spoken question to the first audible reply. Document whether the browser, speech workers, renderer and language model were already running. A new client session alone cannot establish the time to load the model. Measure the first displayed picture against playback time as well as the arrival time at the bridge.
 
+## Prepare the hosted model during launch
+
+After a visitor has opted into a hosted session, the trusted gateway can start [model preparation](prepare-model.mjs) alongside speech recognition and synthesis. Create one function per authenticated grant. The callback owns the HTTPS origin, the inference-only credential, the fixed pool path and the abort signal. Bind the allowed worker names and requested context to server settings. Keep all of them out of the browser.
+
+```js
+import { createModelPreparation } from './prepare-model.mjs'
+
+const prepare = createModelPreparation({
+  model: config.canonicalModel,
+  requested: config.contextTierModel,
+  nodes: config.allowedWorkerNames,
+  postGenerate: (body, signal) => pool.post('/api/inference/pool/api/generate', body, { signal }),
+})
+// Run during the transition into hosted mode. Do not hold the microphone open for it.
+void prepare().then((verified) => reportPreparation(verified))
+```
+
+The callback returns a Fetch Response. It must reject redirects, authenticate to the configured Hub and enforce the same placement policy as real turns. The preparation request carries only the model name and a nonstreaming flag. It cannot add a conversation turn. Simultaneous starts share the same request. A successful result requires the local pool headers, an empty response and a load acknowledgement. Handle the real conversation independently and verify the worker for every request. A successful preload can mean the model was already resident. For a cold measurement, independently verify the model was absent before launch and include the load interval in the launch clock.
+
+Run `node --test scripts/live-presenter/prepare-model.test.mjs` from the repository root to check concurrency, failure handling and invalid placement.
+
 ## Dedicated inference on a private host
 
 The host defaults to the Hub pool. For a service that already owns a dedicated worker, set `inference: 'dedicated'` in the options passed to `run` and confirm `via: 'dedicated'` in the intro. The host declares this choice in the loopback page. Keep credentials in the service. The app rejects a mismatched or repeated intro before accepting another question. A dedicated session does not provide a Hub grant. See the [host tests](host.test.mjs) and [session tests](../../apps/web/src/presenter/session.dom.test.ts).
