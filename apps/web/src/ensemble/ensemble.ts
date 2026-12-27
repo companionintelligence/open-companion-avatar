@@ -5,6 +5,13 @@ import {
   completedKey,
   lendHand,
   projects,
+  initialPlans,
+  sharedPlan,
+  progressReport,
+  planStories,
+  planPairs,
+  planSlots,
+  type Approach,
   newLife,
   periodAt,
   phaseOf,
@@ -51,6 +58,7 @@ type Errand = { owner: Resident; partner?: Resident; target: string; period: num
 export type Display = {
   life: Life
   daily: boolean
+  exhibit?: Resident
   errand?: Errand
   progress: Progress
   past: Past
@@ -78,6 +86,7 @@ export class Ensemble {
   private guestMemory: ReturnType<typeof recall>
   private stageEvent = ''
   private proposed?: Resident
+  private discussed?: number
   private discovery = ''
   private pending?: AbortController
   private next?: number
@@ -140,7 +149,9 @@ export class Ensemble {
     }
     this.unsubscribePast = onOutcomes(scene.id, () => {
       const past = outcomes(scene.id)
-      this.update({ past, life: readLife(scene.id, past) })
+      const life = readLife(scene.id, past)
+      if (this.state.exhibit !== undefined && !life.plans?.built[this.state.exhibit]) this.lookAt()
+      this.update({ past, life })
     })
     this.assign(progress)
     this.unsubscribe = onStageEvent((event) => {
@@ -192,6 +203,47 @@ export class Ensemble {
   get ambitions() {
     return projects(this.home.id, this.state.life)
   }
+  get arrangement() {
+    return sharedPlan(this.home.id, this.state.life)
+  }
+  suggest(way: Approach) {
+    if (this.ended || this.pending || this.state.errand) return
+    const life = readLife(this.home.id, this.state.past)
+    const p = life.plans ?? initialPlans()
+    // An old button or tab cannot decide a different pair's next meeting.
+    if (life.period !== this.state.life.period || p.rounds !== (this.state.life.plans?.rounds ?? 0)) {
+      this.update({ life })
+      return
+    }
+    if (p.suggestion === way) return
+    this.storeLife({ ...life, plans: { ...p, suggestion: way } })
+    this.note(
+      'You',
+      ['Left it to the cast', 'Suggested teamwork', 'Suggested a friendly contest'][way] +
+        ' · ' +
+        this.arrangement.story.title
+    )
+    this.stageEvent =
+      'The visitor ' + ['left the plan to the pair.', 'suggested teamwork.', 'suggested a friendly contest.'][way]
+  }
+  discuss() {
+    if (this.ended || this.pending || this.state.errand) return
+    const { from, to, proposal, answer } = this.arrangement
+    this.discussed = this.state.life.period
+    void this.sayLines([
+      [from, proposal],
+      [to, answer]
+    ])
+  }
+  lookAt(slot?: Resident) {
+    if (this.ended || this.state.errand) return
+    if (slot !== undefined) {
+      if (!this.state.life.plans?.built[slot] || this.pending) return
+      if (this.state.progress.away !== (slot === 2)) this.travel(slot === 2)
+    }
+    this.show.exhibit = slot
+    this.update({ exhibit: slot })
+  }
   private background() {
     if (this.state.errand || (this.state.daily && this.state.life.recent.length && this.show.routine?.stand)) return
     this.show.routine = undefined
@@ -219,6 +271,7 @@ export class Ensemble {
       return
     const changed = life.period > this.state.life.period
     if (changed) this.proposed = undefined
+    if (this.state.exhibit !== undefined && (changed || !life.plans?.built[this.state.exhibit])) this.lookAt()
     if (changed && this.state.phase !== 'Paused') keepLife(this.home.id, life)
     this.update({ life, past })
     this.background()
@@ -239,6 +292,7 @@ export class Ensemble {
   }
   daily(open: boolean) {
     if (open === this.state.daily || this.ended) return
+    if (!open && this.state.exhibit !== undefined) this.lookAt()
     this.refreshLife()
     clearTimeout(this.next)
     this.update({ daily: open })
@@ -258,7 +312,19 @@ export class Ensemble {
     }
     this.storeLife({ ...life, deferred: life.deferred | (1 << owner) })
   }
-  help(owner: Resident, team = false) {
+  // A rival can be invited explicitly, even when the preferred teammate
+  // is someone else. As with other errands the truce is earned on arrival.
+  reconcile(slot: Resident) {
+    if (this.ended || this.pending || this.state.errand || (this.state.life.plans?.ties[slot] ?? 0) >= 0) return
+    const [a, b] = planPairs[slot]
+    if (slot !== 0 && !this.state.progress.away) {
+      this.travel(true)
+      return
+    }
+    const owner = this.state.life.helped & (1 << a) ? b : a
+    this.help(owner, true, owner === a ? b : a)
+  }
+  help(owner: Resident, team = false, invited?: Resident) {
     if (this.ended || this.state.errand || this.pending || (owner === 2 && !this.state.progress.away)) return
     const life = readLife(this.home.id, this.state.past)
     if (life.period !== this.state.life.period || life.helped & (1 << owner)) {
@@ -266,7 +332,8 @@ export class Ensemble {
       return
     }
     const state = StageState.get()
-    const partner = team ? ally(life, owner, this.state.progress.away) : undefined
+    if (invited === owner || (invited === 2 && !this.state.progress.away)) return
+    const partner = team ? (invited ?? ally(life, owner, this.state.progress.away)) : undefined
     // When the assigned fixture is running, the cast can reset it and
     // repeat the demonstration. No switch is credited for being on already.
     const target = routineBeat(this.home.id, this.state.progress.away, owner, phaseOf(life))
@@ -384,6 +451,13 @@ export class Ensemble {
       discovery: this.story.discovery,
       guestOutcome: this.story.outcome,
       rememberedDecisions: this.rememberedDecisions,
+      plans: this.arrangement,
+      improvements: planSlots
+        .filter((slot) => this.state.life.plans?.built[slot])
+        .map((slot) => ({
+          title: planStories[this.home.id][slot].title,
+          account: progressReport(this.home.id, this.state.life.plans!, slot)
+        })),
       developments: this.state.life.news.map((n) => ({
         name: this.people[n.owner].name,
         news: reportLine(this.home.id, n)
@@ -564,6 +638,23 @@ export class Ensemble {
     }))
     const owner = this.invitation
     const stamp = this.state.life
+    if (!this.state.errand && phase === 'Listening') {
+      commands.push({
+        id: 'cast-plan',
+        label: 'Hear the plan · ' + this.arrangement.story.title,
+        run: () => {
+          if (this.state.life === stamp) this.discuss()
+        }
+      })
+      for (const way of [1, 2, 0] as const)
+        commands.push({
+          id: 'cast-plan-' + way,
+          label: ['Let them decide', 'Suggest teamwork', 'Suggest a contest'][way],
+          run: () => {
+            if (this.state.life === stamp) this.suggest(way)
+          }
+        })
+    }
     if (owner !== undefined && !this.state.errand && phase === 'Listening') {
       for (const team of [false, true])
         commands.push({
@@ -695,6 +786,7 @@ export class Ensemble {
   }
 
   private interrupt(replaced = false) {
+    if (this.state.exhibit !== undefined) this.lookAt()
     clearTimeout(this.next)
     this.pending?.abort()
     this.pending = undefined
@@ -747,6 +839,7 @@ export class Ensemble {
     this.memory = { turns: [], notes: ['', ''] }
     this.sequence = 0
     this.proposed = undefined
+    this.discussed = undefined
     this.finale = false
     this.stageEvent = ''
     this.update({
@@ -780,6 +873,13 @@ export class Ensemble {
         void this.act('continue')
       } else if (this.state.progress.step < journeyLength && (!this.storyChoices || this.state.watching))
         void this.act('continue')
+      else if (
+        !this.state.watching &&
+        this.discussed !== this.state.life.period &&
+        this.state.progress.guest !== 'asked' &&
+        (this.arrangement.slot === 0 || this.state.progress.away)
+      )
+        this.discuss()
     }, 5800)
   }
 
@@ -795,6 +895,19 @@ export class Ensemble {
     if (order && !order.question && order.actions.some((a) => ['stop', 'stay', 'quiet'].includes(a.do)))
       this.pause(order.actions.length > 1)
     else if (
+      !order &&
+      /^(?:what are you (?:two |both )?planning together|what are you two planning|let me hear (?:the|your) plan|discuss the plan)[?!.]?$/i.test(
+        text.trim()
+      )
+    )
+      this.discuss()
+    else if (
+      !order &&
+      /^(?:make it a (?:contest|competition)|build it together|let them decide)[.!]?$/i.test(text.trim())
+    ) {
+      this.suggest(/^make/i.test(text.trim()) ? 2 : /^build/i.test(text.trim()) ? 1 : 0)
+      this.discuss()
+    } else if (
       !order &&
       this.state.progress.away &&
       this.state.progress.guest === 'asked' &&

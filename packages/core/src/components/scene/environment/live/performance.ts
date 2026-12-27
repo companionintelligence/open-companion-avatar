@@ -19,6 +19,7 @@ export type { ManualWalk }
 export type Signal = { kind: 'wave' | 'nod' | 'inspect' | 'use'; at: Vec3; start: number }
 
 export type Performance = {
+  exhibit?: 0 | 1 | 2
   waiting?: { listener: TouchRole; speaker: TouchRole }
   signals?: Partial<Record<0 | 1 | 2 | 3, Signal>>
   demonstration?: { listener: 1 | 3; stand: Point }

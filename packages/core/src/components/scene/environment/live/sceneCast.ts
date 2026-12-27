@@ -6,6 +6,7 @@ import stories from '../dioramas/dialogue.json'
 import players from './players.json'
 import { chapter, episodes, journeyLength, type JourneyScene, type Progress } from './episodes'
 import { nextAct, type Decision } from './homecoming'
+import { progressReport, socialFacts } from './planCast'
 import { encounters, speakingCast } from './guests'
 import {
   projects,
@@ -24,6 +25,9 @@ import {
 } from './life'
 export * from './episodes'
 export * from './life'
+export * from './plans'
+export * from './planCast'
+export * from './planStories'
 export * from './lifeStories'
 export * from './routineStops'
 export { guestFor, speakingCast, encounters } from './guests'
@@ -222,10 +226,37 @@ export type TurnRequest = {
   choices: string[]
 }
 export type Reason = 'join' | 'visitor' | 'continue'
+// A completed favour still gets its promised return line. When the cast
+// worked independently, let the builder open the next conversation.
+function completedPlan(life: Life | undefined, reason: Reason, text: string): Resident | undefined {
+  const p = life?.plans
+  if (!life || !p?.rounds) return
+  const specific =
+    reason === 'visitor' &&
+    /\b(what did you (?:two |both )?(?:build|install|put up)|what have you (?:two |both )?(?:built|installed)|what did you (?:change|make) while i was away|how did (?:your|the) (?:contest|build|plan) (?:go|turn out))\b/i.test(
+      text
+    )
+  if (specific) return (Math.min(p.rounds, 3) - 1) as Resident
+  if (
+    reason !== 'join' ||
+    p.rounds > 3 ||
+    life.recent.length ||
+    life.news[0]?.kind === 'team' ||
+    life.news[0]?.kind === 'help'
+  )
+    return
+  return (p.rounds - 1) as Resident
+}
 // Use the same pairing for memory, voices and inference. The field host can
 // start a conversation on their own when the visitor returns to their post.
 export function turnCast(id: JourneyScene['id'], cast: Cast, away: boolean, reason: Reason, text: string, life?: Life) {
-  const hostStarts = away && life && reason === 'join' && (life.news[0]?.owner ?? chooseProject(life, true)) === 2
+  const builder = completedPlan(life, reason, text)
+  const hostStarts =
+    away &&
+    life &&
+    (builder !== undefined
+      ? builder === 2
+      : reason === 'join' && (life.news[0]?.owner ?? chooseProject(life, true)) === 2)
   return speakingCast(id, cast, away, hostStarts ? encounters[id].person.name : reason === 'visitor' ? text : '')
 }
 
@@ -259,11 +290,14 @@ export function prepareTurn(
     )
   const asksGoal =
     reason === 'visitor' &&
+    !/\b(together|both|each other|you two|rivals?|friends?|next meeting)\b/i.test(visitor) &&
     /\b(what are you (?:up to|doing|working on|planning)|what do you (?:want|need)|your (?:goal|project|plans?)|can i help)\b/i.test(
       visitor
     )
   const offers = life && chooseProject(life, !!progress?.away)
-  const initiative = reason === 'join' || askingNews ? (update?.owner ?? offers) : asksGoal ? offers : undefined
+  const builder = commanded ? undefined : completedPlan(life, reason, visitor)
+  const initiative =
+    builder ?? (reason === 'join' || askingNews ? (update?.owner ?? offers) : asksGoal ? offers : undefined)
   const speakingOwner: Role | undefined = initiative === 0 ? 0 : initiative === (guest ? 2 : 1) ? 1 : undefined
   const first = named ?? speakingOwner ?? (owner >= 0 ? (owner as Role) : ((sequence % 2) as Role))
   const resident: Resident = guest && first === 1 ? 2 : first
@@ -274,16 +308,21 @@ export function prepareTurn(
       : news && (askingNews || news === update)
         ? reportLine(scene.id, news)
         : undefined
+  const builderLine = builder !== undefined && life?.plans ? progressReport(scene.id, life.plans, builder) : undefined
   const lifeLead =
-    life && !commanded
-      ? askingNews
-        ? development
-        : asksGoal && !(life.helped & (1 << resident))
-          ? ambitions[resident].request
-          : reason === 'join'
-            ? (development ?? (offers === resident ? ambitions[resident].request : undefined))
-            : undefined
-      : undefined
+    builderLine && builder !== undefined
+      ? builder === resident
+        ? builderLine
+        : people[builder].name + ' wrote, “' + builderLine + '”'
+      : life && !commanded
+        ? askingNews
+          ? development
+          : asksGoal && !(life.helped & (1 << resident))
+            ? ambitions[resident].request
+            : reason === 'join'
+              ? (development ?? (offers === resident ? ambitions[resident].request : undefined))
+              : undefined
+        : undefined
   const beats = availableBeats(scene, state)
   // “What did I help with?” asks about the shared activity. Including a
   // personal fact here made the actors recite it in place of the result.
@@ -329,7 +368,14 @@ export function prepareTurn(
   const parcel = errand && scene.stage.things.find((t) => t.id === 'parcel')
   const socket = errand && scene.stage.things.find((t) => t.id === 'receiver')
   const actions =
-    commanded || personal || remembering || askingNews || asksGoal || recap || reason === 'join'
+    commanded ||
+    builder !== undefined ||
+    personal ||
+    remembering ||
+    askingNews ||
+    asksGoal ||
+    recap ||
+    reason === 'join'
       ? beats.slice(0, 1)
       : reason === 'continue' && beats.length > 1
         ? beats.filter(
@@ -470,6 +516,15 @@ export function prepareTurn(
   })
   const label = (id: string) => scene.stage.things.find((t) => t.id === id)?.label ?? id
   const context = [
+    life?.plans &&
+      'The cast arrange their own work. Treat each installed piece as physically present where indicated. For questions about plans, friends or rivals, use these facts. Friendly competition can make them tease or challenge each other. A truce is tentative. Never credit the visitor with the cast’s independent work. Only suggest future activities for unfinished installations. ' +
+        JSON.stringify(
+          socialFacts(
+            scene.id,
+            life,
+            people.map((p) => p.name)
+          )
+        ),
     life &&
       'Current projects and relationships. Let them change what you ask for and who you trust with it. Use one detail, never recite ratings. Leave deferred requests alone. Do not imply the visitor helped unless confirmed. ' +
         JSON.stringify({
@@ -484,7 +539,7 @@ export function prepareTurn(
             helpedThisPeriod: !!(life.helped & (1 << r)),
             ...(life.deferred & (1 << r) ? { deferred: true } : {})
           })),
-          connections: [
+          workExperienceTogether: [
             [0, 1],
             [0, 2],
             [1, 2]

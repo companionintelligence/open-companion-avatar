@@ -581,3 +581,133 @@
     margin-block: 0 0.5rem;
   }
 }
+
+.life-tabs,
+.life-options,
+.life-project-head,
+.life-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+.life-tabs {
+  border-bottom: 1px solid #ffffff24;
+  margin-top: 0.23rem;
+}
+.life-tabs button {
+  background: none;
+  border-radius: 0;
+  color: #c2d0d5;
+}
+.life-tabs button[aria-pressed='true'] {
+  color: #a2ecd8;
+  box-shadow: inset 0 -2px #a2ecd8;
+}
+.life-builds {
+  padding: 0.62rem 0;
+  border-bottom: 1px solid #ffffff24;
+}
+.life-builds > strong,
+.life-project-head {
+  font-size: 0.79rem;
+  color: #ffcf94;
+}
+.life-builds button {
+  margin-top: 0.36rem;
+  text-align: left;
+  gap: 0.65rem;
+  padding: 0.56rem;
+}
+.life-builds button span {
+  flex: 1;
+}
+.life-builds button small,
+.life-plans .life-row small {
+  padding: 0;
+  margin-top: 0.16rem;
+  font-weight: 400;
+  font-size: 0.75rem;
+}
+.life-project-head {
+  justify-content: space-between;
+  margin: 0.75rem 0 0.3rem;
+}
+.life-plan-title {
+  font-size: 1.12rem;
+  letter-spacing: -0.015em;
+}
+.life-plans .life-role {
+  margin: 0.2rem 0 0.75rem;
+}
+.life-proposal p {
+  margin: 0 0 0.56rem;
+}
+.life-proposal p b {
+  color: #9cf2d8;
+  margin-right: 0.2rem;
+}
+.life-proposal p:nth-child(2) b {
+  color: #ffcf94;
+}
+.life-choice {
+  color: #a2ecd8;
+  font-size: 0.82rem;
+  margin: 0.92rem 0 0.37rem;
+}
+.life-options button {
+  padding: 0.32rem 0.1rem;
+  font-size: 0.78rem;
+  flex: 1;
+}
+.life-options button[aria-pressed='true'] {
+  color: #09272a;
+  background: #9cf2d8;
+}
+.life-plans .life-explain {
+  font-size: 0.79rem;
+  color: #bdd1d2;
+  margin: 0.55rem 0 1rem;
+}
+.life-plans .life-row {
+  margin-top: 0.25rem;
+}
+.cast-bar.cast-open:has(.cast-exhibit) {
+  width: 16.8rem;
+}
+.cast-bar:has(.cast-exhibit) > :is(small, .cast-row, .cast-tools-row),
+.cast-bar:has(.cast-exhibit) ~ .cast-line {
+  display: none;
+}
+.cast-life.cast-exhibit {
+  border: none;
+  max-height: 50dvh;
+}
+.cast-exhibit button {
+  margin: 0 0 0.58rem;
+  background: #245452;
+  color: #9cf2d8;
+}
+.cast-exhibit strong {
+  font-size: 1rem;
+}
+.cast-exhibit p {
+  margin-bottom: 0;
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  .cast-bar.cast-open:has(.cast-exhibit) {
+    width: 100%;
+    top: auto;
+    bottom: var(--caption-bottom);
+  }
+  .cast-life.cast-exhibit {
+    max-height: 24dvh;
+  }
+}
+@media (max-height: 500px) {
+  .cast-bar.cast-open:has(.cast-exhibit) {
+    width: 13rem;
+  }
+  .cast-life.cast-exhibit {
+    max-height: 59dvh;
+  }
+}

@@ -2,6 +2,8 @@ import { afterEach, describe, it, expect, vi } from 'vitest'
 import { onRequest, unpack } from '../../../../functions/api/scene-turn'
 import { SCENES } from '../../../../packages/core/src/components/scene/environment/scenes'
 import {
+  planStories,
+  initialPlans,
   hasJourney,
   newLife,
   projects,
@@ -81,12 +83,38 @@ describe('Pages live cast', () => {
       }
     }
   })
+  it('has the builder report an installation with different outcomes for friends and rivals', () => {
+    for (const { id } of SCENES.filter(hasJourney))
+      for (const way of [1, 2] as const) {
+        const initial = { ...newLife(0), plans: { ...initialPlans(), suggestion: way } }
+        for (const slot of residents) {
+          const life = catchUp(initial, 1 + slot * 3, id)
+          life.period = 1
+          const packet = { ...visit, id, life, reason: 'join' as const, text: '' }
+          const call = unpack(packet)
+          const story = planStories[id][slot]
+          const result = life.plans!.built[slot] === 1 ? story.together : story.contest
+          expect(call.context).toContain(story.title)
+          expect(call.anchor).toContain(result)
+          expect(call.choices).toEqual(['talk'])
+          expect(readTurn({ action: 'talk', lead: 'Hello.', reply: 'Can you show me?' }, call, '').lead).toContain(
+            result
+          )
+          const asked = unpack({ ...packet, reason: 'visitor', text: 'What did you build?' })
+          expect(asked.anchor).toContain(result)
+          if (slot === 2) expect(unpack({ ...packet, progress: { step: 0, away: true } }).guest).toBe(guestFor(id).name)
+        }
+      }
+  })
   it('rejects other sites and invalid scenes before inference', async () => {
     const run = vi.fn()
     expect((await ask(visit, run, 'https://elsewhere.example')).status).toBe(403)
     for (const item of [
       { id: 'unknown' },
       { life: newLife(12345) },
+      { life: { ...newLife(1), plans: { ...initialPlans(), note: 'invented story' } } },
+      { life: { ...newLife(1), plans: { ...initialPlans(), suggestion: -1 } } },
+      { life: { ...newLife(1), plans: { ...initialPlans(), built: [1, 2, 1] } } },
       { life: { ...newLife(0), goal: 'invented goal' } },
       { life: { ...newLife(2), news: [{ owner: 1, kind: 'talk' }] } },
       { life: { ...newLife(1), news: [{ owner: 1, kind: 'help', text: 'untrusted' }] } },

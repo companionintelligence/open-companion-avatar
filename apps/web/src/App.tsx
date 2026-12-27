@@ -1,3 +1,4 @@
+import { useImprovements } from './ensemble/useImprovements'
 import { CastPanel } from './ensemble/CastPanel'
 import { Ensemble, type Display } from './ensemble/ensemble'
 import { source } from './ensemble/inference'
@@ -209,9 +210,10 @@ export const App = () => {
     : touch && story.playback ? { ...story.playback, touchCast: touch.cast } : story.playback, [company, story.playback, touch])
   // A local story partner needs a body, but no voice service or online session.
   const performers = company?.show ?? (duet && !world ? driving?.cast : undefined)
+  const finishes = useImprovements(scene?.id, performance?.life)
   const activeSceneConfig = useMemo(
-    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : sceneConfig,
-    [scene, framing, playback, company, outing, performance, stage, driving, performers]
+    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : sceneConfig,
+    [scene, framing, playback, company, outing, performance, stage, driving, performers, finishes]
   )
   // Why voice input last failed to start, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)

@@ -363,7 +363,9 @@ export function Stage({
     const scale = Math.max(1, size)
     const { fov = 50, aspect = 1 } = camera as PerspectiveCamera
     // Never redirect the headset camera. Save the visitor's orbit for the return from a case.
-    const detail = inspecting && detailView(scene, inspecting, aspect, fov)
+    const slot = liveCast?.exhibit
+    const display = slot !== undefined && group.getObjectByName('improvement-' + slot)?.userData.examine?.(aspect, fov)
+    const detail = display || (inspecting && detailView(scene, inspecting, aspect, fov))
     if (detail) {
       if (!closeView.active) {
         closeView.savedEye.copy(camera.position)
@@ -376,6 +378,7 @@ export function Stage({
       camera.position.lerp(closeView.eye, blend)
       view.target.lerp(closeView.target, blend)
       view.maxDistance = farthest
+      if (display) view.minDistance = 0.2
       view.minPolarAngle = 0
       view.maxPolarAngle = Math.PI
       return
