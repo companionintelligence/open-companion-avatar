@@ -21,6 +21,12 @@ const server = run({ host, port, origin: 'http://' + host, wss })
 
 Keep the gateway on loopback. It checks Host and Origin for the session upgrade and serves the built web directory only. Browser origin checks do not authenticate other local processes. Use a single-user machine. Sign-in, account checks and key revocation belong in the trusted backend. Never put credentials or visitor recordings in the web directory. [Host tests](host.test.mjs) cover file boundaries and upgrade rejection.
 
+## Optional native renderer transport
+
+The [native relay and adaptive controller](transport/README.md) let a private FlashHead worker send either H.264 or JPEG. The host decodes H.264 on the CPU and forwards the same JPEG messages the browser already handles. Calibrate during renderer setup and choose the codec before each reply. Start audio independently. If the relay is slow or unavailable, use direct JPEG on the next turn. Keep the [local Gaussian head](../gsplat/FIT-JOHN.md) active when video misses its deadline.
+
+For a startup test, measure launch to usable controls separately from the end of a spoken question to the first audible reply. Document whether the browser, speech workers, renderer and language model were already running. A new client session alone cannot establish the time to load the model. Measure the first displayed picture against playback time as well as the arrival time at the bridge.
+
 ## Dedicated inference on a private host
 
 The host defaults to the Hub pool. For a service that already owns a dedicated worker, set `inference: 'dedicated'` in the options passed to `run` and confirm `via: 'dedicated'` in the intro. The host declares this choice in the loopback page. Keep credentials in the service. The app rejects a mismatched or repeated intro before accepting another question. A dedicated session does not provide a Hub grant. See the [host tests](host.test.mjs) and [session tests](../../apps/web/src/presenter/session.dom.test.ts).
