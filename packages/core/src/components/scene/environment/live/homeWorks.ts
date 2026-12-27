@@ -715,7 +715,7 @@ const workshopSites: Record<JourneyScene['id'], readonly [Site, Site]> = {
     [clock, -0.428, 1.802, -1.786, 0.272, 0.941, 'mast']
   ],
   'gaussian-workshop': [
-    [(g, f) => tools(g, f, true), -0.832, 1.524, -1.858, 0, 0.717, 'legs'],
+    [(g, f) => tools(g, f, true), -0.832, 1.524, -2.098, 0, 0.717, 'legs'],
     [rosette, 1.166, 1.901, -2.343, 0, 0.879, 'wall']
   ],
   none: [
