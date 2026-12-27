@@ -15,6 +15,7 @@ export interface SceneConfig {
   roomLighting?: boolean
   /** Which built environment surrounds the avatar. Left out, it is 'none': the plain studio. */
   environment?: EnvironmentPreset
+  visitor?: import('./environment/environmentTypes').JourneyId
   finishes?: readonly number[]
   castMenu?: {
     status: string

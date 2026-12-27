@@ -200,15 +200,17 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
         const stop = routineStation(live, 1, director.position)
         const task = errand(stop, live.listeningTo, delta)
         const a = company[0]?.(director.position, delta, previous.current?.b, undefined, live.manual?.[3],
-          undefined, live.approach, waitingFor(live, 3, director.position)) ?? frame.a
+          undefined, live.approach, waitingFor(live, 3, director.position), live.visitorAt) ?? frame.a
         const b = company[1]?.(director.position, delta, a, live.station, live.manual?.[1] ?? task,
-          undefined, live.approach, waitingFor(live, 1, director.position)) ?? frame.b
+          undefined, live.approach, waitingFor(live, 1, director.position), live.visitorAt) ?? frame.b
         const gesture = inspect(floorStage.things, stop, b, live.routine?.stand)
         live.reportPosition?.(b)
         frame = { ...frame, t: performance.now()/1000, a, b, speaker: live.speaking ?? 0, speaking: live.speaking === undefined ? 100 : (performance.now()-live.since)/1000 }
-        const fixture = director.showing ?? (frame.effect > 0 && frame.effect < 6 ? frame.prop : undefined)
+        const fixture = director.showing ?? (live.visitorAt
+          ? [live.visitorAt.x, 1.54, live.visitorAt.z] as const
+          : undefined) ?? (frame.effect > 0 && frame.effect < 6 ? frame.prop : undefined)
         const visitor = live.addressing && !fixture ? group.current?.worldToLocal(camera.position.clone()) : undefined
-        const voice = live.voice?.()
+        const voice = live.visitorSpeaking ? undefined : live.voice?.()
         actors.current.forEach((actor,i) => {
           const mark = i ? b : a
           actor.pose({ ...frame, visitor, fixture: fixture ?? (i ? gesture?.at : undefined), live: live.speaking !== undefined, ground: floorHeight?.(mark.x,mark.z) }, undefined, voice, live.signals?.[i ? 1 : 3] ?? (i ? gesture : undefined))

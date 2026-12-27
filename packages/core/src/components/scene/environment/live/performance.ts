@@ -33,6 +33,10 @@ export type Performance = {
   reportPosition?: (point: Point) => void
   listeningTo?: Point
   addressing?: boolean
+  visitorAt?: Point
+  visitorSpeaking?: boolean
+  visitorMood?: 'cooperate' | 'contest'
+  visitorView?: (aspect: number, fov: number) => { eye: Vec3; target: Vec3 } | undefined
   guestAt?: Point
   guestSpeaking?: boolean
   speaking?: Role
@@ -45,6 +49,7 @@ export function routineStation(show: Performance, role: 1 | 2, lead: Point) {
   const job = show.routine
   if (
     !job ||
+    show.visitorAt ||
     job.role !== role ||
     show.station ||
     show.manual ||
@@ -104,6 +109,7 @@ export function waitingFor(show: Performance, role: TouchRole, lead: Point) {
 export function speakerAt(show: Performance, role: TouchRole, lead: Point) {
   const inviter = waitingFor(show, role, lead)
   if (inviter) return inviter
+  if (show.visitorSpeaking) return show.visitorAt
   if (show.guestSpeaking) return role === 2 ? undefined : show.guestAt
   if (show.speaking === 1) return role === 1 ? undefined : show.listeningTo
   if (show.speaking === 0) return role === 3 ? undefined : (show.firstAt ?? lead)
@@ -137,14 +143,15 @@ export function companionWalk(floor: Area, start: Point, side: number) {
     manual?: ManualWalk,
     guest?: Point,
     approach?: Point,
-    invitedBy?: Point
+    invitedBy?: Point,
+    visitor?: Point
   ) => {
     const dt = Math.min(0.08, step)
     if (manual) {
       reserved = aside = undefined
       if (!held) walker.stop()
       held = true
-      return steer(manual, dt, lead, other, guest)
+      return steer(manual, dt, lead, other, guest, visitor)
     }
     if (held || previous !== station) {
       if (held) walker.stop()
@@ -155,7 +162,7 @@ export function companionWalk(floor: Area, start: Point, side: number) {
     }
     cooldown -= dt
     let area = floor
-    for (const person of [other, guest]) {
+    for (const person of [other, guest, visitor]) {
       if (person && distance(person, walker.position) > 0.7) {
         area = { ...area, circles: [...area.circles, { ...person, radius: 0.32 }] }
       }
@@ -214,7 +221,12 @@ export function companionWalk(floor: Area, start: Point, side: number) {
       )
       if (target && distance(target, walker.position) > 0.3) walker.command('Walk', target)
     }
-    walker.facing = station && distance(station, walker.position) < 0.32 ? { x: station.x, z: station.z - 1 } : lead
+    walker.facing =
+      station && distance(station, walker.position) < 0.32
+        ? { x: station.x, z: station.z - 1 }
+        : visitor
+          ? { x: visitor.x, z: visitor.z + 0.34 }
+          : lead
     walker.tick(dt, area, lead, 0)
     return poseOf(walker)
   }

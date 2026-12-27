@@ -320,7 +320,7 @@ export function Stage({
     // Ease towards the person who took the floor. Never change the actual
     // path heading, a seated pose, or a reach. A signal is directed at its recipient.
     const focus = touch?.focus
-    const partner = focus ?? (liveCast?.guestSpeaking
+    const partner = focus ?? (liveCast?.visitorSpeaking ? liveCast.visitorAt : undefined) ?? (liveCast?.guestSpeaking
       ? liveCast.guestAt
       : liveCast?.speaking === 1 && !liveCast.addressing ? liveCast.listeningTo : undefined)
     const freeToTurn =
@@ -366,6 +366,7 @@ export function Stage({
     const slot = liveCast?.exhibit
     const display = slot !== undefined && group.getObjectByName('improvement-' + slot)?.userData.examine?.(aspect, fov)
     const detail = display || (inspecting && detailView(scene, inspecting, aspect, fov))
+      || (!manual && !director.steering && liveCast?.visitorView?.(aspect, fov))
     if (detail) {
       if (!closeView.active) {
         closeView.savedEye.copy(camera.position)

@@ -66,7 +66,8 @@ export default function RoomPartner({
       show.manual?.[actor] ?? task,
       show.guestAt,
       show.approach,
-      waitingFor(show, actor, lead)
+      waitingFor(show, actor, lead),
+      show.visitorAt
     )
     if (!mark || !companion.current) return
     if (role === 1) {

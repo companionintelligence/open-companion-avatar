@@ -52,7 +52,7 @@ function deviceSpeech(person: Actor, words: string, signal: AbortSignal) {
 /** Route the lead through the existing analyser and use the cast rigs for the others. */
 export async function perform(
   person: Actor,
-  role: Role | 2,
+  role: Role | 2 | 3,
   show: CastPerformance,
   words: string,
   clip: ArrayBuffer | undefined,
@@ -62,7 +62,8 @@ export async function perform(
 ) {
   signal.throwIfAborted()
   show.guestSpeaking = role === 2
-  show.speaking = role === 2 ? undefined : role
+  show.visitorSpeaking = role === 3
+  show.speaking = role === 2 || role === 3 ? undefined : role
   show.since = performance.now()
   try {
     if (clip && role === 0 && show.partner) {
@@ -85,7 +86,7 @@ export async function perform(
       const gain = context.createGain()
       gain.gain.value = window.globalTTSVolume ?? 1
       const pan = context.createStereoPanner()
-      pan.pan.value = role ? 0.27 : -0.25
+      pan.pan.value = role === 3 ? -0.18 : role ? 0.27 : -0.25
       source.connect(gain).connect(pan).connect(context.destination)
       const start = context.currentTime
       show.voice = () => articulation(buffer, context.currentTime - start)
@@ -114,6 +115,7 @@ export async function perform(
   } finally {
     if (!signal.aborted) {
       show.guestSpeaking = false
+      show.visitorSpeaking = false
       show.speaking = undefined
       show.voice = undefined
     }
