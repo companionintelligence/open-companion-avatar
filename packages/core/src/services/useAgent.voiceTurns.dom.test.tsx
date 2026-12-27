@@ -1344,9 +1344,10 @@ describe('speech recognition that is refused', () => {
         FakeRecognition.instances[0].onerror?.({ error: 'network' })
         FakeRecognition.instances[0].stop()
       })
-    /** The recognizer starts, as it does without a service, once it has waited long enough. */
-    const again = async () => {
+    // A successful final can restart within act(). Measure before triggering it.
+    const expectRestart = async (trigger: () => PromiseLike<void>) => {
       const { starts } = FakeRecognition
+      await trigger()
       await vi.waitFor(() => expect(FakeRecognition.starts).toBe(starts + 1), 4000)
     }
 
@@ -1357,15 +1358,11 @@ describe('speech recognition that is refused', () => {
         mic().options.onSpeechStart()
       })
       await flush()
-      await fail()
-      await again()
-      await act(async () => FakeRecognition.instances[0].final('hello'))
-      await again()
+      await expectRestart(fail)
+      await expectRestart(() => act(async () => FakeRecognition.instances[0].final('hello')))
       // It worked in between, so the count begins again.
-      await fail()
-      await again()
-      await fail()
-      await again()
+      await expectRestart(fail)
+      await expectRestart(fail)
       expect(onSpeechRecognitionDenied).not.toHaveBeenCalled()
       await fail()
       expect(onSpeechRecognitionDenied.mock.calls).toEqual([['speech-down']])

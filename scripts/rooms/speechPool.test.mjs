@@ -167,6 +167,7 @@ unix('a valid spare wins over malformed IPA, and worker environments contain no 
   vi.stubEnv('AVATAR_HUB_INFERENCE_KEY', 'fixture-secret')
   vi.stubEnv('HF_TOKEN', 'fixture-secret')
   vi.stubEnv('AVATAR_VOICES', 'fixture-voices')
+  vi.stubEnv('AVATAR_JUNE_ONNX_DIR', '/fixture/june')
   const primary = vi.fn(async () => ({ ...clip, ipa: [[0, 'b', -1]] }))
   const backup = vi.fn(async () => clip)
   let n = 0
@@ -174,6 +175,7 @@ unix('a valid spare wins over malformed IPA, and worker environments contain no 
     expect(guarded).toBe(true)
     expect(kind).toBe('tts')
     expect(env.AVATAR_VOICES).toBe('fixture-voices')
+    expect(env.AVATAR_JUNE_ONNX_DIR).toBe('/fixture/june')
     expect(Object.values(env)).not.toContain('fixture-secret')
     return { ready: Promise.resolve(), call: n++ ? backup : primary }
   })
@@ -334,4 +336,32 @@ unix('bad primary timings release the spare and a stopped primary does not break
   await expect(client.call(phrase, controller.signal)).rejects.toThrow()
   await expect(client.call({ ...phrase, voice: 'wrong' }, timed())).rejects.toThrow()
   expect(backup).toHaveBeenCalledTimes(3)
+})
+
+test('the timed June pair avoids duplicate work on short phrases and recovers a stall', async () => {
+  vi.useFakeTimers()
+  vi.stubEnv('AVATAR_JUNE_ONNX_DIR', '/fixture/june')
+  const primary = vi
+    .fn()
+    .mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(clip), 240)))
+    .mockImplementation(() => new Promise(() => {}))
+  const backup = vi.fn(async () => clip)
+  let count = 0
+  try {
+    const team = pairedSpeech(() => ({ ready: Promise.resolve(), call: count++ ? backup : primary }))
+    await team.ready
+    const signal = new AbortController().signal
+    const fast = team.call(phrase, signal)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(await fast).toEqual(clip)
+    expect(backup).not.toHaveBeenCalled()
+    const slow = team.call(phrase, signal)
+    await vi.advanceTimersByTimeAsync(339)
+    expect(backup).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await slow).toEqual(clip)
+    expect(backup).toHaveBeenCalledOnce()
+  } finally {
+    vi.useRealTimers()
+  }
 })

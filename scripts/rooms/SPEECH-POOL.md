@@ -53,3 +53,29 @@ unset AVATAR_MUSEUM_SPEECH_SOCKET
 If the service has already crashed and left a socket behind, use a fresh directory for recovery. Restart the guide with the new path. Do not remove or replace an endpoint that could belong to another service.
 
 Run the offline checks with `pnpm exec vitest run scripts/rooms/speechPool.test.mjs scripts/live-stories/voiceFailover.test.mjs`. The [pool tests](speechPool.test.mjs) use synthetic audio to verify worker reuse, timing fidelity, failover, permissions, malformed requests, overload and cancellation.
+
+## Optional timed ONNX worker for June
+
+The pool can run a smaller Python environment without PyTorch. Install Python 3.12, NumPy, onnxruntime 1.23.2, misaki 0.9.4, num2words, spaCy 3.8, its matching en_core_web_sm 3.8.0 package, phonemizer-fork and espeakng-loader in a separate environment. Install the dictionary before starting. A missing dictionary stops startup. Misaki uses British pronunciation with an eSpeak fallback for unknown words.
+
+Provision these files from [the pinned timestamped Kokoro export](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/tree/dd4401a9add81ac692d20e240d22ec9dda82cc29) into an operator-owned directory outside the repository. Preserve the paths and verify SHA-256 before switching. The application ships no weights and makes no model downloads at runtime.
+
+| File | SHA-256 |
+| --- | --- |
+| onnx/model.onnx | `651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054` |
+| tokenizer.json | `77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34` |
+| voices/bf_emma.bin | `669fe0647f9dd04fcab92f1439a40eeb4c8b4ab1f82e4996fe3d918ce4a63b73` |
+
+Set these only on the dedicated museum speech process, before the launch command above. Leave the original multi-voice environment intact.
+
+```sh
+export AVATAR_TTS_PYTHON=/absolute/path/to/june-venv/bin/python
+export AVATAR_JUNE_ONNX_DIR=/absolute/path/to/kokoro
+export AVATAR_TTS_THREADS=6 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+```
+
+The timestamped worker selects the voice style by phoneme count, retains both boundary tokens and verifies the total number of 600-sample frames against the waveform. The first synthesis is the real request. The backup starts after 340 ms or immediately if the first worker fails validation. The standard pool retains 75 ms. Avoid enabling this on multi-speaker sessions. On those paths a request for another voice will fail.
+
+For offline tests run `python3 -m unittest test_speech test_timed_kokoro` from `scripts/live-stories`. Exercise the socket with `pnpm exec vitest run scripts/rooms/speechPool.test.mjs` from the repository root. Before switching services, run a separate pair in a different private directory. Compare the same short and long sentences against the existing pair. Verify non-silent audio, identical phoneme order and the continuous clock, then test a real client. To roll back, unset the ONNX directory, restore the original Python launcher and thread settings, restart only this service and verify health and a spoken sentence again.
+
+See [June latency measurements and release criteria](../../docs/interaction/latency.md) for the difference between a worker restart and a fully cold conversation.

@@ -36,6 +36,27 @@ A short readiness prompt primes the selected role. When the scheduler sends the 
 
 Run `pnpm exec vitest run scripts/live-stories apps/web/src/live` to exercise the cast, message history, stream decoding, phrase boundaries and route checks. Test timing separately using browser audio. Measure from the last visitor sound to the first generated speech sample and include interrupted or unavailable turns in the attempt log. A warm first conversation and a model cold start are separate measurements.
 
+### Reproduce a recognition delay
+
+Use [replayRecognition](replayRecognition.mjs) on private, consented push-to-talk recordings. It delivers 20 ms frames in real time and passes the complete clip to the decoder once at release. A pause in the middle cannot queue partial jobs ahead of the final words. The [regression tests](replayRecognition.test.mjs) cover a mid-sentence pause, an incomplete last frame, cancellation and invalid results.
+
+In a local test using the existing `speechWorkers('asr')` instance, supply a mono 16 kHz signed PCM16LE `Buffer` between 0.25 and 20 seconds long.
+
+```js
+import { replayRecognition } from './scripts/live-stories/replayRecognition.mjs'
+
+const { timing } = await replayRecognition(
+  pcm,
+  (frames, signal) => asr.call({ pcm: frames.toString('base64') }, signal),
+  { signal: controller.signal }
+)
+console.table(timing)
+```
+
+The replay uses one decoder by default. If a second private worker is explicitly authorized to receive the same recording, pass `backup` alongside `signal` as a second `(frames, signal) => ...` callback. It starts only after 100 ms without a complete result or immediately on a primary error or invalid transcript. The first final transcript wins. Pass the supplied signal through to each worker so queued work can be cancelled. Use a single worker per callback to avoid multiplying requests.
+
+For a cold worker test, start a fresh worker alongside playback and record its time to readiness. For a warm test, await `asr.ready` first. Keep the model cache state and host load with the results. `afterSpeechMs` measures the time from the last sample above 1.5% of full scale to the transcript, including trailing silence. Compare it with `readyMs - releaseMs` for the decoder round trip and `frameDelayMs` for the worst scheduling slip. These measurements cover recognition only. Test browser microphone recognition and time to audible reply separately. Keep recordings and transcripts out of source control.
+
 ## Hybrid speech
 
 Keep `AVATAR_ASR_PYTHON` on the client machine with its offline Whisper cache. For a supported Apple Metal installation set `AVATAR_ASR_DEVICE=mps`. Use `cpu` otherwise. Set `AVATAR_TTS_PYTHON` separately to a trusted, persistent Kokoro worker launcher. It receives the path to `speech.py` and the argument `tts`. For a private network worker, run the same script on the other machine with the same voices. Use an authenticated encrypted connection and forward the newline-delimited JSON pipes. Keep logs on stderr. Do not forward the Hub credentials.

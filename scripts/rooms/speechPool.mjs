@@ -71,16 +71,26 @@ export function pairedSpeech(start = startWorker) {
     'XDG_CACHE_HOME',
     'TORCH_HOME',
     'AVATAR_TTS_THREADS',
+    'AVATAR_JUNE_ONNX_DIR',
+    'OPENBLAS_NUM_THREADS',
     'AVATAR_VOICES',
     'OMP_NUM_THREADS',
     'VECLIB_MAXIMUM_THREADS'
   ]) {
     if (process.env[name]) env[name] = process.env[name]
   }
-  return speechWorkers('tts', true, (kind, stopped) => {
-    const worker = start(kind, stopped, env, true)
-    return { ready: worker.ready, call: async (input, signal) => clip(await worker.call(input, signal)) }
-  })
+  // Give the timed ONNX worker one short phrase before duplicating CPU work.
+  // A refusal or invalid clock still releases the spare immediately.
+  const hedgeMs = env.AVATAR_JUNE_ONNX_DIR ? 340 : 75
+  return speechWorkers(
+    'tts',
+    true,
+    (kind, stopped) => {
+      const worker = start(kind, stopped, env, true)
+      return { ready: worker.ready, call: async (input, signal) => clip(await worker.call(input, signal)) }
+    },
+    hedgeMs
+  )
 }
 
 async function decode(stream, max) {

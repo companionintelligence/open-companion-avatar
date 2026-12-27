@@ -188,6 +188,9 @@ export { SCENES, sceneFor, type SceneSpec } from './components/scene/environment
 // The stage: where the avatar is, and everything it can be asked to do there
 export {
   StageState,
+  createSceneInteraction,
+  type InteractionResult,
+  type SceneObservation,
   enterStage,
   direct,
   director,

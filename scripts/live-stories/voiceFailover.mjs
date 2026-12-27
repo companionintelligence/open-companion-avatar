@@ -12,6 +12,6 @@ function voiceReady(row) {
 }
 
 /** Keep the winning clip, timings and any worker metadata together. */
-export function synthesize(primary, backup, signal) {
-  return firstVoice(signal, primary, backup, voiceReady, 75)
+export function synthesize(primary, backup, signal, hedgeMs = 75) {
+  return firstVoice(signal, primary, backup, voiceReady, hedgeMs)
 }
