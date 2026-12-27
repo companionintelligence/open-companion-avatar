@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { portalAccountSession } from '../../services/account/portalAccountSession'
 import { CAST } from '../../services/characters'
-import { VisitReview } from './VisitReview'
+import { RoomVisits, VisitReview } from './VisitReview'
 
 const session = { version: 1, accountId: 'owner', canRead: true, canWrite: false }
 const objectId = '5'.repeat(32)
@@ -244,4 +244,89 @@ it('clears the picker on a stale summary instead of showing an unrelated answer'
   await screen.findByRole('alert')
   expect(screen.queryByText(/Storage|Drill/)).toBeNull()
   expect(screen.queryByText('Disconnect and clear')).toBeNull()
+})
+
+const localPair = JSON.stringify({
+  schema: 'companion.visits.v1',
+  visits: [before, after].map((v) => ({
+    ...v,
+    roomName: 'Studio · upload times',
+    objects: v.objects.map((o) => ({ ...o, earth: null }))
+  }))
+})
+const pick = (text = async () => localPair) =>
+  fireEvent.change(screen.getByLabelText(/private visit file/i), {
+    target: { files: [{ size: localPair.length, text }] }
+  })
+const enter = () => fireEvent.click(screen.getByText('Review a private file on this device'))
+
+it('keeps files and questions off the network, labels upload dates and forgets the file on mode or avatar change', async () => {
+  const network = vi.fn()
+  vi.stubGlobal('fetch', network)
+  render(<RoomVisits />)
+  enter()
+  expect(screen.queryByText('Connect directly to Memory')).toBeNull()
+  expect(screen.queryByText('Sign in')).toBeNull()
+  pick()
+  await screen.findByText('Upload times')
+  expect(screen.getByText(/Capture times and capture order are unknown/)).toBeTruthy()
+  expect(screen.getByText('Drill moved 2.00 m between sightings.')).toBeTruthy()
+  expect(screen.queryByText(/Open in (Compass|Atlas)/)).toBeNull()
+  expect(screen.queryByLabelText('Earlier scan')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Ask about these visits'), {
+    target: { value: 'When was the drill last seen?' }
+  })
+  fireEvent.click(screen.getByText('Ask about an object'))
+  expect(screen.getByText(/The time of the sighting is unknown/)).toBeTruthy()
+  fireEvent.click(screen.getByText('See evidence'))
+  expect(screen.getAllByText('6'.repeat(32))).toHaveLength(2)
+  const avatar = screen.getByLabelText('Avatar') as HTMLSelectElement
+  fireEvent.change(avatar, { target: { value: CAST.find((c) => c.source !== avatar.value)!.source } })
+  expect(screen.queryByText('Upload times')).toBeNull()
+  pick()
+  await screen.findByText('Upload times')
+  fireEvent.click(screen.getByText('Clear and return to Memory'))
+  expect(screen.queryByLabelText('Private visit file')).toBeNull()
+  expect(screen.getByText('Connect directly to Memory')).toBeTruthy()
+  enter()
+  expect(screen.queryByText('Upload times')).toBeNull()
+  expect(network).not.toHaveBeenCalled()
+})
+
+it('forgets earlier results for invalid files, cancellation and account changes during reads', async () => {
+  const subscribers = new Set<() => void>()
+  vi.spyOn(portalAccountSession, 'subscribe').mockImplementation((listener) => {
+    subscribers.add(listener)
+    return () => subscribers.delete(listener)
+  })
+  const snapshot = portalAccountSession.getSnapshot()
+  const identity = vi.spyOn(portalAccountSession, 'getSnapshot')
+  render(<RoomVisits />)
+  enter()
+  pick()
+  await screen.findByText('Upload times')
+  pick(async () => 'invalid')
+  await screen.findByRole('alert')
+  expect(screen.queryByText('Upload times')).toBeNull()
+  let finish!: (text: string) => void
+  const pending = () =>
+    new Promise<string>((resolve) => {
+      finish = resolve
+    })
+  pick(pending)
+  fireEvent.click(screen.getByText('Clear private file'))
+  await act(async () => finish(localPair))
+  expect(screen.queryByText('Upload times')).toBeNull()
+  pick(pending)
+  act(() => {
+    identity.mockReturnValue({
+      ...snapshot,
+      status: 'signedIn',
+      profile: { subject: 'next', name: null, email: null, picture: null }
+    })
+    subscribers.forEach((listener) => listener())
+  })
+  await act(async () => finish(localPair))
+  expect(screen.queryByLabelText('Private visit file')).toBeNull()
+  expect(screen.queryByText('Upload times')).toBeNull()
 })

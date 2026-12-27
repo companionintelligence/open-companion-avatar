@@ -9,6 +9,8 @@ import {
   exploreLink,
   linkedVisits,
   openSpatialReader,
+  readVisitFile,
+  usesUploadTimes,
   spatialBase,
   visitSummary,
   type VisitSummary,
@@ -67,19 +69,29 @@ function Sightings({ visits, objectId }: { visits: Visit[]; objectId: string }) 
   )
 }
 
-function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedIn: boolean; allowMic: boolean }) {
+function ReviewSession({
+  avatar,
+  signedIn,
+  allowMic,
+  fileMode = false
+}: {
+  avatar: string
+  signedIn: boolean
+  allowMic: boolean
+  fileMode?: boolean
+}) {
   const [connection, setConnection] = useState<SpatialReader | null>(null)
   const [visits, setVisits] = useState<VisitSummary[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [pair, setPair] = useState({ first: '', last: '' })
   const [answer, setAnswer] = useState<Comparison | null>(null)
+  const [asked, setAsked] = useState('')
   const response = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // A mobile keyboard can leave the answer above the visible area.
     if (answer) response.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [answer])
+  }, [answer, asked])
   const [question, setQuestion] = useState('')
-  const [asked, setAsked] = useState('')
   const [listening, setListening] = useState(false)
   const microphone = useRef<AbortController | null>(null)
   const [useAI, setUseAI] = useState(false)
@@ -97,8 +109,8 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
   const token = useRef<HTMLInputElement>(null)
   const name = characterName(avatar) ?? 'Your avatar'
   const portrait = portraitOf(avatar)
-  const after = visits.find((v) => v.visitId === pair.last)
-  const before = visits.find((v) => v.visitId === pair.first)
+  const after = fileMode && answer ? visitSummary(answer.after) : visits.find((v) => v.visitId === pair.last)
+  const before = fileMode && answer ? visitSummary(answer.before) : visits.find((v) => v.visitId === pair.first)
 
   const stop = useCallback(() => {
     microphone.current?.abort()
@@ -152,11 +164,28 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
       }
     }
   }, [clear])
+  const hasReview = !!connection || (fileMode && !!answer)
   useEffect(() => {
-    if (!connection) return
+    if (!hasReview) return
     const timeout = window.setTimeout(clear, 5 * 60 * 1000)
     return () => window.clearTimeout(timeout)
-  }, [connection, clear])
+  }, [hasReview, clear])
+
+  async function loadFile(file: File) {
+    clear()
+    const owner = new AbortController()
+    session.current = owner
+    setBusy(true)
+    try {
+      const pair = await readVisitFile(file)
+      if (!owner.signal.aborted) setAnswer(pair)
+    } catch {
+      if (!owner.signal.aborted)
+        setError('Choose a private visit file from Scan with two dated visits to the same room, up to 1 MB.')
+    } finally {
+      if (!owner.signal.aborted) setBusy(false)
+    }
+  }
 
   function fail() {
     clear()
@@ -255,7 +284,16 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
 
   async function compare(readAloud: boolean, prompt = '') {
     const owner = session.current
-    if (!connection || !before || !after || !owner || busy) return
+    if (!before || !after || !owner || busy) return
+    if (fileMode && answer) {
+      stop()
+      setError('')
+      setAsked(prompt)
+      setQuestion(prompt)
+      if (readAloud) speak(answerVisitQuestion(answer, prompt).text)
+      return
+    }
+    if (!connection) return
     setError('')
     setBusy(true)
     setAnswer(null)
@@ -295,14 +333,40 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
           </p>
         </div>
       </div>
-      {!connection && (
+      {fileMode && (
+        <>
+          <label>
+            {answer ? 'Replace private visit file' : 'Private visit file'}
+            <input
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0]
+                e.currentTarget.value = ''
+                if (file) void loadFile(file)
+              }}
+            />
+          </label>
+          {answer || busy ? (
+            <button type="button" onClick={clear}>
+              Clear private file
+            </button>
+          ) : (
+            <p>
+              Choose the JSON file from Scan’s “Download private visit file”. The file and questions stay on this
+              device. Closing this view clears the comparison.
+            </p>
+          )}
+        </>
+      )}
+      {!fileMode && !connection && (
         <>
           {window.location.hash.startsWith('#spatial') && (
             <p>Connect to compare only the linked pair. This link does not grant access.</p>
           )}
           <p>
-            Allow {name} to read reviewed visits for this session. This view keeps the comparison out of chat, external
-            models and voice servers. Closing it or switching avatars clears access.
+            Allow {name} to read reviewed visits for this session. Answers stay local unless you opt into Memory AI.
+            Closing this view or switching avatars clears access.
           </p>
           {!signedIn && (
             <details>
@@ -392,11 +456,13 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
           )}
         </>
       )}
-      {connection && (
+      {hasReview && (
         <>
-          <p>
-            {connection.host} · {visits.length} visits loaded · Read only
-          </p>
+          {connection && (
+            <p>
+              {connection.host} · {visits.length} visits loaded · Read only
+            </p>
+          )}
           {!!visits.length && (
             <label>
               Later scan
@@ -422,31 +488,40 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
               </select>
             </label>
           )}
+          {answer && (fileMode || usesUploadTimes(answer)) && (
+            <p>
+              <strong>{usesUploadTimes(answer) ? 'Upload times' : 'Visit times'}</strong> (local) ·{' '}
+              {when(answer.before)} → {when(answer.after)}
+              {usesUploadTimes(answer) && ' · Capture times and capture order are unknown.'}
+            </p>
+          )}
           {after && before && (
             <>
-              <label>
-                Earlier scan
-                <select
-                  disabled={busy}
-                  value={pair.first}
-                  onChange={(e) => {
-                    setPair({ ...pair, first: e.target.value })
-                    setQuestion('')
-                    setAsked('')
-                    setAnswer(null)
-                    setError('')
-                    stop()
-                  }}
-                >
-                  {visits
-                    .filter((v) => earlier(v, after))
-                    .map((v) => (
-                      <option value={v.visitId} key={v.visitId}>
-                        {when(v)} · {v.roomName}
-                      </option>
-                    ))}
-                </select>
-              </label>
+              {!fileMode && (
+                <label>
+                  Earlier scan
+                  <select
+                    disabled={busy}
+                    value={pair.first}
+                    onChange={(e) => {
+                      setPair({ ...pair, first: e.target.value })
+                      setQuestion('')
+                      setAsked('')
+                      setAnswer(null)
+                      setError('')
+                      stop()
+                    }}
+                  >
+                    {visits
+                      .filter((v) => earlier(v, after))
+                      .map((v) => (
+                        <option value={v.visitId} key={v.visitId}>
+                          {when(v)} · {v.roomName}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
               <button type="button" className="visit-ask" disabled={busy} onClick={() => void compare(false)}>
                 Ask {name} what moved
               </button>
@@ -491,8 +566,14 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
                   {allowMic && localQuestionSupported()
                     ? 'Voice uses an installed English language pack. Ask by voice reads the answer aloud. '
                     : ''}
-                  {useAI ? 'Questions go to this Memory and its configured model. ' : 'Questions stay here. '}Memory
-                  checks the two source visits again for every answer.
+                  {fileMode ? (
+                    'Answers use only the two visits in this file.'
+                  ) : (
+                    <>
+                      {useAI ? 'Questions go to this Memory and its configured model. ' : 'Questions stay here. '}Memory
+                      checks the two source visits again for every answer.
+                    </>
+                  )}
                 </p>
               </div>
             </>
@@ -507,7 +588,7 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
           )}
         </>
       )}
-      {busy && <div role="status">Checking Memory…</div>}
+      {busy && <div role="status">{fileMode ? 'Reading file…' : 'Checking Memory…'}</div>}
       {error && <div role="alert">{error}</div>}
       {answer && (
         <>
@@ -515,21 +596,25 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
             <Volume2 size={17} aria-hidden />
             {speaking ? 'Stop reading' : 'Read aloud on this device'}
           </button>
-          <div className="visit-links">
-            {(['Compass', 'Atlas'] as const).map((app) => (
-              <a
-                key={app}
-                href={exploreLink(app, answer)}
-                target="_blank"
-                rel="noopener noreferrer"
-                referrerPolicy="no-referrer"
-              >
-                Open in {app}
-                <ExternalLink size={14} aria-hidden />
-              </a>
-            ))}
-          </div>
-          <p>Both viewers check access again. Only visit IDs travel in the link.</p>
+          {!fileMode && (
+            <>
+              <div className="visit-links">
+                {(['Compass', 'Atlas'] as const).map((app) => (
+                  <a
+                    key={app}
+                    href={exploreLink(app, answer)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    referrerPolicy="no-referrer"
+                  >
+                    Open in {app}
+                    <ExternalLink size={14} aria-hidden />
+                  </a>
+                ))}
+              </div>
+              <p>Both viewers check access again. Only visit IDs travel in the link.</p>
+            </>
+          )}
           <h3>{asked && reply?.sources.length ? 'Evidence for this answer' : 'Recorded changes'}</h3>
           {answer.changes.length === 0 && <p>Neither visit has reviewed object sightings.</p>}
           {answer.changes
@@ -542,7 +627,7 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
             ))}
         </>
       )}
-      {(connection || busy) && (
+      {!fileMode && (hasReview || busy) && (
         <button type="button" onClick={clear}>
           Disconnect and clear
         </button>
@@ -562,6 +647,15 @@ export function VisitReview({ avatar, allowMic = false }: { avatar: string; allo
 }
 
 export function RoomVisits() {
+  const account = useSyncExternalStore(
+    portalAccountSession.subscribe,
+    portalAccountSession.getSnapshot,
+    portalAccountSession.getSnapshot
+  )
+  const [local, setLocal] = useState(false)
+  useConversationOwner(() => setLocal(false))
+  const signedOut = account.status === 'signedOut'
+  const fileMode = signedOut && local
   const [avatar, setAvatar] = useState(() => characterFor(AvatarState.get().selectedModel)?.source ?? CAST[0].source)
   return (
     <main className="visit-page">
@@ -570,7 +664,14 @@ export function RoomVisits() {
         <h1>
           <Box aria-hidden /> Room visits
         </h1>
-        <AccountSettings isXR={false} />
+        {signedOut && (
+          <div className="visit-review">
+            <button type="button" onClick={() => setLocal(!fileMode)}>
+              {fileMode ? 'Clear and return to Memory' : 'Review a private file on this device'}
+            </button>
+          </div>
+        )}
+        {!fileMode && <AccountSettings isXR={false} />}
         <label>
           Avatar
           <select aria-label="Avatar" value={avatar} onChange={(e) => setAvatar(e.target.value)}>
@@ -581,7 +682,11 @@ export function RoomVisits() {
             ))}
           </select>
         </label>
-        <VisitReview avatar={avatar} allowMic />
+        {fileMode ? (
+          <ReviewSession key={avatar} avatar={avatar} signedIn={false} allowMic fileMode />
+        ) : (
+          <VisitReview avatar={avatar} allowMic />
+        )}
       </div>
     </main>
   )

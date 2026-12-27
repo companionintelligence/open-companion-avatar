@@ -1,4 +1,4 @@
-import { changeText, describeComparison, type Comparison, type Visit } from './spatialVisits'
+import { changeText, describeComparison, usesUploadTimes, type Comparison, type Visit } from './spatialVisits'
 
 interface VisitReply {
   text: string
@@ -94,14 +94,20 @@ export function answerVisitQuestion(result: Comparison, prompt: string): VisitRe
         ' in the latest matching record. Check the sighting before relying on it.',
       sources
     }
-  const lastSeen =
-    'The last recorded sighting of ' +
-    sighting.label +
-    ' in these visits was in ' +
-    last.roomName +
-    ' on ' +
-    readable(last) +
-    '.'
+  const uploads = usesUploadTimes(result)
+  const lastSeen = uploads
+    ? 'The latest file showing ' +
+      sighting.label +
+      ' was uploaded on ' +
+      readable(last) +
+      '. The time of the sighting is unknown.'
+    : 'The last recorded sighting of ' +
+      sighting.label +
+      ' in these visits was in ' +
+      last.roomName +
+      ' on ' +
+      readable(last) +
+      '.'
   const index =
     change.status === 'only_before'
       ? ' The later scan did not record it. That cannot establish removal.'
@@ -122,7 +128,16 @@ export function answerVisitQuestion(result: Comparison, prompt: string): VisitRe
   if (/\b(?:missing|gone|removed|lost|remove|disappear|disappeared|still|now)\b/.test(text))
     return { text: lastSeen + index + ' I cannot tell whether it is still there.', sources }
   if (/\b(?:moved|move|changed|shifted|far|compare|happened|distance|change)\b/.test(text)) {
-    return { text: changeText(change) + ' I compared ' + readable(before) + ' and ' + readable(after) + '.', sources }
+    return {
+      text:
+        changeText(change) +
+        (uploads ? ' I compared files uploaded on ' : ' I compared ') +
+        readable(before) +
+        ' and ' +
+        readable(after) +
+        '.',
+      sources
+    }
   }
   return { text: 'I can check when this object was last seen and whether its position changed.', sources }
 }
