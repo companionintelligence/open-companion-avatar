@@ -9,10 +9,14 @@ import { fitHead, headBasis } from './neuralBodyFit'
  * and when the stage is being scaled or placed in XR. */
 export function NeuralBody({
   scene,
+  attention,
   source,
   ttsService,
   female
-}: Pick<OrbAvatarProps, 'source' | 'ttsService'> & { scene: Object3D; female: boolean }) {
+}: Pick<OrbAvatarProps, 'source' | 'ttsService' | 'attention'> & {
+  scene: Object3D
+  female: boolean
+}) {
   const { cap, map, short, hair, skin } = useMemo(() => scalp(source), [source])
   useEffect(
     () => () => {
@@ -41,7 +45,7 @@ export function NeuralBody({
             <meshStandardMaterial color={hair} map={map} roughness={0.95} />
           </mesh>
         )}
-        <OrbAvatar source={source} ttsService={ttsService} mounted />
+        <OrbAvatar attention={attention} source={source} ttsService={ttsService} mounted />
       </group>
     </group>,
     bone

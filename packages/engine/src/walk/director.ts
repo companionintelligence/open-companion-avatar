@@ -69,7 +69,7 @@ export interface Thing {
   /** Describe the view beside the destination, after the walk has finished. */
   lineOnArrival?: boolean
   /** Its home is a fixture with a slot. Only these loose objects can travel. */
-  portable?: { home: string }
+  portable?: { home: string; gripHeight?: number }
   /** One support surface, its resting point and a clear approach, in metres. */
   slot?: { label: string; words: readonly string[]; at: Vec3; stand: Point }
   use?: Use
@@ -1210,7 +1210,7 @@ export class Director {
       const trouble = yield* this.goTo(prop)
       if (trouble) return trouble
       this.note = about('Picking up', prop)
-      const pick: Vec3 = [prop.at[0], prop.at[1] + 0.033, prop.at[2]]
+      const pick: Vec3 = [prop.at[0], prop.at[1] + (prop.portable.gripHeight ?? 0.033), prop.at[2]]
       yield* this.reachFor(pick)
       yield* this.wait(reach)
       this.carrying = what
@@ -1224,7 +1224,7 @@ export class Director {
     this.note = about('Placing', prop)
     this.gaze = slot.at
     yield* this.turnTo(flat(slot.at), 0.12)
-    yield* this.transfer(this.grip(), [slot.at[0], slot.at[1] + 0.033, slot.at[2]])
+    yield* this.transfer(this.grip(), [slot.at[0], slot.at[1] + (prop.portable.gripHeight ?? 0.033), slot.at[2]])
     yield* this.wait(0.16)
     this.placements = new Map(this.placements).set(what, to)
     this.carrying = undefined

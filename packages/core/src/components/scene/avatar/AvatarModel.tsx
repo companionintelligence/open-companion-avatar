@@ -1024,7 +1024,13 @@ const AvatarModelComponent = ({
     return (
       <>
         {avatar}
-        <NeuralBody scene={avatarScene} source={source} female={isFeminineAvatar(bodySource)} ttsService={ttsService} />
+        <NeuralBody
+          attention={staged ? body : undefined}
+          scene={avatarScene}
+          source={source}
+          female={isFeminineAvatar(bodySource)}
+          ttsService={ttsService}
+        />
       </>
     )
   }

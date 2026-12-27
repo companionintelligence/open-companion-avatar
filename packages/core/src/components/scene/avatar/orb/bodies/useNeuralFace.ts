@@ -31,6 +31,7 @@ export function neuralFace(deltas: Float32Array) {
   const random = seededRandom(57)
   let start = -1
   let nextLook = 1.3
+  let welcome = 0
   let speechBlink = 3.7
   let dx = 0
   let dy = 0
@@ -72,7 +73,10 @@ export function neuralFace(deltas: Float32Array) {
     // Preserve acoustic dynamics without turning a quiet rounded vowel into an open jaw.
     const gain = active ? 0.66 + 0.45 * energy : 1
     const open = shape ? (shape.jawOpen ?? 0) * gain : energy * 0.52
-    const smile = 0.055 + 0.19 * uniforms.uListen.value + 0.36 * uniforms.uPoke.value
+    // A small acknowledgement on entering listening relaxes even on a long question.
+    const listen = uniforms.uListen.value
+    welcome = approach(welcome, listen, 1.15, dt)
+    const smile = 0.055 + 0.08 * listen + 0.16 * Math.max(0, listen - welcome) + 0.36 * uniforms.uPoke.value
     // These LAM jaws travel about 40 mm at full range. Limit a stressed vowel to about 20 mm.
     face.jaw = approach(face.jaw, Math.min(0.5, unit(open)) * (1 - closure), closure > 0 ? 85 : 47, dt)
     face.smile = approach(face.smile, unit(smile + (shape?.mouthSmileLeft ?? 0)) * (1 - closure), 26, dt)
@@ -102,8 +106,9 @@ export function neuralFace(deltas: Float32Array) {
       dy = (random() - 0.5) * 0.18
     }
     const visible = 1 - face.blink
-    const right = (gazeYaw * 4.5 + dx) * visible
-    const up = (gazePitch * 4.2 + dy) * visible
+    const drift = 1 - 0.7 * listen
+    const right = (gazeYaw * 4.5 + dx * drift) * visible
+    const up = (gazePitch * 4.2 + dy * drift) * visible
     set(5, right)
     set(6, -right)
     set(7, up)

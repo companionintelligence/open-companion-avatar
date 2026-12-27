@@ -65,12 +65,17 @@ function Portrait({
     const node = group.current
     if (!node?.parent) return
     const dt = Math.min(0.1, elapsed)
-    node.parent.worldToLocal(viewer.setFromMatrixPosition(camera.matrixWorld))
+    // Take a copy. worldToLocal mutates its argument and the body reuses this vector.
+    const focus = mounted && uniforms.portrait.value?.focus
+    if (focus) viewer.copy(focus)
+    else viewer.setFromMatrixPosition(camera.matrixWorld)
+    node.parent.worldToLocal(viewer)
     motion.step(uniforms, viewer, dt)
     if (mounted) {
       // The biped owns all rigid movement, including nods, gait and the gaze target when reaching.
       const yaw = Math.atan2(viewer.x, viewer.z)
-      const pitch = Math.atan2(viewer.y - 0.104, Math.hypot(viewer.x, viewer.z))
+      // The cloud's eyes are at 1.67 m, with a -1.59 m local origin offset.
+      const pitch = Math.atan2(viewer.y - 0.08, Math.hypot(viewer.x, viewer.z))
       const attention = MathUtils.smoothstep(viewer.z, 0, 0.25)
       updateFace(uniforms, motion, dt, yaw * attention, pitch * attention)
       return
