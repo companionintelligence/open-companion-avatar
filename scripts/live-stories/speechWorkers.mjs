@@ -82,7 +82,12 @@ export function startWorker(kind, stopped, env = process.env, guarded = false) {
 
 /** The optional spare runs the same offline pipeline on this machine.
  * Wait for one usable model. Never duplicate an inference request. */
-export function speechWorkers(kind, paired = process.env.AVATAR_VOICE_FAILOVER === '1', start = startWorker) {
+export function speechWorkers(
+  kind,
+  paired = process.env.AVATAR_VOICE_FAILOVER === '1',
+  start = startWorker,
+  hedgeMs
+) {
   let active = paired ? 2 : 1
   const stopped = () => {
     console.error('Speech worker unavailable', kind)
@@ -102,7 +107,7 @@ export function speechWorkers(kind, paired = process.env.AVATAR_VOICE_FAILOVER =
       const run = submit(primary)
       const spare = backup && submit(backup)
       if (input.prepare === true) return firstVoice(signal, run, spare, (row) => row.ready === true)
-      return kind === 'asr' ? recognize(run, spare, signal) : synthesize(run, spare, signal)
+      return kind === 'asr' ? recognize(run, spare, signal) : synthesize(run, spare, signal, hedgeMs)
     }
   }
 }

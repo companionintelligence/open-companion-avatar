@@ -2,6 +2,32 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
+    <!-- The /live entrance names this room and its host. Start their public files while
+         modules download. Three's FileLoader uses CORS with same-origin credentials.
+         The uncached account config and all voice requests stay in the app. -->
+    <script id="bay07-preload">
+      (() => {
+        if (location.origin !== 'https://opencompanion.org' || location.pathname !== '/') return
+        const network = navigator.connection
+        if (network?.saveData || ['2g', 'slow-2g'].includes(network?.effectiveType) || navigator.deviceMemory <= 2) return
+        const params = new URLSearchParams(location.search)
+        if (params.get('live') !== 'june' || params.get('env') !== 'retrofutura') return
+        if (['walk', 'duet', 'story'].some(key => params.has(key))) return
+        for (const path of [
+          '/assets/avatars/rocketbox/Female_Adult_07.hd.glb',
+          '/assets/animations/rocketbox/rocketbox-anims-female.glb',
+          '/assets/environments/bay07-02.glb'
+        ]) {
+          const hint = document.createElement('link')
+          hint.rel = 'preload'
+          hint.as = 'fetch'
+          hint.crossOrigin = 'anonymous'
+          hint.fetchPriority = 'low'
+          hint.href = path
+          document.head.append(hint)
+        }
+      })()
+    </script>
     <link rel="icon" type="image/svg+xml" href="/icons/avatar-icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <!-- viewport-fit=cover lets env(safe-area-inset-*) report the notch and home indicator in the native shells. -->

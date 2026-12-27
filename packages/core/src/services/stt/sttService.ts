@@ -65,8 +65,7 @@ interface BaseSpeechRecognition {
 
 interface ExtendedSpeechRecognition extends BaseSpeechRecognition {
   start2: () => void
-  stop2: () => void
-  kick: (event?: Event) => void
+  stop2: (drop?: boolean) => void
 }
 
 interface WindowWithSpeech extends Window {
@@ -121,7 +120,6 @@ export const useSTTService = ({
   const recognitionRef = useRef<ExtendedSpeechRecognition | null>(null)
   const rcounterRef = useRef(1)
   const bcounterRef = useRef(1)
-  const activeRef = useRef(false)
   /** Set by discard(): results are ignored until a new session has started. */
   const droppedRef = useRef(false)
   const retryRef = useRef({ count: 0, timerId: 0 as number | undefined })
@@ -169,60 +167,69 @@ export const useSTTService = ({
     recognition.continuous = config.continuous
     recognition.interimResults = true
 
+    // Web Speech stops asynchronously. Calling start() before end throws and
+    // strands the next turn if the browser takes longer than a retry timer.
+    let phase: 'idle' | 'listening' | 'ending' = 'idle'
+    let resumeOnEnd = false
     const start2 = () => {
-      if (activeRef.current) return
+      if (phase === 'ending') {
+        resumeOnEnd = true
+        return
+      }
+      if (phase === 'listening') return
       try {
+        phase = 'listening'
         recognition.start()
-        // start() throws until the last session has ended, so nothing that session heard can still arrive.
         droppedRef.current = false
       } catch {
-        console.error('STT: recognizer started but with error')
+        phase = 'idle'
+        setAllowed(false)
+        latestRef.current.onDenied?.('speech-down')
       }
-      activeRef.current = true
     }
 
-    const stop2 = () => {
-      if (!activeRef.current) return
+    const stop2 = (drop = false) => {
+      resumeOnEnd = false
+      if (phase !== 'listening' && !drop) return
       try {
-        recognition.stop()
+        if (phase === 'listening') phase = 'ending'
+        if (drop) recognition.abort()
+        else recognition.stop()
       } catch {
-        console.error('STT: recognizer stopped but with error')
+        phase = 'idle'
       }
-      activeRef.current = false
     }
 
-    const kick = (event?: Event) => {
-      const anyEvent = event as unknown as { error?: string; message?: string }
-      const errorType = anyEvent?.error
+    const scheduleRestart = (delayMs: number) => {
+      clearRetry()
+      if (!wanted()) return
+      retryRef.current.timerId = window.setTimeout(() => {
+        retryRef.current.timerId = undefined
+        if (wanted()) start2()
+      }, delayMs)
+    }
 
-      if (event) {
-        console.error('STT: speech recognition error, restarting', { error: errorType, event })
-      }
+    recognition.onerror = (event) => {
+      if (droppedRef.current) return
+      const errorType = (event as Event & { error?: string }).error
 
-      // Stop current session safely
-      try {
-        recognition.stop()
-      } catch {
-        // ignore stop errors
-      }
+      stop2()
 
       // Decide backoff based on error type
       let delayMs = 200
-      let shouldRestart = wanted()
+      let shouldRestart = true
 
       switch (errorType) {
         case 'not-allowed':
         case 'service-not-allowed':
           // Permission denied or service not allowed – do not loop
           setAllowed(false)
-          activeRef.current = false
           shouldRestart = false
           latestRef.current.onDenied?.('speech-denied')
           break
         case 'audio-capture':
           // No microphone available
           setAllowed(false)
-          activeRef.current = false
           shouldRestart = false
           latestRef.current.onDenied?.('missing')
           break
@@ -234,7 +241,6 @@ export const useSTTService = ({
           if (retryRef.current.count >= patience || !navigator.onLine) {
             retryRef.current.count = 0
             setAllowed(false)
-            activeRef.current = false
             shouldRestart = false
             latestRef.current.onDenied?.('speech-down')
           }
@@ -248,29 +254,20 @@ export const useSTTService = ({
           break
       }
 
-      // Clear any pending restart
-      clearRetry()
-
-      if (!shouldRestart) return
-
-      // Schedule restart guarded by desired/allowed flags
-      retryRef.current.timerId = window.setTimeout(() => {
-        if (wanted()) {
-          recognition.start2?.()
-        }
-      }, delayMs)
+      if (shouldRestart) scheduleRestart(delayMs)
+      else clearRetry()
     }
 
-    recognition.onerror = kick
-
     recognition.onstart = () => {
-      setIsListening(true)
-      activeRef.current = true
+      if (phase === 'listening') setIsListening(true)
     }
 
     recognition.onend = () => {
       setIsListening(false)
-      activeRef.current = false
+      phase = 'idle'
+      const resume = resumeOnEnd
+      resumeOnEnd = false
+      if (resume && wanted()) start2()
     }
 
     recognition.onresult = (event: SpeechRecognitionEventType) => {
@@ -279,7 +276,8 @@ export const useSTTService = ({
       if (droppedRef.current || latestRef.current.remote || latestRef.current.blocked) return
       // It has started before it finds out that it cannot reach its service. Only a result shows that it can.
       retryRef.current.count = 0
-      for (const { text, final, confidence } of collectRecognitionResults(event)) {
+      const results = collectRecognitionResults(event)
+      for (const { text, final, confidence } of results) {
         const comment = `User vocalization ${bcounterRef.current} final ${final}`
 
         const performResult: STTPerformResult = {
@@ -304,14 +302,19 @@ export const useSTTService = ({
           latestRef.current.onInterimTranscript?.('')
           rcounterRef.current++
           bcounterRef.current = 1
-          kick()
         }
+      }
+      // Keep a continuous session open if the next phrase is already in flight.
+      // A successful final needs no error backoff. Let the current event finish
+      // and recheck the VAD gate before starting again, never before end.
+      if (results.at(-1)?.final && phase === 'listening' && !droppedRef.current) {
+        stop2()
+        scheduleRestart(0)
       }
     }
 
     recognition.start2 = start2
     recognition.stop2 = stop2
-    recognition.kick = kick
 
     recognitionRef.current = recognition
   }, [wanted, clearRetry, config.continuous, config.language])
@@ -335,12 +338,7 @@ export const useSTTService = ({
     const recognition = recognitionRef.current
     if (!recognition) return
     clearRetry()
-    try {
-      recognition.abort()
-    } catch {
-      // It was not running.
-    }
-    activeRef.current = false
+    recognition.stop2(true)
   }, [clearRetry])
 
   const setAllowedState = useCallback((state: boolean) => {
@@ -370,9 +368,11 @@ export const useSTTService = ({
   useEffect(() => {
     return () => {
       clearRetry()
-      if (recognitionRef.current) {
-        recognitionRef.current.stop2?.()
-      }
+      const recognition = recognitionRef.current
+      if (!recognition) return
+      recognition.onstart = recognition.onend = recognition.onresult = recognition.onerror = null
+      recognition.stop2()
+      recognitionRef.current = null
     }
   }, [clearRetry])
 
