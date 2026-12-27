@@ -87,6 +87,7 @@ import SwiftUI
         do {
             let model = try JuneRig()
             rig = model
+            haircut = .original
             #if targetEnvironment(simulator)
                 if CommandLine.arguments.contains("--june-wide")
                     && CommandLine.arguments.contains("--june-table")
@@ -323,6 +324,11 @@ import SwiftUI
         rig?.gesture(name)
         gesturing = true
     }
+    @Published private(set) var haircut: JuneHairStyle = .original
+    func chooseHair(_ style: JuneHairStyle) {
+        guard let rig, style != haircut else { return }
+        haircut = rig.selectHair(style) ? style : .original
+    }
     func toggle() {
         showPads.toggle()
         guides.isEnabled = showPads && !choosing
@@ -463,6 +469,18 @@ struct JuneRoomView: View {
             HStack {
                 Label("June", systemImage: "figure.walk").font(.title)
                 Spacer()
+                Menu {
+                    ForEach(JuneHairStyle.allCases, id: \.self) { style in
+                        Button {
+                            scene.chooseHair(style)
+                        } label: {
+                            if scene.haircut == style { Label(style.label, systemImage: "checkmark") }
+                            else { Text(style.label) }
+                        }
+                    }
+                } label: {
+                    Label("Hair", systemImage: "comb")
+                }.disabled(!scene.ready).accessibilityValue(scene.haircut.label)
                 Button {
                     scene.toggle()
                 } label: {

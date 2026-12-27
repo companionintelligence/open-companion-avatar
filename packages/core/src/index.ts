@@ -147,7 +147,8 @@ export {
   setConversationStatus,
   type ConversationStatus
 } from './services/conversation/conversationStatus'
-export { AvatarOptions, isFeminineAvatar, isRocketboxAvatar } from './components/scene/avatar/AvatarOptions'
+export { JuneHair, chooseJuneStyle, juneStyles, type JuneStyle } from './components/scene/avatar/hair/style'
+export { AvatarOptions, JUNE, isFeminineAvatar, isRocketboxAvatar } from './components/scene/avatar/AvatarOptions'
 export {
   GREEN_ORB_PALETTE,
   ORB_AVATAR_OPTIONS,
@@ -177,11 +178,19 @@ export { fieldNote, localExchange, improvise, type Exchange, type FieldNote } fr
 export type { StoryLine } from './components/scene/environment/dioramas/stories'
 export { DIORAMAS, isDiorama, type DioramaId, type EnvironmentPreset } from './components/scene/environment/environmentTypes'
 export { MuseumView, exhibitNames } from './components/scene/environment/scenes/museumView'
+export * from './components/scene/environment/live/sceneCast'
+export { articulation } from './components/scene/environment/dioramas/voices'
+export type { Performance as CastPerformance } from './components/scene/environment/live/performance'
+export { TouchDrive, type TouchRole } from './components/scene/stage/touchDrive'
+export type { LLMState as CastLLMState } from './services/llm/llmTypes'
 export { SCENES, sceneFor, type SceneSpec } from './components/scene/environment/scenes'
 
 // The stage: where the avatar is, and everything it can be asked to do there
 export {
   StageState,
+  createSceneInteraction,
+  type InteractionResult,
+  type SceneObservation,
   enterStage,
   direct,
   director,
@@ -248,10 +257,11 @@ export type { AppConfig } from './app/appConfig'
 export { useResponsiveLayout } from './app/layoutService'
 
 // Runtime configuration
-export { loadRuntimeConfig, __resetRuntimeConfigCache } from './config/runtimeConfig'
+export { prepareJuneNotice } from './services/tts/hostedNotice'
+export { hostedJune, loadRuntimeConfig, __resetRuntimeConfigCache } from './config/runtimeConfig'
 export { apiUrl } from './config/apiBase'
 export { xrDiagnostics } from './services/telemetry/xrDiagnostics'
-export { resolveSTTConfig, resolveTTSConfig } from './config/appConfigService'
+export { resolveSTTConfig, resolveTTSConfig, visitSettings } from './config/appConfigService'
 export { transcribeRemote } from './services/stt/remoteStt'
 export { getAudioGraph, resumeAudioGraph, setVoicePosition, wakeAudioOnFirstGesture } from './services/tts/audioGraph'
 export { STTSettingsState, TTSSettingsState } from './config/settingsStore'

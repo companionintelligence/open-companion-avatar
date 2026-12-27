@@ -36,6 +36,7 @@ ttsRoutes.post('/tts', async (c) => {
     return c.json({ error: 'text is required' }, 400)
   }
 
+  if (c.req.raw.signal.aborted) return c.json({ error: 'cancelled' }, 408)
   const cfg = resolveConfig()
   const adapter = selectTtsUpstream(cfg)
 
@@ -117,6 +118,7 @@ ttsRoutes.post('/tts/timed', async (c) => {
   const text = typeof body?.text === 'string' ? body.text.trim() : ''
   if (!text) return c.json({ error: 'text is required' }, 400)
 
+  if (c.req.raw.signal.aborted) return c.json({ error: 'cancelled' }, 408)
   const cfg = resolveConfig()
   const adapter = selectTtsUpstream(cfg)
   if (!isTimedAdapter(adapter)) {

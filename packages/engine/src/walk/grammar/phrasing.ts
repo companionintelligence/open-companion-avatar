@@ -59,19 +59,31 @@ export const nouns = {
   squat: 'squat'
 } as const
 const noun = `(?:${Object.keys(nouns).join('|')})(?:s|es)?`
+const lately =
+  '(?:right )?now|today|tonight|yet|again|at all|this time|any ?more|(?:in )?here|for (?:me|us|today|tonight|now)'
+/** What may stand after something that is refused: "no music for now". */
+export const forNow = `,? (?:please|thanks?(?: you)?|${lately})\\b`
+/** The end of "No music tonight?", which asks. "No music, please?" refuses. */
+export const wondered = `(?:,? (?:${lately})\\b)*\\s*\\?`
 /** What people ask for by its name alone, and refuse with a "no" or a "stop" before it: "no dance for me". */
 const unwanted = (more: string) =>
   `(?:(?:an?|the|any|some|more|your|that|this|little|bit of) )*(?:${noun}|(?:\\w+ )?tours?|walks?|high[- ]?fives?|handshakes?${more})` +
-  '(?:,? (?:please|thanks?(?: you)?|today|now|yet|again|(?:in )?here|for (?:me|us|today|now)))*(?=[\\s,.;!?]*$|[,.;!?]| (?:and|but|just)\\b)'
+  `(?:${forNow})*(?=[\\s,.;!?]*$|[,.;!?]| (?:and|but|just)\\b)`
 export const refused = new RegExp(`^${unwanted('')}`, 'i')
 /** The same with what is not of its own doing: a stop does not end that, and "enough music" may be a remark. */
 const none = `(?! ${unwanted('|music|lights?|help')})`
 /** Praise for what people also ask for by its name: "great tour!", "nice moves". "Nice music, please" does ask. */
 const praised =
   '(?!(?:\\w+ )*\\w+,? please[\\s.!]*$)' +
-  unwanted('|music|songs?|tunes?|lights?|moves?|runs?|smiles?|drinks?|help')
+  unwanted(
+    '|music|songs?|tunes?|(?:northern )?lights?|moves?|runs?|smiles?|drinks?|help|(?:light )?shows?|fireworks|sparks|smoke|' +
+      'fog|(?:ice )?crystals|shields?'
+  )
 /** Words that stop it by themselves. "No stop, please!" refuses nothing called a stop. */
 const halts = '(?:stop|stay|wait|enough|freeze|halt|quiet|shush|hush)\\b'
+
+/** What stands before the one thing that is meant: "no, the lamp?" */
+const determined = 'the|that|this|these|those|my|your|more'
 
 /** Where a courtesy ends. "Thanks for that dance" and "nice to see you dance" go on, and ask for no dance. */
 const over = '(?=[,;]| (?:now|and|but|please|can|could|would|will)\\b)'
@@ -139,8 +151,9 @@ export const opener = opens([
   "if you (?:(?:can|could|would)(?=,)|like|want|please|(?:do not|don't|wouldn't) mind)",
   // "No tour, just follow me." "Never mind the lamp, go to the window."
   `(?:no|not|never ?mind|forget) (?:(?:an?|the|any|more|your|that|this) |(?!(?:no|way)\\b|${halts}))\\w+(?=, \\w)`,
-  // What comes before a second thought. "No music please" is one thing, and the opposite of "music please".
-  `no(?:pe)?(?=[,.!]| (?:(?:no|don't)\\b|${halts})|${none} (?!\\w+ (?:please|thanks|thank you|today|now)\\b)\\w+ \\w)`,
+  // What comes before a second thought. "No music please" is one thing, and the opposite of "music please". "No more
+  // music?" asks.
+  `no(?:pe)?(?=[,.!]| (?:(?:no|don't)\\b|${halts})|${none}(?! (?:more )?(?!(?:${determined})\\b)\\w+(?: \\w+)?${wondered}) (?!\\w+ (?:please|thanks|thank you|today|now)\\b)\\w+ \\w)`,
   'no (?:problem|worries)',
   'not (?:there|here|that way|that one|like that|now)|wrong one',
   `never ?mind${none}|forget (?:it|that)|scratch that|on second thoughts?`
@@ -152,7 +165,9 @@ export const cry = opens([
   '(?:whoa+h?|woah+)(?: there)?',
   '(?:oh )?(?:my )?(?:god|gosh|goodness)(?: me)?|jesus|christ|damn(?: it)?|dammit|bloody hell|hell',
   "for (?:(?:god|heaven|goodness|christ|pete)(?:'?s)?|crying out loud|the love of god)(?: sake)?",
-  "seriously|honestly|dude|man|bro|guys|enough|no more|(?:i'm|i am) (?:serious|warning you|begging you)|i beg you"
+  // "No more music?" is one question.
+  `seriously|honestly|dude|man|bro|guys|enough|no more(?! \\w+(?: \\w+)?${wondered})`,
+  "(?:i'm|i am) (?:serious|warning you|begging you)|i beg you"
 ])
 
 /** "Go and sit", "come and dance": the walk goes without saying. */

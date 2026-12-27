@@ -32,8 +32,9 @@ export interface Choice {
   label: string
 }
 
-export type Tab = 'walk' | 'show' | 'gestures' | 'adjust'
+export type Tab = 'cast' | 'walk' | 'show' | 'gestures' | 'adjust'
 export const titles: Record<Tab, string> = {
+  cast: 'Cast',
   walk: 'Walk',
   show: 'Show me',
   gestures: 'Gestures',

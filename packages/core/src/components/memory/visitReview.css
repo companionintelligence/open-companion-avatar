@@ -1,0 +1,165 @@
+.visit-page {
+  position: fixed;
+  inset: 0;
+  background: var(--background);
+  color: var(--foreground);
+  overflow-y: auto;
+  line-height: 1.5;
+}
+.visit-page > div {
+  margin: 0 auto;
+  padding: max(1.2rem, env(safe-area-inset-top)) 1.15rem max(3rem, env(safe-area-inset-bottom));
+  max-width: 44rem;
+}
+.visit-page h1 {
+  font-size: clamp(1.6rem, 5vw, 2.35rem);
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  margin: 1rem 0;
+  letter-spacing: -0.04em;
+}
+.visit-page > div > a {
+  font-size: 0.93rem;
+  color: var(--muted-foreground);
+}
+.visit-review {
+  font-size: 0.91rem;
+  line-height: 1.55;
+  color: var(--card-foreground);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+  padding: 0.75rem 0;
+}
+.visit-speaker {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  padding: 1rem;
+}
+.visit-speaker img {
+  flex: none;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+}
+.visit-review p {
+  margin: 0;
+}
+.visit-review > p {
+  color: var(--muted-foreground);
+}
+.visit-review button,
+.visit-review a,
+.visit-review input,
+.visit-review select,
+.visit-page > div > label select {
+  color: var(--card-foreground);
+  background: var(--card);
+  font-size: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.65rem;
+  min-height: 44px;
+  box-sizing: border-box;
+  max-width: 100%;
+  width: 100%;
+}
+.visit-review button,
+.visit-review a,
+.visit-review summary,
+.visit-heading {
+  cursor: pointer;
+  min-height: 44px;
+}
+.visit-review summary,
+.visit-heading {
+  padding: 0.65rem 0;
+  box-sizing: border-box;
+}
+.visit-heading {
+  color: var(--card-foreground);
+  font-weight: 600;
+}
+/* Keep long native select options inside the review on narrow WebKit displays. */
+.visit-review > label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  overflow-x: clip;
+}
+.visit-review .visit-ask {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+.visit-review button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.visit-review article {
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+}
+.visit-review code {
+  font-size: 0.8rem;
+  user-select: text;
+}
+.visit-review details p,
+.visit-review details label {
+  display: block;
+  margin-bottom: 0.8rem;
+}
+.visit-review h3 {
+  margin: 0.2rem 0;
+  font-size: 1.06rem;
+}
+.visit-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.visit-links a {
+  flex: 1 0 11rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.visit-question {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+.visit-question .visit-links button {
+  flex: 1 1 10rem;
+}
+.visit-question p {
+  font-size: 0.84rem;
+  color: var(--muted-foreground);
+}
+.visit-question input {
+  margin-top: 0.4rem;
+}
+
+.visit-review .visit-consent {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.visit-consent input[type='checkbox'] {
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  min-height: 0;
+  padding: 0;
+}

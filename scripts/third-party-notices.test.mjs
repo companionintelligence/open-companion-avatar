@@ -392,6 +392,19 @@ describe('the rendered notices', () => {
     expect(text).toContain('https://github.com/927tanmay/react-ai-voice-avatar')
   })
 
+  it.each([
+    ['vfx-forge', 'Copyright (c) 2026 Kevin Ngo', 'https://github.com/vibegameengine/vfx-forge'],
+    ['hash-without-sine', 'Copyright (c) 2014 David Hoskins', 'https://www.shadertoy.com/view/4djSRW']
+  ])('preserves the source credit of %s, which is in the shaders of the scenes, in every app', (name, owner, url) => {
+    for (const app of ['web', 'vision-pro']) {
+      const credit = readFileSync(path.join(ROOT, 'apps', app, `public/credits/${name}.txt`), 'utf8').trim()
+      expect(credit, app).toContain(owner)
+      expect(credit, app).toContain('Permission is hereby granted')
+      expect(text).toContain(credit)
+    }
+    expect(text).toContain(url)
+  })
+
   it('credits the Silero model inside @ricky0123/vad-web, which every build ships', () => {
     expect(text).toMatch(/^Silero VAD model \(silero_vad_v5\.onnx\) as shipped in @ricky0123\/vad-web \d/m)
     expect(text).toContain('Copyright (c) 2020-present Silero Team')

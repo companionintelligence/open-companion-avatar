@@ -59,6 +59,7 @@ jobs:
         env:
           CF_PAGES: '1'
           VITE_XR_SENTRY_DSN: ${{ vars.APP_PROXY_URL && vars.XR_SENTRY_DSN || '' }}
+          VITE_ROOM_MEMORY_ORIGIN: ${{ vars.VITE_ROOM_MEMORY_ORIGIN }}
           VITE_XR_PROXY_URL: ${{ vars.APP_PROXY_URL }}
           APP_LLM_PROVIDER: ${{ vars.APP_LLM_PROVIDER }}
           APP_PROXY_URL: ${{ vars.APP_PROXY_URL }}

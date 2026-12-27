@@ -38,6 +38,9 @@ export interface HttpRequest {
   body?: string;
   /** Gives up after this long with status 0. Default {@link DEFAULT_TIMEOUT_MS}. */
   timeoutMs?: number;
+  /** Sensitive spatial reads may neither redirect nor outlive their owner. */
+  privateRequest?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface HttpReply {
@@ -85,11 +88,17 @@ export const browserTransport: HttpTransport = {
     headers,
     body,
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    privateRequest,
+    signal,
   }) {
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort, { once: true });
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      signal?.throwIfAborted();
       const response = await fetch(url, {
+        ...(privateRequest && { redirect: "error", referrerPolicy: "no-referrer" }),
         method,
         headers,
         body,
@@ -108,6 +117,7 @@ export const browserTransport: HttpTransport = {
       };
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
     }
   },
 };
@@ -126,9 +136,13 @@ export const capacitorTransport: HttpTransport = {
     headers,
     body,
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    privateRequest,
+    signal,
   }) {
     try {
+      signal?.throwIfAborted();
       const response = await CapacitorHttp.request({
+        ...(privateRequest && {disableRedirects: true}),
         method,
         url,
         headers,

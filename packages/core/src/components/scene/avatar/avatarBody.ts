@@ -111,6 +111,7 @@ export class AvatarBody {
     | 'point'
     | 'touch'
     | 'carrying'
+    | 'minding'
     | 'palm'
     | 'moving'
     | 'usualPace'
@@ -201,7 +202,7 @@ export class AvatarBody {
     if (poised.fidget)
       this.make(WAITING, true).catch((error) => console.warn('[avatar] nothing to do meanwhile:', error))
 
-    const speaking = occasion === 'speaking' && !still
+    const speaking = occasion === 'speaking' && !still && !this.stage.minding
     this.subdued = moment.sad || (speaking && this.subdued)
     this.gesture += ((moment.busyHands ? 1 : 0) - this.gesture) * Math.min(1, dt * 6)
     this.motion.update(dt, {

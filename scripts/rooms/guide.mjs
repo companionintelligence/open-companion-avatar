@@ -6,6 +6,15 @@ import { timingsOf } from '../voices/visemes.mjs'
 
 export const guideModel = 'qwen4:35b-a3b'
 
+// Pin the same worker for the relay, HTTPS pool and optional local adapter.
+// Never accept a route supplied by a visitor or an unconfigured deployment.
+export function guideNode() {
+  const node = process.env.AVATAR_EXPECTED_NODE
+  if (!node || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(node) || ['unknown', 'local'].includes(node))
+    throw Error('Set the expected museum worker')
+  return node
+}
+
 /** Keep the history and the catalogue on the private host. Never execute model output. */
 export function instruction(room) {
   const facts = room.things
@@ -29,7 +38,7 @@ export function validateReply(result) {
     !route ||
     route.status !== 200 ||
     !route.done ||
-    route.served !== 'beta-max' ||
+    route.served !== guideNode() ||
     !route.request_id ||
     result.model !== guideModel ||
     route.model !== guideModel ||
@@ -56,21 +65,28 @@ export function validateReply(result) {
 
 // A burst of parallel room changes can send another turn to a cold node in the pool.
 // Queue on this host. Every turn must still verify the serving node independently.
-export function serializeInference(ask) {
+function createQueue() {
   let pending = Promise.resolve()
-  return (messages, session, signal) => {
+  return (ask, messages, session, signal, emit) => {
     const result = pending.then(() => {
       signal.throwIfAborted()
-      return ask(messages, session, signal)
+      return ask(messages, session, signal, emit)
     })
     pending = result.catch(() => {})
     return result
   }
 }
 
-export const inference = serializeInference(requestReply)
+export function serializeInference(ask, queue = createQueue()) {
+  return (messages, session, signal, emit) => queue(ask, messages, session, signal, emit)
+}
+
+// Whole and streamed turns must not compete for the same warm pool slot.
+export const museumQueue = createQueue()
+export const inference = serializeInference(requestReply, museumQueue)
 
 async function requestReply(messages, session, signal) {
+  guideNode()
   if (process.env.AVATAR_MUSEUM_RELAY === '1') {
     const r = await new Promise((resolve, reject) => {
       const req = request(
@@ -96,22 +112,14 @@ async function requestReply(messages, session, signal) {
     if (data.route?.mode !== 'pool') throw Error('Expected a Hub session')
     return validateReply(data)
   }
-  if (
-    model !== guideModel ||
-    process.env.AVATAR_POOL_SOCKET ||
-    !process.env.AVATAR_KEY_FILE ||
-    process.env.AVATAR_HUB !== 'https://hub-beta-max-aa.ci0.pw'
-  )
-    throw Error('Set a private beta-max Hub and key file')
+  const source = museumPool({ messages, session }, signal)
   let meta,
     done = false,
     content = ''
-  for await (const item of pool({ messages, session }, signal)) {
+  for await (const item of source) {
     if (!meta && item.meta) {
       meta = item.meta
-      // 'local' means this specific Hub. The URL above is pinned before reading a credential.
-      if (meta.served === 'hub-beta-max-aa') meta.served = 'beta-max'
-      verifyRoute(meta, 'beta-max')
+      verifyRoute(meta, guideNode())
       continue
     }
     if (
@@ -132,9 +140,33 @@ async function requestReply(messages, session, signal) {
   })
 }
 
-export function makeGuide(rooms, ask = inference, clock = Date.now) {
+// Only a pinned HTTPS origin may receive a visitor question and a Hub key.
+// Local aliases need explicit opt-in when a Hub is also the inference worker.
+export async function* museumPool(input, signal) {
+  const node = guideNode()
+  const hub = process.env.AVATAR_HUB
+  if (
+    model !== guideModel ||
+    process.env.AVATAR_POOL_SOCKET ||
+    !process.env.AVATAR_KEY_FILE ||
+    !hub ||
+    hub !== process.env.AVATAR_MUSEUM_TRUSTED_HUB ||
+    new URL(hub).protocol !== 'https:' ||
+    new URL(hub).origin !== hub
+  )
+    throw Error('Set a trusted private HTTPS Hub and key file')
+  const tier = process.env.AVATAR_CONTEXT_TIER
+  const local = process.env.AVATAR_MUSEUM_LOCAL === '1' && new URL(hub).hostname.split('.')[0]
+  for await (const item of pool(input, signal)) {
+    if (local && item.meta?.served === local) item.meta.served = node
+    if (tier && item.model === guideModel + '@ctx-' + tier) item.model = guideModel
+    yield item
+  }
+}
+
+export function makeGuide(rooms, ask = inference, clock = Date.now, prompt = instruction) {
   const conversations = new Map()
-  return async function turn({ room, session, question }, signal) {
+  return async function turn({ room, session, question }, signal, emit) {
     const exhibit = rooms.find((r) => r.id === room)
     if (
       !exhibit ||
@@ -162,9 +194,10 @@ export function makeGuide(rooms, ask = inference, clock = Date.now) {
     try {
       const user = { role: 'user', content: question.trim() }
       const out = await ask(
-        [{ role: 'system', content: instruction(exhibit) }, ...state.messages, user],
+        [{ role: 'system', content: prompt(exhibit) }, ...state.messages, user],
         state.id,
-        signal
+        signal,
+        emit
       )
       signal.throwIfAborted()
       state.messages = [...state.messages, user, { role: 'assistant', content: out.answer }].slice(-8)

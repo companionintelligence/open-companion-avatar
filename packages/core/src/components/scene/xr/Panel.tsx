@@ -4,10 +4,7 @@ import { useSimpleStore } from '@hexafield/simple-store/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DoubleSide, Shape, type Group } from 'three'
 import { inside, type Point, type Stage } from '@ci-avatar/engine/walk'
-import {
-  ConversationStatusState,
-  type ConversationStatus
-} from '../../../services/conversation/conversationStatus'
+import { ConversationStatusState, type ConversationStatus } from '../../../services/conversation/conversationStatus'
 import { StageState, commandsFor, direct, director, type StageStatus } from '../../../services/stage'
 import { RealRoomState, realRoom, type RealRoomStatus } from '../../../services/stage/realRoom'
 import { AvatarState } from '../avatar/avatarState'
@@ -21,6 +18,7 @@ import {
   closedPanel,
   hintBox,
   layoutPanel,
+  pagesOf,
   panel,
   statusBox,
   tab as closed,
@@ -35,6 +33,7 @@ import type { Voice } from './useVoice'
 import { fromOrigin, toOrigin, type Ground } from './visitor'
 
 interface PanelProps {
+  castMenu?: import('../sceneTypes').SceneConfig['castMenu']
   voice?: Voice
   ground: Ground
   place: PanelPlace
@@ -73,19 +72,19 @@ function buzz(event: HandEvent, strength: number, milliseconds: number) {
  * comes along when they turn or walk off, and can be put away. A ray, a pinch, a look and a fingertip all
  * work it.
  */
-export function Panel({ voice, ground, place, stage, real, headHeight, recenter }: PanelProps) {
+export function Panel({ voice, castMenu, ground, place, stage, real, headHeight, recenter }: PanelProps) {
   const session = useXR((state) => state.session)
   const [status] = useSimpleStore(StageState) as [StageStatus, unknown]
   const [room] = useSimpleStore(RealRoomState) as [RealRoomStatus, unknown]
   const [{ status: conversation }] = useSimpleStore(ConversationStatusState)
   const [{ selectedModel }] = useSimpleStore(AvatarState)
   const [shown, show] = useState(true)
-  const [wanted, setTab] = useState<Tab>('walk')
+  const [wanted, setTab] = useState<Tab>(castMenu ? 'cast' : 'walk')
   const [page, setPage] = useState(0)
   const [hands] = useState(() => new PanelHands())
   const [lit, setLit] = useState<{ id?: string; down: boolean }>({ down: false })
 
-  const commands = { ...commandsFor(stage, status), adjust: adjustments }
+  const commands = { ...commandsFor(stage, status), adjust: adjustments, cast: castMenu?.commands ?? [] }
   // The panel has a button of its own for that question, and nothing goes on while the device is lost.
   if (room.hint) commands.walk = commands.walk.filter(({ id }) => id !== 'resume')
   if (real) commands.adjust = [...adjustments, another]
@@ -95,9 +94,7 @@ export function Panel({ voice, ground, place, stage, real, headHeight, recenter 
   const tab = tabs.includes(wanted) ? wanted : 'walk'
   // Without a place for the avatar there is nothing to ask of it.
   const choosing =
-    real && (!status.ready || room.state === 'looking' || room.state === 'placing')
-      ? { old: status.ready }
-      : undefined
+    real && (!status.ready || room.state === 'looking' || room.state === 'placing') ? { old: status.ready } : undefined
   const buttons = shown
     ? layoutPanel({
         talk: voice,
@@ -116,7 +113,15 @@ export function Panel({ voice, ground, place, stage, real, headHeight, recenter 
     ? []
     : choosing
       ? [{ text: room.hint, box: hintBox, size: 16, least: 11, lines: 4 }]
-      : [{ text: room.hint || still || status.text, box: statusBox, size: 11.5, least: 8.5, lines: 2 }]
+      : [
+          {
+            text: room.hint || (tab === 'cast' && castMenu?.status) || still || status.text,
+            box: statusBox,
+            size: 11.5,
+            least: 8.5,
+            lines: 2
+          }
+        ]
 
   // A question has to be seen to be answered.
   const { waiting } = room
@@ -142,7 +147,14 @@ export function Panel({ voice, ground, place, stage, real, headHeight, recenter 
   }, [picture, face, fonts])
 
   const press = (id: string) => {
-    const command = commands[tab as Exclude<Tab, 'adjust'>].find((command) => command.id === id)
+    if (tab === 'cast') {
+      const cue = castMenu?.commands.find((c) => c.id === id)
+      if (cue) {
+        setPage(0)
+        return cue.run()
+      }
+    }
+    const command = commands[tab as Exclude<Tab, 'adjust' | 'cast'>].find((command) => command.id === id)
     if (command?.actions) return direct(command.actions)
     if (id in titles) {
       setTab(id as Tab)
@@ -159,7 +171,7 @@ export function Panel({ voice, ground, place, stage, real, headHeight, recenter 
       case 'carry-on':
         return hold.go()
       case 'more':
-        return setPage(page + 1)
+        return setPage((page + 1) % pagesOf(commands[tab].length))
       case 'recenter':
         return recenter()
       case 'leave':
@@ -239,9 +251,7 @@ export function Panel({ voice, ground, place, stage, real, headHeight, recenter 
 
     const { origin, tracked, area } = ground
     if (!hanger.current || !tracked) return
-    const face = status.ready
-      ? { ...toOrigin(origin, director.position), y: headHeight() - origin.y }
-      : undefined
+    const face = status.ready ? { ...toOrigin(origin, director.position), y: headHeight() - origin.y } : undefined
     const open = (spot: Point) =>
       !area.bounds.length || area.bounds.some((floor) => inside(fromOrigin(origin, spot), floor))
     const { x, y, z, yaw, tilt } = place.update(dt, tracked, hangPanel(tracked, face, open), {
@@ -276,13 +286,7 @@ export function Panel({ voice, ground, place, stage, real, headHeight, recenter 
           onClick={(event) => event.stopPropagation()}
         >
           <planeGeometry args={[size.width / 1000, size.height / 1000]} />
-          <meshBasicMaterial
-            map={picture.texture}
-            transparent
-            depthWrite={false}
-            toneMapped={false}
-            fog={false}
-          />
+          <meshBasicMaterial map={picture.texture} transparent depthWrite={false} toneMapped={false} fog={false} />
         </mesh>
         {target && (
           <group

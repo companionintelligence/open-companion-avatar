@@ -1,3 +1,4 @@
+import { entryPlants } from '../live/entryPlants'
 import type { Point, Vec3 } from '@ci-avatar/engine/walk'
 import { worldPlans } from '../scenes/worlds'
 import { destinations } from './destinations'
@@ -67,6 +68,7 @@ export function buildStage(id: DioramaId, assets?: WorldAssets) {
   const light = fieldLight(kit, id)
   const { residents } = worldPlans[id]
   let switched: number | undefined
+  entryPlants(kit, id)
   kit.finish()
   let last: number | undefined
   let frame: StoryFrame

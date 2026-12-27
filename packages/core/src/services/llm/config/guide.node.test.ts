@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
+import { hear } from '@ci-avatar/engine/walk'
 import { AvatarOptions } from '../../../components/scene/avatar/AvatarOptions'
 import { SCENES, sceneFor } from '../../../components/scene/environment/scenes'
 import { CAST, characterFor } from '../../characters'
 import { helpLine } from '../../stage/stageReplies'
 import { director, enterStage, leaveStage, setStageStatus, takeOrders } from '../../stage/stageService'
-import { guideReply, guideSentences, rolePrompt, toldHere } from './guide'
+import { guideReply, guideSentences, rememberLine, rolePrompt, takenUp, toldHere } from './guide'
 
 const hosted = SCENES.filter((scene) => scene.guide)
 const [bay, kitchen, workshop, observatory, shop] = hosted
@@ -242,6 +243,128 @@ describe('small talk with a host', () => {
     expect(ask(kitchen, 'Say that again')).toBe(lineOf(kitchen, 'radio'))
     director.order([{ do: 'help' }])
     expect(ask(kitchen, 'Pardon?')).toBe(helpLine(kitchen.stage))
+  })
+
+  it.each([
+    ['record-shop', 'Play a record'],
+    ['old-gate', 'Open the gate'],
+    ['northern-lights', 'Wake the lights'],
+    ['star-deck', 'Start the jump'],
+    ['concert-stage', 'Set off the sparks']
+  ] as const)('starts what the greeting offers to start, when it is met with a yes: %s', (id, order) => {
+    const scene = sceneFor(id)!
+    enterStage(scene.stage)
+    setStageStatus({ ready: true })
+    const greeted = (answer: string) => {
+      settle()
+      ask(scene, 'Hello')
+      return takenUp(answer, 'Kim')
+    }
+    settle()
+    expect(takenUp('Yes')).toBeUndefined()
+    for (const yes of ['Yes', 'Yes, please!', 'Okay, Kim', 'Alright, go on', 'Sure, why not?', 'Let’s do it!', 'I’d love to', 'Yes, show me'])
+      expect(greeted(yes), yes).toBe(order)
+    for (const yes of ['Oh yes', 'Yesss!', 'Hi Kim, yes please', 'Yes, please! Thank you!', 'All right, then', 'Certainly'])
+      expect(greeted(yes), yes).toBe(order)
+    // Friendly words that turn it down, or ask for something else, or are only friendly.
+    for (const no of ['No, thanks', 'No, I’m good', 'That’s okay', 'I’m fine, thanks', 'Are you sure?', 'What else?', 'Tell me more', 'All right, bye'])
+      expect(greeted(no), no).toBeUndefined()
+    for (const word of ['Oh!', 'Oh well', 'Hi, Kim', 'Thank you', 'Kim?', ''])
+      expect(greeted(word), word).toBeUndefined()
+    // Somebody else has asked something since. The yes is for that.
+    settle()
+    ask(scene, 'Hello')
+    rememberLine('Would you like some tea?')
+    expect(takenUp('Yes')).toBeUndefined()
+    // It was offered for the next words alone. After those, a yes is about something else.
+    for (const [later, stage] of [['Come closer', scene.stage], ['Hm', scene.stage], ['', kitchen.stage]] as const) {
+      settle()
+      ask(scene, 'Hello')
+      if (later) takenUp(later)
+      enterStage(stage)
+      expect(takenUp('Okay'), later).toBeUndefined()
+      enterStage(scene.stage)
+    }
+    const [action] = takeOrders(order)!.actions
+    expect(action).toMatchObject({ do: 'use', on: true })
+    const isOn = () => action.do === 'use' && director.using.includes(action.what)
+    const eyes = { viewer: { x: scene.stage.start.x, z: scene.stage.start.z + 2 }, look: 0 }
+    for (let i = 0; i < 1800 && !isOn(); i++) director.tick(1 / 60, eyes)
+    expect([isOn(), greeted('Yes')]).toEqual([true, undefined])
+    leaveStage()
+  })
+
+  it.each([
+    ['old-gate', 'Yes, open it!', 'Open the gate'],
+    ['northern-lights', 'Yes, wake them up', 'Wake the lights'],
+    ['star-deck', 'Yes, jump!', 'Start the jump'],
+    ['concert-stage', 'Set them off', 'Set off the sparks'],
+    ['concert-stage', 'Yes, show me the sparks', 'Set off the sparks'],
+    ['concert-stage', 'Show me the drums', undefined],
+    ['concert-stage', 'Set them off and dance', undefined],
+    ['old-gate', 'Show it to me', 'Open the gate'],
+    ['old-gate', 'Tell me about it', undefined],
+    ['old-gate', 'Tell me about the gate', undefined],
+    ['old-gate', 'Explain it', undefined]
+  ] as const)('knows what is meant by an answer that names it: %s, "%s"', (id, answer, order) => {
+    const scene = sceneFor(id)!
+    enterStage(scene.stage)
+    ask(scene, 'Hello')
+    expect(takenUp(answer)).toBe(order)
+    leaveStage()
+  })
+
+  it.each([
+    ['old-gate', 'Where does the gate lead?', 'world'],
+    ['old-gate', 'How old is the gate?', 'age'],
+    ['northern-lights', 'What causes the northern lights?', 'why'],
+    ['northern-lights', 'Why are the northern lights green?', 'why'],
+    ['northern-lights', 'How do I photograph the northern lights?', 'photo'],
+    ['northern-lights', 'Can I walk on the lake?', 'cold'],
+    ['star-deck', 'What is a black hole?', 'edge'],
+    ['star-deck', 'How big is the black hole?', 'size'],
+    ['star-deck', 'How big is the planet?', 'planet'],
+    ['star-deck', 'How big is the ship?', 'shield'],
+    ['star-deck', 'What is that ring?', 'ring'],
+    ['star-deck', 'What happens if I fall into the black hole?', 'time'],
+    ['concert-stage', 'What does that button do?', 'sparks'],
+    ['concert-stage', 'Which band is playing?', 'real']
+  ] as const)('%s: "%s" is answered with what the host knows of it, not with the thing it names', (id, question, topic) => {
+    const scene = sceneFor(id)!
+    enterStage(scene.stage)
+    // Where they can show it, they do that too, and the question is still there to be answered.
+    expect(hear(question, director.vocabulary()).question).toBe(question)
+    expect(ask(scene, question)).toBe(lineOf(scene, topic))
+    leaveStage()
+  })
+
+  it.each(['record-shop', 'old-gate', 'northern-lights', 'star-deck', 'concert-stage'])(
+    'does not offer to start what is on already: %s',
+    (id) => {
+      const scene = sceneFor(id)!
+      enterStage(scene.stage)
+      const before = ask(scene, 'Hello')!
+      expect(before).toMatch(/\?$/)
+      const [start] = hear(scene.guide!.asks[0].ask, director.vocabulary()).actions
+      director.using = start.do === 'use' ? [start.what] : []
+      settle()
+      const after = ask(scene, 'Where are we?')!
+      expect(before.startsWith(after + ' ')).toBe(true)
+      expect(after).toMatch(/[.!]$/)
+      expect(ask(scene, 'Who are you?')).not.toBe(after)
+      settle()
+      expect(ask(kitchen, 'Hello')).toMatch(/\?$/)
+      leaveStage()
+    }
+  )
+
+  it('leaves a yes to a greeting that offers to tell something with the guide', () => {
+    for (const scene of [bay, kitchen, workshop, observatory]) {
+      enterStage(scene.stage)
+      ask(scene, 'Hello')
+      expect(takenUp('Yes'), scene.label).toBeUndefined()
+    }
+    leaveStage()
   })
 
   it('offers something when it has no answer twice running', () => {

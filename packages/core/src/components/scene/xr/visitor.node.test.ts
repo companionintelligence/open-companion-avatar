@@ -80,9 +80,7 @@ describe('the origin a headset hangs from', () => {
     group.updateMatrixWorld(true)
     const tracked = { position: head.position, orientation: head.quaternion } as unknown as XRRigidTransform
     const { from, toward } = sightline({ ...origin, y: 0.2 }, tracked)
-    expect(new Vector3(from.x, from.y, from.z).distanceTo(head.getWorldPosition(new Vector3()))).toBeLessThan(
-      1e-6
-    )
+    expect(new Vector3(from.x, from.y, from.z).distanceTo(head.getWorldPosition(new Vector3()))).toBeLessThan(1e-6)
     // An object's own direction is +Z, and a head looks the other way.
     const ahead = head.getWorldDirection(new Vector3()).negate()
     expect(ahead.distanceTo(new Vector3(toward.x, toward.y, toward.z))).toBeLessThan(1e-6)
@@ -170,9 +168,7 @@ describe('the sticks', () => {
     const turns = [0, 0.5, 0.9, 1, 0.8, 0.5, 0.2, 0.9, -0.1, -1].map(
       (turn) => stepper.read({ ...still, turn }, 1 / 72, false).turn
     )
-    expect(turns.map((turn) => Math.round((turn * 180) / Math.PI) + 0)).toEqual([
-      0, 0, -30, 0, 0, 0, 0, -30, 0, 30
-    ])
+    expect(turns.map((turn) => Math.round((turn * 180) / Math.PI) + 0)).toEqual([0, 0, -30, 0, 0, 0, 0, -30, 0, 30])
   })
 
   test('glide in the direction pushed, faster the further, and not at all at rest', () => {
@@ -203,6 +199,20 @@ describe('a visit', () => {
   const go = (visit: Visit, seconds: number, sticks = rest, calm = false, tracked = head) => {
     for (let i = 0; i < seconds * 72; i++) visit.update(tracked, sticks, 1 / 72, calm, avatar, area)
   }
+
+  test('keeps tracked eye height above the slope and resets it back on a flat stage', () => {
+    const visit = new Visit()
+    const slope = (x: number, z: number) => 1.3 + 0.1 * x - 0.09 * z
+    for (const sticks of [rest, { ...rest, forward: 1 }, { ...rest, turn: 1 }]) {
+      visit.update(head, sticks, 1 / 72, false, avatar, area, slope)
+      const eyes = visit.eyes!
+      expect(eyes.y).toBeCloseTo(head.y + slope(eyes.x, eyes.z))
+      expect(visit.origin.y).toBeCloseTo(slope(eyes.x, eyes.z))
+    }
+    go(visit, 0.1)
+    expect(visit.eyes!.y).toBeCloseTo(head.y)
+    expect(visit.origin.y).toBe(0)
+  })
 
   test('starts face to face, wherever in the play area the headset is', () => {
     const visit = new Visit()
@@ -294,8 +304,7 @@ test.each(SCENES)('an avatar who follows never shuts its visitor in: $id', ({ st
   let seed = 11
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const [xs, zs] = [floor.bounds.flat().map((p) => p.x), floor.bounds.flat().map((p) => p.z)]
-  const among = (values: number[]) =>
-    Math.min(...values) + random() * (Math.max(...values) - Math.min(...values))
+  const among = (values: number[]) => Math.min(...values) + random() * (Math.max(...values) - Math.min(...values))
   const director = new Director(stage, { random })
   const visit = new Visit()
   const dt = 1 / 30

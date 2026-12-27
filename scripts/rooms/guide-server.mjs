@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /** Loopback companion for a private simulation. No client ever receives pool credentials. */
 import { randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { museumSpeech } from './speechPool.mjs'
+import { preparePool } from './preparePool.mjs'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
-import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { dedicated } from './dedicated.mjs'
+import { voiceGuide } from './liveVoice.mjs'
 import { guideModel, makeGuide, spoken, inference } from './guide.mjs'
 
 const port = Number(process.env.AVATAR_MUSEUM_PORT || 53967)
@@ -16,29 +18,27 @@ const dist = fileURLToPath(new URL('../../apps/web/dist', import.meta.url))
 const { rooms } = JSON.parse(readFileSync(process.argv[2], 'utf8'))
 const turn = makeGuide(rooms)
 const voice = 'bf_emma'
-const worker = spawn(
-  process.env.AVATAR_TTS_PYTHON || 'python3',
-  [fileURLToPath(new URL('../live-stories/speech.py', import.meta.url)), 'tts'],
-  { stdio: ['pipe', 'pipe', 'inherit'] }
-)
-worker.on('error', () => process.exit(1))
-worker.on('exit', () => process.exit(1))
-process.on('exit', () => worker.kill())
-const result = createInterface({ input: worker.stdout })[Symbol.asyncIterator]()
-if (!JSON.parse((await result.next()).value).ready) throw Error('No local voice')
-let pending = Promise.resolve()
-function speak(text, signal) {
+const localSlot = process.env.AVATAR_MUSEUM_DEDICATED_SOCKET
+const warmPool = process.env.AVATAR_MUSEUM_WARM_POOL === '1'
+const startRoom = process.env.AVATAR_MUSEUM_START_ROOM
+if (startRoom !== undefined && !warmPool) throw Error('Start room requires pool preparation')
+if (warmPool && (localSlot || process.env.AVATAR_MUSEUM_RELAY === '1'))
+  throw Error('Pool preparation requires the direct HTTPS Hub configuration')
+
+const tts = museumSpeech()
+async function speak(text, signal) {
   if (typeof text !== 'string' || !text.trim() || text.length > 320) throw RangeError('Unsupported utterance')
-  const current = pending.then(async () => {
-    signal.throwIfAborted()
-    worker.stdin.write(JSON.stringify({ voice, text }) + '\n')
-    const output = JSON.parse((await result.next()).value)
-    signal.throwIfAborted()
-    return spoken(output)
-  })
-  pending = current.catch(() => {})
-  return current
+  return spoken(await tts.call({ voice, text }, signal))
 }
+
+// Only an explicitly configured Hub receives the one synthetic preparation
+// request. No visitor can connect until both readiness checks complete.
+const ready = Promise.all([
+  tts.ready,
+  warmPool && preparePool({ signal: AbortSignal.timeout(15_000), rooms, startRoom })
+])
+const streamVoice = voiceGuide(rooms, { speak, ask: localSlot ? dedicated(localSlot) : undefined })
+await ready
 
 const types = {
   '.html': 'text/html',
@@ -108,7 +108,10 @@ const server = createServer(async (req, res) => {
         await inference([{ role: 'user', content: 'Reply with just ready.' }], randomUUID(), signal)
         return finish(200, { reachable: true, status: 'ok' })
       }
-      if (path === '/health') return finish(200, { speech: 'ready', expected: guideModel })
+      if (path === '/health') {
+        await tts.health?.(signal)
+        return finish(200, { speech: 'ready', expected: guideModel })
+      }
       const file = resolve(dist, path === '/' ? 'index.html' : decodeURIComponent(path.slice(1)))
       if (!file.startsWith(dist + sep) || !statSync(file, { throwIfNoEntry: false })?.isFile())
         return finish(404, {})
@@ -144,6 +147,17 @@ const server = createServer(async (req, res) => {
     const last = input.messages?.at?.(-1)
     const question = native ? input.question : last?.role === 'user' ? last.content : null
     const session = native ? input.session : input.sessionId
+    if (native && input.stream === true) {
+      // Opt in at the native loopback endpoint. Keep whole WAV replies for
+      // older clients. A missing terminal row always means interruption.
+      const emit = (row) => {
+        signal.throwIfAborted()
+        if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'application/x-ndjson' })
+        res.write(JSON.stringify(row) + '\n')
+      }
+      await streamVoice({ room, session, question }, emit, signal)
+      return res.end()
+    }
     const reply = await turn({ room, session, question }, signal)
     // The local safety message should reach the screen immediately, even with a busy speech worker.
     if (native && !reply.live && reply.served === 'local-safety') return finish(200, reply)
@@ -168,6 +182,7 @@ const server = createServer(async (req, res) => {
     console.log(JSON.stringify({ at: new Date(), room, native, ...audit }))
   } catch (e) {
     console.error('Turn unavailable', e.name)
+    if (res.headersSent) return res.end()
     finish(e instanceof RangeError || e instanceof SyntaxError ? 400 : 503, {
       error: 'No verified tour reply'
     })

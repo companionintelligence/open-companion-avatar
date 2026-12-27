@@ -7,8 +7,12 @@ import { LLMSettingsState } from '../../config/settingsStore'
 import type { LLMProvider } from '../../services/llm/config/llmConfig'
 import { ChatPanel } from './ChatPanel'
 import { ChatOverlay } from './ChatOverlay'
+import { portalAccountSession } from '../../services/account/portalAccountSession'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 function setup(coarse: boolean, message = 'Hello') {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: coarse })))
@@ -22,6 +26,22 @@ function setup(coarse: boolean, message = 'Hello') {
 }
 
 describe('chat keyboard on send', () => {
+  it('clears the previous visitor draft on account change', () => {
+    let notify = () => {}
+    vi.spyOn(portalAccountSession, 'subscribe').mockImplementation((listener) => {
+      notify = listener
+      return () => {}
+    })
+    const { input, submitMessage } = setup(false, 'do not send this private draft')
+    vi.spyOn(portalAccountSession, 'getSnapshot').mockReturnValue({
+      ...portalAccountSession.getSnapshot(), status: 'signedIn',
+      profile: { subject: 'next', name: null, email: null, picture: null }
+    })
+    act(() => notify())
+    expect((input as HTMLTextAreaElement).value).toBe('')
+    expect(submitMessage).not.toHaveBeenCalled()
+  })
+
   it('keeps typing available during startup and silence, then restores the draft after dictation', () => {
     const submitMessage = vi.fn()
     const renderMic = (ready: boolean, speech = false) => (

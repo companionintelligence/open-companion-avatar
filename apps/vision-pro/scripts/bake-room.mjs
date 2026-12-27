@@ -1,6 +1,6 @@
 // Build-time only. Decode the same June rig and clips as the Bay 07 scene.
 // All mesh coordinates are in meters. No exporter or model runs on the headset.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
@@ -38,6 +38,41 @@ const pack = (a) => {
   assert.ok(a.every(Number.isFinite))
   return Buffer.from(new Float32Array(a).buffer).toString('base64')
 }
+// Remove only connected pieces containing the old ponytail. The stock triangles
+// remain unchanged for the original style and for older room bundles.
+const cards = join(app, '../../packages/core/src/components/scene/avatar/hair')
+for (const file of ['bob.bin', 'pony.bin', 'waves.bin', 'silk.png'])
+  copyFileSync(join(cards, file), join(out, file))
+
+function croppedTriangles(mesh) {
+  const name = mesh.material.name
+  if (name !== 'f007_head' && name !== 'f007_opacity') return
+  const head = bones.findIndex((b) => b.name === 'Bip01_Head')
+  const frame = new T.Matrix4()
+    .makeRotationFromQuaternion(new T.Quaternion(0.53804, 0.45882, 0.53804, 0.45882).normalize())
+    .multiply(mesh.skeleton.boneInverses[head])
+    .multiply(mesh.bindMatrix)
+  const points = mesh.geometry.attributes.position
+  const indices = mesh.geometry.index.array
+  const ids = Int32Array.from({ length: points.count }, (_, i) => i)
+  function root(i) {
+    while (ids[i] !== i) i = ids[i] = ids[ids[i]]
+    return i
+  }
+  for (let i = 0; i < indices.length; i += 3) {
+    const first = root(indices[i])
+    ids[root(indices[i + 1])] = first
+    ids[root(indices[i + 2])] = first
+  }
+  const cut = name === 'f007_head' ? -0.12 : 0
+  const hidden = new Set()
+  const v = new T.Vector3()
+  for (let i = 0; i < points.count; i++)
+    if (v.fromBufferAttribute(points, i).applyMatrix4(frame).z < cut) hidden.add(root(i))
+  const result = Array.from(indices).filter((i) => !hidden.has(root(i)))
+  assert.ok(result.length > 0 && result.length < indices.length && result.length % 3 === 0)
+  return result
+}
 const parts = meshes.map((mesh) => {
   const g = mesh.geometry
   const { position, normal, uv, skinIndex, skinWeight } = g.attributes
@@ -70,6 +105,7 @@ const parts = meshes.map((mesh) => {
   return {
     vertices: pack(vertices),
     triangles: Array.from(g.index.array),
+    cropped: croppedTriangles(mesh),
     texture: filename,
     alpha: mat.alphaMode === 'BLEND'
   }

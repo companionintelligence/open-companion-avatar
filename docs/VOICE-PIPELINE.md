@@ -52,6 +52,22 @@ JUNE_CHROME=1 node scripts/check-june-browser.mjs apps/vision-pro/dist webgl2
 
 For a live latency measurement, begin at **Send voice** and time through audible output. The [lip-sync tests](../packages/core/src/services/face/lipsyncTiers.node.test.ts) cover millisecond `vtimes` and `vdurations`, explicit pauses and shape-only tracks with empty word arrays.
 
+### Local speech failover
+
+A deployment with spare CPU and memory can run two local Whisper instances and two HeadTTS instances. Use the same model, voice packs and sample format on each pair. Leave the backup ports unset on single-worker deployments. The following example assumes four services already listening on loopback.
+
+```sh
+export APP_STT_URL=http://127.0.0.1:8111 APP_STT_BACKUP_PORT=8112
+export APP_TTS_UPSTREAM=headtts APP_TTS_URL=http://127.0.0.1:8113 APP_TTS_BACKUP_PORT=8114
+export APP_WARM_LOCAL_ASR=true APP_WARM_TIMED_SPEECH=true
+```
+
+Set these variables on the proxy only. The [proxy tests](../apps/proxy/test/voice-failover.test.ts) cover startup with synthetic silence and a fixed phrase, cancellation, destination checks and winner selection. Backups use a different port on the primary's approved local host. An invalid port, hosted destination or URL with credentials, query or fragment disables the spare. Paired requests cannot redirect. CosyVoice streaming remains a single request.
+
+The client submits an authorized utterance once. Inside the proxy, both configured Whisper instances receive the **same completed recording**. Tell users how the deployment processes audio before enabling this option. Neither a partial nor an empty transcript can win. The preferred HeadTTS voice gets 75 ms before its spare starts, with immediate backup on failure. Use standard mono 16-bit PCM WAV with consistent timing columns. A silent, truncated or malformed clip cannot win. The losing request is aborted. There is no second chat request.
+
+Check cold launches separately from warmed sessions. Measure from the end of speech to the first audible reply, preserve the time waiting for Send in manual mode and count cancelled or unavailable turns separately. The deadline for launching a spare cannot guarantee a reply time.
+
 ## 2. Current components
 
 - **STT** (`services/stt/`) — by default the browser **Web Speech API** (`SpeechRecognition`), `en-US`,

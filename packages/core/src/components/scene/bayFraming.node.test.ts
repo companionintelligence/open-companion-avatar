@@ -41,3 +41,18 @@ it('measures forward clearance relative to a rotated presenter, even off the ori
   expect(canDolly([-1, 1.6, 2.27], room)).toBe(false)
   expect(composeView(room, 'head', 0).position[0]).toBeLessThan(-1.5)
 })
+
+it('keeps the museum close-up clear of the hairstyle controls at phone and tablet sizes', () => {
+  const origin: CameraView = { target: [0, 1.405, 0], position: [0, 1.6, 2.27] }
+  for (const [w, h] of [[390, 844], [1024, 768]]) {
+    const view = composeView(origin, 'head', w < h ? 0 : 0.15, true)
+    const camera = new THREE.PerspectiveCamera(50, w / h, 0.01, 100)
+    camera.position.set(...view.position)
+    camera.lookAt(...view.target)
+    camera.updateMatrixWorld()
+    const crown = new THREE.Vector3(-0.10, 1.82, 0.03).project(camera)
+    if (w < h) expect(h * (1 - crown.y) / 2).toBeGreaterThan(165)
+    else expect(w * (1 + crown.x) / 2).toBeGreaterThan(478)
+  }
+  expect(composeView(origin, 'room', 0.15, true)).toEqual(composeView(origin, 'room', 0.15))
+})

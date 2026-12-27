@@ -185,8 +185,7 @@ function skiff(k: Kit) {
   return hull
 }
 
-export function tidewatch(k: Kit) {
-  const dark = '#1d3b4a'
+export function sea(k: Kit) {
   const uniforms = {
     time: { value: 0 }, phase: { value: 0 }, surge: { value: 0 },
     photo: { value: k.assets?.sky ?? null }, yaw: { value: locations.tidewatch.yaw }
@@ -207,6 +206,12 @@ export function tidewatch(k: Kit) {
     uniforms.phase.value = phase
     uniforms.surge.value = pulse(phase, 1.97, 2.55, 5, 6.8)
   })
+  return water
+}
+
+export function tidewatch(k:Kit){
+  const dark='#1d3b4a'
+  sea(k)
   scatter(k, 'coast_rocks_01', [[7.2,-1.38,-16.8,21,.24],[-14,-1.64,-14,26,-.85],
     [-8,-1.05,12,18,.13],[17,-1.2,6,19,1.66]], '#8e9ab7')
   scatter(k, 'namaqualand_cliff_01', [[6.97,-2.19,-16.25,9.4,-.18], [8.8,-2.02,-15.52,6.3,.19],[6.6,-1.37,-14.34,5.5,-1.2],

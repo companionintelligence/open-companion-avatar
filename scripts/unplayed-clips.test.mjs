@@ -16,6 +16,8 @@ const files = readdirSync(folder, { recursive: true, withFileTypes: true })
   .filter((entry) => !entry.isDirectory())
   .map((entry) => `${entry.parentPath}/${entry.name}`.slice(folder.length + 1).replaceAll('\\', '/'))
 const played = new Set([
+  // Applied to individual fingers at runtime rather than bound as a full-body animation.
+  'handcraft-grips.glb',
   ...[GLB_ALL_CLIPS, ROCKETBOX_FEMALE_CLIPS, ROCKETBOX_MALE_CLIPS, VRMA_CLIPS].flatMap((catalog) =>
     Object.values(catalog).map(({ path }) => path.replace('/assets/animations/', ''))
   ),

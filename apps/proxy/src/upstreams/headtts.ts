@@ -1,3 +1,5 @@
+import { decodeTimedWave } from './timedWave.js'
+import { audiblePcm, firstVoice, localBackup } from './voiceRace.js'
 import type { ResolvedConfig } from '../config.js'
 import type { TtsAdapter, TtsAudioStream, TtsRequest } from './cosyvoice.js'
 import { contentTypeForFormat } from './cosyvoice.js'
@@ -102,7 +104,14 @@ function synthesisBody(req: TtsRequest, cfg: ResolvedConfig): string {
 // this, once, after binding. No caller text, microphone data or account tokens.
 const localSidecars = new Set(['localhost', '127.0.0.1', '[::1]', 'host.docker.internal', 'headtts', 'ci-headtts'])
 
+const alternate = (base: string) => localBackup(base, localSidecars, process.env.APP_TTS_BACKUP_PORT)
+
 export async function warmTimedSpeech(cfg: ResolvedConfig): Promise<void> {
+  const backup = alternate(cfg.ttsUrl)
+  await Promise.all([warmVoice(cfg), backup && warmVoice({ ...cfg, ttsUrl: backup })])
+}
+
+async function warmVoice(cfg: ResolvedConfig): Promise<void> {
   if (process.env.APP_WARM_TIMED_SPEECH !== 'true' || cfg.ttsUpstream !== 'headtts') return
   try {
     const url = new URL(cfg.ttsUrl)
@@ -129,35 +138,46 @@ export async function warmTimedSpeech(cfg: ResolvedConfig): Promise<void> {
 export function createHeadTtsAdapter(cfg: ResolvedConfig): TimedTtsAdapter {
   const base = cfg.ttsUrl
 
-  const synthesize = async (req: TtsRequest, signal: AbortSignal): Promise<Response> => {
+  const backup = alternate(base)
+  const synthesize = async (url: string, req: TtsRequest, signal: AbortSignal): Promise<TtsTimedAudio> => {
+    let res: Response
     try {
-      return await fetch(`${base}/v1/synthesize`, {
+      res = await fetch(`${url}/v1/synthesize`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: synthesisBody(req, cfg),
+        ...(backup && { redirect: 'error', credentials: 'omit' }),
         signal
       })
     } catch (err) {
       throw new Error(`headtts request failed: ${(err as Error).message}`)
+    }
+    if (!res.ok) throw new Error(`headtts responded ${res.status}`)
+    const payload = (await res.json()) as Record<string, unknown>
+    const audioBase64 = typeof payload.audio === 'string' ? payload.audio : ''
+    if (!audioBase64) throw new Error('headtts returned no audio')
+
+    return {
+      audioBase64,
+      contentType: contentTypeForFormat(req.format ?? 'wav'),
+      timings: parseHeadTtsTimings(payload)
     }
   }
 
   return {
     name: 'headtts',
 
-    async speakTimed(req: TtsRequest, signal: AbortSignal): Promise<TtsTimedAudio> {
-      const res = await synthesize(req, signal)
-      if (!res.ok) throw new Error(`headtts responded ${res.status}`)
-
-      const payload = (await res.json()) as Record<string, unknown>
-      const audioBase64 = typeof payload.audio === 'string' ? payload.audio : ''
-      if (!audioBase64) throw new Error('headtts returned no audio')
-
-      return {
-        audioBase64,
-        contentType: contentTypeForFormat(req.format ?? 'wav'),
-        timings: parseHeadTtsTimings(payload)
-      }
+    speakTimed(req: TtsRequest, signal: AbortSignal) {
+      if (!backup) return synthesize(base, req, signal)
+      return firstVoice(signal,
+        scoped => synthesize(base, req, scoped),
+        scoped => synthesize(backup, req, scoped),
+        result => {
+          const decoded = decodeTimedWave(result)
+          return !!decoded && audiblePcm(decoded.samples)
+        },
+        75
+      )
     },
 
     /**

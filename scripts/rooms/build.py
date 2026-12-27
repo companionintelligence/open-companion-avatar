@@ -8,7 +8,12 @@
 --bake            bakes the light into one texture and writes the .glb. Takes minutes.
 --draft           a small, rough bake, for a first try in the app.
 --out DIR         where to write. assets/environments for --bake, or a folder of your own.
---size --samples  of the baked texture, 4096 and 96.
+--size --samples --quality   of the baked texture, 4096, 96 and 82. --look takes 48 samples if you name no number.
+--layer-size      of the picture each `layer` of the room's light is baked to, 2048.
+--lit fire,moon   with --look: only these layers are on, besides the room's own light. Without it, all of them are.
+--far             with --bake: draws only what stands `far` off, and writes its numbers into the room's .glb, whose
+                  models and light stay as they are.
+--far-size        of that picture, 4096 across.
 """
 
 import argparse
@@ -41,14 +46,18 @@ args.add_argument('--eye', action='append', default=[])
 args.add_argument('--to', action='append', default=[])
 args.add_argument('--out')
 args.add_argument('--size', type=int, default=4096)
-args.add_argument('--samples', type=int, default=96)
+args.add_argument('--samples', type=int)
 args.add_argument('--quality', type=int, default=82)
+args.add_argument('--layer-size', type=int, default=2048)
+args.add_argument('--lit')
+args.add_argument('--far', action='store_true')
+args.add_argument('--far-size', type=int, default=4096)
 args.add_argument('--fov', type=float, default=50)
 opts = args.parse_args(sys.argv[sys.argv.index('--') + 1 :])
+look_samples, opts.samples = opts.samples or 48, opts.samples or 96
 if opts.draft:
     opts.bake, opts.size, opts.samples = True, min(opts.size, 1024), min(opts.samples, 24)
-# The brightest light the texture can hold, as a multiple of white. The app multiplies it back.
-HEADROOM = 2.0
+    opts.layer_size, opts.far_size = min(opts.layer_size, 512), min(opts.far_size, 2048)
 started = time.time()
 
 
@@ -68,8 +77,10 @@ for kind in ('METAL', 'OPTIX', 'CUDA', 'HIP'):
     cycles.get_devices()
     for device in cycles.devices:
         device.use = device.type == kind
-    scene.cycles.device = 'GPU'
-    break
+    # Blender can offer a kind that this computer has no card for.
+    if any(device.use for device in cycles.devices):
+        scene.cycles.device = 'GPU'
+        break
 
 spec = importlib.util.spec_from_file_location(opts.name, os.path.join(here, opts.name.replace('-', '_') + '.py'))
 module = importlib.util.module_from_spec(spec)
@@ -80,11 +91,98 @@ say(len(room.parts), 'parts,', len(room.materials), 'surfaces')
 
 vector = lambda text: tuple(float(n) for n in text.split(','))
 
+# --- the air, and the light that comes and goes -------------------------------------------------------------------------
+
+
+def fade(material, air):
+    """Mixes the air's own light into a surface, more of it the farther the surface is from the middle of the room."""
+    color, near, far, most, strength, height = air
+    tree = material.node_tree
+    end = tree.nodes['Material Output'].inputs['Surface']
+    if not end.links:
+        return
+    place = tree.nodes.new('ShaderNodeNewGeometry')
+    away = tree.nodes.new('ShaderNodeVectorMath')
+    away.operation = 'LENGTH'
+    share = tree.nodes.new('ShaderNodeMapRange')
+    share.interpolation_type = 'SMOOTHSTEP'
+    for name, value in (('From Min', near), ('From Max', far), ('To Min', 0), ('To Max', most)):
+        share.inputs[name].default_value = value
+    glow, mix = tree.nodes.new('ShaderNodeEmission'), tree.nodes.new('ShaderNodeMixShader')
+    glow.name = 'air'
+    glow.inputs['Color'].default_value, glow.inputs['Strength'].default_value = color, strength
+    tree.links.new(place.outputs['Position'], away.inputs[0])
+    tree.links.new(away.outputs['Value'], share.inputs['Value'])
+    much = share.outputs['Result']
+    if height:
+        apart, thin, thick = (tree.nodes.new(f'ShaderNode{kind}') for kind in ('SeparateXYZ', 'Math', 'Math'))
+        tree.links.new(place.outputs['Position'], apart.inputs[0])
+        thin.operation, thick.operation = 'MULTIPLY', 'EXPONENT'
+        thin.inputs[1].default_value = -1 / height
+        tree.links.new(apart.outputs['Z'], thin.inputs[0])
+        tree.links.new(thin.outputs[0], thick.inputs[0])
+        less = tree.nodes.new('ShaderNodeMath')
+        less.operation, less.use_clamp = 'MULTIPLY', True
+        tree.links.new(thick.outputs[0], less.inputs[0])
+        tree.links.new(much, less.inputs[1])
+        much = less.outputs[0]
+    tree.links.new(much, mix.inputs['Fac'])
+    tree.links.new(end.links[0].from_socket, mix.inputs[1])
+    tree.links.new(glow.outputs[0], mix.inputs[2])
+    tree.links.new(mix.outputs[0], end)
+
+
+for material in room.materials.values():
+    air = room.far_air if material['far'] else room.air
+    if air:
+        fade(material, air)
+# Its surfaces look up where they are by the same names as the room's.
+for mesh in {thing.data for thing in room.distance}:
+    local = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get('co', local)
+    low, size = local.reshape(-1, 3).min(0), np.maximum(np.ptp(local.reshape(-1, 3), 0), 1e-6)
+    for name, values in (('place', local), ('span', ((local.reshape(-1, 3) - low) / size).ravel())):
+        mesh.attributes.new(name, 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', values)
+lamps = [thing for thing in bpy.data.objects if thing.type == 'LIGHT']
+# Everything that shines by itself, with how brightly. Where a node says how brightly, the surface's own number does
+# nothing, so what the node says is multiplied by one that can be 0.
+shining = []
+for material in room.materials.values():
+    tree = material.node_tree
+    for node in list(tree.nodes):
+        if node.type not in ('EMISSION', 'BSDF_PRINCIPLED'):
+            continue
+        socket = node.inputs['Strength' if node.type == 'EMISSION' else 'Emission Strength']
+        if socket.is_linked:
+            share = tree.nodes.new('ShaderNodeMath')
+            share.operation, share.inputs[1].default_value = 'MULTIPLY', 1
+            tree.links.new(socket.links[0].from_socket, share.inputs[0])
+            tree.links.new(share.outputs[0], socket)
+            socket = share.inputs[1]
+        shining.append((material.get('layer'), socket, socket.default_value))
+world = scene.world and scene.world.use_nodes and scene.world.node_tree.nodes['Background'].inputs['Strength']
+daylight = world.default_value if world else 0
+
+
+def shine(*wanted):
+    """Leaves only these layers alight. None is the room's own light."""
+    for lamp in lamps:
+        lamp.hide_render = lamp.get('layer') not in wanted
+    for layer, socket, strength in shining:
+        socket.default_value = strength if layer in wanted else 0
+    if world:
+        world.default_value = daylight if None in wanted else 0
+
+
+if opts.lit is not None:
+    shine(None, *filter(None, opts.lit.split(',')))
+
 
 def camera(eye, target):
     data = bpy.data.cameras.new('eye')
     data.sensor_fit = 'VERTICAL'
     data.angle = math.radians(opts.fov)
+    data.clip_end = 5000
     thing = bpy.data.objects.new('eye', data)
     scene.collection.objects.link(thing)
     where, aim = AXES @ Vector(eye), AXES @ Vector(target)
@@ -192,7 +290,7 @@ if opts.look or opts.eye:
     if not opts.out:
         sys.exit('--look writes pictures, so give it an --out folder outside the repository')
     views = [(vector(e), vector(t)) for e, t in zip(opts.eye, opts.to)] or [(room.eye, room.target)]
-    scene.cycles.samples = 48
+    scene.cycles.samples = look_samples
     scene.cycles.use_denoising = True
     scene.render.resolution_x, scene.render.resolution_y = 1120, 630
     # The nearest thing Blender has to the tone curve the app draws with, which is three.js's ACES: 1 / 0.6 brighter.
@@ -210,6 +308,143 @@ if opts.look or opts.eye:
         say('drew', scene.render.filepath)
 
 if not opts.bake:
+    sys.exit()
+
+# --- light as a picture ------------------------------------------------------------------------------------------------
+
+
+def save(lit, webp, headroom=None, cover=None):
+    """Writes light as a picture, and says what its white stands for: `headroom` times white, or as bright as nearly all
+    of it is. A night kept at a day's scale would have a few dozen steps from its darkest to its brightest. `cover` says
+    where the picture is clear."""
+    lit = np.nan_to_num(lit)
+    if headroom is None:
+        bright = lit.max(2)
+        bright = bright[bright > 1e-4]
+        headroom = float(np.clip(np.quantile(bright, 0.9995) if len(bright) else 1, 0.1, 4))
+    gamma = np.clip(lit / headroom, 0, 1)
+    gamma = np.where(gamma <= 0.0031308, gamma * 12.92, 1.055 * gamma ** (1 / 2.4) - 0.055)
+    tall, wide = lit.shape[:2]
+    picture = bpy.data.images.new('picture', wide, tall, alpha=cover is not None)
+    picture.colorspace_settings.name = 'Non-Color'
+    picture.alpha_mode = 'STRAIGHT'
+    flat = np.ones((tall, wide, 4), np.float32)
+    flat[:, :, :3] = gamma
+    if cover is not None:
+        flat[:, :, 3] = cover
+    picture.pixels.foreach_set(flat.ravel())
+    png = os.path.join(bpy.app.tempdir, 'room.png')
+    picture.filepath_raw, picture.file_format = png, 'PNG'
+    picture.save()
+    bpy.data.images.remove(picture)
+    os.makedirs(os.path.dirname(webp), exist_ok=True)
+    subprocess.run(['cwebp', '-quiet', '-q', str(opts.quality), '-m', '6', '-sharp_yuv', png, '-o', webp], check=True)
+    return round(headroom, 4)
+
+
+def rewrite(path, change):
+    """Changes what a .glb says about itself, and leaves its models and pictures as they are."""
+    with open(path, 'rb') as file:
+        data = file.read()
+    size = struct.unpack_from('<I', data, 12)[0]
+    said = json.loads(data[20 : 20 + size])
+    change(said)
+    text = json.dumps(said, separators=(',', ':')).encode()
+    text += b' ' * (-len(text) % 4)
+    rest = data[20 + size :]
+    with open(path, 'wb') as file:
+        file.write(struct.pack('<III', 0x46546C67, 2, 20 + len(text) + len(rest)))
+        file.write(struct.pack('<II', len(text), 0x4E4F534A) + text + rest)
+
+
+# --- what stands far off --------------------------------------------------------------------------------------------------
+
+
+def shrunk(picture, edges, axis):
+    """The mean of the picture between each two edges, given in its own dots along one axis."""
+    picture = np.moveaxis(picture, axis, 0)
+    sums = np.concatenate([np.zeros((1, *picture.shape[1:]), np.float64), np.cumsum(picture, 0, np.float64)])
+    whole_ = np.minimum(edges.astype(int), len(picture) - 1)
+    part = (edges - whole_).reshape(-1, *[1] * (picture.ndim - 1))
+    at = sums[whole_] + picture[whole_] * part
+    wide = np.diff(edges).reshape(-1, *[1] * (picture.ndim - 1))
+    return np.moveaxis((np.diff(at, axis=0) / wide).astype(np.float32), 0, axis)
+
+
+def filled(color, cover):
+    """The colour of the nearest solid part where a picture is clear, so that no edge gets a rim from what is behind it."""
+    if cover.min() > 0 or min(cover.shape) < 2:
+        return color / np.maximum(cover, 1e-6)[..., None]
+    tall, wide = (n + n % 2 for n in cover.shape)
+    pad = ((0, tall - cover.shape[0]), (0, wide - cover.shape[1]))
+    half = lambda a: (a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]) / 4
+    under = filled(half(np.pad(color, (*pad, (0, 0)), 'edge')), half(np.pad(cover, pad, 'edge')))
+    under = under.repeat(2, 0).repeat(2, 1)[: cover.shape[0], : cover.shape[1]]
+    solid = np.clip(cover * 8, 0, 1)[..., None]
+    return color / np.maximum(cover, 1e-6)[..., None] * solid + under * (1 - solid)
+
+
+def landscape():
+    """Draws what is `far`, all round, and once more for each layer that lights it. Returns how the app has to read it.
+
+    Straight ahead, toward -Z, is the middle of the picture. A dot there covers a sixth of the angle that one behind the
+    visitor does: `farAt` in the app's `farView.ts` undoes that with the same two numbers.
+    """
+    wide = opts.far_size
+    tall = round((room.high - room.low) * 16 * wide / 4096 / 8) * 8
+    render, image = scene.render, scene.render.image_settings
+    render.resolution_x, render.resolution_y = wide * 3 // 2, round((room.high - room.low) * wide * 1.5 / 360)
+    render.resolution_percentage = 100
+    camera(room.eye, (room.eye[0], room.eye[1], room.eye[2] - 1))
+    data = scene.camera.data
+    data.type, data.panorama_type = 'PANO', 'EQUIRECTANGULAR'
+    data.latitude_min, data.latitude_max = math.radians(room.low), math.radians(room.high)
+    scene.cycles.samples, scene.cycles.use_denoising = opts.samples, True
+    render.film_transparent = True
+    hidden = [whole, *room.panes]
+    for thing in hidden:
+        thing.visible_camera = False
+    way = np.linspace(-math.pi, math.pi, 20001)
+    edges = np.interp(np.linspace(0, 1, wide + 1), 0.5 + 0.375 * np.sin(way / 2) + 0.125 * way / math.pi, way)
+    edges = np.clip((edges / (2 * math.pi) + 0.5) * render.resolution_x, 0, render.resolution_x)
+    rows = np.linspace(0, render.resolution_y, tall + 1)
+    file = os.path.join(bpy.app.tempdir, 'far.exr')
+    found = {'low': room.low, 'high': room.high, 'from': list(room.eye), 'layers': {}}
+    for name in (None, *room.layers):
+        shine(name)
+        image.file_format, image.color_mode, image.color_depth = 'OPEN_EXR', 'RGBA', '32'
+        render.filepath = file
+        bpy.ops.render.render(write_still=True)
+        drawn = bpy.data.images.load(file, check_existing=False)
+        flat = np.empty(render.resolution_x * render.resolution_y * 4, np.float32)
+        drawn.pixels.foreach_get(flat)
+        bpy.data.images.remove(drawn)
+        flat = shrunk(shrunk(flat.reshape(render.resolution_y, render.resolution_x, 4), edges, 1), rows, 0)
+        cover = np.clip(flat[..., 3], 0, 1)
+        color = filled(flat[..., :3], cover)
+        path = os.path.join(out, opts.name, f'far-{name}.webp' if name else 'far.webp')
+        # A little of it on the nearest snow or grass is not worth a picture of the whole land.
+        if name and np.quantile(color.max(2), 0.9995) < 0.1:
+            say(name, 'does not reach what is far')
+            continue
+        scale = save(color, path, None, None if name else cover)
+        if name:
+            found['layers'][name] = scale
+        else:
+            found['headroom'] = scale
+        say(f'{path}: {os.path.getsize(path) / 1e6:.2f} MB, white is {scale}')
+    for thing in hidden:
+        thing.visible_camera = True
+    render.film_transparent = False
+    scene.cycles.use_denoising = False
+    return found
+
+
+if opts.far:
+    told = {'far': landscape()}
+    path = os.path.join(out, opts.name + '.glb')
+    if os.path.exists(path):
+        rewrite(path, lambda said: said['scenes'][0].setdefault('extras', {}).update(told))
     sys.exit()
 
 # --- what can be seen, and from how near ---------------------------------------------------------------------------------
@@ -242,7 +477,7 @@ ways = [Vector(way) for way in ways]
 nearest = np.full(count, np.inf)
 for piece in np.unique(piece_of):
     # What moves, or comes and goes, hides nothing for long. What turns shows its other side in time, too.
-    turning = piece and 'spin' in movers[piece - 1][1]
+    turning = piece and ('spin' in movers[piece - 1][1] or 'swing' in movers[piece - 1][1])
     around = np.flatnonzero(np.isin(piece_of, [piece] if turning else [0, piece]))
     tree = BVHTree.FromPolygons(points, [sides[i] for i in around])
     for index in np.flatnonzero(piece_of == piece):
@@ -264,6 +499,9 @@ for piece in np.unique(piece_of):
             _, _, hit, away = tree.ray_cast(eye, way)
             if hit is not None and away < nearest[around[hit]] and facing[around[hit]].dot(way) < 0:
                 nearest[around[hit]] = away
+    # The far side of a mirror ball comes round to the front.
+    if turning:
+        nearest[around] = np.minimum(nearest[around], nearest[around].min())
 seen = np.isfinite(nearest)
 say(f'{(~seen).sum()} faces of {count} that nobody can see are left out')
 
@@ -348,7 +586,9 @@ bpy.ops.uv.pack_islands(
     rotate=True, scale=True, margin_method='FRACTION', margin=3.0 / opts.size, shape_method='AABB'
 )
 bpy.ops.object.mode_set(mode='OBJECT')
-# An island thinner than a dot can miss the middle of every one, and would stay black. There is room for it to grow.
+# An island thinner than a dot can miss the middle of every one, and would stay black. There is room for it to grow,
+# to a dot of the pictures of light as well, which have fewer.
+dot = 1.05 / (min(opts.size, opts.layer_size) if room.layers else opts.size)
 places = np.empty(len(mesh.loops) * 2, np.float32)
 mesh.uv_layers.active.data.foreach_get('uv', places)
 places = places.reshape(-1, 2)
@@ -356,7 +596,7 @@ for group in islands:
     loops = [loop for index in group for loop in mesh.polygons[index].loop_indices]
     low, high = places[loops].min(0), places[loops].max(0)
     middle = (low + high) / 2
-    places[loops] = middle + (places[loops] - middle) * np.maximum(1, 1.05 / opts.size / np.maximum(high - low, 1e-9))
+    places[loops] = middle + (places[loops] - middle) * np.maximum(1, dot / np.maximum(high - low, 1e-9))
 for group, twin in twins:
     shared = places[[loop for index in islands[twin] for loop in mesh.polygons[index].loop_indices]]
     places[[loop for index in group for loop in mesh.polygons[index].loop_indices]] = shared.mean(0)
@@ -366,8 +606,8 @@ say('packed')
 # --- the light ---------------------------------------------------------------------------------------------------------
 
 
-def target(name):
-    image = bpy.data.images.new(name, opts.size, opts.size, alpha=False, float_buffer=True)
+def target(name, size):
+    image = bpy.data.images.new(name, size, size, alpha=False, float_buffer=True)
     image.colorspace_settings.name = 'Linear Rec.709'
     return image
 
@@ -383,33 +623,40 @@ def aim_at(image):
 
 camera(room.eye, room.target)
 settings = scene.render.bake
-settings.margin = max(4, opts.size // 256)
 settings.margin_type = 'ADJACENT_FACES'
 settings.view_from = 'ACTIVE_CAMERA'
 scene.cycles.max_bounces = 8
 scene.cycles.sample_clamp_indirect = 6
 scene.cycles.use_denoising = False
-scene.cycles.samples = opts.samples
-light = target('light')
-aim_at(light)
-bpy.ops.object.bake(type='COMBINED', use_clear=True)
-say('lit')
-scene.cycles.samples = 4
-color, bumps = target('color'), target('normal')
-aim_at(color)
-bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, use_clear=True)
-aim_at(bumps)
-bpy.ops.object.bake(type='NORMAL', normal_space='OBJECT', use_clear=True)
-say('guides')
 
 
-def pixels(image):
-    flat = np.empty(opts.size * opts.size * 4, np.float32)
+def bake(size, wanted):
+    """The light of these layers as it falls on every surface, with the colour and the slope of each as a guide."""
+    settings.margin = max(4, size // 256)
+    light, color, bumps = (target(name, size) for name in ('light', 'color', 'normal'))
+    shine(*wanted)
+    scene.cycles.samples = opts.samples
+    aim_at(light)
+    bpy.ops.object.bake(type='COMBINED', use_clear=True)
+    say('lit', *(name or 'the room' for name in wanted))
+    scene.cycles.samples = 4
+    aim_at(color)
+    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, use_clear=True)
+    aim_at(bumps)
+    bpy.ops.object.bake(type='NORMAL', normal_space='OBJECT', use_clear=True)
+    clean = denoised(size, light, color, bumps)
+    for image in (light, color, bumps):
+        bpy.data.images.remove(image)
+    return clean
+
+
+def pixels(image, size):
+    flat = np.empty(size * size * 4, np.float32)
     image.pixels.foreach_get(flat)
-    return flat.reshape(opts.size, opts.size, 4)[:, :, :3]
+    return flat.reshape(size, size, 4)[:, :, :3]
 
 
-def denoised():
+def denoised(size, light, color, bumps):
     """Cycles' own denoiser, run on the texture as if it were a picture."""
     group = bpy.data.node_groups.new('clean', 'CompositorNodeTree')
     group.interface.new_socket('Image', in_out='OUTPUT', socket_type='NodeSocketColor')
@@ -423,30 +670,29 @@ def denoised():
     scene.use_nodes = True
     whole.hide_render = True
     scene.cycles.samples = 1
-    scene.render.resolution_x = scene.render.resolution_y = opts.size
+    scene.render.resolution_x = scene.render.resolution_y = size
     scene.render.resolution_percentage = 100
     file = os.path.join(bpy.app.tempdir, 'clean.exr')
     scene.render.image_settings.file_format = 'OPEN_EXR'
     scene.render.image_settings.color_depth = '32'
     scene.render.filepath = file
     bpy.ops.render.render(write_still=True)
-    return pixels(bpy.data.images.load(file))
+    whole.hide_render = False
+    scene.use_nodes, scene.compositing_node_group = False, None
+    image = bpy.data.images.load(file, check_existing=False)
+    clean = pixels(image, size)
+    bpy.data.images.remove(image)
+    return clean
 
 
-lit = denoised()
-say('denoised')
-gamma = np.clip(np.nan_to_num(lit) / HEADROOM, 0, 1)
-gamma = np.where(gamma <= 0.0031308, gamma * 12.92, 1.055 * gamma ** (1 / 2.4) - 0.055)
-picture = bpy.data.images.new('picture', opts.size, opts.size, alpha=False)
-picture.colorspace_settings.name = 'Non-Color'
-flat = np.ones((opts.size, opts.size, 4), np.float32)
-flat[:, :, :3] = gamma
-picture.pixels.foreach_set(flat.ravel())
-png = os.path.join(bpy.app.tempdir, 'room.png')
-picture.filepath_raw, picture.file_format = png, 'PNG'
-picture.save()
 webp = os.path.join(bpy.app.tempdir, 'room.webp')
-subprocess.run(['cwebp', '-quiet', '-q', str(opts.quality), '-m', '6', '-sharp_yuv', png, '-o', webp], check=True)
+far_off = landscape() if room.distance else None
+camera(room.eye, room.target)
+headroom = save(bake(opts.size, [None]), webp, room.headroom)
+for name in room.layers:
+    path = os.path.join(out, opts.name, f'light-{name}.webp')
+    room.layers[name] = save(bake(opts.layer_size, [name]), path)
+    say(f'{path}: {os.path.getsize(path) / 1e6:.2f} MB')
 
 # --- the file ----------------------------------------------------------------------------------------------------------
 
@@ -473,7 +719,7 @@ gltf = {
     'extensionsUsed': ['KHR_materials_unlit', 'EXT_texture_webp'],
     'extensionsRequired': ['EXT_texture_webp'],
     'scene': 0,
-    'scenes': [{'nodes': []}],
+    'scenes': [{'nodes': [], **({'extras': {'far': far_off}} if far_off else {})}],
     'nodes': [],
     'meshes': [],
     'accessors': [],
@@ -486,7 +732,7 @@ gltf = {
             'name': 'baked',
             'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}, 'metallicFactor': 0},
             'extensions': {'KHR_materials_unlit': {}},
-            'extras': {'headroom': HEADROOM},
+            'extras': {'headroom': headroom, **({'layers': room.layers} if room.layers else {})},
         }
     ],
 }
@@ -530,6 +776,17 @@ def node(name, primitives, **more):
     gltf['scenes'][0]['nodes'].append(len(gltf['nodes']) - 1)
 
 
+def together(index, count):
+    """The triangles in an order in which those that share points follow one another."""
+    group = np.arange(count)
+    while True:
+        before, least = group.copy(), group[index].min(1)
+        for corner in index.T:
+            np.minimum.at(group, corner, least)
+        if np.array_equal(group, before):
+            return index[np.argsort(group[index[:, 0]], kind='stable')]
+
+
 total = 0
 for which in range(len(movers) + 1):
     corners = triangles[owners == which].reshape(-1)
@@ -540,7 +797,13 @@ for which in range(len(movers) + 1):
     places = unique[:, :3]
     total += len(corners) // 3
     if which == 0:
-        node('Room', [primitive(places @ back[:3, :3].T, unique[:, 3:], index, 0)])
+        # Sixteen bits count no more than 65,536 points. Of a room that has more, two halves with one short index each
+        # take less space than all of it with a long one.
+        halves = []
+        for part in np.array_split(together(index.reshape(-1, 3), len(unique)), 1 + (len(unique) - 1) // 65536):
+            used, short = np.unique(part, return_inverse=True)
+            halves.append(primitive(places[used] @ back[:3, :3].T, unique[used, 3:], short, 0))
+        node('Room', halves)
         continue
     matrix, extras = movers[which - 1]
     # The part turns about its own origin, so its points are kept relative to that.

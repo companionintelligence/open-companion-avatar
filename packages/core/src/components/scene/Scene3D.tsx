@@ -1,7 +1,7 @@
 import { OrbitControls } from '@react-three/drei'
 import { Canvas, useThree } from '@react-three/fiber'
 import { XR, type XRStore } from '@react-three/xr'
-import { memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import * as THREE from 'three'
 import type { JuneTalk } from '../../services/stt/useJuneTalk'
 import type { SceneConfig } from './sceneTypes'
@@ -20,11 +20,13 @@ import { resolveAvatarScale } from '../avatar/avatarSizing'
 import { characterName } from '../../services/characters'
 import { StageState, awaitAvatar, direct, enterStage, leaveStage } from '../../services/stage'
 import { MachineRoomLight } from './environment/MachineRoomLight'
+import { hasJourney } from './environment/live/episodes'
 import { sceneFor } from './environment/scenes'
 import { dioramaView } from './environment/dioramas/view'
 import { useWorldTravel } from './environment/dioramas/useWorldTravel'
 import { isDiorama } from './environment/environmentTypes'
 import { Room } from './environment/scenes/rooms'
+import { twice } from './environment/twice'
 import { EnvironmentBoundary, StudioEnvironment } from './environment/StudioEnvironment'
 import { GraphicsFallback } from './GraphicsFallback'
 import { Scene3DNotice } from './Scene3DNotice'
@@ -50,6 +52,13 @@ import { createHeadsetStore, useHeadset } from './xr/headsetStore'
 
 installToneCurve()
 installSoftShadows()
+
+const Visitor = lazy(() => twice(() => import('./environment/live/Visitor')))
+const Guest = lazy(() => twice(() => import('./environment/live/Guest')))
+const BuiltWorks = lazy(() => twice(() => import('./environment/live/BuiltWorks')))
+const HouseLight = lazy(() => twice(() => import('./environment/live/HouseLight')))
+const Field = lazy(() => twice(() => import('./environment/live/Field')))
+const RoomPartner = lazy(() => twice(() => import('./environment/live/RoomPartner')))
 
 interface Scene3DProps {
   talk?: JuneTalk
@@ -96,7 +105,9 @@ const SceneContent = ({
   // 1280x720 and 360x640 through the same browser build, so a UA check would call both
   // desktop and stage the 9:16 cut as a cropped 16:9.
   const isPortrait = viewportSize.height > viewportSize.width
-  const scene = sceneFor(sceneConfig.environment)
+  const selected = useSelectedModel()
+  const outing = !real && sceneConfig.outing
+  const scene = outing || sceneFor(sceneConfig.environment)
   // On a phone lying on its side the logo covers a quarter of the picture, and the face has to stay below it. A scene
   // with a console shows no logo.
   const isShort = !isPortrait && !scene.guide && viewportSize.height < 500
@@ -107,7 +118,7 @@ const SceneContent = ({
   const cameraTargetDrop = isPortrait ? look.portraitCameraTargetDrop : look.cameraTargetDrop * (isShort ? 0.3 : 1)
   // A scene's own light would be wrong in the visitor's room, which nothing here can match. Plain light, a little
   // below a studio's, is right most often.
-  const inMachineRoom = scene.id === 'datacenter-1970s' && !real
+  const inMachineRoom = scene.id === 'datacenter-1970s' && !real && !outing
   const [rigScale, iblIntensity] = real ? [0.7, 0.32] : [look.rigScale, look.iblIntensity]
   const lightRef = useRef<THREE.DirectionalLight>(null)
   const shadowRef = useRef<THREE.Mesh>(null)
@@ -122,19 +133,30 @@ const SceneContent = ({
   // In an ensemble the camera has to fit the actors at both ends of the handoff.
   // Keep measuring the selected avatar's head for speech, reaching and follow.
   const aspect = viewportSize.width / Math.max(1, viewportSize.height)
-  const watchingStory = !!world && !sceneConfig.diorama?.exploring
+  const watchingStory = !outing && !!world && !sceneConfig.diorama?.exploring
   useLayoutEffect(() => {
     if (watchingStory) onlooker.reset()
   }, [onlooker, watchingStory])
   const ensemble = useMemo(() => {
+    if (sceneConfig.liveCast) {
+      // Leave space beside the lead for one partner indoors or two in the open air.
+      const x = start.x + (world ? 0 : .4)
+      if (outing) {
+        const distance = Math.min(7.7, Math.max(5.18, (world ? 3.12 : 2.1) / Math.max(.25, aspect)))
+        return { target: [x, 1.54, start.z] as Triple, position: [x, 1.53, start.z + distance] as Triple }
+      }
+      const width = world ? 2.64 : 1.46
+      const back = Math.min(world ? 7 : 4, Math.max(world ? 3.65 : 2.85, width / Math.max(.25, aspect)))
+      return { target: [x, 1, start.z] as Triple, position: [x, 1.62, start.z + back] as Triple }
+    }
     if (!watchingStory) return undefined
     const { target, position } = dioramaView(aspect, 0)
     const place = ([x,y,z]: Triple): Triple => [x + start.x,y,z + start.z]
     return { target: place(target), position: place(position) }
-  }, [watchingStory, aspect, start])
+  }, [watchingStory, aspect, start, sceneConfig.liveCast, world, outing])
   const { frameHead, recenter, headHeight } = useCameraFraming(
     inXR ? null : camera, controlsRef, worldGroupRef, standIn, sceneConfig.bayFraming,
-    isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble
+    isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble, scene.id.startsWith('museum-')
   )
   useWorldTravel(inXR ? undefined : world, recenter, controlsRef)
 
@@ -171,8 +193,8 @@ const SceneContent = ({
   // miss an order: what there is here to ask for is known before the character is there.
   useLayoutEffect(() => {
     enterStage(scene.stage)
-    return leaveStage
   }, [scene.stage])
+  useLayoutEffect(() => leaveStage, [])
   const nobody = useNobodyHere()
   useLayoutEffect(() => {
     awaitAvatar(!nobody)
@@ -203,7 +225,7 @@ const SceneContent = ({
       {startQuality && !webGPU && (
         <AdaptivePicture quality={startQuality} avatar={avatarRef} animation={animationService?.state} />
       )}
-      <Headset talk={talk} stage={scene.stage} headHeight={headHeight} />
+      <Headset talk={talk} castMenu={sceneConfig.castMenu} floorHeight={scene.floorHeight} stage={scene.stage} headHeight={headHeight} />
       {!inXR && (
         // What it looks at is not a prop: it moves with the avatar, and useCameraFraming sets it. The stage sets how
         // far off and how far down the visitor can go from there.
@@ -280,12 +302,55 @@ const SceneContent = ({
 
       <group ref={worldGroupRef}>
         {/* Each waits for its own files. A file of the room that is missing takes nobody along, and while
-            another avatar is on its way the room stays, as somebody in a headset is standing in it. */}
-        <EnvironmentBoundary fallback={null}>
+            another avatar is on its way the room stays, as somebody in a headset is standing in it. A second
+            location that does not come leaves the way back to the first one open. */}
+        <EnvironmentBoundary key={outing ? 'away' : 'home'} fallback={null}>
           <Suspense fallback={null}>
-            <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />
+            {outing ? <Field scene={outing}/> : <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />}
           </Suspense>
         </EnvironmentBoundary>
+        {!real && hasJourney(scene) && sceneConfig.finishes?.some(Boolean) && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <BuiltWorks scene={scene} away={!!outing} finishes={sceneConfig.finishes} />
+            </Suspense>
+          </EnvironmentBoundary>
+        )}
+        {!outing && !real && !world && hasJourney(scene) && (scene.id !== 'none' || sceneConfig.liveCast) && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}><HouseLight scene={scene} live={!!sceneConfig.liveCast} /></Suspense>
+          </EnvironmentBoundary>
+        )}
+        {outing && sceneConfig.liveCast && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <Guest scene={outing} show={sceneConfig.liveCast} selected={selected} scale={life} />
+            </Suspense>
+          </EnvironmentBoundary>
+        )}
+        {outing && world && sceneConfig.liveCast && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={0} />
+              <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} role={1} />
+            </Suspense>
+          </EnvironmentBoundary>
+        )}
+        {sceneConfig.liveCast?.partner && !world && !real && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} />
+            </Suspense>
+          </EnvironmentBoundary>
+        )}
+        {!real && hasJourney(scene) && sceneConfig.liveCast && sceneConfig.visitor && (
+          <EnvironmentBoundary key={sceneConfig.visitor} fallback={null}>
+            <Suspense fallback={null}>
+              <Visitor scene={scene} show={sceneConfig.liveCast} from={sceneConfig.visitor}
+                away={!!outing} selected={selected} scale={life} />
+            </Suspense>
+          </EnvironmentBoundary>
+        )}
         <Suspense fallback={null}>
           <Stage
             scene={scene}
@@ -293,6 +358,8 @@ const SceneContent = ({
             inXR={inXR}
             portrait={isPortrait}
             watchingStory={watchingStory}
+            liveCast={sceneConfig.liveCast}
+            touch={sceneConfig.touch}
             world={worldGroupRef}
             controls={controlsRef}
             onlooker={onlooker}

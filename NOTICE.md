@@ -5,12 +5,31 @@ upstream projects legally require us to reproduce. It is not a full dependency
 list — see [THIRD_PARTY.md](THIRD_PARTY.md) for that, and [CREDITS.md](CREDITS.md)
 for acknowledgements.
 
+## Live cast hand gestures
+
+[Handcraft](https://github.com/kevintngo/handcraft/tree/af2c578e6489afe88bf5dcc092a5da5cac11be68)
+by Kevin Ngo, copyright (c) 2026 Kevin Ngo. The
+[gesture bank](assets/animations/handcraft-grips.glb) contains the MIT notice
+and 11 pairs of finger curves. See the [bank tests](packages/core/src/components/scene/environment/live/contactRig.node.test.ts).
+
 ## Voice avatar animation
 
 The audio lip sync and avatar motion code draws on
 [react-ai-voice-avatar](https://github.com/927tanmay/react-ai-voice-avatar).
 Copyright (c) 2026 Tanmay (927tanmay) and contributors.
 The [MIT notice](apps/web/public/credits/react-ai-voice-avatar.txt) is included
+in the web distribution and the generated native app notices.
+
+## Effects in the scenes
+
+The old gate, the frozen lake, the star deck and the concert stage were inspired by
+[VFX Forge](https://github.com/vibegameengine/vfx-forge), and some of their code is
+adapted from it. Each such function names the file it comes from.
+Copyright (c) 2026 Kevin Ngo.
+Their noise uses hash functions from [Hash without Sine](https://www.shadertoy.com/view/4djSRW).
+Copyright (c) 2014 David Hoskins.
+The MIT notices ([VFX Forge](apps/web/public/credits/vfx-forge.txt),
+[Hash without Sine](apps/web/public/credits/hash-without-sine.txt)) are included
 in the web distribution and the generated native app notices.
 
 ## Copyleft and reciprocal-licence dependencies
@@ -107,6 +126,7 @@ The Rocketbox avatars and animation clips come from the Microsoft Rocketbox libr
 - The other 103 avatars are unchanged `.low.glb` files from [the v0.3.0 release](https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.3.0). The [library inventory](scripts/third-party/rocketbox-library.mjs) records the archive and file hashes. Display names and fictional roles belong to the application.
 - The clip sets are unchanged v0.1.3 release files.
 - The twelve HD avatars are changed. [`scripts/rocketbox-hd.mjs`](scripts/rocketbox-hd.mjs) rebuilt them from the release's `high` and `mid` levels, with a smoother mesh, the `high` level's textures (2048 px, but 1024 px for the hair of `Female_Adult_02`) and no reflection inside the mouth. [`scripts/companion-clothes.mjs`](scripts/companion-clothes.mjs) painted their clothes in Companion Intelligence's colours and put its mark or logo on four of them.
+- June's optional bob, ponytail and waves are original procedural cards fitted to the rebuilt `Female_Adult_07`. [The generator](scripts/june-hair.mjs) creates the three packed guides and their fibre texture. Web and visionOS switch between the cards and the original hair at runtime. The separate Unreal export script uses a developer-supplied checkout of [mesh-2-hair](https://github.com/vibegameengine/mesh-2-hair). Its source and exported strand files are excluded.
 - The Hologram avatar, `assets/avatars/drawn/hologram-01.bin`, is made of points of light taken from the rebuilt `Female_Adult_07` ([`scripts/hologram-points.mjs`](scripts/hologram-points.mjs)). The [Gaussian heads](#gaussian-heads-and-portraits) have separate source credits.
 
 The sha256 of each file in the two `rocketbox/` folders is in [`scripts/third-party/assets.mjs`](scripts/third-party/assets.mjs). The conversion pipeline and loader of rocketbox-threejs are MIT licensed too; this app ships none of their code.
@@ -283,6 +303,13 @@ Intelligence's own, under the [PolyForm Noncommercial License 1.0.0](LICENSE).
   [`scripts/rooms/sounds/`](scripts/rooms/sounds). No outside model, picture or
   recording went into these four. Their lettering is set in the font that comes
   with Blender.
+- **The old gate, the frozen lake, the star deck and the concert stage**: made
+  in the same way, by the scripts of their names in the same two folders. The
+  scripts in [`scripts/rooms/pictures/`](scripts/rooms/pictures) paint what
+  their moving light, smoke and sky are made of, the `show-*.webp` files. No
+  outside model, picture or recording went into these four either. Some of their
+  code is adapted from VFX Forge, as
+  [Effects in the scenes](#effects-in-the-scenes) says.
 
 ### Recorded voices
 
@@ -310,8 +337,9 @@ What is our own in them is under the
 [PolyForm Noncommercial License 1.0.0](LICENSE). The avatars and props in them
 keep their terms:
 
-- Night Shift (`retrofutura`), the kitchen, the workshop, the observatory and the
-  record shop are rooms of our own, each with a
+- Night Shift (`retrofutura`), the kitchen, the workshop, the observatory, the
+  record shop, the old gate, the frozen lake (`northern-lights`), the star deck
+  and the concert stage are places of our own, each with a
   [Microsoft Rocketbox avatar](#microsoft-rocketbox-avatars-and-clips) in it,
   MIT.
 - The studio (`none`) and the machine room (`datacenter-1970s`) have a
@@ -349,3 +377,9 @@ Required Notice: Copyright LifeScope INC, DBA Companion Intelligence (https://ci
 ---
 
 _Generated by [`scripts/generate-attribution.mjs`](https://github.com/companionintelligence/CI-Engineering/blob/main/scripts/generate-attribution.mjs) for `CI-Spatial-Agent-Web`. Regenerate rather than editing generated sections by hand._
+
+## Gradium Phonon
+
+The gallery distributes unmodified [Phonon 31M English](https://huggingface.co/gradium/phonon-31m-en/tree/a924866d9e6e2ad91fc3c797d3ef28587f021026) Q8 weights, tokenizer and configuration and 32 [Gradium voice presets](https://huggingface.co/gradium/phonon-voices/tree/48cc4f312168a83651a71485b58640f09ad4bc36) under [Apache 2.0](apps/web/public/assets/cast-31m-a924866/LICENSE.txt). The four numbered pieces concatenate to the original model.q8.gguf. The [phonon-tts](https://github.com/gradium-ai/xn-ptts) browser runtime is distributed with its MIT, Apache and third-party notices alongside its worker.
+
+The [voice catalog](https://huggingface.co/gradium/phonon-voices/blob/48cc4f312168a83651a71485b58640f09ad4bc36/voices.jsonl) supplies the preset names used as local filenames. Two aliases shorten display names. `Aldric` refers to Master Aldric (`gSgG5Tor0GPEnqzC`) and `Bramwell` refers to Sir Bramwell (`y2eiKxtQo2B67deU`). The [gallery casting test](packages/core/src/components/scene/environment/live/casting.node.test.ts) checks the local presets for all 21 casts.

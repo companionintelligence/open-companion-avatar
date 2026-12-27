@@ -19,15 +19,34 @@ The proxy reads its upstream from env at runtime: `APP_UPSTREAM` (`ollama` | `op
 `ci-server` | `aiavatarkit`), `APP_OLLAMA_URL` (default `http://host.docker.internal:11434`), `APP_OLLAMA_MODEL`,
 `APP_OLLAMA_NUM_CTX` (the context window each chat asks Ollama for, as `options.num_ctx`; unset leaves the server's
 `OLLAMA_CONTEXT_LENGTH`, and 4096 keeps a small model from crowding others off a shared GPU),
-`APP_OPENAI_URL` / `APP_OPENAI_API_KEY` / `APP_OPENAI_MODEL`, `APP_AIAVATARKIT_URL` / `APP_AIAVATARKIT_TOKEN`,
+`APP_OPENAI_URL` / `APP_OPENAI_API_KEY` / `APP_OPENAI_MODEL`, `APP_AIAVATARKIT_URL`,
 `PORT` (8787). The AIAvatarKit and CC0 avatar notes are in [integrations.md](integrations.md).
 
 ### Companion Memory
 
-With `APP_CISERVER_URL` set, the proxy puts [Companion Memory](https://github.com/companionintelligence/Companion-Memory)
-around whatever `APP_UPSTREAM` generates: it adds what Memory knows to each prompt and saves each finished turn, one
-conversation under one id. Unset or empty, there is no memory. Each saved line carries its own `messageId`; a Memory
-that does not read it yet stores a line only once per conversation, however often it is said.
+**Upgrade note.** Remove `APP_CI_SERVER_API_KEY` from the proxy. A shared installation key can no longer authorize a visitor’s requests. Existing clients without an explicit personal grant continue to chat without remote recall or automatic writes. The proxy does not retain any profile between requests.
+
+**Compare room visits.** In Settings, expand **Compare room visits**, or open `/?visits` to choose an avatar and compare two dated scans of a room. Sign in via Portal and select your Memory, or enter your own HTTPS Memory address, check the destination and sign in directly. For development only, a localhost address is also accepted. The optional token field is for a temporary user session issued by that same Memory. Never put a key, a session token or a server URL in a link. The browser needs CORS permission on Portal discovery and the Memory API. If Portal discovery is unavailable, use direct sign-in while signed out of Portal.
+
+**Review a file without signing in.** Open `/?visits`, choose **Review a private file on this device**, then choose the JSON from Scan’s **Download private visit file**. The [file reader](../packages/core/src/services/memory/privateVisits.node.test.ts) accepts `companion.visits.v1` up to 1 MiB, discards geographic coordinates and calculates changes from the sightings. Unknown measurement accuracy leaves motion unverified. [File review](../packages/core/src/components/memory/VisitReview.dom.test.tsx) uses local answers and offers no server or viewer handoff. **Clear private file** forgets the comparison in Avatar. The original file remains on your device.
+
+If either room name ends with Scan’s exact ` · upload times` suffix, **Record A** and **Record B** identify the two files. Only the marked timestamps say **Uploaded**. They do not establish when or in which order the scans happened. Questions and spoken answers about these pairs use [local evidence](../packages/core/src/services/memory/spatialVisits.node.test.ts) even when connected to Memory.
+
+The visit picker requests `summary=1` on every page when Memory advertises `canSummarize`. It keeps only room and place names, IDs, dates, revisions and object counts. With an older server, the picker discards the objects as soon as it validates the page. If a summary is invalid the viewer clears the selection without retrying for a full list. It verifies both selections against the returned evidence before answering. A linked pair skips the picker entirely.
+
+The viewer reads `/api/v1/spatial/session` first and sends the returned account ID on all visit and comparison reads. It requires reviewed visits in the same place and room. Confirmed matches in a common metric frame count as moved when at least 15 cm apart and farther than the sum of both measurement errors. The avatar checks the comparison again before reading aloud with an installed English voice. Missing sightings, unverified alignment and overlapping error bounds cannot establish a move. Evidence IDs and measured positions stay in the viewer. Compass and Atlas receive only the two visit IDs in a URL fragment and must check access themselves. The viewer discards the session on a persona or account change, backgrounding, disconnect or after five minutes. Local comparison stays out of chat. Only a connected server returning `canAsk: true` can offer **Ask my connected Memory AI** for two visits with ordinary timestamps. Choosing it sends the question and both selected visit references to that Memory. [Permission](../packages/core/src/components/memory/VisitReview.dom.test.tsx) applies to that session, avatar and pair. The app verifies the same account and grant before asking and again before showing or speaking a reply. Older servers keep local answers.
+
+A link to `/?visits#spatial?before=<32-hex-id>&after=<32-hex-id>` requests just those two visits after sign-in. The fragment cannot select a server or supply credentials. Ask “What moved?”, “Where was the drill last seen?” or “Was the drill removed?” in the review. The viewer checks access again and answers from the two records locally. Dates and room coordinates refer to those sightings. A missed sighting does not establish removal. Each answer lists the relevant evidence. Leave Memory AI off to keep the question on this device.
+
+The standalone page offers **Ask by voice** where the browser supports on-device recognition with an installed US English language pack. It stops listening after one question or 15 seconds. There is no automatic language pack download or remote voice fallback. On other devices, use text and the optional local read-aloud button.
+
+[Spatial wire and privacy tests](../packages/core/src/services/memory/spatialVisits.node.test.ts) · [Evidence, local speech and account handoff tests](../packages/core/src/components/memory/VisitReview.dom.test.tsx)
+
+Changing the signed-in Portal account or its selected Memory, signing in or signing out clears ordinary chat drafts, local history and the proxy conversation ID. It also cancels pending transcription and speech. A token renewal for the same account and Memory preserves the conversation. Visitors sharing an unsigned session on the same device must reload between users. See the [handoff tests](../packages/core/src/services/useAgent.voiceTurns.dom.test.tsx) and [chat draft tests](../packages/core/src/components/chat/ChatOverlay.dom.test.tsx).
+
+The [Memory write tests](../apps/proxy/test/isolatedMemory.test.ts) require a completed generation. EOF without the upstream completion marker, broken response data and replies cut off by a length limit cannot mark a turn saved.
+
+**Optional chat API.** `APP_CISERVER_URL` sets the server this proxy trusts. Use TLS or an isolated internal service network and keep authenticated requests out of access logs.
 
 | Where Memory is | `APP_CISERVER_URL` |
 | --- | --- |
@@ -35,17 +54,11 @@ that does not read it yet stores a line only once per conversation, however ofte
 | Another app on the same Companion Hub, once connected to it | `http://ci-memory:8642/api` |
 | The API itself, as in Memory's development stack | `http://localhost:3030`, or `http://host.docker.internal:3030` from a container |
 
-`APP_CI_SERVER_API_KEY` is a Memory API key with the `memory` scope and write access. `APP_MEMORY_MAX_RESULTS`
-(default 6) caps what each turn recalls.
+The chat API is separate from the room viewer. A client that has permission to pass personal history to the configured generator can supply its own scoped Memory key in the `X-Memory-Api-Key` header and add `memory: { recall: true }` to its JSON. Only grant this to a trusted proxy and generator. Saving a completed turn additionally requires `memory.save: true`, a stable `memory.turnId` and a per-conversation `sessionId`. Keep the IDs stable on retry and distinct between avatars. A history-only Portal grant never authorizes these operations. The normal chat UI leaves them off.
 
-Behind a gateway the URL must end in `/api`: every other path is Memory's web app, so nothing would be saved. The
-proxy logs each memory call that fails (`[proxy] memory: …`, the route and status, never what was said), and
-`/api/health` reports Memory apart from chat: `memory.reachable` means the URL reaches the API and the key is
-accepted. The check writes nothing, so a read-only key shows only in the log, at the first refused save. With
-`APP_UPSTREAM=aiavatarkit`, turns are saved but that server ignores what the proxy recalls.
+The terminal `done` event carries `memorySaved` for requested writes. The proxy checks both message receipts and retries one transient delivery failure with the same IDs. If the response is absent or reports false, treat persistence as unconfirmed. This is a bounded request retry with no offline queue. The health probe reports service reachability only.
 
-**Anyone who can reach the proxy can read that memory through the conversation, and add to it.** The proxy has no
-authentication, so with memory on, keep it on a private network or behind a sign-in.
+[Isolation and retry tests](../apps/proxy/test/isolatedMemory.test.ts) · [Chat route tests](../apps/proxy/test/routes.chat.test.ts)
 
 `APP_UPSTREAM=ci-server` still works: it needs `APP_CISERVER_URL`, and `APP_MEMORY_GENERATION_UPSTREAM`
 (`ollama` by default, or `openai` or `aiavatarkit`) picks what generates.
@@ -143,12 +156,21 @@ repo but `critical-recovery.yml` (`docs/CI.md`), so it runs only when someone di
 `apps/web/dist`, deploys it with wrangler and runs `scripts/cloudflare-domain.mjs` to make sure
 both hostnames are still wired up.
 
-### What "static" means here
+### Invited live visits on opencompanion.org
 
-This origin serves **files only** — there is no `/api/chat` on `opencompanion.org`. The
-container deployment gets a same-origin BFF because nginx reverse-proxies `/api/` to the
-proxy container; Pages has no such hop. So a Pages deploy needs a backend somewhere else,
-and the browser has to be told where. Two things make that work:
+The public tour starts in scripted mode by default. [Live chat](https://opencompanion.org/live)
+uses a separately deployed [Worker and private voice relay](../ops/june/edge/README.md).
+The Worker handles only the routes in [wrangler.toml](../ops/june/edge/wrangler.toml).
+It returns an empty runtime config to guests. Only an approved, invited session can use
+the hosted chat and speech endpoints. A direct live link with an expired session stays
+scripted. See the [gateway tests](../ops/june/edge/gateway.test.mjs) and
+[web session tests](../packages/core/src/config/hostedJune.dom.test.tsx).
+Changes to Pages do not publish the Worker or update the relay.
+
+### Static Pages without the Worker
+
+The container uses nginx to proxy same-origin API requests. An independent static
+Pages deployment needs its own backend. Two settings connect it:
 
 1. **`dist/config.json`** — written at build time by `scripts/pages-config.mjs` from
    `APP_*` env, the same variable names the container's nginx entrypoint uses. It sets
@@ -207,8 +229,7 @@ APP_ALLOWED_ORIGINS="https://opencompanion.org,https://avatar.ci.computer,https:
 cloudflared tunnel run --url http://localhost:8787 avatar-api
 ```
 
-This hostname is public and the proxy has no sign-in, so leave `APP_CISERVER_URL` unset here: otherwise every
-visitor could read that [Companion Memory](#companion-memory).
+Keep the public demo free of personal credentials and leave the optional [Memory proxy connection](#companion-memory) unset.
 
 Then point the Pages build at it with these **repository variables** (Settings → Secrets
 and variables → Actions → Variables). They are variables, not secrets: they are written

@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useState } from 'react'
 
+import { useConversationOwner } from '../../services/account/useConversationOwner'
 import { ChatInput } from './ChatInput'
 import { type AppConfig } from '../../app/appConfig'
 import type { AgentService } from '../../services/useAgent'
@@ -15,6 +16,7 @@ export const ChatOverlay = memo(({
   agent
 }: ChatOverlayProps) => {
   const [currentInputMessage, setCurrentInputMessage] = useState('')
+  useConversationOwner(() => setCurrentInputMessage(''))
   const { dictated } = agent.state
   useEffect(() => {
     if (dictated) setCurrentInputMessage((draft) => `${draft} ${dictated.text}`.trim())

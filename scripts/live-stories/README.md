@@ -18,6 +18,12 @@ Use Node 24, as the checks do, and the repository's pinned pnpm. Node 22.18 is t
 3. Set `AVATAR_HUB` to the private HTTPS Hub origin, `AVATAR_KEY_FILE` to a private file containing a user-linked inference-only key, and `AVATAR_EXPECTED_NODE` to the required short host name. Keep the key outside this repository and the static web root. An alternative is a local account broker over a restricted Unix socket specified in `AVATAR_POOL_SOCKET`. No token goes to the browser. Set `AVATAR_CONTEXT_TIER` only when a matching resident tier is available on that Hub.
 4. Run `node scripts/live-stories/server.mjs`. Follow the printed loopback URL after both speech workers initialize. Use Ctrl-C to close the local server. Revoke a temporary credential on its issuing Hub after use.
 
+## Local speech workers
+
+By default the server starts one instance of each required worker. Set `AVATAR_VOICE_FAILOVER=1` to start two of each on a host with enough memory and compute for both. Each role needs one ready worker. Walk-only sessions start recognition alone. The normal story server can exercise the configured Hub with its fixed startup prompt while local models load. Startup never opens the microphone.
+
+When the visitor sends a complete recording, both local decoders receive it. The first complete result wins. A delayed voice gets a spare after 75 ms or immediately if it fails. Cancellation discards queued work and drains a submitted response so it cannot cross into a later turn. The losing Python process can still finish a calculation. The [worker tests](voiceFailover.test.mjs) exercise these cases. Urgent questions in live stories and the native room receive the app’s local guidance without sending that turn to the language or voice model. The [web session tests](../../apps/web/src/live/session.node.test.ts) cover the caption-only result.
+
 ## Conversation controls
 
 Select a character to start a new conversation. The eye button switches to a close-up of the scene. The book shows recent dialogue. The circular arrow starts fresh. Tap Talk to request the microphone, then Send voice to submit, or Discard to cancel. The recording cap is 20 seconds. Stop interrupts playback and the in-flight response. The text box remains available if microphone access fails. Changing scenes creates a fresh identifier. Previously completed exchanges can remain in server memory until expiry or shutdown.
@@ -29,6 +35,27 @@ The worklet collects mono 16 kHz PCM in the browser. Only Send transmits a clip.
 A short readiness prompt primes the selected role. When the scheduler sends the probe to another node, the server can make two further attempts with fresh pool sessions. The server never automatically resubmits a visitor question. Prompt and speech model initialization take place before the visitor's first turn. Streaming text is split at sentence or clause boundaries. Kokoro returns speech and phoneme durations together. The player trims the leading silence and shifts the phonemes by exactly the same amount, then schedules face motion against the audio clock. The local QA account, remote workers, recordings and operator credentials are excluded from source control.
 
 Run `pnpm exec vitest run scripts/live-stories apps/web/src/live` to exercise the cast, message history, stream decoding, phrase boundaries and route checks. Test timing separately using browser audio. Measure from the last visitor sound to the first generated speech sample and include interrupted or unavailable turns in the attempt log. A warm first conversation and a model cold start are separate measurements.
+
+### Reproduce a recognition delay
+
+Use [replayRecognition](replayRecognition.mjs) on private, consented push-to-talk recordings. It delivers 20 ms frames in real time and passes the complete clip to the decoder once at release. A pause in the middle cannot queue partial jobs ahead of the final words. The [regression tests](replayRecognition.test.mjs) cover a mid-sentence pause, an incomplete last frame, cancellation and invalid results.
+
+In a local test using the existing `speechWorkers('asr')` instance, supply a mono 16 kHz signed PCM16LE `Buffer` between 0.25 and 20 seconds long.
+
+```js
+import { replayRecognition } from './scripts/live-stories/replayRecognition.mjs'
+
+const { timing } = await replayRecognition(
+  pcm,
+  (frames, signal) => asr.call({ pcm: frames.toString('base64') }, signal),
+  { signal: controller.signal }
+)
+console.table(timing)
+```
+
+The replay uses one decoder by default. If a second private worker is explicitly authorized to receive the same recording, pass `backup` alongside `signal` as a second `(frames, signal) => ...` callback. It starts only after 100 ms without a complete result or immediately on a primary error or invalid transcript. The first final transcript wins. Pass the supplied signal through to each worker so queued work can be cancelled. Use a single worker per callback to avoid multiplying requests.
+
+For a cold worker test, start a fresh worker alongside playback and record its time to readiness. For a warm test, await `asr.ready` first. Keep the model cache state and host load with the results. `afterSpeechMs` measures the time from the last sample above 1.5% of full scale to the transcript, including trailing silence. Compare it with `readyMs - releaseMs` for the decoder round trip and `frameDelayMs` for the worst scheduling slip. These measurements cover recognition only. Test browser microphone recognition and time to audible reply separately. Keep recordings and transcripts out of source control.
 
 ## Hybrid speech
 

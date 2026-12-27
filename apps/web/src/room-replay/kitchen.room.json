@@ -1,0 +1,93 @@
+{
+  "schema": "companion.room-replay/1",
+  "earlier": {
+    "schema": "companion.room-visit/1",
+    "axes": "east-up-south",
+    "worldId": "kitchen-world",
+    "areaId": "kitchen",
+    "room": "Kitchen",
+    "frame": "8bd53219ce198b8fbc44ba194b27f9a568da31b27b73fd62de8c9c9bba1a2355",
+    "scanId": "scan-1",
+    "sessionId": "walk-1",
+    "revision": "65d89448894353575b0e2f8e7a3a943df58ee2ef48ce490a2c49f279ea71e7a5",
+    "capturedAt": "2026-12-01T09:00:00.000Z",
+    "simulated": true,
+    "objects": [
+      {
+        "thingId": "thing-2d8ff793-89a8-416b-bd78-b3c3bb5b8094",
+        "observationId": "thing-obs-8b9ffe34-939a-4e41-a3b4-c8b01caefc0c",
+        "label": "table",
+        "position": [
+          2,
+          0.45,
+          2
+        ]
+      },
+      {
+        "thingId": "thing-8044740c-9c60-4e92-9f8e-d0fbb2335aa4",
+        "observationId": "thing-obs-2bde4769-6abc-413b-a515-4291672953dc",
+        "label": "chair",
+        "position": [
+          1,
+          0.45,
+          1
+        ]
+      },
+      {
+        "thingId": "thing-e0ef7174-6356-4ba2-a2f9-30a111412c94",
+        "observationId": "thing-obs-a894e84e-1a32-49ec-9ad2-cca6650076c6",
+        "label": "lamp",
+        "position": [
+          3,
+          0.45,
+          0
+        ]
+      }
+    ]
+  },
+  "later": {
+    "schema": "companion.room-visit/1",
+    "axes": "east-up-south",
+    "worldId": "kitchen-world",
+    "areaId": "kitchen",
+    "room": "Kitchen",
+    "frame": "8bd53219ce198b8fbc44ba194b27f9a568da31b27b73fd62de8c9c9bba1a2355",
+    "scanId": "scan-2",
+    "sessionId": "walk-2",
+    "revision": "67035e221ce03f50a859a542e7fd7cfba345d0244f6444a1f938566ff9ec09b4",
+    "capturedAt": "2026-12-02T09:00:00.000Z",
+    "simulated": true,
+    "objects": [
+      {
+        "thingId": "thing-2d8ff793-89a8-416b-bd78-b3c3bb5b8094",
+        "observationId": "thing-obs-ff5e5f11-a452-4464-8cd2-2c15b82ac972",
+        "label": "table",
+        "position": [
+          2,
+          0.45,
+          2
+        ]
+      },
+      {
+        "thingId": "thing-8044740c-9c60-4e92-9f8e-d0fbb2335aa4",
+        "observationId": "thing-obs-38814fbd-0233-4d71-b759-c436406c681b",
+        "label": "chair",
+        "position": [
+          1.4,
+          0.45,
+          1
+        ]
+      },
+      {
+        "thingId": "thing-e57ee122-bbaf-47c3-bff6-c6c06e6c674c",
+        "observationId": "thing-obs-87800205-2ae2-4d03-9a0c-1ded2ab0ad5b",
+        "label": "book",
+        "position": [
+          3,
+          0.45,
+          0
+        ]
+      }
+    ]
+  }
+}

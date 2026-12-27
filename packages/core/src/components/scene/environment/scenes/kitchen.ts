@@ -122,6 +122,8 @@ export const kitchen: SceneSpec = {
     lamp: { light: { kind: 'lamp', color: '#ffc27a', intensity: 3.2, at: [2, 1.6, -0.6], reach: 3.2 } }
   },
   look: {
+    // The ceiling beams in scripts/rooms/kitchen.py hang down to 2.33 metres.
+    touchEyeHeight: 2.2,
     cameraDistance: 2.4,
     portraitCameraDistance: 3,
     cameraTargetDrop: 0.22,

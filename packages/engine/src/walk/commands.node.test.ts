@@ -973,6 +973,20 @@ describe('what the visitor points at', () => {
     ['Touch that.', { do: 'touch', what: 'screen' }]
   ])('%s', (text, action) => expect(hear(text, pointing)).toEqual(only(action)))
 
+  test('can be a seat, to sit on or to go to, and there is nothing to be told about one', () => {
+    const chair: Vocabulary = {
+      things: [
+        { id: 'lamp', words: ['lamp'], use: { on: ['light the lamp'], off: ['turn off the lamp'] } },
+        { id: 'chair', words: ['chair'], seat: true }
+      ],
+      that: 'chair'
+    }
+    expect(hear('Sit on that', chair)).toEqual(only({ do: 'sit', on: 'chair' }))
+    expect(hear('Go to that', chair)).toEqual(only({ do: 'go', to: 'chair' }))
+    for (const text of ['What’s that?', 'Turn that on'])
+      expect(hear(text, chair), text).toEqual({ actions: [], question: text })
+  })
+
   test('is what comes next, too', () => {
     const { things } = home
     expect(hear('What’s that? Turn it on.', { things, it: 'stove', that: 'radio' }).actions).toEqual([
@@ -1096,6 +1110,9 @@ describe('starting and stopping what is in the scene', () => {
     expect(hear('Turn it back on', { ...shop, it: 'lamp' })).toEqual(use('lamp', true))
     expect(hear('Turn it on', shop).actions).toEqual([])
     expect(hear('Turn it on', { ...shop, it: 'bins' }).actions).toEqual([])
+    const show = { id: 'show', words: ['sparks'], use: { on: ['set off the sparks', 'wake the sparks'], off: ['stop the sparks'] } }
+    for (const text of ['Set them off', 'Set the sparks off', 'Set it off!', 'Wake them', 'Wake them up'])
+      expect(hear(text, { things: [show], it: 'show' }), text).toEqual(use('show', true))
   })
 
   test('a switch is turned on what has one, wherever the avatar has been since', () => {
@@ -1127,6 +1144,67 @@ describe('starting and stopping what is in the scene', () => {
     for (const text of ['No lamp please', 'No lamp, please', 'No more lamp', 'Enough of the lamp']) {
       expect(hear(text, lit), text).toEqual(use('lamp', false))
       expect(hear(text, shop).actions, text).toEqual([])
+    }
+  })
+
+  test('a refusal may say for how long, and what is wanted instead', () => {
+    const lit = { ...shop, things: shop.things!.map((thing) => ({ ...thing, on: thing.id === 'lamp' })) }
+    for (const text of ['No lamp for now', 'No lamp right now, thanks', "That's enough lamp", 'Enough of the lamp for today'])
+      expect(hear(text, lit), text).toEqual(use('lamp', false))
+    expect(hear('No lamp, sit down', lit).actions).toEqual([{ do: 'use', what: 'lamp', on: false }, { do: 'sit' }])
+    expect(hear('No lamp? Why?', lit).actions).toEqual([])
+    // "Music, please" plays some. "No music right now" does not.
+    expect(hear('No music right now', shop).actions).toEqual([])
+    expect(hear('No light tonight, please', shop).actions).toEqual([])
+  })
+
+  test('what starts by its name alone can be wished for', () => {
+    const show = {
+      things: [
+        ...shop.things!,
+        { id: 'sparks', words: ['sparks'], use: { on: ['sparks', 'more sparks', 'light show'], off: ['stop the sparks'] } }
+      ]
+    }
+    for (const text of [
+      'Can we have some sparks?',
+      'Could I have a light show, please?',
+      'I want sparks',
+      "I'd like some sparks, please",
+      'Give me more sparks!',
+      "Let's have a light show",
+      'How about some sparks?',
+      'Bring on the sparks!',
+      'Time for a light show'
+    ])
+      expect(hear(text, show).actions, text).toEqual([{ do: 'use', what: 'sparks', on: true }])
+    for (const text of ['I want sparks to fly in my marriage', 'I need light', 'Can I have the light show on video?', 'How about you?'])
+      expect(hear(text, show).actions, text).toEqual([])
+    // Nor does a wish for a thing start one that has to be told so.
+    expect(hear('I want a lamp', show).actions).toEqual([])
+  })
+
+  test('what starts by its name alone is refused by it, also before it has started', () => {
+    const sparks = {
+      id: 'sparks',
+      words: ['sparks', 'fireworks', 'light show'],
+      use: { on: ['sparks', 'set off sparks', 'light show'], off: ['stop the sparks'] }
+    }
+    for (const on of [false, true]) {
+      const stage = { things: [...shop.things!, { ...sparks, on }] }
+      for (const text of [
+        'No sparks, please',
+        'No sparks for now',
+        'No light show, please!',
+        'Oh no, no light show',
+        'No fireworks for me, thanks',
+        'No more sparks',
+        "Okay, that's enough sparks",
+        'Enough of the light show'
+      ])
+        expect(hear(text, stage), text).toEqual(use('sparks', false))
+      for (const text of ['Sparks, please', 'Light show!', 'No, set off sparks', 'More sparks'])
+        expect(hear(text, stage).actions, text).toEqual(text === 'More sparks' ? [] : [{ do: 'use', what: 'sparks', on: true }])
+      expect(hear('No sparks fly between them', stage).actions).toEqual([])
     }
   })
 
@@ -1207,6 +1285,139 @@ describe('starting and stopping what is in the scene', () => {
     'Put everything on the wheel',
     'Cut the wheel'
   ])('conversation: %s', (text) => expect(hear(text, shop).actions).toEqual([]))
+
+  test('one word can be enough, whatever mark comes after it', () => {
+    const deck: Vocabulary = {
+      things: [{ id: 'helm', words: ['helm'], use: { on: ['start the jump', 'jump'], off: ['fly back'] } }]
+    }
+    for (const text of ['Jump', 'Jump!', 'Jump.', 'Yes, jump!', 'Let’s jump!', 'Can we jump?', 'Jump, please'])
+      expect(hear(text, deck), text).toEqual(use('helm', true))
+    expect(hear('Jump!', shop)).toEqual(performs('jump'))
+  })
+
+  test('the same words can work both ways, as a bell does', () => {
+    const sky = (on: boolean): Vocabulary => ({
+      things: [{ id: 'sky', words: ['sky'], use: { on: ['ring the bell'], off: ['calm the sky', 'ring the bell'] }, on }]
+    })
+    expect(hear('Ring the bell', sky(false))).toEqual(use('sky', true))
+    expect(hear('Ring the bell', sky(true))).toEqual(use('sky', false))
+  })
+
+  test('"stop the show" is for a light show while there is one, and otherwise for the avatar', () => {
+    const stage = (on: boolean): Vocabulary => ({
+      things: [{ id: 'lights', words: ['lights'], use: { on: ['start the show'], off: ['stop the show', 'end the show'] }, on }]
+    })
+    for (const text of ['Stop the show', 'End the show!', 'Let’s end the show', 'Can we stop the show, please?'])
+      expect(hear(text, stage(true)), text).toEqual(use('lights', false))
+    expect(hear('Stop the show', stage(false))).toEqual(only({ do: 'stop' }))
+    expect(hear('Stop the tour', stage(true))).toEqual(only({ do: 'stop' }))
+  })
+
+  test('what can be seen or heard is started by asking to see or hear it', () => {
+    const stage: Vocabulary = {
+      things: [{ id: 'lights', words: ['lights'], use: { on: ['start the show', 'see the light show', 'watch the show'], off: [] } }]
+    }
+    for (const text of [
+      'Can I see the light show?',
+      'Could we see the light show, please?',
+      'Let me see the light show',
+      "I'd like to see the light show.",
+      'I want to watch the show!'
+    ])
+      expect(hear(text, stage), text).toEqual(use('lights', true))
+    // Where no such words start it, it is something to go and look at.
+    expect(hear('Can I see the lights?', stage)).toEqual(only({ do: 'show', what: 'lights' }))
+  })
+
+  test('"stop everything" is for the avatar, and then for all that is on', () => {
+    const lit = { ...shop, things: shop.things!.map((thing) => ({ ...thing, on: !!thing.use })) }
+    const off = lit.things.filter(({ on }) => on).map(({ id }) => ({ do: 'use', what: id, on: false }))
+    expect(off.length).toBeGreaterThan(1)
+    for (const text of [
+      'Stop everything',
+      'Stop everything!',
+      'Please stop it all.',
+      'Stop all of this now, please',
+      'Stop everything right now!',
+      'Stop! Stop everything!',
+      'Oh my god, stop everything!',
+      'June, stop everything!',
+      'Stop everything, June!',
+      'The baby is sleeping, stop everything!',
+      "I can't hear you, stop everything!",
+      'Follow me. Stop everything!',
+      'Stop the music! Stop everything!'
+    ])
+      expect(hear(text, { ...lit, name: 'June' }).actions, text).toEqual([{ do: 'stop' }, ...off])
+    expect(hear('Stop everything and come here', lit).actions).toEqual([{ do: 'stop' }, ...off, { do: 'come' }])
+    expect(hear("Stop everything! It's too loud!", lit)).toEqual({
+      actions: [{ do: 'stop' }, ...off],
+      question: "It's too loud!"
+    })
+    for (const text of ['Stop everything', 'Stop it all!', 'Stop all of this.'])
+      expect(hear(text, shop), text).toEqual(only({ do: 'stop' }))
+    expect(hear('Stop the music! Stop it!', lit)).toEqual(use('turntable', false))
+    // What the avatar does is another thing than what is on, and what is to stay on stays on.
+    for (const text of [
+      "Stop everything you're doing",
+      'Stop everything, not the music',
+      'Stop everything, but leave the music on',
+      'Stop everything. Except the music.'
+    ])
+      expect(hear(text, lit).actions, text).toEqual([{ do: 'stop' }])
+    // Work for a knife.
+    for (const text of ['Cut all of it, then fry the onions', 'The carrots are washed. Cut all of them.'])
+      expect(hear(text, lit).actions, text).toEqual([])
+  })
+
+  test('"end it all" puts nothing out: somebody in despair may say it', () => {
+    const lit = { ...shop, things: shop.things!.map((thing) => ({ ...thing, on: !!thing.use })) }
+    for (const text of ["I can't go on. End it all.", 'Just end it all', 'Why not end it all', 'End everything'])
+      expect(hear(text, lit).actions, text).toEqual([])
+  })
+
+  test('praise starts nothing that starts by its name alone, and neither does a question', () => {
+    const stage = (on: boolean): Vocabulary => ({
+      things: [
+        { id: 'sparks', words: ['sparks', 'fireworks'], use: { on: ['sparks', 'fireworks', 'more sparks'], off: ['stop the sparks'] }, on },
+        { id: 'smoke', words: ['smoke'], use: { on: ['smoke', 'fog'], off: ['stop the smoke'] }, on },
+        { id: 'lights', words: ['light show'], use: { on: ['light show', 'play some music'], off: ['stop the show'] }, on },
+        { id: 'ice', words: ['crystals'], use: { on: ['crystals', 'ice crystals'], off: ['melt the crystals'] }, on },
+        { id: 'net', words: ['shields'], use: { on: ['shields'], off: ['shields down'] }, on }
+      ]
+    })
+    for (const text of [
+      'Great light show!',
+      'Cool fireworks!',
+      'Nice sparks!',
+      'Nice smoke!',
+      'Lovely ice crystals.',
+      'Cool shields!',
+      'No fireworks tonight?',
+      'No light show today?',
+      'No music tonight?',
+      'No sparks yet?',
+      'No more sparks?',
+      'No more ice crystals?',
+      'No smoke?'
+    ])
+      for (const on of [false, true])
+        expect(hear(text, stage(on)), `${text} ${on}`).toEqual({ actions: [], question: text })
+    // Nor a moment after it was started, when a lone name would mean the same again.
+    const recent: Action = { do: 'use', what: 'sparks', on: true }
+    for (const text of ['No more sparks?', 'No more fireworks?', 'No more smoke tonight?'])
+      expect(hear(text, { ...stage(true), it: 'sparks', switched: 'sparks', recent, recentThing: recent }), text).toEqual({
+        actions: [],
+        question: text
+      })
+    // Asked for nicely, they do.
+    expect(hear('Fireworks, please!', stage(false))).toEqual(use('sparks', true))
+    for (const text of ['Great, now the light show, please', 'The light show please', 'Light show, please!'])
+      expect(hear(text, stage(false)), text).toEqual(use('lights', true))
+    // And a refusal may be put as a question.
+    for (const text of ['No more sparks, please?', 'No sparks, okay?', 'No more sparks please?'])
+      expect(hear(text, stage(true)).actions, text).toEqual(use('sparks', false).actions)
+  })
 
   test('a stop is still a stop', () => {
     expect(hear('Stop', shop)).toEqual(only({ do: 'stop' }))

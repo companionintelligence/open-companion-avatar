@@ -156,10 +156,13 @@ export const refuse = (trouble: Trouble) => next('no ' + trouble, REFUSALS[troub
 export const list = (words: readonly string[], join: string) =>
   words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} ${join} ${words.at(-1)}`
 
+const lower = (order: string) => order[0].toLowerCase() + order.slice(1)
+
 /** What can be asked for here, in the avatar's own words. */
 export function helpLine({ things, seats }: Pick<Stage, 'things' | 'seats'>): string {
   const places = things.slice(0, 3).map(({ label }) => 'the ' + inSentence(label))
-  const tasks = things.flatMap(({ use }) => (use ? [use.on[0].toLowerCase() + use.on.slice(1)] : []))
+  // What is on from the start can only be stopped.
+  const tasks = things.flatMap(({ use }) => (use ? [use.running ? use.off : use.on] : [])).map(lower)
   const orders = ['come closer', 'take two steps back', 'follow you', 'wave']
   if (seats.length) orders.splice(3, 0, 'have a seat')
   if (things.length > 1) orders.push('give you a tour')

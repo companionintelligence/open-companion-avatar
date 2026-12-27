@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { LLMResponse } from '../llmTypes'
-import { createBreathSplitter } from './breathSplit'
+import { createBreathSplitter, hostedBreaths } from './breathSplit'
 import { llmCloud } from './llmCloud'
 import { llmOllama } from './llmOllama'
 import { llmProxy } from './llmProxy'
@@ -224,5 +224,27 @@ describe('proxy speech before socket close', () => {
     expect(cancel).toHaveBeenCalledOnce()
     expect(responseCallback).not.toHaveBeenCalled()
     expect(updateMessages).not.toHaveBeenCalled()
+  })
+})
+
+describe('hosted museum voice', () => {
+  it('starts a long opening before punctuation without changing the transcript', () => {
+    const add = hostedBreaths()
+    const intro = 'We can show the client a small demo with a familiar question'
+    const outro = ' and follow up with a prototype.'
+    expect(add(intro, false)).toEqual(['We can show the client a small demo'])
+    expect(add(outro, false)).toEqual([' with a familiar question and follow up with a prototype.'])
+    expect(add('', true)).toEqual([])
+  })
+  it('flushes the short first sentence and a final tail even in one large event', () => {
+    const add = hostedBreaths()
+    expect(add('Tape is sequential. A disk allows', false)).toEqual(['Tape is sequential.'])
+    expect(add(' direct access', true)).toEqual([' A disk allows direct access'])
+  })
+  it('keeps large unbroken fragments within the speech limit and preserves Unicode', () => {
+    const source = 'x'.repeat(319) + '🛰' + 't'.repeat(700)
+    const parts = hostedBreaths()(source, true)
+    expect(parts.every(p => p.length <= 320 && !/[\uD800-\uDBFF]$/.test(p))).toBe(true)
+    expect(parts.join('')).toBe(source)
   })
 })

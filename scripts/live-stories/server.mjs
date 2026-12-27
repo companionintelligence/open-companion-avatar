@@ -4,11 +4,11 @@ import { createServer } from 'node:http'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve, extname, sep } from 'node:path'
-import { spawn } from 'node:child_process'
-import { createInterface } from 'node:readline'
+import { speechWorkers } from './speechWorkers.mjs'
+import { urgentReply } from '../../packages/core/src/services/llm/config/urgentReply.ts'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { visitorTurn } from './motion.mjs'
+import { localDecision } from './motion.mjs'
 import { clauses, pool, prepare, stories, messages, model, speechVocabulary } from './turn.mjs'
 
 const root = resolve(fileURLToPath(new URL('../../apps/web/dist', import.meta.url)))
@@ -45,43 +45,8 @@ if (
   (expected !== 'beta-max' || walkOnly || (roomSecret !== null && !/^[a-zA-Z0-9_-]{32,128}$/.test(roomSecret)))
 )
   throw Error('Check room configuration')
-function worker(kind) {
-  const child = spawn(
-    process.env['AVATAR_' + kind.toUpperCase() + '_PYTHON'] || 'python3',
-    [fileURLToPath(new URL('./speech.py', import.meta.url)), kind],
-    { stdio: ['pipe', 'pipe', 'inherit'] }
-  )
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
-  child.on('error', () => {
-    console.error('Speech process unavailable', kind)
-    process.exit(1)
-  })
-  child.on('exit', () => {
-    console.error('Speech worker stopped', kind)
-    process.exit(1)
-  })
-  child.stdin.on('error', () => child.kill())
-  process.on('exit', () => child.kill())
-  let pending = lines.next().then((x) => {
-    if (!JSON.parse(x.value).ready) throw Error('Speech startup')
-  })
-  return {
-    ready: pending,
-    call(obj, signal) {
-      const run = pending.then(async () => {
-        signal.throwIfAborted()
-        child.stdin.write(JSON.stringify(obj) + '\n')
-        const row = JSON.parse((await lines.next()).value)
-        if (row.error) throw Error('Speech failed')
-        return row
-      })
-      pending = run.catch(() => {})
-      return run
-    }
-  }
-}
-const asr = worker('asr'),
-  tts = walkOnly ? undefined : worker('tts')
+const asr = speechWorkers('asr'),
+  tts = walkOnly ? undefined : speechWorkers('tts')
 const warmRoom = roomEnabled ? primeRoom(() => prepare(room, expected, AbortSignal.timeout(30_000))) : undefined
 const active = new Map()
 let state = 'warming'
@@ -129,7 +94,15 @@ async function chat(input, res, signal) {
       story.id === 'wheels' && input.pcm
         ? rawQuery.replace(/\bgears and breaks\b/gi, 'gears and brakes')
         : rawQuery
-    const { motion, question } = visitorTurn(story, query, input.walk)
+    signal.throwIfAborted()
+    const { motion, question, safety } = localDecision(story, query, input.walk)
+    if (safety) {
+      // Keep the full transcript local, including an urgent statement joined
+      // to a movement command. Preserve an explicit request to stop.
+      emit({ query, ...(motion === 'Stay' && { motion }) })
+      emit({ safety, done: true })
+      return
+    }
     if (motion) emit({ query, motion })
     if (input.walk === 'only' || (motion && !question)) {
       // The page looks at the words itself, for its card with the crisis line.
@@ -233,10 +206,7 @@ const server = createServer(async (req, res) => {
 server.listen(port, '127.0.0.1')
 await once(server, 'listening')
 console.log('Starting speech workers', origin)
-const [, , verified] = await Promise.all([asr.ready, tts?.ready, warmRoom?.pending])
-if (roomEnabled) {
-  console.log(verified ? 'Room route verified' : 'Checking placement on connect')
-} else if (!walkOnly) {
+async function primeStories() {
   // An unrelated prompt exercises the actual requested route before enabling the microphone.
   try {
     const seed = [
@@ -254,6 +224,12 @@ if (roomEnabled) {
     console.warn('Placement pending. Every real turn will require its own verified route.')
   }
 }
+// The static probe, local model loads and first classifier compilation are
+// independent. A walk-only launch never contacts a Hub or starts a voice.
+const probe = roomEnabled ? warmRoom.pending : !walkOnly && primeStories()
+urgentReply('Which exhibit comes next?')
+const [, , verified] = await Promise.all([asr.ready, tts?.ready, probe])
+if (roomEnabled) console.log(verified ? 'Room route verified' : 'Checking placement on connect')
 state = 'ready'
 console.log(
   'Speech ready',

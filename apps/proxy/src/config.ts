@@ -31,14 +31,9 @@ export interface ResolvedConfig {
   /** AIAvatarKit's Chat Completions base URL, including `/v1` (APP_AIAVATARKIT_URL). */
   aiavatarkitUrl: string
   /**
-   * The identifier AIAvatarKit keys a conversation by (APP_AIAVATARKIT_TOKEN). It is not a secret, and it has to be stable
-   * for one conversation. The proxy sends one value for every visitor, so every visitor shares one conversation there.
-   */
-  aiavatarkitToken: string
-  /**
    * Companion Memory's API (env APP_CISERVER_URL), or '' for no memory. Behind a Memory gateway it ends in `/api`
    * (`http://ci-memory:8642/api` for a Hub's linked app); straight to the API it does not (`http://localhost:3030`).
-   * A key with the `memory` scope and write access goes with it (env APP_CI_SERVER_API_KEY).
+   * Memory credentials are request-scoped. Never load one from the shared server environment.
    */
   ciServerUrl: string
   /** Selected TTS upstream (env APP_TTS_UPSTREAM). */
@@ -58,7 +53,6 @@ export interface ResolvedConfig {
   ttsVoice: string
   sttUrl: string
   sttModel: string
-  ciServerApiKey: string
   /** Where `/api/report` appends reports, one JSON line each (env APP_REPORT_FILE). '' writes them to stdout. */
   reportFile: string
   /** How many knowledge-graph hits to pull per turn. */
@@ -178,14 +172,9 @@ export function resolveConfig(env: NodeJS.ProcessEnv = process.env): ResolvedCon
     throw new Error('APP_OPENAI_API_KEY is required when APP_UPSTREAM=openai')
   }
 
-  const aiavatarkitToken = env.APP_AIAVATARKIT_TOKEN ?? ''
-  if (upstream === 'aiavatarkit' && !aiavatarkitToken) {
-    throw new Error('APP_AIAVATARKIT_TOKEN is required when APP_UPSTREAM=aiavatarkit')
-  }
-
   const ollamaNumCtx = parseOllamaNumCtx(env.APP_OLLAMA_NUM_CTX)
 
-  // Memory is on whenever a URL is set, whatever APP_UPSTREAM picks to generate. There is no default URL: a memory
+  // A URL makes Memory available only with a delegated request. There is no default URL: a memory
   // that saves nothing without saying so is worse than none.
   const ciServerUrl = stripTrailingSlash((env.APP_CISERVER_URL ?? '').trim())
   const memoryGenerationUpstream = (env.APP_MEMORY_GENERATION_UPSTREAM ?? 'ollama') as GenerationKind
@@ -215,7 +204,6 @@ export function resolveConfig(env: NodeJS.ProcessEnv = process.env): ResolvedCon
     openaiApiKey,
     openaiModel: env.APP_OPENAI_MODEL ?? 'gpt-4o-mini',
     aiavatarkitUrl: stripTrailingSlash(env.APP_AIAVATARKIT_URL ?? 'http://host.docker.internal:8000/v1'),
-    aiavatarkitToken,
     ciServerUrl,
     ttsUpstream,
     // Default targets a CosyVoice2 OpenAI-compatible server on the host. 8880 is
@@ -226,7 +214,6 @@ export function resolveConfig(env: NodeJS.ProcessEnv = process.env): ResolvedCon
     ttsVoice: (env.APP_TTS_VOICE ?? '').trim(),
     sttUrl: stripTrailingSlash(env.APP_STT_URL ?? 'http://host.docker.internal:8081'),
     sttModel: env.APP_STT_MODEL ?? 'Systran/faster-whisper-small',
-    ciServerApiKey: (env.APP_CI_SERVER_API_KEY ?? '').trim(),
     reportFile: (env.APP_REPORT_FILE ?? '').trim(),
     memoryMaxResults: Number(env.APP_MEMORY_MAX_RESULTS ?? '6'),
     memoryGenerationUpstream,

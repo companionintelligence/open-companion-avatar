@@ -5,6 +5,7 @@ import type { AvatarSizePreset } from '../avatar/avatarSizing'
 import type { Exchange, FieldNote } from './environment/dioramas/director'
 import type { StoryLine } from './environment/dioramas/stories'
 import type { EnvironmentPreset } from "./environment/environmentTypes"
+import type { TouchDrive } from './stage/touchDrive'
 
 export interface SceneConfig {
   near: number
@@ -14,8 +15,19 @@ export interface SceneConfig {
   roomLighting?: boolean
   /** Which built environment surrounds the avatar. Left out, it is 'none': the plain studio. */
   environment?: EnvironmentPreset
+  visitor?: import('./environment/environmentTypes').JourneyId
+  finishes?: readonly number[]
+  castMenu?: {
+    status: string
+    commands: { id: string; label: string; run: () => void }[]
+  }
+  outing?: import('./environment/live/episodes').JourneyScene
   /** Stage transport is independent of the chat companion and orbit. */
+  liveCast?: import('./environment/live/performance').Performance
+  touch?: TouchDrive
   diorama?: {
+    liveCast?: import('./environment/live/performance').Performance
+    touchCast?: import('./environment/live/performance').Performance
     paused: boolean
     exploring?: boolean
     replay: number

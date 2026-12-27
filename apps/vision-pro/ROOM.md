@@ -13,12 +13,15 @@ In the native app, choose **Bring June into my room** beneath Bay 07. June appea
 | Connect voice | Prepare the configured gateway. Talk requests microphone access. Send submits your recording, or it sends automatically after 15 seconds. Stop interrupts a response. Disconnect ends the local conversation. |
 | Stay | Stop travel and cancel the rest of the route. June settles into her standing pose. |
 | Wave or Present | Play a four-second upper-body gesture. The legs continue the current walk. |
+| Hair | Choose Original, Velvet bob, High ponytail or Long waves. Original is the default and fallback if a style fails to load. |
 | Eye symbol | Hide or show the three rings. |
 | Bay 07 | Return to the window for chat, voice and the data center tour. |
 
 The supported rectangle is 3.2 m wide and extends from 1.65 to 3.60 m ahead of the original viewpoint. The floor target is enabled only while picking a spot. Manual mode assumes clear floor. With scanning enabled, [JuneNavigation](room/JuneNavigation.swift) projects nearby ARKit reconstruction triangles onto a 10 cm grid. It reserves space around obstacles, rejects unknown floor, finds a path and simplifies it along clear lines. Mesh revisions recheck previews and active travel. If the route disappears, June stops. Sensing interruptions suspend routing until you restart scanning or switch to manual mode. The mesh stays on the device and clears on exit.
 
 Check for missed surfaces and moving objects yourself. The map is approximate, assumes a level floor and does not provide physical collision protection, visual occlusion, stairs or continuous tracking of the viewer. The room currently supports June only. Closing the window on entry ends its web session. Save anything you need before entering.
+
+The three optional styles use textured strips attached to the animated head. Two joints pin the roots and let the ends follow a turn with a slight delay. Reduce Motion disables this secondary movement. This lightweight effect does not simulate strand collisions.
 
 ## Speaking with June
 

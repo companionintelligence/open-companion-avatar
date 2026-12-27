@@ -10,9 +10,13 @@ export const DIORAMAS = {
 export type DioramaId = keyof typeof DIORAMAS
 export const isDiorama = (id?: string | null): id is DioramaId => !!id && Object.hasOwn(DIORAMAS, id)
 
+/** The four indoor and outdoor shows with switchable effects. */
+export type ShowId = 'old-gate' | 'northern-lights' | 'star-deck' | 'concert-stage'
+
 /** Every scene's id, as `?env=` spells it. */
 export type EnvironmentPreset =
   | 'none'
+  | ShowId
   | 'gaussian-workshop'
   | 'datacenter-1970s'
   | 'museum-1960s'
@@ -25,3 +29,6 @@ export type EnvironmentPreset =
   | 'observatory'
   | 'record-shop'
   | DioramaId
+
+/** The scenes with a live cast, who take the visitor on a journey. */
+export type JourneyId = EnvironmentPreset

@@ -164,13 +164,17 @@ export function findAStarWalkPaths(start: WalkPoint, grid: AStarGrid): (goal: Wa
     const goalCell = enter(goal)
     if (!startCell || !goalCell) throw new Error('A* start and goal must be outside obstacles.')
 
+    // A failed search visited every reachable cell. Reject disconnected goals before allocating the next search.
+    if (everywhere && !everywhere[index(goalCell)]) {
+      throw new Error('A* could not find a walkable route between the requested points.')
+    }
+
     const previous = new Int32Array(cells).fill(-1)
     const cost = new Float64Array(cells).fill(Infinity)
     const closed = new Uint8Array(cells)
     const open: Entry[] = []
     cost[index(startCell)] = 0
-    if (!everywhere || everywhere[index(goalCell)])
-      push(open, { ...startCell, score: distance(startCell, goalCell) })
+    push(open, { ...startCell, score: distance(startCell, goalCell) })
 
     for (let current = pop(open); current; current = pop(open)) {
       const at = index(current)

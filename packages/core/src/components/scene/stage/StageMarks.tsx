@@ -2,16 +2,36 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { CanvasTexture, SRGBColorSpace, type Mesh, type MeshBasicMaterial } from 'three'
 import { StageState, director } from '../../../services/stage'
+import type { TouchDrive } from './touchDrive'
 
 /** A ring on the floor where a walk is going, so a tap is answered before the first step. */
-export function GoalMark() {
+export function GoalMark({
+  touch,
+  floorHeight
+}: {
+  touch?: TouchDrive
+  floorHeight?: (x: number, z: number) => number
+}) {
   const ring = useRef<Mesh>(null)
   const shown = useRef(0)
   useFrame(({ clock }, dt) => {
     const mark = ring.current
     if (!mark) return
-    const { goal } = director
-    if (goal) mark.position.set(goal.x, 0.012, goal.z)
+    const { start } = director.stage
+    // Nobody has pointed at the way back from what has been switched on.
+    const own = director.current?.do === 'use' && director.goal === start ? undefined : director.goal
+    const goal = touch?.role && touch.manual ? touch.manual.target : own
+    if (goal) {
+      mark.position.set(goal.x, (floorHeight?.(goal.x, goal.z) ?? 0) + 0.022, goal.z)
+      if (floorHeight) {
+        const { x, z } = goal
+        mark.rotation.set(
+          -Math.PI / 2 - Math.atan2(floorHeight(x, z + 0.2) - floorHeight(x, z - 0.2), 0.4),
+          -Math.atan2(floorHeight(x + 0.2, z) - floorHeight(x - 0.2, z), 0.4),
+          0
+        )
+      }
+    }
     shown.current += ((goal ? 1 : 0) - shown.current) * Math.min(1, dt * 9)
     mark.visible = shown.current > 0.02
     mark.scale.setScalar(0.8 + 0.2 * shown.current + 0.04 * Math.sin(clock.elapsedTime * 5))
@@ -25,8 +45,33 @@ export function GoalMark() {
   )
 }
 
-/** A soft dark spot, darkest between the feet. */
-function spot(): CanvasTexture | undefined {
+/** The same colour as the target, with a thinner stroke under the selected character. */
+export function SelectionMark({
+  touch,
+  floorHeight
+}: {
+  touch: TouchDrive
+  floorHeight?: (x: number, z: number) => number
+}) {
+  const circle = useRef<Mesh>(null)
+  useFrame((_, dt) => {
+    touch.tick(dt)
+    const mark = circle.current
+    if (!mark) return
+    const point = touch.position(touch.role)
+    mark.visible = !!point && (!!touch.manual || touch.role !== 0)
+    if (point) mark.position.set(point.x, (floorHeight?.(point.x, point.z) ?? 0) + 0.026, point.z)
+  })
+  return (
+    <mesh ref={circle} rotation-x={-Math.PI / 2} visible={false} renderOrder={2} raycast={() => null}>
+      <ringGeometry args={[0.32, 0.34, 64]} />
+      <meshBasicMaterial color="#9affdb" transparent opacity={0.87} depthWrite={false} toneMapped={false} />
+    </mesh>
+  )
+}
+
+/** A soft dark spot, darkest between the feet. A floor with little light on it needs a `deep` one for it to be seen. */
+function spot(deep: boolean): CanvasTexture | undefined {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 128
   const context = canvas.getContext('2d')
@@ -38,15 +83,15 @@ function spot(): CanvasTexture | undefined {
     [0.7, 0.12],
     [1, 0]
   ])
-    fade.addColorStop(at, `rgba(4, 9, 12, ${dark})`)
+    fade.addColorStop(at, `rgba(4, 9, 12, ${deep ? 1 - (1 - dark) ** 2.5 : dark})`)
   context.fillStyle = fade
   context.fillRect(0, 0, 128, 128)
   return new CanvasTexture(canvas)
 }
 
 /** What stands an avatar on the floor under light from everywhere. `faint` is for a floor of any colour. */
-export function FootShadow({ faint = false }: { faint?: boolean }) {
-  const texture = useMemo(spot, [])
+export function FootShadow({ faint = false, deep = false }: { faint?: boolean; deep?: boolean }) {
+  const texture = useMemo(() => spot(deep), [deep])
   useEffect(() => () => texture?.dispose(), [texture])
   return (
     <mesh rotation-x={-Math.PI / 2} position-y={0.012} renderOrder={1} raycast={() => null}>

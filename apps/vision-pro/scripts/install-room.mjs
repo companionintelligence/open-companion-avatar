@@ -8,6 +8,7 @@ const here = fileURLToPath(new URL('.', import.meta.url))
 const files = [
   'JuneMotion.swift',
   'JuneRig.swift',
+  'JuneHair.swift',
   'JuneSpace.swift',
   'JuneNavigation.swift',
   'JuneAudio.swift',

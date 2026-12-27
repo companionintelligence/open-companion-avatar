@@ -8,9 +8,9 @@ import {
   ThemeProvider,
   keepPageVisible,
   loadRuntimeConfig,
-  resolveLLMConfig,
-  resolveSTTConfig,
-  resolveTTSConfig,
+  hostedJune,
+  prepareJuneNotice,
+  visitSettings,
   xrDiagnostics
 } from '@ci-avatar/core'
 
@@ -29,14 +29,17 @@ import { App } from './App'
 import { registerServiceWorker } from './lib/registerServiceWorker'
 import { initTelemetry } from './lib/telemetry'
 
+// Room labels, evidence and questions must never be captured by reporting SDKs.
+const reviewingVisits = new URLSearchParams(location.search).has('visits') || location.hash.startsWith('#spatial?')
+
 // Fixed-code reporting takes precedence. Events require local opt-in and operator permission.
-xrDiagnostics?.start()
+if (!reviewingVisits) xrDiagnostics?.start()
 
 // Legacy SDK. No-op unless VITE_SENTRY_DSN was baked in at build time AND the BFF confirms
 // reporting is permitted. Deliberately not awaited: reporting must never delay
 // first render — and with no DSN this call, and the whole Sentry SDK, are gone
 // from the bundle at build time.
-void initTelemetry()
+if (!reviewingVisits) void initTelemetry()
 
 // Installable as an app, with an offline page. Production builds only; see
 // src/lib/registerServiceWorker.ts and public/sw.js. It catches its own errors, so the
@@ -54,6 +57,14 @@ async function page(): Promise<ReactElement> {
     const { Presenter } = await import('./presenter/Presenter')
     return <Presenter actor={presenter} />
   }
+  if (reviewingVisits) {
+    const { RoomVisits } = await import('@ci-avatar/core/components/memory')
+    return <ThemeProvider defaultTheme="dark" storageKey="vite-ui-theme"><RoomVisits /></ThemeProvider>
+  }
+  if (new URLSearchParams(location.search).get('roomReplay') === '1') {
+    const { AvatarReplay } = await import('./room-replay/AvatarReplay')
+    return <AvatarReplay />
+  }
   if (new URLSearchParams(location.search).has('duet')) {
     const { Duet } = await import('./duet/Duet')
     return <Duet />
@@ -67,10 +78,25 @@ async function page(): Promise<ReactElement> {
     const { LiveStories } = await import('./live/LiveStories')
     return <LiveStories />
   }
-  const runtime = await loadRuntimeConfig()
-  LLMSettingsState.set(resolveLLMConfig(runtime))
-  TTSSettingsState.set(resolveTTSConfig(runtime))
-  STTSettingsState.set(resolveSTTConfig(runtime))
+  const visit = visitSettings(await loadRuntimeConfig())
+  LLMSettingsState.set(visit.llm)
+  TTSSettingsState.set(visit.tts)
+  STTSettingsState.set(visit.stt)
+  if (hostedJune() === 'live') void prepareJuneNotice()
+  // Back after sign-out must not restore the previous account's conversation from the page cache.
+  if (hostedJune() !== 'outside') {
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) location.reload()
+    })
+    // A different account can sign in from another tab. Drop the old visit instead of reusing its chat.
+    if (hostedJune() === 'live' && typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel('june-auth')
+      channel.onmessage = (event) => {
+        if (event.data === 'changed') location.replace('/live')
+      }
+      window.addEventListener('pagehide', () => channel.close(), { once: true })
+    }
+  }
 
   return (
     <StrictMode>

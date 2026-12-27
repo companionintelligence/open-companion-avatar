@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { portalAccountSession } from '../account/portalAccountSession'
 import { AvatarState } from '../../components/scene/avatar/avatarState'
 import { AvatarOptions } from '../../components/scene/avatar/AvatarOptions'
 import type { AgentService } from '../useAgent'
@@ -53,7 +54,10 @@ beforeEach(() => {
     async startRendering() { return { getChannelData: () => new Float32Array(this.length) } }
   })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 const setup = () => {
   const actions = { submitMessage: vi.fn(), stopSpeaking: vi.fn() }
@@ -90,6 +94,24 @@ describe('tap-to-talk guide', () => {
     tap()
     await waitFor(() => expect(result.current?.stage).toBe('idle'))
     expect(mock.getUserMedia).not.toHaveBeenCalled()
+  })
+
+  it('stops the open microphone when another account arrives', async () => {
+    let notify = () => {}
+    vi.spyOn(portalAccountSession, 'subscribe').mockImplementation((listener) => {
+      notify = listener
+      return () => {}
+    })
+    const { record, result } = setup()
+    await record()
+    vi.spyOn(portalAccountSession, 'getSnapshot').mockReturnValue({
+      ...portalAccountSession.getSnapshot(), status: 'signedIn',
+      profile: { subject: 'next', name: null, email: null, picture: null }
+    })
+    await act(async () => notify())
+    expect(result.current?.stage).toBe('idle')
+    expect(mock.stop).toHaveBeenCalledTimes(1)
+    expect(mock.transcribe).not.toHaveBeenCalled()
   })
 
   it('releases and discards audio on backgrounding', async () => {

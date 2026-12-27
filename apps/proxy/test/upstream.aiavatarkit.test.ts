@@ -40,17 +40,21 @@ afterEach(() => {
 })
 
 describe('aiavatarkit adapter', () => {
-  it('posts to the chat completions endpoint, with the identifier as the bearer token', async () => {
+  it('uses a fresh private identifier on every turn, including repeated client session IDs', async () => {
     const fetchMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']))
     vi.stubGlobal('fetch', fetchMock)
 
-    await collect(createAiAvatarKitAdapter(cfg()).chat({ messages: [{ role: 'user', content: 'hi' }] }, signal()))
+    const adapter = createAiAvatarKitAdapter(cfg())
+    for (const sessionId of [undefined, 'same', 'same']) {
+      await collect(adapter.chat({ sessionId, messages: [{ role: 'user', content: 'hi' }] }, signal()))
+    }
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('http://avatar.test:8000/v1/chat/completions')
-    expect(init.headers).toMatchObject({
-      authorization: 'Bearer visitor-7f3a'
-    })
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
+    const ids = calls.map(([, req]) => new Headers(req.headers).get('authorization'))
+    expect(new Set(ids).size).toBe(3)
+    ids.forEach((id) => expect(id).toMatch(/^Bearer [a-f0-9-]{36}$/))
     expect(JSON.parse(String(init.body))).toMatchObject({
       stream: true,
       messages: [{ role: 'user', content: 'hi' }]

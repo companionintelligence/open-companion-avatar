@@ -494,6 +494,26 @@ describe('around the visitor', () => {
     expect(distance(director.position, { x: 2.1, z: -1 })).toBeLessThan(0.5)
   })
 
+  test('“that” is what the visitor saw the name of, or else the thing nearest to where they point', () => {
+    const { director, run, see } = on()
+    const that = () => director.vocabulary().that
+    const [shelf] = room.things
+    const beside = { x: shelf.at[0] + 0.4, z: shelf.at[2] }
+    see({ aim: beside })
+    run(0.1, () => false)
+    expect(that()).toBe(shelf.id)
+    // The name of the couch hung there, whatever stands beside it.
+    see({ aim: { ...beside, thing: 'couch' } })
+    run(0.1, () => false)
+    expect(that()).toBe('couch')
+    see({ aim: { ...beside, thing: 'sold' } })
+    run(0.1, () => false)
+    expect(that()).toBe(shelf.id)
+    see({ aim: { x: shelf.at[0] + 3, z: shelf.at[2] + 3 } })
+    run(0.1, () => false)
+    expect(that()).toBeUndefined()
+  })
+
   test('follows a person who walks, without crowding them', () => {
     const { director, ask, run, see } = on(room, { solid: true })
     ask('Follow me')
@@ -949,6 +969,168 @@ describe('starting and stopping a thing', () => {
     expect(director.using).toEqual(['window'])
     director.enter(airy)
     expect(director.using).toEqual([])
+  })
+
+  test('starts with what was on before the visitor came, and can put it out', () => {
+    const { director, ask, run, events } = on({
+      ...room,
+      things: [room.things[0], { ...room.things[1], use: { ...use, running: true } }]
+    })
+    expect(director.using).toEqual(['window'])
+    ask('Close the window')
+    run()
+    expect(director.using).toEqual([])
+    expect(events.map(({ type }) => type)).not.toContain('refused')
+    director.enter(director.stage)
+    expect(director.using).toEqual(['window'])
+  })
+
+  test('goes back to its place when what it started is larger than the thing, unless there is more to do', () => {
+    const hand = [-3.6, 1.2, -1] as const
+    const wide: Stage = {
+      ...room,
+      things: [room.things[0], { ...room.things[1], use: { ...use, hand, stepBack: true } }]
+    }
+    const { director, ask, run, events } = on(wide)
+    const home = () => distance(director.position, room.start) < 0.02 && Math.abs(delta(director.yaw, 0)) < 0.15
+    const ways = () => events.map(({ type }) => type).filter((type) => type === 'return' || type === 'home')
+    ask('Open the window')
+    run(30, () => !!director.using.length)
+    expect([home(), ways(), director.showing]).toEqual([false, [], hand])
+    // It says that it will go back before it sets off, so that the view can be there first.
+    const beside = director.position
+    run(30, () => ways().length > 0)
+    expect([ways(), distance(director.position, beside)]).toEqual([['return'], 0])
+    run()
+    expect([home(), ways()]).toEqual([true, ['return', 'home']])
+    expect(director.showing).toBeUndefined()
+    ask('Close the window')
+    run()
+    expect([director.using, home()]).toEqual([[], true])
+    // After a stop on the way back that way is what is left, and the window is not opened twice.
+    ask('Open the window')
+    run(30, () => !!director.using.length)
+    run(3, () => false)
+    ask('Stop')
+    expect([director.vocabulary().paused, home()]).toEqual([true, false])
+    ask('Keep going')
+    run()
+    expect([director.using, home()]).toEqual([['window'], true])
+    ask('Close the window, then show me the shelf')
+    run(60, () => !director.using.length)
+    run(60, () => director.current?.do === 'show')
+    expect(distance(director.position, { x: -3.1, z: -0.6 })).toBeLessThan(0.05)
+    expect(ways().at(-1)).toBe('home')
+    run()
+    expect(events.map(({ type }) => type)).not.toContain('refused')
+    // Two who walk together do not part for it.
+    events.length = 0
+    ask('Follow me')
+    run(2, () => false)
+    ask('Open the window')
+    run(30, () => !!director.using.length)
+    run(6, () => false)
+    expect(ways()).toEqual([])
+  })
+
+  test.each([
+    ['the same order', 'Open the window', ['window']],
+    ['another', 'Close the window', []]
+  ])('has nothing left to do once it is home, when %s came on the way back', (_, order, using) => {
+    const { director, ask, run, events } = on({
+      ...room,
+      things: [room.things[0], { ...room.things[1], use: { ...use, stepBack: true } }]
+    })
+    ask('Open the window')
+    run(30, () => !!director.using.length)
+    run(3, () => false)
+    ask(order)
+    run()
+    expect(events.filter(({ type }) => type === 'refused')).toHaveLength(using.length)
+    expect(events.filter(({ type }) => type === 'return')).toHaveLength(2)
+    expect(director.using).toEqual(using)
+    expect(distance(director.position, room.start)).toBeLessThan(0.02)
+    expect(director.vocabulary().paused).toBe(false)
+  })
+
+  test.each([
+    ['nothing else', []],
+    ['the same order', ['Open the window']],
+    ['another', ['Close the window']],
+    ['the same and then another', ['Open the window', 'Close the window']]
+  ])('goes on with the tour that it cut short, when %s came on the way back', (_, orders) => {
+    const { director, ask, run } = on({
+      ...room,
+      things: [room.things[0], { ...room.things[1], use: { ...use, stepBack: true } }]
+    })
+    ask('Give me a tour')
+    run(1, () => false)
+    for (const order of ['Open the window', ...orders]) {
+      ask(order)
+      run(30, () => director.using.includes('window') === order.startsWith('Open'))
+      run(1.4, () => false)
+      expect(distance(director.position, room.start), order).toBeGreaterThan(0.1)
+    }
+    run()
+    expect(distance(director.position, room.start)).toBeLessThan(0.02)
+    ask('Keep going')
+    expect(director.current?.do).toBe('tour')
+  })
+
+  test.each([
+    ['and wave', true],
+    ['and look at the shelf', true],
+    ['and look at me', true],
+    ['and raise your hand', true],
+    ['and wait a moment and wave', true],
+    ['and light the lamp', true],
+    ['and put the lamp out', true],
+    ['and pull the plug', false],
+    ['and go to the shelf', false],
+    ['and go to the shelf and put the lamp out', false]
+  ])('"Open the window %s" brings it back first: %s', (rest, first) => {
+    const lamp = { on: 'Light the lamp', off: 'Put the lamp out', line: 'There.', running: true, stepBack: true }
+    const { director, ask, run, events } = on({
+      ...room,
+      things: [
+        { ...room.things[0], use: undefined },
+        { ...room.things[1], use: { ...use, stepBack: true } },
+        { id: 'lamp', label: 'Lamp', words: ['lamp'], at: [-1.2, 1, -3], stand: { x: -1.2, z: -2.2 }, line: 'A lamp.', use: lamp },
+        {
+          id: 'plug',
+          label: 'Plug',
+          words: ['plug'],
+          at: [1.2, 1, -3],
+          stand: { x: 1.2, z: -2.2 },
+          line: 'A plug.',
+          use: { on: 'Put the plug in', off: 'Pull the plug', line: 'There.', running: true }
+        }
+      ]
+    })
+    ask('Open the window ' + rest)
+    run(30, () => director.using.includes('window'))
+    const before = events.length
+    run(30, () => events.slice(before).some(({ type }) => type === 'done'))
+    expect(distance(director.position, room.start) < 0.02).toBe(first)
+  })
+
+  test('stops one thing after the other without going back in between', () => {
+    const window = { ...room.things[1], use: { ...use, running: true, stepBack: true } }
+    const lamp = { on: 'Light the lamp', off: 'Put the lamp out', line: 'There.', running: true, stepBack: true }
+    const { director, ask, run, events } = on({
+      ...room,
+      things: [
+        { ...room.things[0], use: undefined },
+        window,
+        { id: 'lamp', label: 'Lamp', words: ['lamp'], at: [-1.2, 1, -3], stand: { x: -1.2, z: -2.2 }, line: 'A lamp.', use: lamp }
+      ]
+    })
+    expect(director.using).toEqual(['window', 'lamp'])
+    ask('Close the window and put the lamp out')
+    run()
+    expect(director.using).toEqual([])
+    expect(events.filter(({ type }) => type === 'return')).toHaveLength(1)
+    expect(distance(director.position, room.start)).toBeLessThan(0.02)
   })
 
   test('is taken up again after a stop, unless the hand has done its work', () => {
@@ -1529,6 +1711,24 @@ describe('small things to ask for', () => {
     run()
     expect(names()).toEqual(['refused', 'perform'])
     expect(events).toContainEqual({ type: 'perform', move: 'wave' })
+  })
+
+  test('says that nothing is left to do only when that is true of the whole order', () => {
+    const use = { on: 'Open the window', off: 'Close the window', line: 'Let some air in.' }
+    const things = room.things.slice(0, 2).map((thing) => ({ ...thing, use: { ...use, on: `Start the ${thing.words[0]}`, off: `Stop the ${thing.words[0]}` } }))
+    const { director, run, events } = on({ ...room, things })
+    const [one, other] = things.map(({ id }) => id)
+    const partly = (...orders: [string, boolean][]) => {
+      events.length = 0
+      director.order(orders.map(([what, on]) => ({ do: 'use', what, on })))
+      run()
+      return events.flatMap((event) => (event.type === 'refused' ? [event.partly] : []))
+    }
+    expect(partly([one, false])).toEqual([undefined])
+    expect(partly([one, false], [other, true])).toEqual([true])
+    expect(partly([one, true], [other, true])).toEqual([true])
+    expect(partly([one, true], [other, true])).toEqual([true, undefined])
+    expect(partly([one, true])).toEqual([undefined])
   })
 })
 

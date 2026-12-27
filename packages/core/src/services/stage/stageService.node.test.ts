@@ -4,6 +4,7 @@ import {
   StageState,
   aimAt,
   aimed,
+  asksToStop,
   awaitAvatar,
   begin,
   direct,
@@ -19,6 +20,7 @@ import {
   takeOrders
 } from './stageService'
 import { leaveRealRoom, setRealRoom } from './realRoom'
+import { COMING, putOff } from './stageReplies'
 
 const square = (half: number) => [
   { x: -half, z: -half },
@@ -47,6 +49,17 @@ const run = (seconds: number) => {
 
 let events: StageEvent[] = []
 let unhear = () => {}
+test('"stop everything" is a stop and nothing else, also where a kettle is on', () => {
+  expect(asksToStop('Stop everything!')).toBe(true)
+  direct({ do: 'use', what: 'kettle', on: true })
+  run(8)
+  expect(director.using).toEqual(['kettle'])
+  expect(asksToStop('Stop everything!')).toBe(true)
+  // A kettle that is taken off is something to do.
+  for (const text of ['Take the kettle off', 'Stop, and come here', 'Stop. Is the tea ready?'])
+    expect(asksToStop(text), text).toBe(false)
+})
+
 beforeEach(() => {
   events = []
   unhear = onStageEvent((event) => events.push(event))
@@ -57,6 +70,35 @@ afterEach(() => {
   unhear()
   leaveStage()
   aimAt(undefined)
+})
+
+test('in danger, “stop everything” stops the avatar and sends it nowhere', () => {
+  direct({ do: 'use', what: 'kettle', on: true })
+  run(8)
+  expect(takeOrders('I can’t go on. Stop everything.', 'Maya', true)?.actions).toEqual([{ do: 'stop' }])
+  run(8)
+  expect(director.using).toEqual(['kettle'])
+  expect(takeOrders('Stop everything!')?.actions).toEqual([{ do: 'stop' }, { do: 'use', what: 'kettle', on: false }])
+  run(8)
+  expect(director.using).toEqual([])
+})
+
+test('“stop everything” before the avatar is there puts the kettle out once it is', () => {
+  const [kettle] = stage.things
+  enterStage({ ...stage, things: [{ ...kettle, use: { ...kettle.use!, running: true } }] })
+  setStageStatus({ ready: false })
+  awaitAvatar(true)
+  expect(director.using).toEqual(['kettle'])
+  const { actions } = takeOrders('Stop everything!')!
+  expect(COMING).toContain(putOff(actions))
+  // A stop alone is of no use later, and gets no words.
+  expect(putOff(takeOrders('Stop!')!.actions)).toBeUndefined()
+  takeOrders('Stop everything!')
+  setStageStatus({ ready: true })
+  begin()
+  run(8)
+  expect(director.using).toEqual([])
+  awaitAvatar(false)
 })
 
 test('an order before a scene is drawn is refused, so the words stay in the conversation', () => {
@@ -95,8 +137,7 @@ test('the avatar grows and shrinks in steps, within limits, and can go back to l
 })
 
 test('says so when it can grow or shrink no further', () => {
-  const refusals = () =>
-    events.splice(0).flatMap((event) => (event.type === 'refused' ? [event.trouble] : []))
+  const refusals = () => events.splice(0).flatMap((event) => (event.type === 'refused' ? [event.trouble] : []))
   const ask = (size: 'bigger' | 'smaller' | 'life') => {
     direct({ do: 'size', size })
     return refusals()
@@ -210,6 +251,19 @@ test('a listener that has let go hears nothing more', () => {
   expect(events).toEqual([])
 })
 
+test('counts the visits, and what is on as one begins', () => {
+  const { visit } = StageState.get()
+  setStageStatus({ using: ['kettle'] })
+  expect(StageState.get().visit).toBe(visit)
+  enterStage(stage)
+  expect(StageState.get()).toMatchObject({ visit: visit + 1, using: [] })
+  leaveStage()
+  expect(StageState.get().visit).toBe(visit + 1)
+  const [kettle] = stage.things
+  enterStage({ ...stage, things: [{ ...kettle, use: { ...kettle.use!, running: true } }] })
+  expect(StageState.get()).toMatchObject({ visit: visit + 2, using: ['kettle'] })
+})
+
 test('the last floor point pointed at is kept until it is taken back', () => {
   aimAt({ x: 1, z: -1 })
   expect(aimed()).toEqual({ x: 1, z: -1 })
@@ -223,4 +277,14 @@ test('a point in the visitor’s own room means nothing in the next scene', () =
   expect(aimed()).toEqual({ x: 1, z: -1 })
   enterStage({ ...director.stage })
   expect(aimed()).toBeUndefined()
+})
+
+test('the welcome wave never earns a Studio story step or a project credit', () => {
+  begin()
+  run(5)
+  expect(events).toContainEqual({ type: 'perform', move: 'wave' })
+  expect(events.filter((e) => e.type === 'done')).toEqual([])
+  direct({ do: 'perform', move: 'wave' })
+  run(5)
+  expect(events.filter((e) => e.type === 'done')).toEqual([{ type: 'done', action: { do: 'perform', move: 'wave' } }])
 })

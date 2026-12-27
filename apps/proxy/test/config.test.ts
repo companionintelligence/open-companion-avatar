@@ -62,7 +62,7 @@ describe('resolveConfig', () => {
     expect(resolveConfig({ APP_CISERVER_URL: '  ' }).ciServerUrl).toBe('')
     const cfg = resolveConfig({ APP_CISERVER_URL: ' http://ci-memory:8642/api/ ', APP_CI_SERVER_API_KEY: ' k\n' })
     expect(cfg.ciServerUrl).toBe('http://ci-memory:8642/api')
-    expect(cfg.ciServerApiKey).toBe('k')
+    expect(cfg).not.toHaveProperty('ciServerApiKey')
   })
 
   it('refuses APP_UPSTREAM=ci-server with no Memory URL, or nothing to generate with', () => {
@@ -76,12 +76,12 @@ describe('resolveConfig', () => {
     ).toThrow(/APP_MEMORY_GENERATION_UPSTREAM/)
   })
 
-  it('selects the aiavatarkit upstream and requires its identifier', () => {
-    expect(() => resolveConfig({ APP_UPSTREAM: 'aiavatarkit' })).toThrow(/APP_AIAVATARKIT_TOKEN/)
+  it('ignores the legacy AIAvatarKit deployment identifier', () => {
+    expect(resolveConfig({ APP_UPSTREAM: 'aiavatarkit' }).upstream).toBe('aiavatarkit')
     const cfg = resolveConfig({ APP_UPSTREAM: 'aiavatarkit', APP_AIAVATARKIT_TOKEN: 'visitor-1' })
     expect(cfg.upstream).toBe('aiavatarkit')
     expect(cfg.aiavatarkitUrl).toBe('http://host.docker.internal:8000/v1')
-    expect(cfg.aiavatarkitToken).toBe('visitor-1')
+    expect(cfg).not.toHaveProperty('aiavatarkitToken')
   })
 
   it('strips the trailing slash from the aiavatarkit URL', () => {

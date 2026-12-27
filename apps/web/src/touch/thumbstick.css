@@ -1,0 +1,59 @@
+.touch-thumbstick {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: var(--stick-size, 112px);
+  height: var(--stick-size, 112px);
+  border-radius: 50%;
+  color: #ffffffc9;
+  background: radial-gradient(circle, #08182059 24%, #081820ab 68%, #1539449c);
+  box-shadow:
+    inset 0 0 0 1px #ffffff78,
+    inset 0 2px 6px #03101d7a,
+    0 3px 14px #020a1338;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: grab;
+}
+.touch-thumbstick:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 4px;
+}
+.touch-thumbstick[data-active] {
+  color: #9cf2d8;
+  box-shadow:
+    inset 0 0 0 1.5px currentColor,
+    inset 0 0 16px #64f1c845,
+    0 3px 14px #020a1338;
+  cursor: grabbing;
+}
+.touch-thumbstick svg,
+.touch-thumbstick::after {
+  position: absolute;
+  width: 100%;
+  pointer-events: none;
+}
+.touch-thumbstick::after {
+  content: '';
+  width: 38%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: linear-gradient(#fff, #d3e0e4);
+  box-shadow:
+    inset 0 1px 1px white,
+    inset 0 -2px 3px #46617647,
+    0 3px 7px #03162473;
+  transform: var(--stick-offset, translate(0, 0));
+}
+.touch-thumbstick[data-active]::after {
+  background: linear-gradient(#ecfff9, #8be7ce);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .touch-thumbstick:not([data-active])::after {
+    transition: transform 110ms ease-out;
+  }
+}

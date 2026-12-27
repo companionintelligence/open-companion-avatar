@@ -85,18 +85,29 @@ const endings = [
   ['', /v{3}.*?(?=h{4})/]
 ]
 
+/** Where a last sound stops, in letters, when it starts at `from`. Undefined when nothing else follows it. */
+function stopOf(letters, from, sound) {
+  const [sounds, ending] = endings.find(([sounds]) => !sounds || sounds.includes(sound))
+  const found = ending.exec(letters.slice(from))
+  if (found) return from + found.index + found[0].length
+  if (sounds) return undefined
+  // The voice can be done with a last vowel before its time comes, and then a hiss fills all of that time. A vowel with
+  // less than 60 ms of voice is a breathed one, like the last in "Ruby", and its breath is a part of it.
+  const stop = letters.lastIndexOf('vv', letters.indexOf('h'.repeat(8), from)) + 2
+  const voice = /(?:v|h{1,2}(?=v))+$/.exec(letters.slice(0, stop))
+  return voice?.[0].length >= 12 ? stop : undefined
+}
+
 /**
  * The samples with silence after the last sound of the line, which starts at `at`. Kokoro gives that sound up to half a
  * second, and some voices fill what is left of it with a sound of their own: a hiss after a vowel, or a murmur after
  * an s. "After you" is then heard as "after youth".
  */
 export function hush(samples, { sound, at }) {
-  const from = Math.max(0, Math.round(at / beat))
-  const [, ending] = endings.find(([sounds]) => !sounds || sounds.includes(sound))
-  const found = ending.exec(heard(samples).slice(from))
-  if (!found) return samples
+  const stop = stopOf(heard(samples), Math.max(0, Math.round(at / beat)), sound)
+  if (stop === undefined) return samples
   // A letter is heard in 10 ms of sound, so the other sound has started a little before it.
-  const end = (from + found.index + found[0].length - 2) * beat * perMs
+  const end = (stop - 2) * beat * perMs
   const fade = 20 * perMs
   return samples.map((sample, i) => sample * Math.min(1, Math.max(0, 1 - (i - end) / fade)))
 }

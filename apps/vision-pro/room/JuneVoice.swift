@@ -73,7 +73,7 @@ private struct JuneLine: Decodable {
     }
     let route: Route?
     let ready, done: Bool?
-    let query, text, error: String?
+    let query, text, error, safety: String?
     let speech: Speech?
     let elapsed: Int?
 }
@@ -210,6 +210,11 @@ private struct JuneLine: Decodable {
                     guard event.error == nil, !finished else { throw URLError(.badServerResponse) }
                     if prepare {
                         guard event.ready == true else { throw URLError(.badServerResponse) }
+                        finished = true
+                    } else if let safety = event.safety {
+                        guard !verified, event.done == true, event.route == nil, event.speech == nil,
+                            !safety.isEmpty else { throw URLError(.badServerResponse) }
+                        caption = safety
                         finished = true
                     } else if let q = event.query {
                         question = q
