@@ -10,7 +10,7 @@ function microphone() {
 type Stream = ReturnType<typeof microphone>
 type State = Parameters<ConstructorParameters<typeof PresenterSession>[2]>[0]
 
-function studio() {
+function studio(voiceFirst = false) {
   vi.useFakeTimers()
   vi.setSystemTime(0)
   vi.stubGlobal('requestAnimationFrame', (tick: FrameRequestCallback) =>
@@ -77,7 +77,7 @@ function studio() {
   const changes: State[] = []
   const canvas = document.createElement('canvas')
   const portrait = document.createElement('canvas')
-  const session = new PresenterSession('john', canvas, (s) => changes.push(s), portrait)
+  const session = new PresenterSession('john', canvas, (s) => changes.push(s), portrait, voiceFirst)
   const socket = Socket.current
   socket.onopen()
   const state = () => changes.at(-1)
@@ -1032,5 +1032,26 @@ test('interrupted legacy audio drains through the Hub completion id', async () =
   await s.session.listen()
   s.socket.receive({ event: 'spoken', id: 'hub-request' })
   expect(s.controls().at(-1)).toEqual({ op: 'next' })
+  s.session.close()
+})
+
+
+test.each([false, true])('voice priority releases the first phrase before video and preserves interruption (hands free %s)', async (auto) => {
+  const s = studio(true)
+  s.ready('both')
+  if (auto) {
+    await s.session.listen(true)
+    s.inputs[0].port.onmessage({ data: 'onset' })
+    s.inputs[0].port.onmessage({ data: new Int16Array(16000) })
+  } else await s.submit()
+  vi.advanceTimersByTime(580)
+  s.socket.receive(phrase)
+  expect(s.starts).toEqual([0.605])
+  await vi.advanceTimersByTimeAsync(60)
+  expect(s.state()).toMatchObject({ phase: 'Speaking', video: false })
+  s.session.interrupt()
+  expect(s.stop).toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1200)
+  expect(s.starts).toHaveLength(1)
   s.session.close()
 })

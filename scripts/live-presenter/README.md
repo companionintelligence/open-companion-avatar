@@ -80,6 +80,18 @@ A service that implements interruption can advertise `canInterrupt: true` in the
 
 The [presenter](../../apps/web/src/presenter/Presenter.tsx) labels the cached silent image **FlashHead · Idle portrait** while ready, listening or awaiting a reply. It uses a separate canvas and sets `data-idle="true"` while that portrait is on screen. Only live speech frames set `data-renderer="both"`. Missing or unusable idle artwork leaves the local renderer available. The [session tests](../../apps/web/src/presenter/session.dom.test.ts) verify one decode across turns, stale packets, the distinct live canvas and audio fallback.
 
+### Starting speech before video
+
+Open `/?presenter=john&latency=voice` on the loopback studio host. The presenter preserves this choice when switching actors. This option only controls media scheduling. The host continues to choose the inference route. The default link keeps the original picture-first behavior.
+
+In this mode, the first synthesized phrase starts on the local Gaussian face with a 25 ms scheduling lead when video is unavailable. A ready pair of frames can still open on frame zero. The player uses the actual audio time to join a late stream. An early switch needs 12 buffered pictures, or 10 when a third block is arriving. The last few frames of an otherwise late clip cannot replace the local face. A switch can still be visible. Measure late joins separately from first-frame delivery and count skipped middle frames independently.
+
+For a trusted speech service, [prepare-guide.mjs](prepare-guide.mjs) provides an optional alternative to promptless model preparation. Supply fixed public instructions, a verified node list, and an authenticated no-redirect function for the pool chat endpoint. Create a separate instance for each grant and guide. Run it in parallel with speech setup. This costs a system-only request with a one-token budget. It never sees a visitor question or retains a generated answer. A positive result confirms the pool receipt for that request only. Verify every real turn independently.
+
+The live speech adapter can pass a fourth argument of `true` to [partition](../live-stories/turn.mjs) for early speech at a natural break in a long opening. Enable the same rule at both synthesis and verification. Keep the default for previous workers. Never insert an acknowledgement to satisfy a timing target.
+
+### Picture-first playback
+
 When the service offers video, the presenter waits for three consecutive decoded images starting with frame zero. It draws the first image and reveals the canvas during Thinking, before scheduling the audio. The usual lead is 45 ms. If more speech is expected and the first phrase is too short to supply two 16-frame blocks plus four frames of lookahead, the lead is 150 ms. The [session tests](../../apps/web/src/presenter/session.dom.test.ts) cover delayed images, gapless scheduling and stopping during this interval.
 
 The player waits up to 850 ms from the first audio packet for a live opening. A partially decoded burst can get another 200 ms. Both waits share a 1,600 ms deadline from Send. When speech arrives within 1,400 ms, the player gives the renderer up to 230 ms more to finish its first block. Reported audio output latency above 25 ms consumes that extra budget. Hands-free playback counts the preceding 440 ms pause against both deadlines.

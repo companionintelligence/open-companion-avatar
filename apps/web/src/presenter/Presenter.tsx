@@ -27,6 +27,7 @@ function fadeToPortrait(live: HTMLCanvasElement | null, layer: HTMLCanvasElement
 
 export function Presenter({ actor }: { actor: string }) {
   const id = actorName(actor)
+  const voiceFirst = new URLSearchParams(location.search).get('latency') === 'voice'
   const source = 'orb:' + id
   const route = presenterRoute()
   const worker = document.head.querySelector('meta[name="avatar-recognition"][content="private-worker"]')
@@ -66,6 +67,7 @@ export function Presenter({ actor }: { actor: string }) {
           else setState(next)
         },
         portrait.current!,
+        voiceFirst,
       )
     } catch {
       setState({
@@ -89,7 +91,7 @@ export function Presenter({ actor }: { actor: string }) {
       window.removeEventListener('pagehide', leave)
       leave()
     }
-  }, [id])
+  }, [id, voiceFirst])
   // Give the socket, AudioContext and the first tap a clear main thread.
   // Once joined, keep the room mounted through all subsequent turns.
   const [room, setRoom] = useState<PresenterSession>()
@@ -111,6 +113,7 @@ export function Presenter({ actor }: { actor: string }) {
     <main
       className="presenter"
       data-phase={phase}
+      data-priority={voiceFirst ? 'voice' : 'picture'}
       data-renderer={video ? 'both' : 'gaussian'}
       data-idle={atRest}
       data-hands-free={auto}
@@ -122,7 +125,7 @@ export function Presenter({ actor }: { actor: string }) {
         </a>
         <nav aria-label="Presenters">
           {actors.map((key) => (
-            <a key={key} aria-current={key === id ? 'page' : undefined} href={'/?presenter=' + key}>
+            <a key={key} aria-current={key === id ? 'page' : undefined} href={'/?presenter=' + key + (voiceFirst ? '&latency=voice' : '')}>
               {title(key)}
             </a>
           ))}

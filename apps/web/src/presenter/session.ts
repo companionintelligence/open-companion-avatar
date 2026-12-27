@@ -98,6 +98,7 @@ export class PresenterSession {
   private interrupted?: { id: string; frames: number; ack: boolean; spoken: boolean; ended: boolean }
   private lastRetired = ''
   private release = 0
+  private readonly voiceFirst: boolean
   private videoCutoff = 0
   private deadline = 0
   private micTimer = 0
@@ -120,7 +121,9 @@ export class PresenterSession {
     image: HTMLCanvasElement,
     sink: (s: State) => void,
     portrait?: HTMLCanvasElement,
+    voiceFirst = false,
   ) {
+    this.voiceFirst = voiceFirst
     this.actor = actor
     this.enhancer = createJohnEnhancer(actor)
     this.image = image
@@ -267,7 +270,7 @@ export class PresenterSession {
     if (p.event === 'ready') {
       if (!p.id || this.id || this.waiting) throw Error()
       this.id = p.id
-      this.video = new PictureTurn(p.renderer !== 'gaussian')
+      this.video = new PictureTurn(p.renderer !== 'gaussian', this.voiceFirst)
       if (this.pending) {
         const pcm = this.pending
         this.pending = undefined
@@ -348,6 +351,9 @@ export class PresenterSession {
         throw Error()
       this.queue.push(p)
       if (!p.seq && this.video.mode === 'pending') {
+        // With speech priority, start on the local face at the first PCM.
+        // If video is ready already, retain frame zero without an extra wait.
+        if (this.voiceFirst) return this.play(true)
         // A slow speech response has already spent part of the turn budget.
         // Count from Send, including time spent waiting for a pending ID.
         const remaining = () => Math.max(0, this.videoCutoff - performance.now())
@@ -672,7 +678,7 @@ export class PresenterSession {
   private startThinking(handsFree: boolean) {
     // Leave room for the audio queue, the output device and turn detection.
     // The local head can speak first and yield to the stream once it catches up.
-    this.videoCutoff = performance.now() + 1600 - (handsFree ? ENDPOINT_MS : 0)
+    this.videoCutoff = this.voiceFirst ? 0 : performance.now() + 1600 - (handsFree ? ENDPOINT_MS : 0)
     this.update({ phase: 'Thinking' })
     this.arm()
   }

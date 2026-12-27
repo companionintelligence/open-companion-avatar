@@ -25,7 +25,9 @@ export class PictureTurn {
   mode: 'pending' | 'gaussian' | 'video' | 'joining'
   private recoverAt = 0
   private stalls = 0
-  constructor(hasVideo: boolean) {
+  private readonly voiceFirst: boolean
+  constructor(hasVideo: boolean, voiceFirst = false) {
+    this.voiceFirst = voiceFirst
     this.mode = hasVideo ? 'pending' : 'gaussian'
   }
   choose(available: number, expired = false, complete = false) {
@@ -47,7 +49,13 @@ export class PictureTurn {
       this.stalls++
     }
     const catchingUp = this.stalls === 1 && target >= this.recoverAt + 6
-    const reserve = complete ? (this.stalls ? 8 : 1) : catchingUp ? 8 : 12
+    // A voice-first turn often starts on the local face. Do not replace
+    // that face with an isolated frame at the very end of an utterance.
+    // Two blocks and the start of a third establish steady delivery. Permit
+    // the initial handover with 400 ms left in the queue, but never weaken
+    // the recovery reserve after starvation.
+    const canJoin = this.voiceFirst && !this.stalls && available >= 40
+    const reserve = complete ? (this.stalls || this.voiceFirst ? 8 : 1) : canJoin ? 10 : catchingUp ? 8 : 12
     if (this.mode === 'joining' && target >= this.recoverAt && available - target >= reserve) {
       this.mode = 'video'
     }

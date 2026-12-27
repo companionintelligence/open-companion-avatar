@@ -140,3 +140,28 @@ test('a second stall suppresses repeated short joins', () => {
   expect(stream.tick(75, 83)).toBe(false)
   expect(stream.tick(79, 91)).toBe(true)
 })
+
+test('voice priority keeps a stable local face through a late video tail', () => {
+  const a = new PictureTurn(true, true)
+  expect(a.choose(0, true)).toBe('joining')
+  expect(a.tick(18, 17)).toBe(false)
+  expect(a.tick(20, 24, true)).toBe(false)
+  const b = new PictureTurn(true, true)
+  expect(b.choose(0, true)).toBe('joining')
+  expect(b.tick(20, 32)).toBe(true)
+  expect(pictureAt(800, 32, [], [], -1)).toBe(20)
+  const c = new PictureTurn(true, true)
+  expect(c.choose(3, true)).toBe('video')
+})
+
+test('voice priority does not flash the second block just before a gap without weakening recovery', () => {
+  const stream = new PictureTurn(true, true)
+  stream.choose(0, true)
+  expect(stream.tick(10, 16)).toBe(false)
+  expect(stream.tick(26, 32)).toBe(false)
+  expect(stream.tick(34, 32)).toBe(false)
+  expect(stream.tick(38, 48)).toBe(true)
+  expect(stream.tick(50, 48)).toBe(false)
+  expect(stream.tick(57, 67)).toBe(false)
+  expect(stream.tick(66, 74)).toBe(true)
+})
