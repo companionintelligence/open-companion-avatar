@@ -124,16 +124,33 @@ export function keepTurns(id: string, memory?: Memory) {
   }
 }
 
+// Voice input often has no punctuation. Only a leading request or declaration
+// can edit a note. A question like "what do you call me now" must be read-only.
+function requestedNote(people: Cast['people'], words: string) {
+  const line = words.trim().replace(/^(?:hey|hi|hello)[, ]+/i, '')
+  const prefix = line.match(/^([^,! ]+)[,! ]+/)
+  const who = prefix ? addressed(people, prefix[1]) : undefined
+  const request = (prefix && who !== undefined ? line.slice(prefix[0].length) : line)
+    .replace(/^please[, ]+/i, '')
+    .replace(/[.!]+$/, '')
+  if (request.includes('?') || !/^(?:remember (?:that |my |this)|call me |my name is |my favou?rite )/i.test(request))
+    return
+  const detail = request
+    .replace(/^remember (?:that )?/i, '')
+    .split(/[.!]/)[0]
+    .trim()
+  if (!detail || /^(?:my name is|call me|my favou?rite|this|my name)$/i.test(detail)) return
+  return { who, detail }
+}
+
 export function remember(memory: Memory, turn: SceneTurn, cast: Cast): Memory {
   const notes: Memory['notes'] = [...memory.notes]
   // A request to remember a detail lives beyond the rolling conversation. Addressing a
   // particular character gives that person the note without changing the other's.
-  if (/\b(remember (?:that |my |this)|call me |my name is |my favou?rite )/i.test(turn.visitor)) {
-    const who = addressed(cast.people, turn.visitor)
-    const detail = turn.visitor
-      .replace(/^.*?\bremember (?:that )?/i, '')
-      .split(/[.!?]/)[0]
-      .replace(/^.*?\b(my name is |my favou?rite |call me )/i, '$1')
+  const request = requestedNote(cast.people, turn.visitor)
+  if (request) {
+    const { who } = request
+    const detail = request.detail
       .replace(/^I am |^I'm |^I’m /i, 'The guest is ')
       .replace(/^I /i, 'The guest says they ')
       .replace(/^my /i, "The guest's ")
@@ -278,8 +295,9 @@ export function prepareTurn(
   past: Past = {},
   life?: Life
 ): TurnRequest {
-  const named = addressed(cast.people, visitor)
-  const owner = memory.notes.findIndex((note) => !!recallLine(note, visitor))
+  const request = requestedNote(cast.people, visitor)
+  const named = request ? request.who : addressed(cast.people, visitor)
+  const owner = request ? -1 : memory.notes.findIndex((note) => !!recallLine(note, visitor))
   const names = cast.people.map((p) => p.name)
   const visitorRole = encounters[scene.id].person
   const guest = progress?.away && cast.people[1].name === visitorRole.name ? visitorRole.name : undefined
@@ -415,7 +433,9 @@ export function prepareTurn(
     (callback && callback.length <= 145
       ? callback
       : reason === 'visitor' && !remembering
-        ? recallLine(note, visitor)
+        ? request
+          ? acknowledgeNote(request.detail)
+          : recallLine(note, visitor)
         : undefined)
   const system = [
     'Return JSON containing two lines of spoken English dialogue plus one action key. Both lead and reply must be the exact words someone says aloud, in first person, no narration, names as labels, actions in text or stage directions. Under 18 words per speaker.',
@@ -619,17 +639,7 @@ export function visitingCast(meeting: Gathering): Cast {
 // A personal aside during a visit is easy to lose in a long scene prompt.
 // Keep this exchange about the player, without repeating an unrelated note
 // or letting a character's backstory take the place of an acknowledgement.
-function acknowledgeNote(person: Actor, words: string) {
-  const request = words
-    .trim()
-    .replace(new RegExp('^' + person.name + '[,! ]+', 'i'), '')
-    .replace(/[.!]+$/, '')
-  if (
-    !/^(?:please )?(?:remember (?:that |my |this)|call me |my name is |my favou?rite )/i.test(request) ||
-    request.includes('?')
-  )
-    return
-  const detail = request.replace(/^(?:please )?remember (?:that )?/i, '')
+function acknowledgeNote(detail: string) {
   if (!/^[\p{L}\p{N} ,’'-]{1,95}$/u.test(detail)) return 'I’ll keep that in mind.'
   const name = detail.match(/^(?:call me|my name is) (.+)$/i)
   if (name) return 'I’ll call you ' + name[1] + '.'
@@ -667,11 +677,12 @@ export function prepareVisitTurn(
   const previous = pastVisits(meeting)[0]
   const recallPrevious =
     previous && /\b(last time|last visit|last meeting|before this|yesterday|earlier)\b/i.test(words)
-  const noteOwner = memory.notes.findIndex((n) => !!recallLine(n, words))
+  const request = requestedNote(people, words)
+  const noteOwner = request ? -1 : memory.notes.findIndex((n) => !!recallLine(n, words))
   const first: Role =
-    addressed(people, words) ??
+    (request ? request.who : addressed(people, words)) ??
     (noteOwner === 0 || noteOwner === 1 ? noteOwner : recallPrevious ? 1 : ((sequence % 2) as Role))
-  const personal = recallLine(memory.notes[first], words) ?? acknowledgeNote(people[first], words)
+  const personal = request ? acknowledgeNote(request.detail) : recallLine(memory.notes[first], words)
   if (personal) {
     const system =
       'Respond to the player in two short spoken sentences. Return JSON with action "talk", lead and reply. ' +
