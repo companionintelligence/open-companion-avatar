@@ -7,6 +7,7 @@ import {
   describeComparison,
   earlier,
   exploreLink,
+  linkedVisits,
   openSpatialReader,
   spatialBase,
   type Visit,
@@ -113,9 +114,11 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
       if (document.hidden) clear()
     }
     window.addEventListener('pagehide', clear)
+    window.addEventListener('hashchange', clear)
     document.addEventListener('visibilitychange', hide)
     return () => {
       window.removeEventListener('pagehide', clear)
+      window.removeEventListener('hashchange', clear)
       document.removeEventListener('visibilitychange', hide)
       session.current?.abort()
       if (utterance.current) {
@@ -144,6 +147,7 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
     setAnswer(null)
     stop()
     try {
+      const linked = linkedVisits(window.location.hash)
       const direct =
         !signedIn && !more
           ? signIn
@@ -154,6 +158,15 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
       if (password.current) password.current.value = ''
       if (username.current) username.current.value = ''
       const reader = more ? connection! : await openSpatialReader(owner.signal, direct)
+      if (linked) {
+        const result = await reader.linked(linked)
+        if (owner.signal.aborted) return
+        setConnection(reader)
+        setVisits([result.after, result.before])
+        setPair({ first: linked.before, last: linked.after })
+        setAnswer(result)
+        return
+      }
       const page = await reader.list(more && cursor ? cursor : undefined)
       if (owner.signal.aborted) return
       const merged = more ? [...visits, ...page.visits] : page.visits
@@ -224,6 +237,9 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
       </div>
       {!connection && (
         <>
+          {window.location.hash.startsWith('#spatial') && (
+            <p>Connect to compare only the linked pair. This link does not grant access.</p>
+          )}
           <p>
             Allow {name} to read reviewed visits for this session. This view keeps the comparison out of chat, external
             models and voice servers. Closing it or switching avatars clears access.

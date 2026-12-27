@@ -3,6 +3,7 @@ import {
   changeText,
   describeComparison,
   exploreLink,
+  linkedVisits,
   openSpatialReader,
   parseComparison,
   parseVisits,
@@ -143,6 +144,23 @@ describe('room visit review', () => {
     vi.stubGlobal('fetch', fetch)
     await expect(openSpatialReader(fresh().signal)).rejects.toThrow()
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+  it('reads only the linked pair under the authenticated grant, without listing private history', async () => {
+    const replies = [session, answer, { ...answer, before: { ...first, visitId: 'b'.repeat(32) } }]
+    const network = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()))
+    vi.stubGlobal('fetch', network)
+    const hash = '#spatial?before=' + first.visitId + '&after=' + last.visitId
+    expect(() => linkedVisits(hash + '&server=https://example.test')).toThrow()
+    expect(() => linkedVisits(hash.replace(last.visitId, first.visitId))).toThrow()
+    const pair = linkedVisits(hash)!
+    const reader = await openSpatialReader(fresh().signal, { url: base, token })
+    expect((await reader.linked(pair)).changes[0].distanceM).toBe(2)
+    await expect(reader.linked(pair)).rejects.toThrow()
+    expect(network.mock.calls.map((c) => new URL(c[0]).pathname)).toEqual([
+      '/api/v1/spatial/session',
+      '/api/v1/spatial/compare',
+      '/api/v1/spatial/compare'
+    ])
   })
   it('never accepts a write-only capture grant', async () => {
     vi.stubGlobal(
