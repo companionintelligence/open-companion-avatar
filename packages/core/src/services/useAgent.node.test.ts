@@ -27,6 +27,7 @@ const spies = vi.hoisted(() => ({
 vi.mock('react', () => ({
   useCallback: (fn: unknown) => fn,
   useEffect: () => {},
+  useLayoutEffect: () => {},
   useMemo: (factory: () => unknown) => factory(),
   useRef: (initial: unknown) => ({ current: initial }),
   useState: (initial: unknown) => [initial, () => {}]

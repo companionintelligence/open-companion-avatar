@@ -165,6 +165,7 @@ class FakeAudioContext {
 // ---- The proxy --------------------------------------------------------------
 
 interface ChatCall {
+  sessionId: string
   messages: Array<{ role: string; content: string }>
   signal: AbortSignal | undefined
   /** Streams one breath of the reply. */
@@ -230,6 +231,7 @@ const fakeFetch = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
     }
     let sent = 0
     chats.push({
+      sessionId: JSON.parse(String(init?.body)).sessionId,
       messages: JSON.parse(String(init?.body)).messages,
       signal,
       breath: async (sentence) => {
@@ -560,6 +562,66 @@ describe('voice turns use the current state, not the state of the render that op
     await say('stop')
 
     await expectStoryCancelled()
+  })
+})
+
+describe('account handoff', () => {
+  async function account() {
+    const { portalAccountSession: session } = await import('./account/portalAccountSession')
+    const signedOut = session.getSnapshot()
+    const snapshot = vi.spyOn(session, 'getSnapshot')
+    const audience = vi.spyOn(session, 'memoryAudience')
+    const subscribers = new Set<() => void>()
+    vi.spyOn(session, 'subscribe').mockImplementation((fn) => {
+      subscribers.add(fn)
+      return () => subscribers.delete(fn)
+    })
+    const update = (subject: string | null, server = 'home') => {
+      snapshot.mockReturnValue(subject ? {
+        ...signedOut, status: 'signedIn', profile: { subject, name: null, email: null, picture: null }
+      } : signedOut)
+      audience.mockReturnValue(subject ? server : null)
+      act(() => { subscribers.forEach((fn) => fn()) })
+    }
+    update('first')
+    return update
+  }
+
+  it.each([['sign-out', null, ''], ['new visitor', 'second', 'home'], ['new server', 'first', 'other']] as const)(
+    'drops speech, the old history and late replies during a %s', async (_name, subject, server) => {
+      const update = await account()
+      const stopMic = vi.fn()
+      const mounted = await mountAgent(config(), { onConversationOwnerChange: stopMic })
+      await startStory(mounted)
+      update(subject, server)
+      await expectStoryCancelled()
+      expect(stopMic).toHaveBeenCalledTimes(1)
+      expect(mounted.agent().state.messages).toEqual([])
+      expect(mounted.agent().state.llmMessages.slice(1)).toEqual([])
+      await type(mounted, 'what is the weather')
+      expect(chats[0].sessionId).toBeTruthy()
+      expect(chats[1].sessionId).not.toBe(chats[0].sessionId)
+      expect(chats[1].messages.map((m) => m.content)).not.toContain('tell me a story')
+    }
+  )
+  it('keeps the same visitor history and session across a token renewal', async () => {
+    const update = await account()
+    const mounted = await mountAgent()
+    await startStory(mounted)
+    update('first')
+    expect(chats[0].signal?.aborted).toBe(false)
+    await type(mounted, 'tell me more')
+    expect(chats[1].sessionId).toBe(chats[0].sessionId)
+    expect(chats[1].messages.map((m) => m.content)).toContain('tell me a story')
+  })
+  it('ignores a late transcription from the previous account', async () => {
+    const update = await account()
+    await mountAgent(remoteConfig())
+    await utter()
+    update('second')
+    await transcriptions[0].respond('tell me a story')
+    expect(transcriptions[0].signal?.aborted).toBe(true)
+    expect(chats).toHaveLength(0)
   })
 })
 

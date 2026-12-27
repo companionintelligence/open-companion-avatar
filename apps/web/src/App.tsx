@@ -279,6 +279,10 @@ export const App = () => {
     onCastTurn: (text, order, danger) => company?.hear(text, order, danger) ?? false,
     onStoryTurn: story.speak,
     onStageLine: line => !!company || story.narrate(line),
+    onConversationOwnerChange: () => {
+      AppConfigState.set((prev) => ({ ...prev, microphone: false }))
+      setVoiceCaption('')
+    },
     onMicUnavailable: (error) => stopListeningBecause(microphoneProblem(error)),
     onSpeechRecognitionDenied: stopListeningBecause
   })
