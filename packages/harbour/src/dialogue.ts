@@ -1,6 +1,10 @@
 import { placeNames, profiles, type HarbourLife, type Resident, type Place } from './life.js'
 
+import { service, supportsHostedCast, visitorTurn, type VisitorTurn } from './visitor.js'
+
 export type DialogueOptions = {
+  /** After the visitor opts into OpenCompanion on a supported site. */
+  hosted?: boolean
   hour: number
   place?: Place
   signal?: AbortSignal
@@ -8,9 +12,15 @@ export type DialogueOptions = {
   endpoint?: string
   model?: string
 }
-export type Reply = { text: string; source: 'browser' | 'server' | 'local' }
+export type Reply = {
+  text: string
+  source: 'browser' | 'server' | 'local' | 'hosted'
+}
 type Message = { role: 'system' | 'user'; content: string }
-type PromptSession = { prompt(input: string, options: { signal: AbortSignal }): Promise<string>; destroy(): void }
+type PromptSession = {
+  prompt(input: string, options: { signal: AbortSignal }): Promise<string>
+  destroy(): void
+}
 type LocalModel = {
   availability(): Promise<string>
   create(config: { initialPrompts: Message[]; signal: AbortSignal }): Promise<PromptSession>
@@ -89,7 +99,13 @@ async function proxy(messages: Message[], endpoint: string, model: string | unde
     cache: 'no-store',
     redirect: 'error',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages, max_tokens: 120, temperature: 0.72, stream: false, ...(model ? { model } : {}) }),
+    body: JSON.stringify({
+      messages,
+      max_tokens: 120,
+      temperature: 0.72,
+      stream: false,
+      ...(model ? { model } : {})
+    }),
     signal
   })
   if (!res.ok) return
@@ -102,7 +118,10 @@ async function onDevice(messages: Message[], signal: AbortSignal) {
   // An unprompted model download would be expensive on a metered phone.
   if (!model || (await model.availability()) !== 'available') return
   signal.throwIfAborted()
-  const session = await model.create({ initialPrompts: [messages[0]!], signal })
+  const session = await model.create({
+    initialPrompts: [messages[0]!],
+    signal
+  })
   try {
     signal.throwIfAborted()
     return line(await session.prompt(messages[1]!.content, { signal }))
@@ -185,12 +204,34 @@ function local(life: HarbourLife, id: Resident, text: string, options: DialogueO
   return replies[id][(index + 1) % replies[id].length]!
 }
 
+async function hosted(turn: VisitorTurn, signal: AbortSignal) {
+  if (typeof location === 'undefined' || !supportsHostedCast(location.origin)) return
+  const response = await fetch(service, {
+    method: 'POST',
+    mode: 'cors',
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(turn),
+    signal
+  })
+  if (!response.ok) return
+  const data = await response.json()
+  if (data?.id === turn.id) return line(data.text)
+}
+
 async function generate(
   messages: Message[],
+  turn: VisitorTurn | undefined,
   options: DialogueOptions,
   signal: AbortSignal
 ): Promise<Reply | undefined> {
-  if (options.endpoint) {
+  if (turn) {
+    const text = await hosted(turn, signal).catch(() => undefined)
+    if (text) return { text, source: 'hosted' }
+  } else if (options.endpoint) {
     const text = await proxy(messages, options.endpoint, options.model, signal).catch(() => undefined)
     if (text) return { text, source: 'server' }
   }
@@ -229,7 +270,15 @@ export async function converse(
   })
   try {
     const messages = context(life, id, question, options.hour, options.place)
-    const answer = await Promise.race([generate(messages, options, turn.signal), cancelled])
+    const answer = await Promise.race([
+      generate(
+        messages,
+        options.hosted ? visitorTurn(life, id, question, options.hour, options.place) : undefined,
+        options,
+        turn.signal
+      ),
+      cancelled
+    ])
     options.signal?.throwIfAborted()
     if (!timeout) turn.signal.throwIfAborted()
     if (life.revision !== revision || turns.get(id) !== turn)
@@ -237,7 +286,10 @@ export async function converse(
     const note =
       question.match(/^(?:please\s+)?remember\s+(?:that\s+)?(.+)$/i)?.[1] ??
       (/^(?:my name is |call me |i prefer )/i.test(question) ? question : undefined)
-    const result: Reply = answer ?? { text: local(life, id, question, options, note), source: 'local' }
+    const result: Reply = answer ?? {
+      text: local(life, id, question, options, note),
+      source: 'local'
+    }
     if (note) life.remember(id, note)
     // Explicit notes have a single editable record. Do not duplicate their contents in the transcript.
     if (!note) life.recordTurn(id, question, result.text)

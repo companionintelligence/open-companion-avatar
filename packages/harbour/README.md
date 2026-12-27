@@ -49,7 +49,9 @@ Use metres in the supplied parent frame, yaw in radians from +Z and time in seco
 
 Use `life.routine(id, hour)` for routing. Call `life.meet(a, b)` when neighbours meet. Present `life.story()` and apply `life.choose(index, witnesses)` once the host verifies an action. Pass only residents who saw the outcome. For a session without browser storage use `new HarbourLife(null)`. The default uses local storage where available. Use `life.memories(id)`, `life.correct`, `life.forget` and `life.reset()` for visitor controls.
 
-`converse` can use an available browser language model or authored local replies. Passing an explicit same-origin `endpoint` opts into sending the question, location and that resident's memory context to a server. Obtain consent first. Keep any credentials on that server. It should accept a chat-completions POST and return `choices[0].message.content`. The reply's `source` is `server`, `browser` or `local`. Cancel a conversation with an AbortSignal when the visitor leaves.
+`converse` can use an available browser language model or authored local replies. Passing an explicit same-origin `endpoint` opts into sending the question, location and that resident's memory context to a server. Obtain consent first. Keep any credentials on that server. It should accept a chat-completions POST and return `choices[0].message.content`. Cancel a conversation with an AbortSignal when the visitor leaves.
+
+On a site accepted by `supportsHostedCast(location.origin)`, pass `{ hour, hosted: true }` only after the visitor agrees to send the question and selected resident's context to OpenCompanion. This includes scene state, up to four notes, six public recollections and two recent exchanges. No API key is needed in the client. Distinguish `source === 'hosted'` from `server` (same-origin endpoint), `browser` (on device) and `local` (written reply). See `src/visitor.node.test.ts` and `src/life.node.test.ts` for consent, recall, deletion and fallback tests.
 
 ## Build from the OpenCompanion workspace
 
