@@ -63,20 +63,7 @@ def run():
     target.mkdir(parents=True, mode=0o700, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="fit-john-") as tmp:
         ext = Path(tmp) / "fit.so"
-        subprocess.run(
-            [
-                os.environ.get("CXX", "c++"),
-                "-O3",
-                *(["-DAXIS_FIT"] if prior is not None else []),
-                "-std=c++17",
-                "-fPIC",
-                "-dynamiclib" if sys.platform == "darwin" else "-shared",
-                str(home / "fit_john.cc"),
-                "-o",
-                str(ext),
-            ],
-            check=True,
-        )
+        compile_renderer(ext, prior is not None)
         original = Path.cwd()
         try:
             os.chdir(target)
@@ -85,6 +72,24 @@ def run():
         finally:
             os.chdir(original)
     print("Saved candidate to", target)
+
+
+def compile_renderer(ext, independent_axes):
+    home = Path(__file__).resolve().parent
+    subprocess.run(
+        [
+            os.environ.get("CXX", "c++"),
+            "-O3",
+            *(["-DAXIS_FIT"] if independent_axes else []),
+            "-std=c++17",
+            "-fPIC",
+            "-dynamiclib" if sys.platform == "darwin" else "-shared",
+            str(home / "fit_john.cc"),
+            "-o",
+            str(ext),
+        ],
+        check=True,
+    )
 
 
 def check_prior(source, prior, layout):
@@ -107,8 +112,8 @@ def check_prior(source, prior, layout):
 
 def initialize(bundle, ext, prior=None):
     # One immutable source rig and one native rasterizer for this CLI process.
-    global baseline, motion, fmt, data, N, raw, xyz, F, axis_fit, n_axes
-    global ref, axes, initial, dAxes, mouth, inside, axes_m, lib
+    global baseline, motion, fmt, data, N, raw, xyz, axis_fit, n_axes
+    global ref, axes
     import io
 
     baseline, motion = source_loader.convert(bundle)
@@ -132,6 +137,16 @@ def initialize(bundle, ext, prior=None):
             + raw[:, :3]
         )
     assert np.array_equal(xyz.astype("f"), data["pos"])
+    ref = np.c_[raw[:, 6:9], 1 / (1 + np.exp(-raw[:, 9])), np.zeros((N, n_axes))].astype("f")
+    axes = quat(raw[:, 13:], np.exp(raw[:, 10:13]))
+    initialize_renderer(ext)
+    if not axis_fit:
+        assert np.max(np.abs(initial[:, :4] - ref[:, :4])) < 0.501 / 255
+
+
+def initialize_renderer(ext):
+    # Shared between the full-precision teacher and calibrated capture fitter.
+    global F, initial, dAxes, mouth, inside, axes_m, lib
     F = np.zeros((12, N, 3), np.float64)
     assert struct.unpack_from("<4sI", motion) == (b"CF2\xff", N)
     ptr = 8
@@ -142,11 +157,7 @@ def initialize(bundle, ext, prior=None):
         ch[cols["idx"]] = cols["m"]
         ptr += n * 14
     assert ptr == len(motion)
-    ref = np.c_[raw[:, 6:9], 1 / (1 + np.exp(-raw[:, 9])), np.zeros((N, n_axes))].astype("f")
-    axes = quat(raw[:, 13:], np.exp(raw[:, 10:13]))
     initial, dAxes = model(baseline)
-    if not axis_fit:
-        assert np.max(np.abs(initial[:, :4] - ref[:, :4])) < 0.501 / 255
     mouth, inside, axes_m = interior()
     lib = c.CDLL(str(ext))
     if lib.attributes_per_splat() != 4 + n_axes:
@@ -244,19 +255,30 @@ def geometry(view, side, B, source=False):
     a, b = np.radians([view["yaw"], view["pitch"]])
     cx, sx, cy, sy = np.cos(a), np.sin(a), np.cos(b), np.sin(b)
     R = np.array([[cx, 0, sx], [sx * sy, cy, -cx * sy], [-cy * sx, sy, cx * cy]])
+    if "camera" in view:
+        fx, fy, px, py, tx, ty, distance, roll = view["camera"]
+        c0, s0 = np.cos(np.radians(roll)), np.sin(np.radians(roll))
+        R = np.array([[c0, -s0, 0], [s0, c0, 0], [0, 0, 1]]) @ R
+    else:
+        distance = 1.35
+        fx = fy = distance * side / view["span"]
+        px = py = side / 2
+        tx = ty = 0
     viewxyz = q @ R.T
+    viewxyz[:, :2] += [tx, ty]
     z = viewxyz[:, 2]
     # Stable far-to-near depth bins as in depthOrder.ts, then traverse in reverse.
     bins = np.floor((z - z.min()) * (16383 / (z.max() - z.min()))).astype("i")
     order = np.ascontiguousarray(np.argsort(bins, kind="stable")[::-1], dtype=np.int32)
-    Z = 1.35 - z
-    fx = 1.35 * side / view["span"]
-    uv = viewxyz[:, :2] * [fx, -fx] / Z[:, None] + side * 0.5
+    Z = distance - z
+    if np.min(Z) < 0.1:
+        raise ValueError("Camera intersects head")
+    uv = viewxyz[:, :2] * [fx, -fy] / Z[:, None] + [px, py]
     basis = R @ np.concatenate([B, axes_m])
     u = (basis[:, 0, :] + (viewxyz[:, 0] / Z)[:, None] * basis[:, 2, :]) * (fx / Z)[
         :, None
     ]
-    v = (basis[:, 1, :] + (viewxyz[:, 1] / Z)[:, None] * basis[:, 2, :]) * (-fx / Z)[
+    v = (basis[:, 1, :] + (viewxyz[:, 1] / Z)[:, None] * basis[:, 2, :]) * (-fy / Z)[
         :, None
     ]
     if axis_fit:
