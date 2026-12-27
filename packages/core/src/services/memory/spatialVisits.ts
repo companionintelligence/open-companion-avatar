@@ -264,9 +264,20 @@ async function read(url: string, token: string, signal: AbortSignal, accountId?:
   return result.body
 }
 
+type RequestedPair = { before: string; after: string }
+
+/** These identifiers only select records within the already authenticated account. */
+export function linkedVisits(hash: string): RequestedPair | null {
+  if (!hash.startsWith('#spatial')) return null
+  const match = /^#spatial\?before=([0-9a-f]{32})&after=([0-9a-f]{32})$/.exec(hash)
+  if (!match || match[1] === match[2]) throw invalid()
+  return { before: match[1], after: match[2] }
+}
+
 export interface SpatialReader {
   host: string
   list(cursor?: string): Promise<VisitPage>
+  linked(pair: RequestedPair): Promise<Comparison>
   compare(first: Visit, second: Visit): Promise<Comparison>
 }
 
@@ -300,6 +311,10 @@ export async function openSpatialReader(signal: AbortSignal, direct?: Direct): P
   )
     throw new Error('This Memory has not granted visit access.')
   const accountId = session.accountId
+  const getComparison = (pair: RequestedPair) => {
+    if (!id(pair.before) || !id(pair.after) || pair.before === pair.after) throw invalid()
+    return read(base + '/compare?before=' + pair.before + '&after=' + pair.after, token, signal, accountId)
+  }
   return {
     host: new URL(base).host,
     list: async (cursor) =>
@@ -311,13 +326,21 @@ export async function openSpatialReader(signal: AbortSignal, direct?: Direct): P
           accountId
         )
       ),
+    linked: async (pair) => {
+      const result = await getComparison(pair)
+      if (
+        !record(result) ||
+        !validVisit(result.before) ||
+        !validVisit(result.after) ||
+        result.before.visitId !== pair.before ||
+        result.after.visitId !== pair.after
+      )
+        throw invalid()
+      return parseComparison(result, result.before, result.after)
+    },
     compare: async (first, second) => {
       if (!earlier(first, second)) throw invalid()
-      return parseComparison(
-        await read(base + '/compare?before=' + first.visitId + '&after=' + second.visitId, token, signal, accountId),
-        first,
-        second
-      )
+      return parseComparison(await getComparison({ before: first.visitId, after: second.visitId }), first, second)
     }
   }
 }

@@ -49,7 +49,7 @@ registerServiceWorker()
  * loader never rejects, so a missing config.json just falls back to defaults.
  */
 async function page(): Promise<ReactElement> {
-  if (new URLSearchParams(location.search).has('visits')) {
+  if (new URLSearchParams(location.search).has('visits') || location.hash.startsWith('#spatial?')) {
     const { RoomVisits } = await import('@ci-avatar/core/components/memory')
     return <ThemeProvider defaultTheme="dark" storageKey="vite-ui-theme"><RoomVisits /></ThemeProvider>
   }
