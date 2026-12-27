@@ -19,7 +19,7 @@ The proxy reads its upstream from env at runtime: `APP_UPSTREAM` (`ollama` | `op
 `ci-server` | `aiavatarkit`), `APP_OLLAMA_URL` (default `http://host.docker.internal:11434`), `APP_OLLAMA_MODEL`,
 `APP_OLLAMA_NUM_CTX` (the context window each chat asks Ollama for, as `options.num_ctx`; unset leaves the server's
 `OLLAMA_CONTEXT_LENGTH`, and 4096 keeps a small model from crowding others off a shared GPU),
-`APP_OPENAI_URL` / `APP_OPENAI_API_KEY` / `APP_OPENAI_MODEL`, `APP_AIAVATARKIT_URL` / `APP_AIAVATARKIT_TOKEN`,
+`APP_OPENAI_URL` / `APP_OPENAI_API_KEY` / `APP_OPENAI_MODEL`, `APP_AIAVATARKIT_URL`,
 `PORT` (8787). The AIAvatarKit and CC0 avatar notes are in [integrations.md](integrations.md).
 
 ### Companion Memory
@@ -35,6 +35,10 @@ A link to `/?visits#spatial?before=<32-hex-id>&after=<32-hex-id>` requests just 
 The standalone page offers **Ask by voice** where the browser supports on-device recognition with an installed US English language pack. It stops listening after one question or 15 seconds. There is no automatic language pack download or remote voice fallback. On other devices, use text and the optional local read-aloud button.
 
 [Spatial wire and privacy tests](../packages/core/src/services/memory/spatialVisits.node.test.ts) · [Evidence, local speech and account handoff tests](../packages/core/src/components/memory/VisitReview.dom.test.tsx)
+
+Changing the signed-in Portal account or its selected Memory, signing in or signing out clears ordinary chat drafts, local history and the proxy conversation ID. It also cancels pending transcription and speech. A token renewal for the same account and Memory preserves the conversation. Visitors sharing an unsigned session on the same device must reload between users. See the [handoff tests](../packages/core/src/services/useAgent.voiceTurns.dom.test.tsx) and [chat draft tests](../packages/core/src/components/chat/ChatOverlay.dom.test.tsx).
+
+The [Memory write tests](../apps/proxy/test/isolatedMemory.test.ts) require a completed generation. EOF without the upstream completion marker, broken response data and replies cut off by a length limit cannot mark a turn saved.
 
 **Optional chat API.** `APP_CISERVER_URL` sets the server this proxy trusts. Use TLS or an isolated internal service network and keep authenticated requests out of access logs.
 

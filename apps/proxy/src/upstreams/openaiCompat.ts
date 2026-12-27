@@ -15,7 +15,7 @@ export interface ChatCompletionsEndpoint {
 
 /** One SSE data object from a Chat Completions stream. */
 interface StreamLine {
-  choices?: { delta?: { content?: string } }[]
+  choices?: { delta?: { content?: string }; finish_reason?: string | null }[]
   error?: unknown
 }
 
@@ -54,29 +54,44 @@ export async function* streamChatCompletions(
     return
   }
 
+  // Honor the actual event terminator. A clean EOF after a partial answer must never trigger a save.
+  const incomplete = { type: 'error', message: endpoint.name + ' response incomplete' } as const
+  let damaged = false
   for await (const line of readLines(res.body)) {
     const trimmed = line.trim()
     if (!trimmed || !trimmed.startsWith('data:')) continue
     const data = trimmed.slice(5).trim()
     if (data === '[DONE]') {
-      yield { type: 'done' }
+      yield damaged ? incomplete : { type: 'done' }
       return
     }
     let obj: StreamLine | null
     try {
       obj = JSON.parse(data) as StreamLine | null
     } catch {
+      damaged = true
       continue
     }
-    if (!obj || typeof obj !== 'object') continue
+    if (!obj || typeof obj !== 'object') {
+      damaged = true
+      continue
+    }
     if (obj.error) {
       yield { type: 'error', message: `${endpoint.name} reported an error` }
       return
     }
-    const content = obj.choices?.[0]?.delta?.content
-    if (content) yield { type: 'chunk', content }
+    if (!Array.isArray(obj.choices)) {
+      damaged = true
+      continue
+    }
+    // Empty choices can carry usage totals after the final text delta.
+    const choice = obj.choices[0]
+    if (choice?.finish_reason != null && choice.finish_reason !== 'stop') damaged = true
+    const content = choice?.delta?.content
+    if (content != null && typeof content !== 'string') damaged = true
+    else if (content) yield { type: 'chunk', content }
   }
-  yield { type: 'done' }
+  yield incomplete
 }
 
 /** The OpenAI API, or any server that speaks its Chat Completions. */

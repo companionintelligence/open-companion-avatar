@@ -61,6 +61,28 @@ describe('chat Memory authorization', () => {
     expect(prompts[1]).not.toContain('context for a')
   })
 
+  it.each([
+    ['ollama', '{"message":{"content":"partial"}}\n'],
+    ['ollama', '{"message":{"content":"partial"}}\nbroken\n{"done":true}\n'],
+    ['ollama', '{"message":{"content":"partial"}}\n{"done":true,"done_reason":"length"}\n'],
+    ['openai', 'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'],
+    ['openai', 'data: {"choices":[{"delta":{"content":"partial"}}]}\n\ndata: bad\n\ndata: [DONE]\n\n'],
+    ['openai', 'data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n']
+  ])('does not save an incomplete %s response (%#)', async (upstream, wire) => {
+    vi.stubEnv('APP_UPSTREAM', upstream)
+    vi.stubEnv('APP_OPENAI_API_KEY', 'test')
+    const saved: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (!url.includes('memory.test')) return new Response(wire)
+      saved.push(url)
+      return Response.json({ created: 2, skipped: 0 })
+    }))
+    const result = await invoke('a', { save: true, turnId: 'test123' })
+    expect(saved).toEqual([])
+    expect(result.text).toContain('"type":"error"')
+    expect(result.text).not.toContain('"type":"done"')
+  })
+
   it('acknowledges a duplicate after a lost receipt with exactly the same message IDs', async () => {
     const receipts: string[] = []
     vi.stubGlobal(
