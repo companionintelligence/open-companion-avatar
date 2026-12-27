@@ -67,3 +67,22 @@ it.each(ids)('fits the radio and the instruments inside the %s walk obstacles', 
     k.dispose()
   }
 })
+
+it('keeps the timing board clear of Safiya at the workshop photo finish', () => {
+  const k = new Kit()
+  try {
+    const post = fieldScene('workshop').stage.floor.circles![1]
+    station(k, 'workshop', post.x, post.z)
+    k.finish()
+    k.root.updateMatrixWorld(true)
+    // Portrait camera at the inspection mark, with rays to both cheeks.
+    const eye = new T.Vector3(-4.829, 2.682, .796)
+    for (const x of [-4.855, -4.735]) {
+      const face = new T.Vector3(x, 1.902, -2.855).sub(eye)
+      const ray = new T.Raycaster(eye, face.clone().normalize(), 0, face.length())
+      expect(ray.intersectObject(k.root, true)).toHaveLength(0)
+    }
+  } finally {
+    k.dispose()
+  }
+})
