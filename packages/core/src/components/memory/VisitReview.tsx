@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Mic, Box, ExternalLink, Volume2 } from 'lucide-react'
 import { portalAccountSession } from '../../services/account/portalAccountSession'
 import { CAST, characterFor, characterName, portraitOf } from '../../services/characters'
@@ -90,7 +90,7 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
   const after = visits.find((v) => v.visitId === pair.last)
   const before = visits.find((v) => v.visitId === pair.first)
 
-  function stop() {
+  const stop = useCallback(() => {
     microphone.current?.abort()
     microphone.current = null
     setListening(false)
@@ -99,8 +99,8 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
       window.speechSynthesis?.cancel()
     }
     setSpeaking(false)
-  }
-  function clear() {
+  }, [])
+  const clear = useCallback(() => {
     session.current?.abort()
     session.current = null
     if (token.current) token.current.value = ''
@@ -118,7 +118,7 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
     setCursor(null)
     setBusy(false)
     setError('')
-  }
+  }, [stop])
   useEffect(() => {
     // Drop private content on app handoff, bfcache, account change or closing the view.
     const hide = () => {
@@ -138,12 +138,12 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
         window.speechSynthesis?.cancel()
       }
     }
-  }, [])
+  }, [clear])
   useEffect(() => {
     if (!connection) return
     const timeout = window.setTimeout(clear, 5 * 60 * 1000)
     return () => window.clearTimeout(timeout)
-  }, [connection])
+  }, [connection, clear])
 
   function fail() {
     clear()

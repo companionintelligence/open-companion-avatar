@@ -110,7 +110,7 @@ it('answers typed questions locally and shows no result when access is withdrawn
   expect(screen.queryByLabelText('Ask about these visits')).toBeNull()
 })
 it('requires local recognition and cancels a pending question on a persona switch', async () => {
-  let active: Recognizer | undefined
+  const track = vi.fn<(recognizer: Recognizer) => void>()
   const cancel = vi.fn()
   class Recognizer {
     static available = vi.fn(async () => 'available')
@@ -122,7 +122,7 @@ it('requires local recognition and cancels a pending question on a persona switc
     }
     private local = false
     start() {
-      active = this
+      track(this)
     }
     abort = cancel
     onresult?: (e: unknown) => void
@@ -136,9 +136,11 @@ it('requires local recognition and cancels a pending question on a persona switc
   await act(async () => {
     fireEvent.click(screen.getByText('Ask by voice'))
   })
-  expect(active?.processLocally).toBe(true)
+  expect(track.mock.calls[0][0].processLocally).toBe(true)
   expect(Recognizer.available).toHaveBeenCalledWith({ langs: ['en-US'], processLocally: true })
-  await act(async () => active?.onresult?.({ results: [{ isFinal: true, 0: { transcript: 'Where was my drill?' } }] }))
+  await act(async () =>
+    track.mock.calls[0][0].onresult?.({ results: [{ isFinal: true, 0: { transcript: 'Where was my drill?' } }] })
+  )
   expect(screen.getByText(/last recorded sighting/).textContent).toContain('2.00, 1.00, 2.00')
   expect(network).toHaveBeenCalledTimes(3)
   await act(async () => {
@@ -146,7 +148,9 @@ it('requires local recognition and cancels a pending question on a persona switc
   })
   rerender(<VisitReview avatar={CAST[1].source} allowMic />)
   expect(cancel).toHaveBeenCalledTimes(2)
-  await act(async () => active?.onresult?.({ results: [{ isFinal: true, 0: { transcript: 'What moved?' } }] }))
+  await act(async () =>
+    track.mock.calls[1][0].onresult?.({ results: [{ isFinal: true, 0: { transcript: 'What moved?' } }] })
+  )
   expect(network).toHaveBeenCalledTimes(3)
   expect(screen.queryByText(/Drill/)).toBeNull()
 })
