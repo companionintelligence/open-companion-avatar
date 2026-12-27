@@ -53,6 +53,10 @@ async function page(): Promise<ReactElement> {
     const { RoomVisits } = await import('@ci-avatar/core/components/memory')
     return <ThemeProvider defaultTheme="dark" storageKey="vite-ui-theme"><RoomVisits /></ThemeProvider>
   }
+  if (new URLSearchParams(location.search).get('roomReplay') === '1') {
+    const { AvatarReplay } = await import('./room-replay/AvatarReplay')
+    return <AvatarReplay />
+  }
   if (new URLSearchParams(location.search).has('duet')) {
     const { Duet } = await import('./duet/Duet')
     return <Duet />

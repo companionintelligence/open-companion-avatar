@@ -22,6 +22,8 @@ RUN pnpm install --frozen-lockfile
 # Vite envs are baked in at build time. Pass these as --build-arg to point the
 # image at an LLM/TTS backend. The /config.json that the container writes when it
 # starts wins over them, except for the address of a Pocket TTS server.
+# Optional trusted origin for private room comparisons. No token or path.
+ARG VITE_ROOM_MEMORY_ORIGIN=""
 ARG VITE_LLM_PROVIDER
 ARG VITE_LLM_OLLAMA_API_URL
 ARG VITE_LLM_OLLAMA_MODEL

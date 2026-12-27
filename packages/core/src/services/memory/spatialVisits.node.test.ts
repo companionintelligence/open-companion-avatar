@@ -151,6 +151,35 @@ describe('room visit review', () => {
     await expect(conn.list()).rejects.toThrow()
     expect(network).toHaveBeenCalledTimes(5)
   })
+  it('pins AI to the owner and both revisions and rejects unknown evidence', async () => {
+    const replies = [
+      session,
+      answer,
+      { text: 'The drill moved.', thingIds: [sighting.objectId] },
+      { text: 'Unsigned', thingIds: ['bad'] }
+    ]
+    const network = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()))
+    vi.stubGlobal('fetch', network)
+    const controller = fresh()
+    const reader = await openSpatialReader(controller.signal, { url: base, token })
+    const pair = await reader.compare(first, last)
+    expect(await reader.ask(pair, 'What moved?')).toEqual({ text: 'The drill moved.', sources: [sighting.objectId] })
+    const [url, init] = network.mock.calls[2]
+    expect(url.endsWith('/v1/spatial/ask')).toBe(true)
+    expect(init.method).toBe('POST')
+    expect(init.headers).toMatchObject({ 'X-Spatial-Account': 'owner' })
+    expect(JSON.parse(String(init.body))).toEqual({
+      before: first.visitId,
+      after: last.visitId,
+      beforeRevision: first.revision,
+      afterRevision: last.revision,
+      question: 'What moved?'
+    })
+    await expect(reader.ask(pair, 'What moved?')).rejects.toThrow()
+    controller.abort()
+    await expect(reader.ask(pair, 'What moved?')).rejects.toThrow()
+    expect(network).toHaveBeenCalledTimes(4)
+  })
   it('requests summaries on every picker page and checks the pair against both selections', async () => {
     const cursor = 'opaque/+?='
     const responses = [
