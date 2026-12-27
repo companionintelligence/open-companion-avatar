@@ -1,0 +1,323 @@
+import { portalAccountSession } from '../account/portalAccountSession'
+import { defaultHttpTransport } from '../account/httpTransport'
+import { appsUrl, parseMemoryLookup } from './memoryLookup'
+
+export interface Observation {
+  objectId: string
+  label: string
+  confirmed: boolean
+  positionM: [number, number, number] | null
+  accuracyM: number | null
+  evidenceId: string | null
+}
+
+export interface Visit {
+  placeId: string
+  placeName: string
+  roomId: string
+  roomName: string
+  visitId: string
+  observedAt: string
+  revision: number
+  aligned: boolean
+  frameId: string | null
+  objects: Observation[]
+}
+
+export interface VisitPage {
+  visits: Visit[]
+  nextCursor: string | null
+}
+
+interface Change {
+  objectId: string
+  label: string
+  status: 'moved' | 'within_error' | 'unverified' | 'only_before' | 'only_after'
+  distanceM: number | null
+}
+
+export interface Comparison {
+  before: Visit
+  after: Visit
+  changes: Change[]
+}
+
+const id = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v)
+const label = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= 160 && v.trim().length > 0 && !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(v)
+const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const accuracy = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 1e6
+const invalid = () => new Error('Memory returned inconsistent visits. Refresh and try again.')
+
+function validVisit(v: unknown): v is Visit {
+  return (
+    record(v) &&
+    id(v.visitId) &&
+    id(v.roomId) &&
+    id(v.placeId) &&
+    label(v.roomName) &&
+    label(v.placeName) &&
+    typeof v.observedAt === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(v.observedAt) &&
+    Number.isFinite(Date.parse(v.observedAt)) &&
+    typeof v.revision === 'number' &&
+    Number.isSafeInteger(v.revision) &&
+    v.revision >= 1 &&
+    typeof v.aligned === 'boolean' &&
+    (id(v.frameId) || (!v.aligned && v.frameId === null)) &&
+    Array.isArray(v.objects) &&
+    v.objects.length <= 200 &&
+    v.objects.every(
+      (o) =>
+        record(o) &&
+        id(o.objectId) &&
+        label(o.label) &&
+        typeof o.confirmed === 'boolean' &&
+        (o.positionM === null ||
+          (Array.isArray(o.positionM) &&
+            o.positionM.length === 3 &&
+            o.positionM.every((n) => typeof n === 'number' && Math.abs(n) <= 1e6))) &&
+        (o.accuracyM === null || accuracy(o.accuracyM)) &&
+        (o.evidenceId === null || id(o.evidenceId))
+    ) &&
+    new Set(v.objects.map((o) => o.objectId)).size === v.objects.length
+  )
+}
+
+export function parseVisits(raw: unknown): VisitPage {
+  if (
+    !record(raw) ||
+    !Array.isArray(raw.visits) ||
+    raw.visits.length > 50 ||
+    !raw.visits.every(validVisit) ||
+    new Set(raw.visits.map((v) => v.visitId)).size !== raw.visits.length ||
+    !(
+      raw.nextCursor === null ||
+      (typeof raw.nextCursor === 'string' && raw.nextCursor.length > 0 && raw.nextCursor.length <= 2048)
+    )
+  )
+    throw invalid()
+  return { visits: raw.visits, nextCursor: raw.nextCursor }
+}
+
+export function earlier(a: Visit, b: Visit): boolean {
+  return (
+    a.placeId === b.placeId &&
+    a.roomId === b.roomId &&
+    a.visitId !== b.visitId &&
+    Date.parse(a.observedAt) < Date.parse(b.observedAt)
+  )
+}
+
+// Check correspondence before narrating. A model, an object label and an approximate map pin
+// cannot supply a missing link, scale or alignment.
+export function parseComparison(raw: unknown, first: Visit, second: Visit): Comparison {
+  if (!record(raw) || !validVisit(raw.before) || !validVisit(raw.after) || !Array.isArray(raw.changes)) throw invalid()
+  const { before, after } = raw
+  if (
+    !earlier(before, after) ||
+    before.visitId !== first.visitId ||
+    after.visitId !== second.visitId ||
+    before.placeId !== first.placeId ||
+    before.roomId !== first.roomId ||
+    before.revision !== first.revision ||
+    after.revision !== second.revision
+  )
+    throw invalid()
+  const a = new Map(before.objects.map((o) => [o.objectId, o]))
+  const b = new Map(after.objects.map((o) => [o.objectId, o]))
+  const ids = new Set([...a.keys(), ...b.keys()])
+  if (raw.changes.length !== ids.size) throw invalid()
+  const changes = raw.changes.map((c): Change => {
+    if (!record(c) || !id(c.objectId) || !ids.delete(c.objectId) || !label(c.label)) throw invalid()
+    const x = a.get(c.objectId),
+      y = b.get(c.objectId)
+    if (c.label !== x?.label && c.label !== y?.label) throw invalid()
+    let status: Change['status'] = !x ? 'only_after' : !y ? 'only_before' : 'unverified'
+    let distanceM: number | null = null
+    if (
+      x?.confirmed &&
+      y?.confirmed &&
+      before.aligned &&
+      after.aligned &&
+      before.frameId === after.frameId &&
+      x.positionM &&
+      y.positionM &&
+      x.accuracyM !== null &&
+      y.accuracyM !== null
+    ) {
+      const [u, v, w] = x.positionM
+      const [r, s, t] = y.positionM
+      distanceM = Math.hypot(u - r, v - s, w - t)
+      status = distanceM >= 0.15 && distanceM > x.accuracyM + y.accuracyM ? 'moved' : 'within_error'
+    }
+    if (
+      status !== c.status ||
+      (distanceM === null
+        ? c.distanceM !== null
+        : typeof c.distanceM !== 'number' || !Number.isFinite(c.distanceM) || Math.abs(c.distanceM - distanceM) > 1e-6)
+    )
+      throw invalid()
+    return { objectId: c.objectId, label: c.label, status, distanceM }
+  })
+  return { before, after, changes }
+}
+
+export function changeText(change: Change): string {
+  switch (change.status) {
+    case 'moved':
+      return change.label + ' moved ' + change.distanceM!.toFixed(2) + ' m between sightings.'
+    case 'within_error':
+      return change.label + ' · No movement beyond the measurement threshold.'
+    case 'only_before':
+      return change.label + ' · Only seen on the earlier visit. It may have been missed later.'
+    case 'only_after':
+      return change.label + ' · Only seen on the later visit. It may have been missed earlier.'
+    case 'unverified':
+      return change.label + ' · The match or placement could not be verified.'
+  }
+}
+
+export function describeComparison({ before, changes }: Comparison): string {
+  const moved = changes.filter((c) => c.status === 'moved')
+  const summary = moved.length
+    ? moved.slice(0, 3).map(changeText).join(' ')
+    : 'I can’t confirm any movement between these visits.'
+  return (
+    'I compared two visits to ' +
+    before.roomName +
+    '. ' +
+    summary +
+    (moved.length > 3 ? ' See the list for ' + (moved.length - 3) + ' more.' : '') +
+    (changes.some((c) => c.status === 'unverified' || c.status.startsWith('only_'))
+      ? ' Some sightings cannot be compared.'
+      : '')
+  )
+}
+
+export function exploreLink(app: 'Compass' | 'Atlas', { before, after }: Comparison): string {
+  const root = app === 'Compass' ? 'https://xr.ci.computer/' : 'https://atlas.ci.computer/'
+  return root + '#spatial?before=' + before.visitId + '&after=' + after.visitId
+}
+
+export function spatialBase(value: string): string {
+  const error = new Error('Use a trusted HTTPS Memory origin, optionally ending in /api.')
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw error
+  }
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+  if (
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.search ||
+    !(url.protocol === 'https:' || (local && url.protocol === 'http:')) ||
+    !/^\/(?:api\/?)?$/.test(url.pathname)
+  )
+    throw error
+  return url.origin + '/api/v1/spatial'
+}
+
+type Direct = { url: string; token: string } | { url: string; username: string; password: string }
+
+async function authenticate(base: string, direct: Extract<Direct, { username: string }>, signal: AbortSignal) {
+  const endpoint = new URL('/api/authenticate', base).href
+  const transport = defaultHttpTransport()
+  const csrf = await transport.request({ method: 'GET', url: endpoint + '/csrf', privateRequest: true, signal })
+  signal.throwIfAborted()
+  if (csrf.status !== 200 || !record(csrf.body) || typeof csrf.body.csrfToken !== 'string' || !csrf.body.csrfToken)
+    throw invalid()
+  const response = await transport.request({
+    method: 'POST',
+    url: endpoint,
+    signal,
+    privateRequest: true,
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.body.csrfToken },
+    body: JSON.stringify({ username: direct.username, password: direct.password })
+  })
+  signal.throwIfAborted()
+  if (response.status !== 200 || !record(response.body) || typeof response.body.accessToken !== 'string')
+    throw invalid()
+  return response.body.accessToken
+}
+
+async function read(url: string, token: string, signal: AbortSignal, accountId?: string): Promise<unknown> {
+  signal.throwIfAborted()
+  const result = await defaultHttpTransport().request({
+    method: 'GET',
+    url,
+    signal,
+    privateRequest: true,
+    headers: {
+      Authorization: 'Bearer ' + token,
+      Accept: 'application/json',
+      ...(accountId && { 'X-Spatial-Account': accountId })
+    }
+  })
+  signal.throwIfAborted()
+  if (result.status === 401 || result.status === 403) throw new Error('Access expired or was withdrawn. Connect again.')
+  if (result.status !== 200)
+    throw new Error('Could not read this Memory. Check its version, address and permission for this app.')
+  return result.body
+}
+
+export interface SpatialReader {
+  host: string
+  list(cursor?: string): Promise<VisitPage>
+  compare(first: Visit, second: Visit): Promise<Comparison>
+}
+
+/** One in-memory capability per open panel and persona. The account is derived from the
+ * authenticated server response and pinned for all subsequent reads, even across pagination. */
+export async function openSpatialReader(signal: AbortSignal, direct?: Direct): Promise<SpatialReader> {
+  let token: string
+  let base: string
+  if (direct) {
+    base = spatialBase(direct.url)
+    token = 'token' in direct ? direct.token.trim() : await authenticate(base, direct, signal)
+    if (!/^[A-Za-z0-9._~-]{12,16384}$/.test(token)) throw new Error('Enter a temporary Memory session token.')
+  } else {
+    const audience = portalAccountSession.memoryAudience()
+    const bearer = await portalAccountSession.getAccessToken({ signal })
+    if (!audience || !bearer) throw new Error('Sign in again and select the Memory you want to read.')
+    // Discovery must match the grant. Never send a Portal bearer to a user-entered address.
+    const match = parseMemoryLookup(await read(appsUrl(), bearer, signal), audience)
+    if (!match.ok || audience !== portalAccountSession.memoryAudience())
+      throw new Error('Could not find the Memory approved for this sign-in.')
+    base = spatialBase(match.memory.url)
+    token = bearer
+  }
+  const session = await read(base + '/session', token, signal)
+  if (
+    !record(session) ||
+    session.version !== 1 ||
+    session.canRead !== true ||
+    typeof session.accountId !== 'string' ||
+    !/^[\w-]{1,128}$/.test(session.accountId)
+  )
+    throw new Error('This Memory has not granted visit access.')
+  const accountId = session.accountId
+  return {
+    host: new URL(base).host,
+    list: async (cursor) =>
+      parseVisits(
+        await read(
+          base + '/visits?limit=50' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+          token,
+          signal,
+          accountId
+        )
+      ),
+    compare: async (first, second) => {
+      if (!earlier(first, second)) throw invalid()
+      return parseComparison(
+        await read(base + '/compare?before=' + first.visitId + '&after=' + second.visitId, token, signal, accountId),
+        first,
+        second
+      )
+    }
+  }
+}

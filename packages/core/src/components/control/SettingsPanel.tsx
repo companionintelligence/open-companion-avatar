@@ -72,6 +72,7 @@ import { getActiveFacialRig } from '../../services/face/faceCompositorRegistry'
 import { AccountSettings } from './AccountSettings'
 import { AvatarPicker } from './AvatarPicker'
 import { ErrorSharing } from './ErrorSharing'
+import { VisitReview } from '../memory'
 import { MemoryHistorySection } from './MemoryHistorySection'
 import { VoicePicker } from './VoicePicker'
 import { PERSONALITY_OPTIONS } from '../../services/animation/config/personalityConfig'
@@ -285,6 +286,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
   // Whether the address box holds something that has not been tried yet.
   const avatarUrlTyped = useRef(false)
   const avatarUrlBox = useRef<HTMLInputElement>(null)
+  const [reviewVisits, setReviewVisits] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
   const [browserVoices, setBrowserVoices] = useState<SpeechSynthesisVoice[]>([])
   const [localVoices, setLocalVoices] = useState<string[]>([])
@@ -397,7 +399,10 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
 
   // Settings opens on its fields, not on a licence list left open when it was last closed.
   useEffect(() => {
-    if (!isOpen) setShowLicences(false)
+    if (!isOpen) {
+      setShowLicences(false)
+      setReviewVisits(false)
+    }
   }, [isOpen])
 
   // Re-hydrate the form whenever it opens or the resolved settings change.
@@ -626,6 +631,10 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
               </button>
             )}
           </section>
+          {visit === 'outside' && <details onToggle={e=>setReviewVisits(e.currentTarget.open)}>
+            <summary className="visit-heading">Compare room visits</summary>
+            {reviewVisits && <VisitReview avatar={avatarState.selectedModel}/>}
+          </details>}
         <SectionHeader plain icon={<Server size={13} aria-hidden />}>
           Connection
         </SectionHeader>

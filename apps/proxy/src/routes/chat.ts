@@ -10,6 +10,7 @@ interface ChatBody {
   model?: string
   stream?: boolean
   sessionId?: unknown
+  memory?: { recall?: boolean; save?: boolean; turnId?: unknown }
 }
 
 /** The browser's conversation id, if it is one: it ends up in Companion Memory, so nothing long or odd passes. */
@@ -39,9 +40,21 @@ chatRoutes.post('/chat', async (c) => {
   }
 
   const cfg = resolveConfig()
-  const adapter = selectUpstream(cfg)
+  // Neither a browser conversation id nor an installed app key identifies a person.
+  const key = c.req.header('X-Memory-Api-Key')?.trim()
+  const recall = body.memory?.recall === true
+  const save = body.memory?.save === true
+  const turnId = conversationId(body.memory?.turnId)
+  const sessionId = conversationId(body.sessionId)
+  if (recall || save) {
+    if (!key || !/^[!-~]{1,512}$/.test(key) || key.includes(','))
+      return c.json({ error: 'Memory credential required' }, 401)
+    if (!cfg.ciServerUrl) return c.json({ error: 'Memory is unavailable' }, 503)
+    if (save && (!turnId || !sessionId)) return c.json({ error: 'sessionId and memory.turnId required to save' }, 400)
+  }
+  const adapter = selectUpstream(cfg, key && (recall || save) ? { key, recall, save } : undefined)
 
-  c.header('Cache-Control', 'no-cache')
+  c.header('Cache-Control', 'no-store')
   c.header('X-Accel-Buffering', 'no')
 
   return streamSSE(c, async (stream) => {
@@ -52,7 +65,7 @@ chatRoutes.post('/chat', async (c) => {
 
     try {
       for await (const event of adapter.chat(
-        { messages: body.messages as ChatMessage[], model: body.model, sessionId: conversationId(body.sessionId) },
+        { messages: body.messages as ChatMessage[], model: body.model, sessionId, turnId },
         controller.signal
       )) {
         await stream.writeSSE({ data: JSON.stringify(event) })

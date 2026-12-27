@@ -1,0 +1,446 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Box, ExternalLink, Volume2 } from 'lucide-react'
+import { portalAccountSession } from '../../services/account/portalAccountSession'
+import { CAST, characterFor, characterName, portraitOf } from '../../services/characters'
+import {
+  changeText,
+  describeComparison,
+  earlier,
+  exploreLink,
+  openSpatialReader,
+  spatialBase,
+  type Visit,
+  type SpatialReader,
+  type Comparison
+} from '../../services/memory/spatialVisits'
+import { AccountSettings } from '../control/AccountSettings'
+import { AvatarState } from '../scene/avatar/avatarState'
+import './visitReview.css'
+
+function when(visit: Visit) {
+  return new Date(visit.observedAt).toLocaleString()
+}
+
+function choosePair(visits: Visit[]) {
+  const after = visits.find((b) => visits.some((a) => earlier(a, b)))
+  const before = after && visits.find((a) => earlier(a, after))
+  return { first: before?.visitId ?? '', last: after?.visitId ?? visits[0]?.visitId ?? '' }
+}
+
+function Sightings({ visits, objectId }: { visits: Visit[]; objectId: string }) {
+  return (
+    <details>
+      <summary>See evidence</summary>
+      {visits.map((v) => {
+        const o = v.objects.find((item) => item.objectId === objectId)
+        return (
+          <p key={v.visitId}>
+            <strong>{when(v)}</strong> · revision {v.revision}
+            <br />
+            {!o ? (
+              'No recorded sighting.'
+            ) : (
+              <>
+                {o.positionM && v.aligned
+                  ? 'Room coordinates in metres · ' + o.positionM.map((n) => n.toFixed(2)).join(', ')
+                  : 'No registered position.'}
+                {o.accuracyM !== null && v.aligned && o.positionM ? ' ± ' + o.accuracyM.toFixed(2) + ' m' : ''}
+                <br />
+                {o.evidenceId ? (
+                  <>
+                    Evidence ID <code>{o.evidenceId}</code>
+                  </>
+                ) : (
+                  'No linked evidence.'
+                )}
+              </>
+            )}
+          </p>
+        )
+      })}
+    </details>
+  )
+}
+
+function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean }) {
+  const [connection, setConnection] = useState<SpatialReader | null>(null)
+  const [visits, setVisits] = useState<Visit[]>([])
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [pair, setPair] = useState({ first: '', last: '' })
+  const [answer, setAnswer] = useState<Comparison | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [speaking, setSpeaking] = useState(false)
+  const session = useRef<AbortController | null>(null)
+  const utterance = useRef<SpeechSynthesisUtterance | null>(null)
+  const [address, setAddress] = useState('')
+  const [trusted, setTrusted] = useState('')
+  const username = useRef<HTMLInputElement>(null)
+  const password = useRef<HTMLInputElement>(null)
+  const token = useRef<HTMLInputElement>(null)
+  const name = characterName(avatar) ?? 'Your avatar'
+  const portrait = portraitOf(avatar)
+  const after = visits.find((v) => v.visitId === pair.last)
+  const before = visits.find((v) => v.visitId === pair.first)
+
+  function stop() {
+    if (utterance.current) {
+      utterance.current = null
+      window.speechSynthesis?.cancel()
+    }
+    setSpeaking(false)
+  }
+  function clear() {
+    session.current?.abort()
+    session.current = null
+    if (token.current) token.current.value = ''
+    if (password.current) password.current.value = ''
+    if (username.current) username.current.value = ''
+    setAddress('')
+    setTrusted('')
+    stop()
+    setConnection(null)
+    setVisits([])
+    setAnswer(null)
+    setPair({ first: '', last: '' })
+    setCursor(null)
+    setBusy(false)
+    setError('')
+  }
+  useEffect(() => {
+    // Drop private content on app handoff, bfcache, account change or closing the view.
+    const hide = () => {
+      if (document.hidden) clear()
+    }
+    window.addEventListener('pagehide', clear)
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      window.removeEventListener('pagehide', clear)
+      document.removeEventListener('visibilitychange', hide)
+      session.current?.abort()
+      if (utterance.current) {
+        utterance.current = null
+        window.speechSynthesis?.cancel()
+      }
+    }
+  }, [])
+  useEffect(() => {
+    if (!connection) return
+    const timeout = window.setTimeout(clear, 5 * 60 * 1000)
+    return () => window.clearTimeout(timeout)
+  }, [connection])
+
+  function fail() {
+    clear()
+    setError('Could not verify the visits. Check your Memory address, version and access, then reconnect.')
+  }
+  async function load(more = false, signIn = false) {
+    if (busy) return
+    const owner = more ? session.current : new AbortController()
+    if (!owner || owner.signal.aborted) return
+    session.current = owner
+    setBusy(true)
+    setError('')
+    setAnswer(null)
+    stop()
+    try {
+      const direct =
+        !signedIn && !more
+          ? signIn
+            ? { url: trusted, username: username.current!.value.trim(), password: password.current!.value }
+            : { url: address.trim(), token: token.current!.value }
+          : undefined
+      if (token.current) token.current.value = ''
+      if (password.current) password.current.value = ''
+      if (username.current) username.current.value = ''
+      const reader = more ? connection! : await openSpatialReader(owner.signal, direct)
+      const page = await reader.list(more && cursor ? cursor : undefined)
+      if (owner.signal.aborted) return
+      const merged = more ? [...visits, ...page.visits] : page.visits
+      if (new Set(merged.map((v) => v.visitId)).size !== merged.length || (more && page.nextCursor === cursor))
+        throw new Error()
+      setConnection(reader)
+      setVisits(merged)
+      setCursor(page.nextCursor)
+      if (!more || !before) setPair(choosePair(merged))
+    } catch {
+      if (!owner.signal.aborted) fail()
+    } finally {
+      if (!owner.signal.aborted) setBusy(false)
+    }
+  }
+  function speak(text: string) {
+    const synth = window.speechSynthesis
+    const voices = synth?.getVoices().filter((v) => v.localService && /^en(?:[-_]|$)/i.test(v.lang))
+    const voice = voices?.find((v) => v.lang === characterFor(avatar)?.voice.accent) ?? voices?.[0]
+    if (!voice || !window.SpeechSynthesisUtterance) {
+      setError('This device has no local English voice. You can read the comparison below.')
+      return
+    }
+    const line = new SpeechSynthesisUtterance(text)
+    line.voice = voice
+    line.lang = voice.lang
+    line.onend = line.onerror = () => {
+      if (utterance.current === line) {
+        utterance.current = null
+        setSpeaking(false)
+      }
+    }
+    utterance.current = line
+    setSpeaking(true)
+    synth.speak(line)
+  }
+  async function compare(readAloud: boolean) {
+    const owner = session.current
+    if (!connection || !before || !after || !owner || busy) return
+    setError('')
+    setBusy(true)
+    setAnswer(null)
+    stop()
+    try {
+      const result = await connection.compare(before, after)
+      if (owner.signal.aborted) return
+      setAnswer(result)
+      if (readAloud) speak(describeComparison(result))
+    } catch {
+      if (!owner.signal.aborted) fail()
+    } finally {
+      if (!owner.signal.aborted) setBusy(false)
+    }
+  }
+
+  return (
+    <div className="visit-review">
+      <div className="visit-speaker">
+        {portrait && <img src={portrait} alt="" width={58} height={72} />}
+        <div>
+          <strong>{name}</strong>
+          <p aria-live="polite">
+            {answer
+              ? describeComparison(answer)
+              : 'Choose two scans of the same room. I’ll compare the recorded positions.'}
+          </p>
+        </div>
+      </div>
+      {!connection && (
+        <>
+          <p>
+            Allow {name} to read reviewed visits for this session. This view keeps the comparison out of chat, external
+            models and voice servers. Closing it or switching avatars clears access.
+          </p>
+          {!signedIn && (
+            <details>
+              <summary>Connect directly to Memory</summary>
+              <p>
+                Choose your own Memory server. Your credentials go directly to the address you confirm. Use the account
+                above for Portal sign-in.
+              </p>
+              <label>
+                Memory address
+                <input
+                  type="url"
+                  autoComplete="off"
+                  value={address}
+                  onChange={(e) => {
+                    setAddress(e.target.value)
+                    setTrusted('')
+                    setError('')
+                    if (token.current) token.current.value = ''
+                  }}
+                  placeholder="https://memory.example/api"
+                  disabled={busy}
+                />
+              </label>
+              {!trusted && (
+                <button
+                  type="button"
+                  disabled={busy || !address.trim()}
+                  onClick={() => {
+                    try {
+                      setTrusted(new URL(spatialBase(address.trim())).origin)
+                      setError('')
+                    } catch {
+                      setError('Enter your trusted HTTPS Memory address.')
+                    }
+                  }}
+                >
+                  Check server address
+                </button>
+              )}
+              {trusted && (
+                <>
+                  <p>
+                    Confirm you trust <strong>{trusted}</strong> before entering your Memory password.
+                  </p>
+                  <label>
+                    Memory username or email
+                    <input ref={username} autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={busy} />
+                  </label>
+                  <label>
+                    Memory password
+                    <input type="password" ref={password} autoComplete="off" disabled={busy} />
+                  </label>
+                  <button type="button" className="visit-ask" disabled={busy} onClick={() => void load(false, true)}>
+                    Sign in to {trusted} and read visits
+                  </button>
+                </>
+              )}
+              <p>Or use a temporary token from the selected Memory.</p>
+              <label>
+                Memory session token
+                <input type="password" ref={token} autoComplete="off" disabled={busy} maxLength={16384} />
+              </label>
+              <button type="button" disabled={busy} onClick={() => void load()}>
+                Read visits
+              </button>
+            </details>
+          )}
+          {signedIn && (
+            <button type="button" disabled={busy} onClick={() => void load()}>
+              Read visits from my selected Memory
+            </button>
+          )}
+        </>
+      )}
+      {connection && (
+        <>
+          <p>
+            {connection.host} · {visits.length} visits loaded · Read only
+          </p>
+          {!!visits.length && (
+            <label>
+              Later scan
+              <select
+                disabled={busy}
+                value={pair.last}
+                onChange={(e) => {
+                  const last = visits.find((v) => v.visitId === e.target.value)!
+                  setPair({ last: last.visitId, first: visits.find((v) => earlier(v, last))?.visitId ?? '' })
+                  setAnswer(null)
+                  setError('')
+                  stop()
+                }}
+              >
+                {visits.map((v) => (
+                  <option value={v.visitId} key={v.visitId}>
+                    {v.placeName} · {v.roomName} · {when(v)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {after && before && (
+            <>
+              <label>
+                Earlier scan
+                <select
+                  disabled={busy}
+                  value={pair.first}
+                  onChange={(e) => {
+                    setPair({ ...pair, first: e.target.value })
+                    setAnswer(null)
+                    setError('')
+                    stop()
+                  }}
+                >
+                  {visits
+                    .filter((v) => earlier(v, after))
+                    .map((v) => (
+                      <option value={v.visitId} key={v.visitId}>
+                        {v.roomName} · {when(v)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <button type="button" className="visit-ask" disabled={busy} onClick={() => void compare(false)}>
+                Ask {name} what moved
+              </button>
+            </>
+          )}
+          {!before && (
+            <p>Two dated visits to this room are needed. Choose a later scan or publish another visit from Scan.</p>
+          )}
+          {cursor && (
+            <button type="button" disabled={busy} onClick={() => void load(true)}>
+              Load older visits
+            </button>
+          )}
+        </>
+      )}
+      {busy && <div role="status">Checking Memory…</div>}
+      {error && <div role="alert">{error}</div>}
+      {answer && (
+        <>
+          <button type="button" onClick={() => (speaking ? stop() : void compare(true))}>
+            <Volume2 size={17} aria-hidden />
+            {speaking ? 'Stop reading' : 'Read aloud on this device'}
+          </button>
+          <div className="visit-links">
+            {(['Compass', 'Atlas'] as const).map((app) => (
+              <a
+                key={app}
+                href={exploreLink(app, answer)}
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerPolicy="no-referrer"
+              >
+                Open in {app}
+                <ExternalLink size={14} aria-hidden />
+              </a>
+            ))}
+          </div>
+          <p>Both viewers check access again. Only visit IDs travel in the link.</p>
+          <h3>Recorded changes</h3>
+          {answer.changes.length === 0 && <p>Neither visit has reviewed object sightings.</p>}
+          {answer.changes.map((change) => (
+            <article key={change.objectId}>
+              <strong>{changeText(change)}</strong>
+              <Sightings visits={[answer.before, answer.after]} objectId={change.objectId} />
+            </article>
+          ))}
+        </>
+      )}
+      {(connection || busy) && (
+        <button type="button" onClick={clear}>
+          Disconnect and clear
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function VisitReview({ avatar }: { avatar: string }) {
+  const account = useSyncExternalStore(
+    portalAccountSession.subscribe,
+    portalAccountSession.getSnapshot,
+    portalAccountSession.getSnapshot
+  )
+  const key = JSON.stringify([avatar, account.status, account.profile?.subject, portalAccountSession.memoryAudience()])
+  return <ReviewSession key={key} avatar={avatar} signedIn={account.status === 'signedIn'} />
+}
+
+export function RoomVisits() {
+  const [avatar, setAvatar] = useState(() => characterFor(AvatarState.get().selectedModel)?.source ?? CAST[0].source)
+  return (
+    <main className="visit-page">
+      <div>
+        <a href="./">← Companion Avatar</a>
+        <h1>
+          <Box aria-hidden /> Room visits
+        </h1>
+        <AccountSettings isXR={false} />
+        <label>
+          Avatar
+          <select aria-label="Avatar" value={avatar} onChange={(e) => setAvatar(e.target.value)}>
+            {CAST.map((c) => (
+              <option key={c.id} value={c.source}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <VisitReview avatar={avatar} />
+      </div>
+    </main>
+  )
+}

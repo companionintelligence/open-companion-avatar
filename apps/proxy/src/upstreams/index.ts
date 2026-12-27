@@ -1,6 +1,6 @@
 import type { GenerationKind, ResolvedConfig } from '../config.js'
 import { createAiAvatarKitAdapter } from './aiavatarkit.js'
-import { createCiServerAdapter } from './ciServer.js'
+import { createCiServerAdapter, type MemoryAccess } from './ciServer.js'
 import { createOllamaAdapter } from './ollama.js'
 import { createOpenAIAdapter } from './openaiCompat.js'
 import type { UpstreamAdapter } from './types.js'
@@ -23,10 +23,10 @@ export function selectGeneration(cfg: ResolvedConfig): UpstreamAdapter {
   }
 }
 
-/** What chat goes through: the generating upstream, with Companion Memory around it when APP_CISERVER_URL is set. */
-export function selectUpstream(cfg: ResolvedConfig): UpstreamAdapter {
+/** What chat goes through: the generating upstream, wrapped only for an explicit, request-scoped Memory grant. */
+export function selectUpstream(cfg: ResolvedConfig, access?: MemoryAccess): UpstreamAdapter {
   const generation = selectGeneration(cfg)
-  return cfg.ciServerUrl ? createCiServerAdapter(cfg, generation) : generation
+  return cfg.ciServerUrl && access ? createCiServerAdapter(cfg, access, generation) : generation
 }
 
 export type { UpstreamAdapter } from './types.js'

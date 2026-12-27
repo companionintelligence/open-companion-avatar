@@ -1,0 +1,154 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  changeText,
+  describeComparison,
+  exploreLink,
+  openSpatialReader,
+  parseComparison,
+  parseVisits,
+  spatialBase,
+  type Visit
+} from './spatialVisits'
+import { portalAccountSession } from '../account/portalAccountSession'
+
+const roomId = '2'.repeat(32)
+const base = 'https://memory.example/api'
+const token = 'synthetic-session-owner'
+const sighting = {
+  objectId: '5'.repeat(32),
+  label: 'Drill',
+  confirmed: true,
+  accuracyM: 0.1,
+  evidenceId: '6'.repeat(32)
+}
+const first: Visit = {
+  placeId: '1'.repeat(32),
+  placeName: 'Workshop',
+  roomId,
+  roomName: 'Storage',
+  visitId: '3'.repeat(32),
+  revision: 1,
+  observedAt: '2026-12-21T10:00:00.000Z',
+  frameId: '4'.repeat(32),
+  aligned: true,
+  objects: [{ ...sighting, positionM: [0, 1, 2] }]
+}
+const last: Visit = {
+  ...first,
+  visitId: '7'.repeat(32),
+  observedAt: '2026-12-25T10:00:00.000Z',
+  objects: [{ ...sighting, positionM: [2, 1, 2], evidenceId: '8'.repeat(32) }]
+}
+const change = { objectId: sighting.objectId, label: 'Drill', distanceM: 2, status: 'moved' }
+const answer = { before: first, after: last, changes: [change] }
+const page = { visits: [last, first], nextCursor: null }
+const session = { accountId: 'owner', canRead: true, canWrite: false, version: 1 }
+const fresh = () => new AbortController()
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('room visit review', () => {
+  it('narrates movement with both sources and only shares visit IDs', () => {
+    const result = parseComparison(answer, first, last)
+    expect(describeComparison(result)).toContain('Drill moved 2.00 m')
+    expect(result.before.objects[0].evidenceId).toBe('6'.repeat(32))
+    expect(result.after.objects[0].evidenceId).toBe('8'.repeat(32))
+    for (const app of ['Compass', 'Atlas'] as const) {
+      const uri = new URL(exploreLink(app, result))
+      expect(uri.origin).toBe(app === 'Compass' ? 'https://xr.ci.computer' : 'https://atlas.ci.computer')
+      expect(uri.search).toBe('')
+      expect(uri.hash).toBe('#spatial?before=' + first.visitId + '&after=' + last.visitId)
+    }
+  })
+  it('rejects cross-room, stale, mismatched, duplicated and fabricated responses', () => {
+    const cases = [
+      { ...answer, after: { ...last, roomId: '9'.repeat(32) } },
+      { ...answer, before: { ...first, revision: 2 } },
+      { ...answer, before: { ...first, visitId: last.visitId } },
+      { ...answer, before: { ...first, aligned: false } },
+      { ...answer, before: { ...first, objects: [{ ...first.objects[0], confirmed: false }] } },
+      { ...answer, changes: [] },
+      { ...answer, changes: [change, change] },
+      { ...answer, changes: [{ ...change, distanceM: 3 }] },
+      { ...answer, changes: [{ ...change, label: 'Something else' }] }
+    ]
+    for (const data of cases) expect(() => parseComparison(data, first, last)).toThrow()
+    expect(() => parseVisits({ ...page, visits: [first, first] })).toThrow()
+    expect(() =>
+      parseVisits({ ...page, visits: [{ ...last, objects: [{ ...last.objects[0], positionM: [0, Infinity, 1] }] }] })
+    ).toThrow()
+  })
+  it('does not turn low accuracy, frame loss or missed sightings into movement claims', () => {
+    const variants = [
+      { before: { ...first, objects: [] }, status: 'only_after', distanceM: null },
+      { before: { ...first, aligned: false }, status: 'unverified', distanceM: null },
+      { before: { ...first, objects: [{ ...first.objects[0], accuracyM: 2 }] }, status: 'within_error', distanceM: 2 }
+    ]
+    for (const { before, status, distanceM } of variants) {
+      const result = parseComparison({ before, after: last, changes: [{ ...change, status, distanceM }] }, before, last)
+      expect(changeText(result.changes[0])).not.toMatch(/moved|removed/)
+    }
+  })
+  it('refuses untrusted, embedded and redirect-like destinations', () => {
+    for (const url of [
+      'https://user:password@host.test',
+      'http://host.test',
+      'https://host.test/other',
+      'javascript:alert(1)',
+      'https://host.test?apiKey=x',
+      'https://host.test/#spatial'
+    ])
+      expect(() => spatialBase(url)).toThrow()
+    expect(spatialBase('http://127.0.0.1:3000')).toBe('http://127.0.0.1:3000/api/v1/spatial')
+  })
+  it('uses a CSRF challenge for direct sign-in, then pins account and disables redirects, storage and cookies', async () => {
+    const responses = [{ csrfToken: 'challenge' }, { accessToken: token }, session, page, answer]
+    const network = vi.fn(async (_url: string, _init: RequestInit) => Response.json(responses.shift()))
+    vi.stubGlobal('fetch', network)
+    const controller = fresh()
+    const conn = await openSpatialReader(controller.signal, { url: base, username: 'user', password: 'example-only' })
+    const list = await conn.list()
+    expect((await conn.compare(list.visits[1], list.visits[0])).changes).toEqual([change])
+    expect(network.mock.calls.map((c) => c[0])).toEqual([
+      base + '/authenticate/csrf',
+      base + '/authenticate',
+      base + '/v1/spatial/session',
+      base + '/v1/spatial/visits?limit=50',
+      base + '/v1/spatial/compare?before=' + first.visitId + '&after=' + last.visitId
+    ])
+    for (const [, init] of network.mock.calls)
+      expect(init).toMatchObject({
+        credentials: 'omit',
+        redirect: 'error',
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer'
+      })
+    expect(network.mock.calls[1][1].headers).toMatchObject({ 'X-CSRF-Token': 'challenge' })
+    expect(network.mock.calls[2][1].headers).not.toHaveProperty('X-Spatial-Account')
+    expect(network.mock.calls[4][1].headers).toMatchObject({
+      'X-Spatial-Account': 'owner',
+      Authorization: 'Bearer ' + token
+    })
+    expect(JSON.stringify(network.mock.calls.slice(2))).not.toContain('example-only')
+    controller.abort()
+    await expect(conn.list()).rejects.toThrow()
+    expect(network).toHaveBeenCalledTimes(5)
+  })
+  it('never sends an addressed Portal token to an unlisted server', async () => {
+    vi.spyOn(portalAccountSession, 'memoryAudience').mockReturnValue('urn:ci:device:mine')
+    vi.spyOn(portalAccountSession, 'getAccessToken').mockResolvedValue(token)
+    const fetch = vi.fn(async () => Response.json({ apps: [{ url: base, resource: 'urn:ci:device:someone-else' }] }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(openSpatialReader(fresh().signal)).rejects.toThrow()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+  it('never accepts a write-only capture grant', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ ...session, canRead: false, canWrite: true }))
+    )
+    await expect(openSpatialReader(fresh().signal, { url: base, token })).rejects.toThrow()
+  })
+})

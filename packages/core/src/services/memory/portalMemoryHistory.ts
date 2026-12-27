@@ -25,7 +25,7 @@ import {
 
 /** What the History view needs of the sign-in. PortalAccountSession has it all. */
 export interface MemorySignIn extends BearerTokenSource {
-  getSnapshot(): { status: PortalAccountStatus };
+  getSnapshot(): { status: PortalAccountStatus; profile?: { subject: string } | null };
   subscribe(listener: () => void): () => void;
   memoryAudience(): string | null;
   httpTransport(): HttpTransport;
@@ -212,6 +212,7 @@ export class PortalMemoryHistory {
   private dayRequest = 0;
   private signedIn: boolean;
   private audience: string | null;
+  private subject: string | null;
   private readonly signIn: MemorySignIn;
   private readonly now: () => number;
   private readonly findMemory: FindMemory;
@@ -223,6 +224,7 @@ export class PortalMemoryHistory {
     this.now = options.now ?? Date.now;
     this.findMemory = options.findMemory ?? findPortalMemory;
     this.signedIn = this.signIn.getSnapshot().status === "signedIn";
+    this.subject = this.signIn.getSnapshot().profile?.subject ?? null;
     this.audience = this.signedIn ? this.signIn.memoryAudience() : null;
     this.snapshot = this.restingState();
     this.unsubscribe = this.signIn.subscribe(this.onSignInChange);
@@ -450,7 +452,9 @@ export class PortalMemoryHistory {
   private onSignInChange = (): void => {
     const signedIn = this.signIn.getSnapshot().status === "signedIn";
     const audience = signedIn ? this.signIn.memoryAudience() : null;
-    if (signedIn === this.signedIn && audience === this.audience) return;
+    const subject = this.signIn.getSnapshot().profile?.subject ?? null;
+    if (signedIn === this.signedIn && audience === this.audience && subject === this.subject) return;
+    this.subject = subject;
     this.signedIn = signedIn;
     this.audience = audience;
     this.forget();
