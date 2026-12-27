@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { onRequest } from '../../../functions/api/harbour-turn'
-import { HarbourLife, residents } from './life.js'
+import { completedScene, HarbourLife, residents } from './life.js'
 import { converse } from './dialogue.js'
 import { service, visitorTurn } from './visitor.js'
 
@@ -109,6 +109,45 @@ it('keeps notes in the selected resident’s context and removes derived dialogu
   }
   life.forget('rose', note.id)
   expect(JSON.stringify(visitorTurn(life, 'rose', 'Recall?', 10))).not.toContain('remembered-rose-detail')
+})
+
+it.each([0, 1] as const)(
+  'connects the handshake question to saved choice %i, even after the story advances',
+  async (choice) => {
+    const life = new HarbourLife(null)
+    life.choose(choice)
+    const question = 'What sound did we pick for the handshake?'
+    const turn = visitorTurn(life, 'rose', question, 16)
+    expect(turn.step).toBe(1)
+    expect((await onRequest({ request: ask(turn), env })).status).toBe(200)
+    const opts = run.mock.lastCall![1] as { messages: Array<{ content: string }> }
+    const data = JSON.parse(opts.messages[1]!.content)
+    expect(data.completedScenes[0].subject).toMatch(/handshake/i)
+    expect(data.completedScenes[0].result).toContain(choice ? 'paper sleeves' : 'coat sleeves')
+    expect(data.completedScenes[0].result).not.toContain(choice ? 'coat sleeves' : 'paper sleeves')
+    expect(data.question).toBe(question)
+    const row = life.memories('rose').find((e) => e.kind === 'choice')!
+    life.forget('rose', row.id)
+    await onRequest({ request: ask(visitorTurn(life, 'rose', question, 16)), env })
+    expect(JSON.stringify(run.mock.lastCall![1])).not.toMatch(/paper sleeves|coat sleeves/)
+  }
+)
+
+it('resolves every authored decision, including the rival scene, without guessing from edited text', () => {
+  const choices = new Set<string>()
+  for (let route = 0; route < 32; route++) {
+    const life = new HarbourLife(null)
+    for (let beat = 0; beat < 5; beat++) {
+      const step = life.story()
+      const pick = ((route >> beat) & 1) as 0 | 1
+      const outcome = life.choose(pick)
+      const saved = life.memories(step.host).find((entry) => entry.kind === 'choice')!
+      expect(completedScene(saved.text)).toMatchObject({ visitorChoice: step.choices[pick], experience: outcome })
+      expect(completedScene(saved.text + ' and then something else')).toBeUndefined()
+      choices.add(saved.text)
+    }
+  }
+  expect(choices.size).toBe(12)
 })
 
 it('returns a generic failure without disclosing provider or visitor data', async () => {

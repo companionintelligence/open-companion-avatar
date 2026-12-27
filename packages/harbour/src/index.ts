@@ -1,4 +1,5 @@
 export * from './actors.js'
-export * from './life.js'
+export { HarbourLife, residents, profiles, placeNames } from './life.js'
+export type { Resident, Place, Routine, Memory, Story } from './life.js'
 export * from './dialogue.js'
 export { supportsHostedCast } from './visitor.js'
