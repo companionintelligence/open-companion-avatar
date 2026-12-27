@@ -6,6 +6,10 @@ import { surveys } from './places'
 // Horizon colour, zenith, solar azimuth/elevation in radians, diffuse sky
 // transmission, direct illuminance and the share of the scanned sky to retain.
 const skies: Record<JourneyId, [string, string, number, number, number, number, number]> = {
+  'old-gate': ['#edb76b', '#524665', -0.59, 0.13, 0.68, 2.37, 0.42],
+  'northern-lights': ['#316c76', '#0b1438', 0.31, -0.21, 0.53, 1.65, 0.32],
+  'star-deck': ['#2f384f', '#020314', 0.47, 0.21, 0.55, 3.42, 0],
+  'concert-stage': ['#ce7056', '#322a57', 0.64, -0.07, 0.58, 1.65, 0.35],
   retrofutura: ['#dd754c', '#182347', 0.51, 0.043, 0.45, 1.56, 0.26],
   kitchen: ['#ffb85d', '#604364', -0.45, 0.086, 0.58, 2.12, 0.26],
   workshop: ['#e4c893', '#4589bc', 0.69, 0.31, 0.92, 3.1, 0.61],
@@ -36,7 +40,7 @@ export function daylight(
   const up = altitude > 0
   ambient.intensity = fill
   sun.intensity = key
-  if (id === 'star-ferry') return
+  if (id === 'star-ferry' || id === 'star-deck') return
   const position = new T.Vector3(
     Math.sin(bearing) * Math.cos(altitude),
     Math.sin(altitude),
@@ -49,7 +53,7 @@ export function daylight(
   }
   sky.defines.VISTA = true
   for (const flag of ['POLAR', 'MARINE', 'RUINS', 'SQUALL']) {
-    if (!['aurora-post', 'tidewatch', 'storm-orchard', 'cinder-gate'].includes(id)) delete sky.defines[flag]
+    if (!['aurora-post', 'tidewatch', 'storm-orchard', 'cinder-gate', 'northern-lights'].includes(id)) delete sky.defines[flag]
   }
   Object.assign(sky.uniforms, {
     skyline: { value: new T.Color(low) },

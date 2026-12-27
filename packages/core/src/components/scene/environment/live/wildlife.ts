@@ -14,6 +14,22 @@ function sighting(
 }
 
 export const wildlife: Record<JourneyId, ReturnType<typeof sighting>> = {
+  'old-gate': sighting(
+    'Silver Y moths', 'moth', 0xb69e7d, 'thrift',
+    'There’s a silver Y on each wing. Arthur was about to copy it onto his drawing of the lintel.'
+  ),
+  'northern-lights': sighting(
+    'Lake whitefish fry', 'fish', 0xb7d3de, 'flax',
+    'The fry turn together when the lantern swings. Niko slips a shade over the tank to settle them.'
+  ),
+  'star-deck': sighting(
+    'Pearl danios', 'fish', 0x83c6cb, 'nasturtium',
+    'Watch the danios hold position against the current. Leo checks that before he trusts the flow meter.'
+  ),
+  'concert-stage': sighting(
+    'Scarlet darters', 'dragonfly', 0xe55734, 'coneflower',
+    'A red dragonfly landed on the cue light. Mara checks the switch twice before she signals the band.'
+  ),
   kitchen: sighting(
     'Painted ladies',
     'butterfly',

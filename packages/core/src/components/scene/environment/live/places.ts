@@ -51,6 +51,22 @@ function place(
   }
 }
 export const surveys: Record<JourneyId, Survey> = {
+  'old-gate': place(
+    'Sandstone archivolt', 'Keystone alignment', 2.41, -1.34, 8, -4.3, 4.8,
+    [-18, 12, -7], '#ffd8a8', '#a88b78', 0.019, '#f7ba64', '#bca38b'
+  ),
+  'northern-lights': place(
+    'Winter darkroom', 'Violet corona', 2.61, 1.41, 13, 4.6, -3.8,
+    [9, 18, 11], '#b6ccfa', '#364e6b', 0.015, '#91f1d6', '#b5d5ec'
+  ),
+  'star-deck': place(
+    'Rotating solar collector', 'Reflected sunlight', 1.76, -1.23, 4, 4.2, -4.4,
+    [18, 21, -8], '#f8fbff', '#233448', 0.011, '#acebb4', '#a7bacb'
+  ),
+  'concert-stage': place(
+    'Riverside acoustic shell', 'Follow spots', 2.14, 1.53, 6, -4.2, 3.9,
+    [-12, 11, 7], '#ffc8a1', '#76597b', 0.022, '#ff987c', '#a07256'
+  ),
   kitchen: place(
     'Butterfly market hall',
     'Kitchen steam',
@@ -320,7 +336,7 @@ export function stalls(id: JourneyId): [number, number][] {
   const { counter: c, bend, summit } = surveys[id]
   const work: [number, number] = [c, -4]
   const second: [number, number] = [-Math.sign(c) * 9.5, -7 + bend]
-  if (['tidewatch', 'observatory', 'museum-1990s', 'star-ferry', 'aurora-post'].includes(id)) return [work]
-  if (['none', 'gaussian-workshop', 'datacenter-1970s', 'museum-1980s', 'workshop'].includes(id)) return [work, second]
+  if (['tidewatch', 'observatory', 'museum-1990s', 'star-ferry', 'aurora-post', 'star-deck', 'northern-lights'].includes(id)) return [work]
+  if (['none', 'gaussian-workshop', 'datacenter-1970s', 'museum-1980s', 'workshop', 'old-gate', 'concert-stage'].includes(id)) return [work, second]
   return [work, second, [Math.sign(c) * 10, -11 + bend], [-Math.sign(summit) * 9, 6 + bend]]
 }

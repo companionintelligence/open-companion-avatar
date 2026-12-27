@@ -4,6 +4,10 @@ import type { JourneyId } from '../environmentTypes'
 // Reserve a distinct adult performer for each visitor to the second location.
 // Use catalog keys so the renderer can keep the same rig and clip selection.
 export const guestModels: Record<JourneyId, keyof typeof AvatarOptions> = {
+  'old-gate': 'Rocketbox Business Female 02',
+  'northern-lights': 'Rocketbox Male Adult 06',
+  'star-deck': 'Rocketbox Medical Male 01',
+  'concert-stage': 'Rocketbox Female Adult 06',
   kitchen: 'Rocketbox Gardener Male 01',
   workshop: 'Rocketbox Medical Female 03',
   observatory: 'Rocketbox Male Adult 11',

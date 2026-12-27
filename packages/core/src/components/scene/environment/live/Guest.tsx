@@ -10,7 +10,7 @@ import type { JourneyScene } from './episodes'
 import { guestModels } from './guestModels'
 import { guestMotion } from './guestMotion'
 import { guestFloor, residentWalk } from './manualWalk'
-import type { Performance } from './performance'
+import { speakerAt, type ManualWalk, type Performance } from './performance'
 
 type GuestProps = {
   show: Performance
@@ -37,6 +37,7 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
   const perform = useMemo(() => guestMotion(table.at, scene.id), [table, scene.id])
   const walk = useMemo(() => residentWalk(guestFloor(scene.stage.floor, table.at)), [scene, table])
   const away = useRef(false)
+  const listening = useRef<ManualWalk>({ right: 0, forward: 0, look: 0, moving: false })
 
   useLayoutEffect(() => {
     if (!stage.current) return
@@ -53,13 +54,22 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
     const player = attendant.current
     if (!player) return
     const speaking = !!show.guestSpeaking
-    const input = show.manual?.[2]
-    const { mark: home, visitor, prop, grip } = perform(
+    // Pause a return to the counter for the greeting. Otherwise the walk
+    // blend can hide the answering hand before the visitor sees it.
+    const invited = show.waiting?.listener === 2 || !!show.signals?.[2]
+    const input = show.manual?.[2] ?? (invited ? listening.current : undefined)
+    const speaker = speakerAt(show, 2, director.position)
+    const {
+      mark: home,
+      visitor,
+      prop,
+      grip
+    } = perform(
       input || away.current ? 0 : dt,
-      director.position,
+      speaker ?? director.position,
       show.listeningTo,
       director.using.includes('guest'),
-      speaking
+      speaking || !!speaker
     )
     const mark = walk(home, dt, input, director.position, [show.listeningTo, show.firstAt])
     away.current = mark !== home
@@ -73,7 +83,7 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
         speaker: speaking ? 0 : 1,
         speaking: speaking ? (performance.now() - show.since) / 1000 : 100,
         live: speaking,
-        fixture: !away.current && grip > 0.18 ? prop : undefined,
+        fixture: !away.current && grip > 0.18 ? prop : speaker ? [speaker.x, 1.52, speaker.z] : undefined,
         exploring: true,
         line: {},
         firstGrip: away.current ? 0 : grip,

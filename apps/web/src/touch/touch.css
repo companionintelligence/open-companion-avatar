@@ -345,3 +345,18 @@
     white-space: nowrap;
   }
 }
+
+.touch-result button.touch-replay:not(.touch-hide) {
+  background: transparent;
+  color: #d6e9e5;
+  border: 1px solid #ffffff45;
+}
+.touch-story small,
+.touch-result > small {
+  display: block;
+  line-height: 1.4;
+  color: #afcbc6;
+}
+.touch-result > small {
+  margin-top: 0.6rem;
+}

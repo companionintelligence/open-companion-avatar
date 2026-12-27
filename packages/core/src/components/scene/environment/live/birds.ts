@@ -22,6 +22,10 @@ type Flight = ReturnType<typeof flight>
 // Span in metres, beats per second during powered flight. The orbital dock
 // only has life in its enclosed growing stations.
 const flights: Record<JourneyId, Flight | undefined> = {
+  'old-gate': flight('western jackdaw', 'fan', 0.68, 4, 5.5, '#25232a', '#535961', '#18171d'),
+  'northern-lights': flight('snowy owl', 'owl', 1.44, 1, 2.8, '#e1ded4', '#fcfcf8', '#71757e'),
+  'star-deck': undefined,
+  'concert-stage': flight('black-headed gull', 'pointed', 0.98, 3, 4.3, '#adb0b9', '#eeefe5', '#28252c', '#a43b24'),
   kitchen: flight('rock dove', 'round', 0.69, 5, 6.4, '#555970', '#a9a7a3', '#302f38'),
   workshop: flight('red kite', 'kite', 1.73, 1, 2.8, '#894f32', '#b97d51', '#302522', '#e3b05a'),
   observatory: flight('barn owl', 'owl', 1.04, 1, 3.1, '#ad7742', '#fff8e6', '#856348'),

@@ -771,9 +771,84 @@ function oscilloscope(g: T.Group): Play {
     })
 }
 
+// The tools move with the local use animation and come to rest on release.
+function relief(g: T.Group): Play {
+  const stone = '#c0ae94'
+  box(g, stone, 0, 0.17, -0.016, 0.73, 0.34, 0.259, 0.032)
+  for (const side of sides) {
+    box(g, bone, side * 0.133, 0.2, 0.112, 0.33, 0.058, 0.048, 0.013).rotation.z = side * 0.44
+    box(g, bone, side * 0.269, 0.213, 0.112, 0.14, 0.044, 0.048, 0.012).rotation.z = side * 1.25
+  }
+  const chisel = motion(g, 'chisel', 'spin', 0.278, 0.283, 0.133)
+  cyl(chisel, tin, 0, 0.069, 0, 0.019, 0.138)
+  cyl(chisel, oak, 0, 0.19, 0, 0.034, 0.141)
+  cyl(chisel, brass, 0, 0.128, 0, 0.037, 0.021)
+  box(g, oak, -0.483, 0.055, 0, 0.094, 0.11, 0.36, 0.016)
+  cyl(g, iron, -0.483, 0.072, -0.079, 0.027, 0.251, 'x')
+  fingerSwitch(g, brass)
+  return (t, a) => {
+    chisel.rotation.z = -0.82 + 0.35 * a
+    chisel.position.y = 0.283 + 0.037 * a * Math.abs(Math.sin(t * 7))
+  }
+}
+
+function iceLantern(g: T.Group): Play {
+  cyl(g, iron, 0, 0.033, -0.04, 0.249, 0.066)
+  for (let i = 0; i < 12; i++) {
+    const a = tau * i / 12
+    const side = group(g, 0, 0, -0.04)
+    side.rotation.y = a
+    const h = 0.36 + Math.cos(a * 5) * 0.026
+    box(side, i % 2 ? '#9ac3d6' : '#cfdfef', 0, 0.066 + h / 2, 0.185, 0.085, h, 0.054, 0.017)
+  }
+  const wick = motion(g, 'lantern flame', 'on', 0, 0.194, -0.04)
+  lamp(wick, '#ffd994', 0, 0, 0, 0.116)
+  for (const s of sides) {
+    cyl(g, tin, s * 0.421, 0.091, 0, 0.098, 0.182)
+    cyl(g, iron, s * 0.421, 0.19, 0, 0.063, 0.029)
+  }
+  rocker(g, amber)
+  return (t, a) => {
+    wick.visible = a > 0
+    wick.scale.y = 1 + a * (0.67 + 0.11 * Math.cos(t * 13))
+  }
+}
+
+function rootScanner(g: T.Group): Play {
+  box(g, silver, 0, 0.052, -0.043, 0.8, 0.104, 0.34, 0.024)
+  box(g, sea, 0, 0.238, -0.064, 0.49, 0.274, 0.082, 0.014)
+  for (let i = -3; i <= 3; i++) {
+    box(g, bone, 0.028 * i, 0.251, -0.018, 0.009, 0.217, 0.01).rotation.z = 0.081 * i
+    box(g, '#7eb458', 0.021 * i, 0.421, -0.05, 0.041, 0.162, 0.067, 0.019).rotation.z = -i * 0.29
+  }
+  for (const s of sides) cyl(g, tin, s * 0.313, 0.271, 0.038, 0.017, 0.34)
+  const rail = motion(g, 'scan rail', 'spin', 0, 0.146, 0.038)
+  box(rail, iron, 0, 0, 0, 0.73, 0.052, 0.058, 0.012)
+  luminous(rail, green, 0, 0, 0.031, 0.534, 0.009, 0.007)
+  rocker(g, green)
+  return (t, a) => { rail.position.y = 0.146 + 0.233 * a * (0.5 - 0.5 * Math.cos(3.14 * t)) }
+}
+
+function cueLamp(g: T.Group): Play {
+  box(g, iron, 0, 0.214, -0.096, 0.784, 0.428, 0.257, 0.036)
+  const go = motion(g, 'next cue', 'on')
+  for (const s of sides) {
+    cyl(g, coal, s * 0.182, 0.235, 0.071, 0.152, 0.116, 'z')
+    cyl(g, s < 0 ? wine : sea, s * 0.182, 0.235, 0.127, 0.132, 0.02, 'z')
+  }
+  lamp(go, green, 0.182, 0.235, 0.103, 0.124)
+  wire(g, silver, 0.017, [[-0.155, 0.41, -0.095], [-0.155, 0.508, -0.095], [0.155, 0.508, -0.095], [0.155, 0.41, -0.095]])
+  rocker(g, green)
+  return (_, a) => { go.visible = a > 0.2 }
+}
+
 // Each guest brings the tool that can settle their part of the story.
 // Width only changes the support, never the size of a handheld tool.
 const setups: Record<JourneyId, [Bench, string, number, Builder]> = {
+  'old-gate': ['trestle', oak, 1.43, relief],
+  'northern-lights': ['folding', sea, 1.28, iceLantern],
+  'star-deck': ['pedestal', iron, 1.37, rootScanner],
+  'concert-stage': ['cart', wine, 1.27, cueLamp],
   kitchen: ['cart', sea, 1.41, kettle],
   workshop: ['folding', silver, 1.28, pannier],
   observatory: ['trestle', wine, 1.36, safeLight],

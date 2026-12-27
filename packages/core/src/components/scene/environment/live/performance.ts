@@ -8,6 +8,7 @@ import {
   type Point,
   type Vec3
 } from '@ci-avatar/engine/walk'
+import type { TouchRole } from '../../stage/touchDrive'
 import type { Articulation } from '../dioramas/voices'
 import type { Role } from './sceneCast'
 import { manualMotion, poseOf, type ManualWalk } from './manualWalk'
@@ -17,6 +18,7 @@ export type { ManualWalk }
 export type Signal = { kind: 'wave' | 'nod' | 'inspect' | 'use'; at: Vec3; start: number }
 
 export type Performance = {
+  waiting?: { listener: TouchRole; speaker: TouchRole }
   signals?: Partial<Record<0 | 1 | 2 | 3, Signal>>
   approach?: Point
   /** Partner, host and (in dioramas) the first resident. The visitor's avatar has its own director. */
@@ -32,6 +34,30 @@ export type Performance = {
   speaking?: Role
   since: number
   voice?: () => Articulation | undefined
+}
+
+export function waitingFor(show: Performance, role: TouchRole, lead: Point) {
+  if (show.waiting?.listener !== role) return
+  switch (show.waiting.speaker) {
+    case 0:
+      return lead
+    case 1:
+      return show.listeningTo
+    case 2:
+      return show.guestAt
+    case 3:
+      return show.firstAt
+  }
+}
+
+// The kitchen guide, the guest and the other resident can all take the
+// floor. A listener looks at that person, not always at the page avatar.
+export function speakerAt(show: Performance, role: TouchRole, lead: Point) {
+  const inviter = waitingFor(show, role, lead)
+  if (inviter) return inviter
+  if (show.guestSpeaking) return role === 2 ? undefined : show.guestAt
+  if (show.speaking === 1) return role === 1 ? undefined : show.listeningTo
+  if (show.speaking === 0) return role === 3 ? undefined : (show.firstAt ?? lead)
 }
 
 /** A second walker uses the same free floor and steering as the lead. Keep a
@@ -61,7 +87,8 @@ export function companionWalk(floor: Area, start: Point, side: number) {
     station?: Point,
     manual?: ManualWalk,
     guest?: Point,
-    approach?: Point
+    approach?: Point,
+    invitedBy?: Point
   ) => {
     const dt = Math.min(0.08, step)
     if (manual) {
@@ -78,11 +105,23 @@ export function companionWalk(floor: Area, start: Point, side: number) {
       last = { x: Infinity, z: Infinity }
     }
     cooldown -= dt
-    const area =
-      other && distance(other, walker.position) > 0.7
-        ? { ...floor, circles: [...floor.circles, { ...other, radius: 0.32 }] }
-        : floor
+    let area = floor
+    for (const person of [other, guest]) {
+      if (person && distance(person, walker.position) > 0.7) {
+        area = { ...area, circles: [...area.circles, { ...person, radius: 0.32 }] }
+      }
+    }
     const gap = distance(lead, walker.position)
+    // An invited listener holds the meeting point instead of following
+    // the lead around a counter while the speaker is walking towards them.
+    if (invitedBy && gap >= 0.8) {
+      if (walker.mode !== 'Stay') walker.stop()
+      walker.facing = invitedBy
+      walker.tick(dt, area, lead, 0)
+      last = { ...lead }
+      cooldown = 0.4
+      return poseOf(walker)
+    }
     // A narrow counter can trap a listener if they only step aside once
     // the other actor is already there. Reserve the destination in advance.
     if (approach !== reserved) {
@@ -126,8 +165,7 @@ export function companionWalk(floor: Area, start: Point, side: number) {
       )
       if (target && distance(target, walker.position) > 0.3) walker.command('Walk', target)
     }
-    walker.facing =
-      station && distance(station, walker.position) < 0.32 ? { x: station.x, z: station.z - 1 } : lead
+    walker.facing = station && distance(station, walker.position) < 0.32 ? { x: station.x, z: station.z - 1 } : lead
     walker.tick(dt, area, lead, 0)
     return poseOf(walker)
   }

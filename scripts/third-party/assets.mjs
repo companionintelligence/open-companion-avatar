@@ -562,7 +562,8 @@ export const ASSET_GROUPS = [
     files: [
       'kitchen', 'workshop', 'observatory', 'record-shop', 'retrofutura', 'datacenter-1970s',
       'museum-1960s', 'museum-1970s', 'museum-1980s', 'museum-1990s', 'gaussian-workshop', 'none',
-      'cinder-gate', 'tidewatch', 'aurora-post', 'storm-orchard', 'star-ferry'
+      'cinder-gate', 'tidewatch', 'aurora-post', 'storm-orchard', 'star-ferry',
+      'old-gate', 'northern-lights', 'star-deck', 'concert-stage'
     ].map((name) => 'environments/artifacts/' + name + '.glb')
   },
   {

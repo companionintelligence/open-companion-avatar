@@ -20,6 +20,90 @@ function encounter(
 }
 
 export const encounters: Record<JourneyId, ReturnType<typeof encounter>> = {
+  'old-gate': encounter(
+    'Rosa',
+    'Hadley',
+    'Stone conservator',
+    'Test an idea with a paper rubbing first. You once mistook a child’s drawing for weather damage and have asked the families first ever since.',
+    'Carving bench',
+    'Study the carved relief',
+    'The swallow has a gap in its wing. Shall I mend it for the dedication?',
+    [
+      'Show the gap',
+      'See that small notch inside it? Someone measured a thumb here.',
+      'My grandmother did that on her first day. Leave it for the next apprentice.',
+      'Rosa saves the thumb mark. Lena invites each new apprentice to measure a thumb against it.'
+    ],
+    [
+      'Complete a copy',
+      'I can draw the missing tip on this paper cast.',
+      'Hold it to the light. The two halves make a bird in flight.',
+      'Rosa completes the swallow on paper. Arthur shows the drawing beside the surviving stone.'
+    ]
+  ),
+  'northern-lights': encounter(
+    'Niko',
+    'Miles',
+    'Winter camp guide',
+    'Speak quietly so the rest of the cabin can sleep. You make an ice lantern for everyone who has to leave before the sun comes up.',
+    'Ice lantern',
+    'Light the ice lantern',
+    'The keeper always left one lantern burning. Where should we put the last one?',
+    [
+      'By the post door',
+      'She’ll know where to return the key.',
+      'I’ll slip a thank-you note through the slot before she gets here.',
+      'Niko marks the old post door. Erik leaves one last letter for the keeper.'
+    ],
+    [
+      'In the cabin window',
+      'Then the lamp will find its way into the group photo.',
+      'I’ll leave the shutter open for the flame to settle.',
+      'Niko sets the lamp in the window. Ruby catches its reflection beside the keeper.'
+    ]
+  ),
+  'star-deck': encounter(
+    'Leo',
+    'Alfie',
+    'Orbital botanist',
+    'Keep a notebook of tiny changes. Your first experiment sprouted in a lunchbox, so invite the youngest observer to check every surprise.',
+    'Root scanner',
+    'Scan the seedling',
+    'The scanner picked up two shoots in a single pot. Who should watch the second?',
+    [
+      'Invite a student',
+      'A student drew this fork yesterday, before the scan.',
+      'Let’s ask her to keep a growth diary. She’s already a day ahead.',
+      'Leo appoints a student observer. Tess gives her the first page of the nursery log.'
+    ],
+    [
+      'Ask the night crew',
+      'They see the roots when the work lights go down.',
+      'I can give them a viewing slot below the rim.',
+      'Leo books a night watch. Oscar adds a low viewing slot so the crew can see the roots.'
+    ]
+  ),
+  'concert-stage': encounter(
+    'Mara',
+    'Bryony',
+    'Stage manager',
+    'Give one instruction at a time and then look for a reply. You learned every backstage hand signal from the man who taught Jo to count.',
+    'Cue lamp',
+    'Test the cue lamp',
+    'There’s a spare lamp for the count. Who should give us the all-clear?',
+    [
+      'Ask the back row',
+      'I see a wave from the last seat. They can read all four beats.',
+      'Good. I’ll keep the fourth light up until the wave comes back.',
+      'Mara leaves the lamp facing the back row. Jo waits for a wave before every entrance.'
+    ],
+    [
+      'Ask the drummer',
+      'She can see the lamp reflected in her cymbal.',
+      'Then let her answer with both sticks held high.',
+      'Mara and Simon agree on a raised-sticks cue the whole stage can see.'
+    ]
+  ),
   kitchen: encounter(
     'Hugo',
     'Edwin',

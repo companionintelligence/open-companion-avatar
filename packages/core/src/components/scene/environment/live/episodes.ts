@@ -7,7 +7,10 @@ import type { Action } from '@ci-avatar/engine/walk'
 import type { DioramaId, JourneyId } from '../environmentTypes'
 import type { SceneSpec } from '../scenes/sceneSpec'
 
-// Three beats at home, then three in the wider world. A fork changes the
+import { homecomings, type Decision } from './homecoming'
+export * from './homecoming'
+
+// Three beats at home, three in the field and two on return. A fork changes the
 // investigation, the order of the field work and the fate of the people involved.
 type Route = [decision: string, investigate: string, test: string, discovery: string, ending: string]
 type Episode = {
@@ -32,6 +35,94 @@ function play(
   return { title, first, dilemma, routes: [a, b], place, terrain, cargo }
 }
 export const episodes: Record<JourneyId, Episode> = {
+  'old-gate': play(
+    'The names under the arch',
+    'start-gate',
+    'The restored arch gets one plaque at sunrise. Lena’s grandmother worked here, but only the foreman is named.',
+    [
+      'Trace the family mark',
+      'show-maps',
+      'show-column',
+      'A tiny swallow links the family plot on the map to the lowest stone. A second wing is missing.',
+      'Lena reunites the two wings and reads out her grandmother’s name. The families take turns reading the rest.'
+    ],
+    [
+      'Count the chisels',
+      'show-column',
+      'show-maps',
+      'Four different chisel widths match the marks of four apprentices. Their workshop lies beyond the ruined wall.',
+      'Arthur adds all four apprentices to the dedication. Lena invites the new class to carve its own maker’s mark.'
+    ],
+    'Mason’s court',
+    'cinder-gate',
+    'Stone rubbings'
+  ),
+  'northern-lights': play(
+    'The last lantern keeper',
+    'start-aurora',
+    'The lake post closes at dawn. Erik has a single exposure left to honour the keeper who lit the winter trail.',
+    [
+      'Gather the night shift',
+      'show-camera',
+      'start-crystals',
+      'In the ice reflection Erik counts six faces and an empty space behind the camera. The keeper always took the picture.',
+      'A timer gets the keeper into her first group portrait. Erik saves a print for every cabin.'
+    ],
+    [
+      'Trace her route',
+      'show-lantern',
+      'show-camera',
+      'The lanterns form a dotted line to an unmarked cabin. The keeper carried mail there through every winter.',
+      'Ruby gives the keeper a print of her route. The last envelope comes back signed by the whole valley.'
+    ],
+    'Lantern camp',
+    'aurora-post',
+    'Exposure plates'
+  ),
+  'star-deck': play(
+    'A tree between orbits',
+    'start-helm',
+    'The ship has room for one new growing bed. Tess promised fruit to the old crew and a garden to the children.',
+    [
+      'Keep the old orchard',
+      'show-tree',
+      'start-shield',
+      'A graft on the ship’s tree carries the number of the orchard that was flooded before launch.',
+      'Tess grows a cutting from the lost orchard. The first apple goes to the oldest passenger, who saved the graft.'
+    ],
+    [
+      'Give the class a plot',
+      'show-hole',
+      'show-tree',
+      'The moving ring shadow leaves a bright patch at child height. Small footprints stop at the glass.',
+      'Oscar lowers the growing bed. The first class votes to share each harvest with the night crew.'
+    ],
+    'Orbital nursery',
+    'star-ferry',
+    'Seed trays'
+  ),
+  'concert-stage': play(
+    'A count you can see',
+    'start-lights',
+    'Jo’s father used to count her in from the wings. He can’t hear the opening cue any more, and tonight she runs the show.',
+    [
+      'Let him feel the beat',
+      'show-drums',
+      'start-sparks',
+      'The kick travels through the riser to one loose board. Jo remembers her father tapping there with his heel.',
+      'Jo’s father feels the count through the boards and taps it back. Simon gives him the opening cue again.'
+    ],
+    [
+      'Paint the count',
+      'start-smoke',
+      'show-drums',
+      'The lights cut clean bars in the mist. A pencilled four on the drum marks the pause Jo always rushed.',
+      'Four bands of light cross the mist. Jo waits through the pause and catches her father signing “perfect”.'
+    ],
+    'Riverside amphitheatre',
+    'storm-orchard',
+    'Cue sheets'
+  ),
   kitchen: play(
     'The thirteenth bowl',
     'start-stove',
@@ -411,7 +502,9 @@ export const episodes: Record<JourneyId, Episode> = {
 export type JourneyScene = SceneSpec & { id: JourneyId }
 export const hasJourney = (scene: SceneSpec): scene is JourneyScene => Object.hasOwn(episodes, scene.id)
 
+export const journeyLength = 8
 export type Progress = {
+  resolution?: Decision
   guest?: 'asked' | 0 | 1
   step: number
   choice?: 0 | 1
@@ -425,7 +518,8 @@ export function validProgress(p: Progress) {
     typeof p.away === 'boolean' &&
     Number.isInteger(p.step) &&
     p.step >= 0 &&
-    p.step <= 6 &&
+    p.step <= journeyLength &&
+    (p.resolution === undefined ? p.step <= 6 : p.step >= 6 && (p.resolution === 0 || p.resolution === 1)) &&
     (p.guest === undefined || p.guest === 'asked' || p.guest === 0 || p.guest === 1) &&
     (p.plan === undefined || (p.step >= 4 && (p.plan === 0 || p.plan === 1))) &&
     (p.choice === 0 || p.choice === 1 || (p.choice === undefined && p.step <= 1))
@@ -438,34 +532,48 @@ export function chapter(id: JourneyId, p: Progress) {
   const tasks = ['start-desk', p.choice ? 'show-cargo' : 'start-radio-post']
   const plans = [station[id][1], p.choice ? 'Inspect the ' + e.cargo.toLowerCase() : field.contact]
   const assignment = p.step === 4 && p.away && p.plan === undefined
+  const returnStory = homecomings[id]
+  const promise = p.resolution === undefined ? undefined : returnStory.options[p.resolution]
+  const homeFork = p.step === 6 && !p.away && !promise
+  const returnTasks = returnStory.options.map((task) => task.first)
   const sequence = [
     e.first,
     branch[1],
     branch[2],
     p.choice ? 'start-radio-post' : 'show-cargo',
     tasks[p.plan ?? p.choice ?? 0],
-    'start-beacon'
+    'start-beacon',
+    promise?.first,
+    promise?.last
   ]
   const fork = p.step === 1 && p.choice === undefined
-  const travel = p.step !== 6 && p.step >= 3 !== p.away
+  const travel = p.step < journeyLength && (p.step >= 3 && p.step < 6) !== p.away
   const target = fork || travel ? undefined : sequence[p.step]
   const discovery = p.plan === undefined ? '' : p.plan === 0 ? field.bench : field.outreach
   const encounter = encounters[id]
   const outcome = p.guest === 0 || p.guest === 1 ? encounter.options[p.guest][3] : ''
   const narrative =
-    p.step === 6
-      ? branch[4]
-      : p.step === 5 && discovery
-        ? discovery
-        : p.step === 4
-          ? field.hook
-          : p.step >= 3
-            ? branch[3]
-            : p.step >= 1
-              ? e.dilemma
-              : ''
+    p.step === journeyLength
+      ? promise?.result
+      : p.step === 7
+        ? promise?.line
+        : p.step === 6
+          ? branch[4]
+          : p.step === 5 && discovery
+            ? discovery
+            : p.step === 4
+              ? field.hook
+              : p.step >= 3
+                ? branch[3]
+                : p.step >= 1
+                  ? e.dilemma
+                  : ''
   return {
     episode: e,
+    promise,
+    homeFork,
+    returnStory,
+    returnTasks,
     encounter,
     outcome,
     fork,
@@ -492,10 +600,14 @@ export function completedKey(action: Action) {
   }
 }
 export function advance(id: JourneyId, p: Progress, action: Action): Progress {
-  const { episode, fork, assignment, tasks, travel, target } = chapter(id, p)
+  const { episode, fork, assignment, tasks, travel, target, homeFork, returnTasks } = chapter(id, p)
   const key = completedKey(action)
   if (p.away && key === 'start-guest' && p.guest === undefined) return { ...p, guest: 'asked' }
-  if (!key || travel || p.step >= 6) return p
+  if (!key || travel || p.step >= journeyLength) return p
+  if (homeFork) {
+    const resolution = returnTasks.indexOf(key)
+    if (resolution === 0 || resolution === 1) return { ...p, resolution, step: 7 }
+  }
   if (assignment) {
     const plan = tasks.indexOf(key)
     if (plan === 0 || plan === 1) return { ...p, plan, step: 5 }
@@ -508,6 +620,10 @@ export function advance(id: JourneyId, p: Progress, action: Action): Progress {
 }
 
 const station: Record<JourneyId, [string, string, string]> = {
+  'old-gate': ['Drawing table', 'Align the rubbings', 'The two torn edges join to make a swallow in flight.'],
+  'northern-lights': ['Contact printer', 'Print the lake plate', 'A row of lanterns crosses the bottom of the print.'],
+  'star-deck': ['Growth monitor', 'Check the light map', 'The brightest strip moves with the shadow of the rings.'],
+  'concert-stage': ['Lighting console', 'Rehearse the count', 'Four lamps follow the count and hold for one breath.'],
   kitchen: ['Market scales', 'Weigh the harvest', 'Two baskets make thirteen portions with a little left for seed.'],
   workshop: ['Race clock', 'Start the race clock', 'Both riders are still inside the cutoff.'],
   observatory: ['Plate viewer', 'Illuminate the negative', 'A second exposure appears at the edge of the plate.'],

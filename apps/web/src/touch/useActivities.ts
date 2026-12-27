@@ -1,16 +1,17 @@
-import { useCallback, useState } from 'react'
-import { director, hasJourney, type SceneSpec, type TouchDrive, type TouchRole } from '@ci-avatar/core'
+import { useCallback, useEffect, useState } from 'react'
+import { director, hasJourney, nextAct, type SceneSpec, type TouchDrive, type TouchRole } from '@ci-avatar/core'
 import type { Ensemble } from '../ensemble/ensemble'
+import { clearDecisions, onOutcomes, outcomes, saveDecision } from '../ensemble/outcomes'
 import { destination, greet, inspect } from './activities'
 import { encounters, fieldEncounters } from './encounters'
-import { loadProgress, nextStep, saveProgress } from './storyProgress'
+import { checkpoint, taskProp, loadProgress, nextStep, saveProgress } from './storyProgress'
 
 type Result = {
   title: string
   text: string
   reply?: { name: string; text: string }
   walking?: boolean
-  step?: 1 | 2
+  step?: 1 | 2 | 3 | 4
   prop?: string
 }
 
@@ -30,6 +31,21 @@ export function useActivities({ scene, drive, company, actors, others, start }: 
   const story = (field ? fieldEncounters : encounters)[scene.id]
   const key = 'ci.scene.touch.1.' + scene.id + (field ? '.outing' : '')
   const [progress, save] = useState(() => loadProgress(key))
+  const continuation = nextAct(scene.id, field)
+  const kind = field ? 'field' : 'home'
+  const [past, read] = useState(() => outcomes(scene.id))
+  useEffect(
+    () =>
+      onOutcomes(scene.id, () => {
+        const stored = outcomes(scene.id)
+        read(stored)
+        if (!stored.latest) {
+          save({ finished: 0 })
+          display(undefined)
+        }
+      }),
+    [scene.id]
+  )
   const role = drive.role
   const name = (id: TouchRole) => (actors[id] || { name: 'Companion' }).name
   const person = name(role)
@@ -62,6 +78,47 @@ export function useActivities({ scene, drive, company, actors, others, start }: 
       step.activate
     )
   }
+
+  function follow(path: 0 | 1) {
+    if (!progress.finished || progress.started !== undefined) return
+    const job = continuation.options[path]
+    const end = path === progress.resolution
+    const task = end ? job.last : job.first
+    const item = destination(taskProp(task))
+    if (!item) return blocked()
+    start()
+    display({ title: job.label, text: person + ' → ' + item.label, walking: true })
+    inspect(
+      drive,
+      item,
+      listener,
+      (reached) => {
+        if (!reached) return blocked()
+        if (end) {
+          save(checkpoint(key, { finished: progress.finished }))
+          saveDecision(scene.id, kind, path)
+          display({ title: person, text: job.result, step: 4 })
+          company?.discovered(person, job.result)
+        } else {
+          save(checkpoint(key, { finished: progress.finished, resolution: path }))
+          const reply = { name: listener === undefined ? 'Offstage' : name(listener), text: job.reply }
+          display({ title: person, text: job.line, reply, step: 3 })
+          company?.discovered(person, job.line, reply)
+        }
+      },
+      task.startsWith('start-') ? true : undefined,
+      task === 'wave' || task === 'clap' || task === 'bow' ? task : undefined
+    )
+  }
+  function clear() {
+    if (company) company.forget()
+    else clearDecisions(scene.id)
+  }
+  const remembered = past[kind]
+  const finishLabel =
+    progress.resolution === undefined
+      ? ''
+      : destination(taskProp(continuation.options[progress.resolution].last))?.label
 
   function visit(id: string, use = false) {
     const item = director.item(id)
@@ -100,5 +157,18 @@ export function useActivities({ scene, drive, company, actors, others, start }: 
     })
   }
 
-  return { story, progress, play, result, dismiss, visit, together }
+  return {
+    story,
+    progress,
+    play,
+    result,
+    dismiss,
+    visit,
+    together,
+    continuation,
+    follow,
+    finishLabel,
+    remembered,
+    clear
+  }
 }

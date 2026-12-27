@@ -7,7 +7,7 @@ import { AvatarOptions } from '../../avatar/AvatarOptions'
 import type { SceneSpec } from '../scenes'
 import { isDiorama } from '../environmentTypes'
 import { castFiles, castMoves, ensembleSkin, makeActor, type Asset } from '../dioramas/cast'
-import { companionWalk, type Performance } from './performance'
+import { companionWalk, speakerAt, waitingFor, type Performance } from './performance'
 
 export default function RoomPartner({
   show,
@@ -45,6 +45,7 @@ export default function RoomPartner({
   }, [assets, model, scale, walk, role, show])
   useFrame(({ clock, camera }, dt) => {
     const lead = director.position
+    const actor = role ? 1 : 3
     const mark = walk?.(
       lead,
       dt,
@@ -52,7 +53,8 @@ export default function RoomPartner({
       role ? show.station : undefined,
       show.manual?.[role ? 1 : 3],
       show.guestAt,
-      show.approach
+      show.approach,
+      waitingFor(show, actor, lead)
     )
     if (!mark || !companion.current) return
     if (role === 1) {
@@ -61,7 +63,7 @@ export default function RoomPartner({
     } else show.firstAt = mark
     const guide = { ...lead, yaw: director.yaw, weight: 0, distance: 0 }
     const speaking = !show.guestSpeaking && show.speaking !== undefined
-    const guest = show.guestAt
+    const speaker = speakerAt(show, actor, lead)
     companion.current.pose(
       {
         t: clock.elapsedTime,
@@ -72,9 +74,12 @@ export default function RoomPartner({
         speaking: speaking ? (performance.now() - show.since) / 1000 : 100,
         live: speaking,
         fixture:
-          show.guestSpeaking && table
-            ? [guest?.x ?? table[0], 1.57, guest?.z ?? table[2] - 1.02]
-            : director.showing,
+          director.showing ??
+          (speaker
+            ? [speaker.x, 1.52, speaker.z]
+            : show.guestSpeaking && table
+              ? [table[0], 1.57, table[2] - 1.02]
+              : undefined),
         visitor:
           show.addressing && !director.showing ? stage.current?.worldToLocal(camera.position.clone()) : undefined,
         exploring: true,
@@ -88,7 +93,7 @@ export default function RoomPartner({
       },
       undefined,
       speaking ? show.voice?.() : undefined,
-      show.signals?.[role ? 1 : 3]
+      show.signals?.[actor]
     )
   })
   return <group ref={stage} name="scene-partner" />

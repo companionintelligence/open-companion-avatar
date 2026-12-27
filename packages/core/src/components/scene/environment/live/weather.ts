@@ -7,6 +7,18 @@ import { surveys } from './places'
 // Local radiance in the air just in front of the facade. Compile only the
 // relevant material per site. Distances are in metres from the emitter.
 const events: Record<JourneyId, string> = {
+  'old-gate': `float arch=abs(length(vec2(x,max(0.,y-3.8)))-3.4);
+ light=tint*exp(-arch*9.)*(.1+drive*1.4)*(.43+m)+vec3(.8,.42,.16)*m*exp(-y*.74);`,
+  'northern-lights': `float v=y-7.-1.2*cos(.29*x+t*.37)-.39*sin(.94*x+t*.8);
+ float ray=mist(vec2(3.*x-.43*v+.7*sin(t*.4),t*.29));
+ light=mix(tint,vec3(.65,.28,1.),smoothstep(0.,5.,v))*smoothstep(-.4,.2,v)*exp(-.23*abs(v))*ray*(1.+drive);`,
+  'star-deck': `float r=length(vec2(x,y-7.1));
+ light=tint*exp(-abs(r-5.)*5.)*(.33+drive)*(.53+.47*cos(atan(y-7.1,x)*12.-t*.39));`,
+  'concert-stage': `for(int i=0;i<4;i++){
+ float n=float(i)-1.5;float d=x-3.4*n+(.47*sin(.64*t+n*.8)+.25*n)*(y-8.);
+ float cue=fract(t*.18)*5.55;
+ float gate=smoothstep(float(i)+(i==3?.45:0.),float(i)+(i==3?.72:.27),cue)*(1.-smoothstep(5.,5.55,cue));
+ light+=gate*mix(tint,vec3(.3,.56,1.),abs(n)*.5)*exp(-d*d/(.097+.1*abs(y-8.)))*m*(1.-smoothstep(7.6,8.1,y));}`,
   kitchen: `for(int i=0;i<4;i++){
   float dx=x+7.2-float(i)*4.8-sin(2.*y-t+float(i))*.29-m*.84;
   float v=mist(vec2(dx*1.3,1.67*y-t*1.5));
@@ -89,7 +101,7 @@ export function weather(k: Kit, id: JourneyId) {
   veil.raycast = () => {}
   const leaf = ['museum-1970s', 'none', 'storm-orchard'].includes(id)
   const marine = ['workshop', 'record-shop', 'museum-1990s', 'tidewatch', 'museum-1960s'].includes(id)
-  const dust = ['kitchen', 'cinder-gate', 'star-ferry', 'museum-1980s', 'gaussian-workshop'].includes(id)
+  const dust = ['kitchen', 'cinder-gate', 'star-ferry', 'star-deck', 'old-gate', 'concert-stage', 'museum-1980s', 'gaussian-workshop'].includes(id)
   const rain = marine && id !== 'museum-1960s'
   k.particles(
     rain ? 400 : leaf ? 95 : 180,
@@ -127,6 +139,28 @@ export function instrument(k: Kit, base: T.Group, id: JourneyId) {
     tint = p.accent
   const z: V = [Math.PI * 0.5, 0, 0]
   switch (id) {
+    case 'old-gate':
+      for (const s of [-1, 1]) k.box([s * 0.31, -0.15, 0], [0.14, 0.42, 0.21], brass, undefined, head)
+      for (let i = 0; i < 9; i++) {
+        const a = i * Math.PI / 8
+        k.box([0.31 * Math.cos(a), 0.31 * Math.sin(a) + 0.04, 0], [0.14, 0.116, 0.2],
+          i === 4 ? tint : brass, [0, 0, a], head, i === 4)
+      }
+      break
+    case 'star-deck':
+      k.drum([0, 0, 0], 0.413, 0.422, 0.081, steel, 48, head, false, z)
+      k.drum([0, 0, 0.05], 0.384, 0.384, 0.022, tint, 48, head, true, z)
+      k.ticks.push((t, phase) => { head.rotation.y = 0.45 * Math.sin(t * 0.21) + phase * 0.17 })
+      break
+    case 'concert-stage':
+      for (const x of [-0.33, -0.11, 0.11, 0.33]) {
+        k.drum([x, 0, 0], 0.104, 0.1, 0.32, steel, 24, head, false, z)
+        k.drum([x, 0, 0.17], 0.098, 0.098, 0.02, x < 0 ? tint : '#afdfff', 24, head, true, z)
+      }
+      k.box([0, -0.2, 0], [0.66, 0.23, 0.11], steel, undefined, head)
+      k.ticks.push((t, phase) => { head.rotation.x = -0.27 + 0.1 * phase * Math.sin(t) })
+      break
+    case 'northern-lights':
     case 'kitchen':
     case 'museum-1970s':
       k.drum([0, 0, 0], 0.17, 0.39, 0.46, brass, 36, head)

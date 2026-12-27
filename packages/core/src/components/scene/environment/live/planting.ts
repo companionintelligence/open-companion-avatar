@@ -19,6 +19,22 @@ function habitat(
 // The first specimen is an inspectable story object with a clear standing mark.
 // Markers are in metres, in the same coordinate system as the walking floor.
 export const habitats: Record<JourneyId, ReturnType<typeof habitat>> = {
+  'old-gate': habitat(
+    'Mason’s ivy', 'The oldest vine curls through a chisel mark. Rosa leaves a gap in the rubbing for that stem.',
+    'rock', ['ivy', 'lavender', 'grass'], [-2.18, 5.14], ['oak', '#818443', 7.7]
+  ),
+  'northern-lights': habitat(
+    'Darkroom seedlings', 'Erik covered the nursery light with a scarf. That orange patch on the first plate came from here.',
+    'glass', ['fern', 'lettuce', 'basil'], [2.5, 5.3]
+  ),
+  'star-deck': habitat(
+    'First true leaves', 'The newest lettuce leaves point away from the mirror. Tess marks their angle before anyone turns it.',
+    'glass', ['lettuce', 'fern', 'basil'], [3.49, 5.15]
+  ),
+  'concert-stage': habitat(
+    'Reed screen', 'The reeds lean towards the cheap seats. Jo ties a strip of cue tape to a stem to check the wind.',
+    'oak', ['reed', 'lupine', 'daisy'], [-2.43, 4.78], ['willow', '#728c48', 8.6]
+  ),
   kitchen: habitat(
     'Market basil',
     'Nell pinched off the flowering tips this morning. The seed packet still has Dad’s handwriting.',

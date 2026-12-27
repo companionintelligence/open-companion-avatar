@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { Director, free } from '@ci-avatar/engine/walk'
+import { Director, distance, free } from '@ci-avatar/engine/walk'
 import { SCENES } from '../scenes'
+import { guestMotion } from './guestMotion'
+import { guestFloor, residentWalk, type ManualWalk } from './manualWalk'
+import { companionWalk } from './performance'
 import { bedsFor, habitats } from './planting'
 import { fieldScene, availableBeats, hasJourney } from './sceneCast'
 
@@ -24,6 +27,21 @@ describe.each(journeys)('planting in $label', ({ id }) => {
     if (habitats[id].grove) expect(beds.some((b) => b.tree)).toBe(true)
     else expect(beds.every((b) => !b.tree)).toBe(true)
   })
+  it('leaves the inspection mark reachable for the guest while both companions wait at the entrance', () => {
+    const { stage } = fieldScene(id)
+    const { floor, start } = stage
+    const table = stage.things.find((thing) => thing.id === 'guest')!
+    const target = stage.things.find((thing) => thing.id === 'garden')!.stand!
+    const partner = companionWalk(floor, start, 1)!(start, 0)
+    const { mark: home } = guestMotion(table.at, id)(0, start, undefined, false, false)
+    const walk = residentWalk(guestFloor(floor, table.at))
+    const input: ManualWalk = { forward: 0, right: 0, look: Math.PI, moving: false, target }
+    let at = home
+    for (let i = 0; i < 900 && input.target; i++) at = walk(home, 1 / 30, input, start, [partner])
+    expect(input.moving).toBe(false)
+    expect(distance(at, target)).toBeLessThan(0.32)
+  })
+
   it('walks to the story specimen and presents it from a clear mark', () => {
     const scene = fieldScene(id)
     const { stage } = scene
