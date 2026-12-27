@@ -10,6 +10,9 @@ import {
   linkedVisits,
   openSpatialReader,
   readVisitFile,
+  isUploadTime,
+  uploadNotice,
+  roomLabel,
   usesUploadTimes,
   spatialBase,
   visitSummary,
@@ -24,8 +27,8 @@ import { AccountSettings } from '../control/AccountSettings'
 import { AvatarState } from '../scene/avatar/avatarState'
 import './visitReview.css'
 
-function when(visit: Pick<Visit, 'observedAt'>) {
-  return new Date(visit.observedAt).toLocaleString()
+function when(visit: Pick<Visit, 'observedAt' | 'roomName'>) {
+  return (isUploadTime(visit) ? 'Uploaded ' : '') + new Date(visit.observedAt).toLocaleString()
 }
 
 function choosePair(visits: VisitSummary[]) {
@@ -38,11 +41,15 @@ function Sightings({ visits, objectId }: { visits: Visit[]; objectId: string }) 
   return (
     <details>
       <summary>See evidence</summary>
-      {visits.map((v) => {
+      {visits.map((v, index) => {
         const o = v.objects.find((item) => item.objectId === objectId)
         return (
           <p key={v.visitId}>
-            <strong>{when(v)}</strong> · revision {v.revision}
+            <strong>
+              {visits.some(isUploadTime) && (index === 0 ? 'Record A · ' : 'Record B · ')}
+              {when(v)}
+            </strong>{' '}
+            · revision {v.revision}
             <br />
             {!o ? (
               'No recorded sighting.'
@@ -94,7 +101,9 @@ function ReviewSession({
   const [question, setQuestion] = useState('')
   const [listening, setListening] = useState(false)
   const microphone = useRef<AbortController | null>(null)
-  const [useAI, setUseAI] = useState(false)
+  const [approval, setApproval] = useState<{ reader: SpatialReader; before: VisitSummary; after: VisitSummary } | null>(
+    null
+  )
   const [generated, setGenerated] = useState<{ pair: Comparison; text: string; sources: string[] } | null>(null)
   const reply = answer && (generated?.pair === answer ? generated : answerVisitQuestion(answer, asked))
   const [busy, setBusy] = useState(false)
@@ -112,6 +121,10 @@ function ReviewSession({
   const after = fileMode && answer ? visitSummary(answer.after) : visits.find((v) => v.visitId === pair.last)
   const before = fileMode && answer ? visitSummary(answer.before) : visits.find((v) => v.visitId === pair.first)
 
+  const uploads = !!((before && isUploadTime(before)) || (after && isUploadTime(after)))
+  const eligible = !fileMode && !uploads && connection?.canAsk === true
+  // Consent belongs to this open reader and these exact picker entries, never to a typed URL.
+  const useAI = eligible && approval?.reader === connection && approval.before === before && approval.after === after
   const stop = useCallback(() => {
     microphone.current?.abort()
     microphone.current = null
@@ -129,7 +142,7 @@ function ReviewSession({
     if (password.current) password.current.value = ''
     if (username.current) username.current.value = ''
     setGenerated(null)
-    setUseAI(false)
+    setApproval(null)
     setAddress('')
     setAsked('')
     setQuestion('')
@@ -196,6 +209,8 @@ function ReviewSession({
     const owner = more ? session.current : new AbortController()
     if (!owner || owner.signal.aborted) return
     session.current = owner
+    setApproval(null)
+    setGenerated(null)
     setBusy(true)
     setError('')
     setAnswer(null)
@@ -303,7 +318,7 @@ function ReviewSession({
       const result = await connection.compare(before, after)
       if (owner.signal.aborted) return
       let spoken = answerVisitQuestion(result, prompt).text
-      if (useAI) {
+      if (useAI && !usesUploadTimes(result)) {
         const response = await connection.ask(result, prompt || 'What moved between these two visits?')
         if (owner.signal.aborted) return
         if (response) {
@@ -382,6 +397,7 @@ function ReviewSession({
                   autoComplete="off"
                   value={address}
                   onChange={(e) => {
+                    setApproval(null)
                     setAddress(e.target.value)
                     setTrusted('')
                     setError('')
@@ -420,20 +436,6 @@ function ReviewSession({
                     Memory password
                     <input type="password" ref={password} autoComplete="off" disabled={busy} />
                   </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={useAI}
-                      disabled={busy || listening}
-                      onChange={(e) => {
-                        stop()
-                        setAnswer(null)
-                        setGenerated(null)
-                        setUseAI(e.target.checked)
-                      }}
-                    />{' '}
-                    Ask my connected Memory AI about these visits
-                  </label>
                   <button type="button" className="visit-ask" disabled={busy} onClick={() => void load(false, true)}>
                     Sign in to {trusted} and read visits
                   </button>
@@ -465,12 +467,14 @@ function ReviewSession({
           )}
           {!!visits.length && (
             <label>
-              Later scan
+              {uploads ? 'Record B' : 'Later scan'}
               <select
                 disabled={busy}
                 value={pair.last}
                 onChange={(e) => {
                   const last = visits.find((v) => v.visitId === e.target.value)!
+                  setApproval(null)
+                  setGenerated(null)
                   setPair({ last: last.visitId, first: visits.find((v) => earlier(v, last))?.visitId ?? '' })
                   setQuestion('')
                   setAsked('')
@@ -481,29 +485,44 @@ function ReviewSession({
               >
                 {visits.map((v) => (
                   <option value={v.visitId} key={v.visitId}>
-                    {when(v)} · {v.roomName}
+                    {when(v)} · {roomLabel(v)}
                     {v.placeName !== v.roomName ? ' · ' + v.placeName : ''}
                   </option>
                 ))}
               </select>
             </label>
           )}
-          {answer && (fileMode || usesUploadTimes(answer)) && (
+          {uploads && <p>{uploadNotice}</p>}
+          {answer && (fileMode || uploads) && (
             <p>
-              <strong>{usesUploadTimes(answer) ? 'Upload times' : 'Visit times'}</strong> (local) ·{' '}
-              {when(answer.before)} → {when(answer.after)}
-              {usesUploadTimes(answer) && ' · Capture times and capture order are unknown.'}
+              <strong>
+                {uploads
+                  ? isUploadTime(answer.before) && isUploadTime(answer.after)
+                    ? 'Upload times'
+                    : 'Record dates'
+                  : 'Visit times'}
+              </strong>{' '}
+              (local)
+              {[answer.before, answer.after].map((visit, index) => (
+                <span key={visit.visitId}>
+                  <br />
+                  {uploads ? (index === 0 ? 'Record A' : 'Record B') : index === 0 ? 'Earlier' : 'Later'} ·{' '}
+                  <time dateTime={visit.observedAt}>{when(visit)}</time>
+                </span>
+              ))}
             </p>
           )}
           {after && before && (
             <>
               {!fileMode && (
                 <label>
-                  Earlier scan
+                  {uploads ? 'Record A' : 'Earlier scan'}
                   <select
                     disabled={busy}
                     value={pair.first}
                     onChange={(e) => {
+                      setApproval(null)
+                      setGenerated(null)
                       setPair({ ...pair, first: e.target.value })
                       setQuestion('')
                       setAsked('')
@@ -516,10 +535,26 @@ function ReviewSession({
                       .filter((v) => earlier(v, after))
                       .map((v) => (
                         <option value={v.visitId} key={v.visitId}>
-                          {when(v)} · {v.roomName}
+                          {when(v)} · {roomLabel(v)}
                         </option>
                       ))}
                   </select>
+                </label>
+              )}
+              {eligible && connection && (
+                <label className="visit-consent">
+                  <input
+                    type="checkbox"
+                    checked={useAI}
+                    disabled={busy || listening}
+                    onChange={(e) => {
+                      stop()
+                      setAnswer(null)
+                      setGenerated(null)
+                      setApproval(e.target.checked ? { reader: connection, before, after } : null)
+                    }}
+                  />
+                  Ask my connected Memory AI about these visits
                 </label>
               )}
               <button type="button" className="visit-ask" disabled={busy} onClick={() => void compare(false)}>
@@ -530,7 +565,7 @@ function ReviewSession({
                   Ask about these visits
                   <input
                     type="text"
-                    placeholder="When was the drill last seen?"
+                    placeholder={uploads ? 'Which record shows the drill?' : 'When was the drill last seen?'}
                     maxLength={220}
                     autoComplete="off"
                     autoCorrect="off"
@@ -578,9 +613,7 @@ function ReviewSession({
               </div>
             </>
           )}
-          {!before && (
-            <p>Two dated visits to this room are needed. Choose a later scan or publish another visit from Scan.</p>
-          )}
+          {!before && <p>Two dated visits to this room are needed. Choose another record or publish one from Scan.</p>}
           {cursor && (
             <button type="button" disabled={busy} onClick={() => void load(true)}>
               Load older visits
@@ -621,7 +654,7 @@ function ReviewSession({
             .filter((change) => !reply?.sources.length || reply.sources.includes(change.objectId))
             .map((change) => (
               <article key={change.objectId}>
-                <strong>{changeText(change)}</strong>
+                <strong>{changeText(change, uploads)}</strong>
                 <Sightings visits={[answer.before, answer.after]} objectId={change.objectId} />
               </article>
             ))}

@@ -293,11 +293,24 @@ export async function readVisitFile(file: File): Promise<Comparison> {
   return { before, after, changes: measuredChanges(before, after) }
 }
 
-export function usesUploadTimes({ before, after }: Comparison) {
-  return [before, after].some((v) => /\bupload times?\b/i.test(v.roomName))
-}
+// Scan v1 encodes upload dates in the exact suffix on each record independently.
+const uploadMarker = ' · upload times'
+export const isUploadTime = (visit: Pick<Visit, 'roomName'>) => visit.roomName.endsWith(uploadMarker)
+export const usesUploadTimes = ({ before, after }: Comparison) => isUploadTime(before) || isUploadTime(after)
+export const uploadNotice =
+  'Upload times show when files arrived. They cannot tell us when or in what order the scans were taken.'
+export const roomLabel = (visit: Pick<Visit, 'roomName'>) =>
+  isUploadTime(visit) ? visit.roomName.slice(0, -uploadMarker.length) : visit.roomName
 
-export function changeText(change: Change): string {
+export function changeText(change: Change, neutral = false): string {
+  if (neutral && (change.status === 'only_before' || change.status === 'only_after')) {
+    return (
+      change.label +
+      ' · Seen only in record ' +
+      (change.status === 'only_before' ? 'A' : 'B') +
+      '. A missed sighting does not prove removal.'
+    )
+  }
   switch (change.status) {
     case 'moved':
       return change.label + ' moved ' + change.distanceM!.toFixed(2) + ' m between sightings.'
@@ -316,12 +329,16 @@ export function describeComparison(result: Comparison): string {
   const { before, changes } = result
   const moved = changes.filter((c) => c.status === 'moved')
   const summary = moved.length
-    ? moved.slice(0, 3).map(changeText).join(' ')
+    ? moved
+        .slice(0, 3)
+        .map((c) => changeText(c))
+        .join(' ')
     : 'I can’t confirm any movement between these visits.'
   return (
     'I compared two visits to ' +
-    before.roomName.replace(/ · upload times$/i, '') +
-    (usesUploadTimes(result) ? '. The dates show upload times. ' : '. ') +
+    roomLabel(before) +
+    '. ' +
+    (usesUploadTimes(result) ? uploadNotice + ' ' : '') +
     summary +
     (moved.length > 3 ? ' See the list for ' + (moved.length - 3) + ' more.' : '') +
     (changes.some((c) => c.status === 'unverified' || c.status.startsWith('only_'))
@@ -411,6 +428,7 @@ export function linkedVisits(hash: string): RequestedPair | null {
 
 export interface SpatialReader {
   host: string
+  readonly canAsk: boolean
   list(cursor?: string): Promise<VisitPage>
   linked(pair: RequestedPair): Promise<Comparison>
   compare(first: VisitSummary, second: VisitSummary): Promise<Comparison>
@@ -449,12 +467,27 @@ export async function openSpatialReader(signal: AbortSignal, direct?: Direct): P
     throw new Error('This Memory has not granted visit access.')
   const accountId = session.accountId
   const summaries = session.canSummarize === true
+  const canAsk = session.canAsk === true
+  // A history grant, a writable session and an older server are not AI consent.
+  // Check on both sides of a slow model request, including before reading aloud.
+  const confirmAsk = async () => {
+    const current = await read(base + '/session', token, signal, accountId)
+    if (
+      !record(current) ||
+      current.version !== 1 ||
+      current.accountId !== accountId ||
+      current.canRead !== true ||
+      current.canAsk !== true
+    )
+      throw invalid()
+  }
   const getComparison = (pair: RequestedPair) => {
     if (!id(pair.before) || !id(pair.after) || pair.before === pair.after) throw invalid()
     return read(base + '/compare?before=' + pair.before + '&after=' + pair.after, token, signal, accountId)
   }
   return {
     host: new URL(base).host,
+    canAsk,
     list: async (cursor) =>
       parseVisits(
         await read(
@@ -483,7 +516,10 @@ export async function openSpatialReader(signal: AbortSignal, direct?: Direct): P
     ask: async (pair, prompt) => {
       signal.throwIfAborted()
       const { before, after } = pair
+      if (!canAsk || usesUploadTimes(pair)) return null
       if (!prompt.trim() || prompt.length > 300 || !earlier(before, after)) throw invalid()
+      await confirmAsk()
+      signal.throwIfAborted()
       const result = await defaultHttpTransport().request({
         method: 'POST',
         url: base + '/ask',
@@ -504,6 +540,7 @@ export async function openSpatialReader(signal: AbortSignal, direct?: Direct): P
         })
       })
       signal.throwIfAborted()
+      if (result.status === 200 || result.status === 503) await confirmAsk()
       if (result.status === 503) return null
       const data = result.body
       if (

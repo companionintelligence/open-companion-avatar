@@ -9,6 +9,7 @@ import {
   parseComparison,
   parseVisits,
   spatialBase,
+  usesUploadTimes,
   type Visit
 } from './spatialVisits'
 import { portalAccountSession } from '../account/portalAccountSession'
@@ -58,6 +59,7 @@ const summaries = page.visits.map(
 )
 const session = { accountId: 'owner', canRead: true, canWrite: false, version: 1 }
 const fresh = () => new AbortController()
+const allowed = { ...session, canAsk: true }
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -153,10 +155,14 @@ describe('room visit review', () => {
   })
   it('pins AI to the owner and both revisions and rejects unknown evidence', async () => {
     const replies = [
-      session,
+      allowed,
       answer,
+      allowed,
       { text: 'The drill moved.', thingIds: [sighting.objectId] },
-      { text: 'Unsigned', thingIds: ['bad'] }
+      allowed,
+      allowed,
+      { text: 'Unsigned', thingIds: ['bad'] },
+      allowed
     ]
     const network = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()))
     vi.stubGlobal('fetch', network)
@@ -164,7 +170,7 @@ describe('room visit review', () => {
     const reader = await openSpatialReader(controller.signal, { url: base, token })
     const pair = await reader.compare(first, last)
     expect(await reader.ask(pair, 'What moved?')).toEqual({ text: 'The drill moved.', sources: [sighting.objectId] })
-    const [url, init] = network.mock.calls[2]
+    const [url, init] = network.mock.calls[3]
     expect(url.endsWith('/v1/spatial/ask')).toBe(true)
     expect(init.method).toBe('POST')
     expect(init.headers).toMatchObject({ 'X-Spatial-Account': 'owner' })
@@ -178,7 +184,92 @@ describe('room visit review', () => {
     await expect(reader.ask(pair, 'What moved?')).rejects.toThrow()
     controller.abort()
     await expect(reader.ask(pair, 'What moved?')).rejects.toThrow()
-    expect(network).toHaveBeenCalledTimes(4)
+    expect(network).toHaveBeenCalledTimes(8)
+  })
+  it.each([true, false])('drops a changed account or scope while asking (before POST: %s)', async (beforePost) => {
+    for (const changed of [
+      { ...allowed, accountId: 'someone-else' },
+      session,
+      { ...allowed, canAsk: false },
+      { ...allowed, canRead: false }
+    ]) {
+      const replies = [
+        allowed,
+        ...(beforePost ? [] : [allowed, { text: 'Private response', thingIds: [sighting.objectId] }]),
+        changed
+      ]
+      const network = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()))
+      vi.stubGlobal('fetch', network)
+      const reader = await openSpatialReader(fresh().signal, { url: base, token })
+      await expect(reader.ask(parseComparison(answer, first, last), 'Where was the drill?')).rejects.toThrow()
+      expect(network.mock.calls.filter(([url]) => url.endsWith('/ask'))).toHaveLength(beforePost ? 0 : 1)
+      for (const [, init] of network.mock.calls.slice(1))
+        expect(init.headers).toMatchObject({ 'X-Spatial-Account': 'owner' })
+    }
+  })
+  it.each([undefined, false, 'true', 1])(
+    'requires an explicit canAsk boolean, keeping local review available for %s',
+    async (canAsk) => {
+      const replies = [{ ...session, canAsk, canWrite: true }, answer]
+      const network = vi.fn(async () => Response.json(replies.shift()))
+      vi.stubGlobal('fetch', network)
+      const reader = await openSpatialReader(fresh().signal, { url: base, token })
+      expect(reader.canAsk).toBe(false)
+      const comparison = await reader.compare(first, last)
+      expect(await reader.ask(comparison, 'What moved?')).toBeNull()
+      expect(answerVisitQuestion(comparison, 'What moved?').text).toContain('2.00 m')
+      expect(network).toHaveBeenCalledTimes(2)
+    }
+  )
+  it('uses only the exact v1 suffix, never asks a model for mixed or upload dates, and keeps both records neutral', async () => {
+    const network = vi.fn(async () => Response.json(allowed))
+    vi.stubGlobal('fetch', network)
+    const reader = await openSpatialReader(fresh().signal, { url: base, token })
+    const comparison = parseComparison(answer, first, last)
+    for (const roomName of [
+      'Upload times',
+      'Warehouse · upload times west',
+      'Warehouse · Upload Times',
+      'Garage upload time'
+    ]) {
+      expect(usesUploadTimes({ ...comparison, before: { ...first, roomName } })).toBe(false)
+    }
+    const marked = (v: Visit) => ({ ...v, roomName: v.roomName + ' · upload times' })
+    for (const [before, after] of [
+      [marked(first), last],
+      [first, marked(last)],
+      [marked(first), marked(last)]
+    ]) {
+      for (const status of ['moved', 'only_before', 'only_after'] as const) {
+        const pair = {
+          ...comparison,
+          before: status === 'only_after' ? { ...before, objects: [] } : before,
+          after: status === 'only_before' ? { ...after, objects: [] } : after,
+          changes: [{ ...change, status, distanceM: status === 'moved' ? 2 : null }]
+        }
+        expect(usesUploadTimes(pair)).toBe(true)
+        expect(await reader.ask(pair, 'What moved?')).toBeNull()
+        for (const question of [
+          'When was the drill last seen?',
+          'Was the drill removed?',
+          'What moved?',
+          'What is missing?'
+        ]) {
+          const reply = answerVisitQuestion(pair, question)
+          expect(reply.text).not.toMatch(/earlier|later|last (seen|recorded)|latest|capture times?|first seen/i)
+          expect(reply.text).toContain('in what order')
+          if (question.startsWith('When')) {
+            expect(reply.text.includes('Record A was uploaded')).toBe(
+              before.roomName.includes(' · ') && status !== 'only_after'
+            )
+            expect(reply.text.includes('Record B was uploaded')).toBe(
+              after.roomName.includes(' · ') && status !== 'only_before'
+            )
+          }
+        }
+      }
+    }
+    expect(network).toHaveBeenCalledTimes(1)
   })
   it('requests summaries on every picker page and checks the pair against both selections', async () => {
     const cursor = 'opaque/+?='
