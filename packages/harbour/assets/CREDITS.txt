@@ -1,0 +1,60 @@
+OpenCompanion harbour cast
+
+Microsoft Rocketbox avatars and motion clips
+https://github.com/microsoft/Microsoft-Rocketbox/tree/0943055db6ec570bcef9f2c8b41c9e5467c808f9
+
+The four .low.glb avatars are unchanged conversions from
+https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.3.0
+
+The male and female motion banks are unchanged conversions from
+https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.1.3
+The .hd.glb models use smoother meshes and updated clothes created in
+companion-avatar from that release. Female_Adult_09.plum-02.glb is an
+alternate outfit for Female_Adult_09.hd.glb. Both files must remain together.
+Character identities are fictional. Microsoft does not endorse this project.
+
+MIT License
+
+Copyright (c) 2020 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Handcraft finger animation curves
+https://github.com/kevintngo/handcraft/tree/af2c578e6489afe88bf5dcc092a5da5cac11be68
+
+handcraft-grips.glb is a subset of the source curves for 11 gestures
+on both hands, with hand bindings and no mesh or wrist tracks.
+
+Handcraft · https://github.com/kevintngo/handcraft
+Revision af2c578e6489afe88bf5dcc092a5da5cac11be68
+
+handcraft-grips.glb contains the original finger curves and joint hierarchy
+for Approve, Beckon, Fidget, Pinch, Point, Wave, Cup, Handle, OfferRing, ReceiveRing and HelpLift on both hands. The meshes,
+wrist motions and other actions were removed from library/hands.glb.
+Source SHA-256 def547a76b6e7d81ea7b1f3398cc8ddcebcc2723f71b480d3b2833252cd6893a
+
+MIT License
+
+Copyright (c) 2026 Kevin Ngo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

@@ -1,0 +1,35 @@
+{
+  "name": "@opencompanion/harbour",
+  "version": "0.1.0",
+  "description": "OpenCompanion residents, dialogue and coordinated prop interactions for Three.js hosts",
+  "type": "module",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./assets/*": "./assets/*"
+  },
+  "files": [
+    "dist",
+    "assets",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "node build.mjs"
+  },
+  "peerDependencies": {
+    "three": ">=0.182 <0.189"
+  },
+  "devDependencies": {
+    "@types/three": "^0.182.0",
+    "esbuild": "0.28.1",
+    "three": "^0.182.0",
+    "typescript": "^5.8.3"
+  }
+}
