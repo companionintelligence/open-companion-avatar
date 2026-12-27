@@ -292,7 +292,10 @@ it('acknowledges a note in the addressed voice and keeps both speakers focused a
   expect(next.context).not.toContain('unrelated note')
   expect(next.context).not.toContain('pear')
   expect(unpack({ ...visit, meeting, text: 'Nell, call me Robin.' }).anchor).toContain('Robin')
-  const memory = { notes: ['The guest wants to be called Sam', "The guest's favourite colour is gold"], turns: [] }
+  const memory: typeof visit.memory = {
+    notes: ['The guest wants to be called Sam', "The guest's favourite colour is gold"],
+    turns: []
+  }
   expect(unpack({ ...visit, meeting, memory, text: 'Oren, my favourite colour is indigo.' }).anchor).toBe(
     'I’ll remember that your favourite colour is indigo.'
   )
