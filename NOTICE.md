@@ -153,7 +153,7 @@ The owner separately confirmed redistribution rights for these four presets and 
 12 expression fields for speech, blinks, smiles and gaze to `assets/avatars/drawn/gaussian-02/`. Their gallery pictures
 are the four corresponding `orb-*.webp` files in `assets/avatars/portraits-02/`.
 The apps exclude the upstream ZIP archives and LAM model weights.
-John also uses a [quantization-aware appearance fit](scripts/gsplat/FIT-JOHN.md) from the same preset. It adjusts color, opacity and Gaussian size while retaining the original point order and expression data.
+John also uses a [quantization-aware appearance fit](scripts/gsplat/FIT-JOHN.md) from the same preset. The first stage adjusts color, opacity and Gaussian size. A second stage refines the three principal scales independently. Both retain the original point order, centers, rotations and expression data.
 
 ### Pictures of the avatars
 

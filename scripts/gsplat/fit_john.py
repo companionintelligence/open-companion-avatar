@@ -36,6 +36,10 @@ def run():
     parser.add_argument(
         "--out", required=True, type=Path, help="New private output directory"
     )
+    parser.add_argument(
+        "--refine-from", type=Path,
+        help="A first-stage john.splat to refine with independent principal scales",
+    )
     args = parser.parse_args()
     if not __debug__:
         parser.error("Run Python without -O so the numeric checks are enabled")
@@ -50,6 +54,11 @@ def run():
     bundle = args.archive.read_bytes()
     if hashlib.sha256(bundle).hexdigest() != SOURCE_SHA256:
         parser.error("Expected the documented full-precision John preset")
+    prior = None
+    if args.refine_from is not None:
+        if args.refine_from.stat().st_size != 20018 * 32:
+            parser.error("Unexpected first-stage size")
+        prior = args.refine_from.read_bytes()
     target = args.out.resolve()
     target.mkdir(parents=True, mode=0o700, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="fit-john-") as tmp:
@@ -58,6 +67,7 @@ def run():
             [
                 os.environ.get("CXX", "c++"),
                 "-O3",
+                *(["-DAXIS_FIT"] if prior is not None else []),
                 "-std=c++17",
                 "-fPIC",
                 "-dynamiclib" if sys.platform == "darwin" else "-shared",
@@ -70,21 +80,44 @@ def run():
         original = Path.cwd()
         try:
             os.chdir(target)
-            initialize(bundle, ext)
-            fit(10)
+            initialize(bundle, ext, prior)
+            fit(16 if axis_fit else 10)
         finally:
             os.chdir(original)
     print("Saved candidate to", target)
 
 
-def initialize(bundle, ext):
+def check_prior(source, prior, layout):
+    """Allow ordinary rounding differences across supported compilers."""
+    if len(prior) != len(source):
+        raise ValueError("Unexpected first-stage size")
+    original, fitted = (np.frombuffer(b, layout) for b in (source, prior))
+    scales = fitted["scale"].astype(float)
+    low = original["scale"] * np.exp(-0.211)
+    high = original["scale"] * np.exp(0.101)
+    delta = np.abs(fitted["rgba"].astype(int) - original["rgba"])
+    if (
+        not np.array_equal(original["pos"], fitted["pos"])
+        or not np.array_equal(original["quat"], fitted["quat"])
+        or not np.all((scales >= low) & (scales <= high))
+        or np.any(delta > [34, 34, 34, 62])
+    ):
+        raise ValueError("Expected a first-stage fit of the same John rig")
+
+
+def initialize(bundle, ext, prior=None):
     # One immutable source rig and one native rasterizer for this CLI process.
-    global baseline, motion, fmt, data, N, raw, xyz, F
+    global baseline, motion, fmt, data, N, raw, xyz, F, axis_fit, n_axes
     global ref, axes, initial, dAxes, mouth, inside, axes_m, lib
     import io
 
     baseline, motion = source_loader.convert(bundle)
     fmt = np.dtype([("pos", "<3f"), ("scale", "<3f"), ("rgba", "4u1"), ("quat", "4u1")])
+    axis_fit = prior is not None
+    n_axes = 3 if axis_fit else 1
+    if axis_fit:
+        check_prior(baseline, prior, fmt)
+        baseline = prior
     data = np.frombuffer(baseline, fmt)
     N = len(data)
     assert N == 20018
@@ -109,12 +142,15 @@ def initialize(bundle, ext):
         ch[cols["idx"]] = cols["m"]
         ptr += n * 14
     assert ptr == len(motion)
-    ref = np.c_[raw[:, 6:9], 1 / (1 + np.exp(-raw[:, 9])), np.zeros(N)].astype("f")
+    ref = np.c_[raw[:, 6:9], 1 / (1 + np.exp(-raw[:, 9])), np.zeros((N, n_axes))].astype("f")
     axes = quat(raw[:, 13:], np.exp(raw[:, 10:13]))
     initial, dAxes = model(baseline)
-    assert np.max(np.abs(initial[:, :4] - ref[:, :4])) < 0.501 / 255
+    if not axis_fit:
+        assert np.max(np.abs(initial[:, :4] - ref[:, :4])) < 0.501 / 255
     mouth, inside, axes_m = interior()
     lib = c.CDLL(str(ext))
+    if lib.attributes_per_splat() != 4 + n_axes:
+        raise ValueError("Incompatible native fitter")
     lib.raster.argtypes = [c.c_int, c.c_int] + [c.c_void_p] * 7
     lib.raster.restype = c.c_int
 
@@ -138,7 +174,7 @@ def quat(q, scale):
 def model(encoded):
     d = np.frombuffer(encoded, fmt)
     assert len(d) == N and np.array_equal(d["pos"], data["pos"])
-    return np.c_[d["rgba"] / 255.0, np.zeros(N)].astype("f"), quat(
+    return np.c_[d["rgba"] / 255.0, np.zeros((N, n_axes))].astype("f"), quat(
         d["quat"].astype(float) - 128, d["scale"]
     )
 
@@ -153,7 +189,7 @@ def interior():
     extra_op = np.c_[
         np.array([[99, 39, 53]] * 10 + [[47, 14, 20]] * 15) / 255,
         np.ones(25),
-        np.zeros(25),
+        np.zeros((25, n_axes)),
     ]
     return (
         extra,
@@ -223,7 +259,10 @@ def geometry(view, side, B, source=False):
     v = (basis[:, 1, :] + (viewxyz[:, 1] / Z)[:, None] * basis[:, 2, :]) * (-fx / Z)[
         :, None
     ]
-    cov = np.c_[uv, np.sum(u * u, axis=1), np.sum(u * v, axis=1), np.sum(v * v, axis=1)]
+    if axis_fit:
+        cov = np.c_[uv, u, v]
+    else:
+        cov = np.c_[uv, np.sum(u * u, axis=1), np.sum(u * v, axis=1), np.sum(v * v, axis=1)]
     mask = np.clip((w[0] - 0.02) / 0.27, 0.0, 1.0)
     return side, order, np.ascontiguousarray(cov, "f"), mask * mask * (3 - 2 * mask)
 
@@ -241,8 +280,8 @@ def render(camera, attr, target=None, bg=(13, 39, 44)):
     assert cov.dtype == np.float32 and cov.flags.c_contiguous
     assert (
         order.shape == (N + 25,)
-        and cov.shape == (N + 25, 5)
-        and a.shape == grad.shape == (N + 25, 5)
+        and cov.shape == (N + 25, 8 if axis_fit else 5)
+        and a.shape == grad.shape == (N + 25, 4 + n_axes)
     )
     assert target is None or (
         target.flags.c_contiguous and target.shape == out.shape and target.dtype == "f"
@@ -273,7 +312,7 @@ def teacher(view, side):
 def encoded(attr):
     d = data.copy()
     d["rgba"] = np.rint(np.clip(attr[:, :4], 0, 1) * 255).astype("uint8")
-    d["scale"] *= np.exp(attr[:, 4:5])
+    d["scale"] *= np.exp(attr[:, 4:])
     return d.tobytes()
 
 
@@ -306,6 +345,16 @@ trainset = {
     "roll": (pose(6, -4, jaw=0.18, roll=0.36, y=-0.13), 384),
     "smile": (pose(-2, 0, smile=0.51), 512),
 }
+refinement_views = {
+    "side_l": (pose(-15, -2, jaw=0.28, smile=0.14, x=-0.12), 448),
+    "side_r": (pose(14, 4, funnel=0.25, jaw=0.4, y=0.23), 448),
+    "glance": (pose(1, 1, x=-0.33, smile=0.23, y=0.12), 416),
+    "awake": (pose(-6, 2, blink=0.25, x=0.25), 352),
+    "brow": (pose(8, -4, blink=0.45, jaw=0.2, stretch=0.24), 480),
+    "contact": (pose(2, -1, press=0.28, jaw=0.04, smile=0.08), 480),
+    "slight": (pose(-3, 5, blink=0.12, jaw=0.12), 512),
+    "speaking_l": (pose(4, 2, jaw=0.28, pucker=0.25), 512),
+}
 heldout = {
     "portrait": (pose(3, 1, x=-0.1, smile=0.175), 512),
     "consonant": (pose(-4, -1, press=0.63, jaw=0.045, x=0.12), 448),
@@ -328,19 +377,30 @@ def frame(name, spec, split):
 def fit(epochs):
     rng = np.random.default_rng(20261227)
     start = time.monotonic()
-    stock = [frame(name, s, "train") for name, s in trainset.items()]
+    views = trainset | refinement_views if axis_fit else trainset
+    stock = [frame(name, s, "train") for name, s in views.items()]
     print("Train views in", time.monotonic() - start)
     p = initial.copy()
     m = np.zeros_like(p)
     v = np.zeros_like(p)
+    # Bound the update relative to the prior. The independent scale stage
+    # starts with smaller color steps and permits changes to aspect ratio.
+    if axis_fit:
+        limits = [0.075] * 3 + [0.19]
+        low, high = -0.26, 0.18
+        steps = np.array([0.0025] * 3 + [0.005] + [0.0065] * 3, "f")
+        prior_weight, minimum, eps = 0.006, 0.015, 0.0006
+    else:
+        limits = [0.13] * 3 + [0.24]
+        low, high = -0.21, 0.10
+        steps = np.array([0.006, 0.006, 0.006, 0.011, 0.009], "f")
+        prior_weight, minimum, eps = 0.025, 0.08, 0.0015
     lo = np.maximum(
-        initial - [0.13, 0.13, 0.13, 0.24, 0.21], [0, 0, 0, 0, -0.21]
+        initial - (limits + [-low] * n_axes), [0] * 4 + [low] * n_axes
     ).astype("f")
     hi = np.minimum(
-        initial + [0.13, 0.13, 0.13, 0.24, 0.10], [1, 1, 1, 1, 0.10]
+        initial + (limits + [high] * n_axes), [1] * 4 + [high] * n_axes
     ).astype("f")
-    # Constrain large and almost transparent splats which only appear at the silhouette.
-    steps = np.array([0.006, 0.006, 0.006, 0.011, 0.009], "f")
     total = epochs * len(stock)
     for step, i in enumerate(
         np.concatenate([rng.permutation(len(stock)) for _ in range(epochs)]), start=1
@@ -353,15 +413,15 @@ def fit(epochs):
             raise ValueError("Nonfinite gradient")
         # Local gradients are sums over projected pixels. A soft prior prevents weakly
         # visible points from acquiring arbitrary colors from one isolated ray.
-        g += 0.025 * (p - initial)
+        g += prior_weight * (p - initial)
         m = 0.90 * m + 0.10 * g
         v = 0.99 * v + 0.01 * g * g
-        factor = 0.08 + 0.92 * 0.5 * (1 + np.cos(np.pi * step / total))
+        factor = minimum + (1 - minimum) * 0.5 * (1 + np.cos(np.pi * step / total))
         p -= (
             steps
             * factor
             * (m / (1 - 0.9**step))
-            / (np.sqrt(v / (1 - 0.99**step)) + 0.0015)
+            / (np.sqrt(v / (1 - 0.99**step)) + eps)
         )
         np.clip(p, lo, hi, out=p)
         if step % len(stock) == 0:
@@ -424,6 +484,7 @@ def fit(epochs):
         holdout=summary("holdout"),
         point_count=N,
         train_steps=total,
+        scales_per_point=n_axes,
         seed=20261227,
         elapsed_seconds=round(time.monotonic() - start, 2),
         colors_changed=int(

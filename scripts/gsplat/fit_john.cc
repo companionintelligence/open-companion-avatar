@@ -1,6 +1,6 @@
 // Single-threaded analytic gradient of projected alpha compositing.
 // Order, centers and ellipsoid axes are fixed by the source skin. Derivatives
-// are taken w.r.t. continuous sRGB, opacity and isotropic log scale offsets.
+// are taken w.r.t. continuous sRGB, opacity and one or three log scale offsets per point.
 // The student uses the exact cutoff, support and pixel footprint of
 // GaussianCloud.
 #include <algorithm>
@@ -11,8 +11,20 @@ struct Pixel {
   float r, g, b, t;
 };
 struct Splat {
-  float x, y, A, B, C;
-};  // pixel center and symmetric projected covariance before pixel floor
+  float x, y;
+#ifdef AXIS_FIT
+  float u[3], v[3];  // Three projected principal axes, before pixel floor.
+#else
+  float A, B, C;  // Symmetric 2D covariance before pixel floor.
+#endif
+};
+#ifdef AXIS_FIT
+constexpr int stride = 7;
+#else
+constexpr int stride = 5;
+#endif
+static_assert(sizeof(Splat) == (stride == 7 ? 8 : 5) * sizeof(float));
+extern "C" int attributes_per_splat() { return stride; }
 extern "C" int raster(int side, int count, const int32_t* order,
                       const Splat* splats, const float* attr, const float* bg,
                       float* result, const float* target, float* grad) {
@@ -23,11 +35,23 @@ extern "C" int raster(int side, int count, const int32_t* order,
     std::fill(p.begin(), p.end(), Pixel{0, 0, 0, 1});
     for (int k = 0; k < count; k++) {
       int i = order[k];
-      const float* r = attr + i * 5;
+      const float* r = attr + i * stride;
       if (r[3] < .003f) continue;
       auto s = splats[i];
+#ifdef AXIS_FIT
+      float a = .3f, b = 0.f, c = .3f;
+      for (int j = 0; j < 3; ++j) {
+        float f = std::exp(r[4 + j]);
+        s.u[j] *= f;
+        s.v[j] *= f;
+        a += s.u[j] * s.u[j];
+        b += s.u[j] * s.v[j];
+        c += s.v[j] * s.v[j];
+      }
+#else
       float f = std::exp(r[4] * 2), a = s.A * f + .3f, b = s.B * f,
             c = s.C * f + .3f;
+#endif
       float inv = 1 / (a * c - b * b), ia = c * inv, ib = -b * inv,
             ic = a * inv;
       float rx = 3 * std::sqrt(a), ry = 3 * std::sqrt(c);
@@ -36,7 +60,7 @@ extern "C" int raster(int side, int count, const int32_t* order,
       int y0 = std::max(0, (int)std::floor(s.y - ry)),
           y1 = std::min(side, (int)std::ceil(s.y + ry));
       if (x0 >= x1 || y0 >= y1) continue;
-      float g[5] = {};
+      float g[stride] = {};
       for (int y = y0; y < y1; y++) {
         float dy = y + .5f - s.y;
         // Intersection of this row with the 3-sigma ellipse.
@@ -66,7 +90,15 @@ extern "C" int raster(int side, int count, const int32_t* order,
                         gb * (v.b + v.t * r[2] - C[2])) /
                        (1 - alpha);
             g[3] += ga * e;
+#ifdef AXIS_FIT
+            // d(alpha)/d(log scale_j) = alpha (axis_j dot inverseCovDelta)^2.
+            for (int j = 0; j < 3; ++j) {
+              float projection = ux * s.u[j] + uy * s.v[j];
+              g[4 + j] += ga * alpha * projection * projection;
+            }
+#else
             g[4] += ga * alpha * (d - .3f * (ux * ux + uy * uy));
+#endif
           }
           v.r += r[0] * z;
           v.g += r[1] * z;
@@ -76,7 +108,7 @@ extern "C" int raster(int side, int count, const int32_t* order,
         }
       }
       if (pass)
-        for (int j = 0; j < 5; j++) grad[i * 5 + j] = g[j];
+        for (int j = 0; j < stride; j++) grad[i * stride + j] = g[j];
     }
     if (!pass)
       for (int k = 0; k < n; k++) {
