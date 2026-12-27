@@ -51,6 +51,7 @@ function studio() {
 
   const contexts: Audio[] = []
   const starts: number[] = []
+  const stop = vi.fn()
   class Audio {
     destination = {}
     audioWorklet = { addModule: vi.fn().mockResolvedValue(undefined) }
@@ -68,7 +69,7 @@ function studio() {
       return { duration: samples / rate, getChannelData: () => new Float32Array(samples) }
     }
     createBufferSource() {
-      return { connect: vi.fn(), start: (time: number) => starts.push(time) }
+      return { connect: vi.fn(), disconnect: vi.fn(), stop, start: (time: number) => starts.push(time) }
     }
   }
   vi.stubGlobal('AudioContext', Audio)
@@ -125,6 +126,7 @@ function studio() {
     inputs,
     contexts,
     changes,
+    stop,
     starts,
   }
 }
@@ -818,32 +820,125 @@ test('finishing a late video while the audio worklet flushes preserves the send 
   expect(s.packets()).toHaveLength(1)
 })
 
-test.each([false, true])('slow animation callbacks get a foreground-only paint check, hidden %s', async (hidden) => {
+test.each([false, true])(
+  'slow animation callbacks get a foreground-only paint check, hidden %s',
+  async (hidden) => {
+    const s = studio()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden)
+    vi.stubGlobal('requestAnimationFrame', (tick: FrameRequestCallback) =>
+      window.setTimeout(() => tick(performance.now()), 64),
+    )
+    const drawImage = vi.fn()
+    Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+    let decoded = 0
+    vi.stubGlobal('createImageBitmap', async () => ({
+      seq: decoded++,
+      width: 448,
+      height: 448,
+      close: vi.fn(),
+    }))
+    s.ready('both')
+    await s.submit()
+    s.socket.receive({ ...phrase, pcm: btoa('\0'.repeat(48000)) })
+    s.socket.receive({ event: 'spoken' })
+    for (let seq = 0; seq < 25; seq++)
+      s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: 40 * seq, jpeg: 'AQ==' })
+    s.socket.receive({ event: 'end', id: 'one', frames: 25 })
+    await vi.advanceTimersByTimeAsync(60)
+    expect(s.state()?.phase).toBe(hidden ? 'Thinking' : 'Speaking')
+    await vi.advanceTimersByTimeAsync(1150)
+    const draws = drawImage.mock.calls.map(([frame]) => frame.seq)
+    if (hidden) expect(draws.length).toBeLessThan(25)
+    else expect(draws).toEqual(Array.from({ length: 25 }, (_, n) => n))
+    expect(s.starts).toEqual([0.045])
+    expect(s.state()?.phase).toBe('Ready')
+    s.session.close()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.restoreAllMocks()
+  },
+)
+
+test('interrupt cancels every source before the next question and uses the negotiated server acknowledgement', async () => {
   const s = studio()
-  vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden)
-  vi.stubGlobal('requestAnimationFrame', (tick: FrameRequestCallback) =>
-    window.setTimeout(() => tick(performance.now()), 64),
-  )
-  const drawImage = vi.fn()
-  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
-  let decoded = 0
-  vi.stubGlobal('createImageBitmap', async () => ({ seq: decoded++, width: 448, height: 448, close: vi.fn() }))
+  s.socket.receive({ event: 'intro', via: 'pool', canInterrupt: true })
+  s.socket.receive({ event: 'ready', id: 'one', renderer: 'gaussian' })
+  await s.submit()
+  s.socket.receive(phrase)
+  s.socket.receive({ ...phrase, seq: 1, offset: 2400 })
+  vi.advanceTimersByTime(75)
+  expect(s.state()?.phase).toBe('Speaking')
+  s.session.interrupt()
+  expect(s.stop).toHaveBeenCalledTimes(2)
+  expect(s.state()).toMatchObject({ phase: 'Ready', video: false, caption: '' })
+  expect(s.controls().at(-1)).toMatchObject({ op: 'interrupt', id: 'one', heardSamples: 1200 })
+  expect(s.getUserMedia).toHaveBeenCalledTimes(1)
+  const next = await s.submit()
+  s.socket.receive({ event: 'spoken' })
+  s.socket.receive({ event: 'interrupted', id: 'stale' })
+  expect(s.packets()).toHaveLength(1)
+  s.socket.receive({ event: 'interrupted', id: 'one' })
+  expect(s.controls().at(-1)).toEqual({ op: 'next' })
+  s.socket.receive({ event: 'ready', id: 'two', renderer: 'gaussian' })
+  expect(s.packets().at(-1)).toBe(next)
+  s.socket.receive({ ...phrase, id: 'one' })
+  expect(s.starts).toHaveLength(2)
+  s.socket.receive({ ...phrase, id: 'two' })
+  expect(s.starts).toHaveLength(3)
+  s.session.close()
+})
+test('legacy renderer drains an interrupted reply while the next microphone is already open', async () => {
+  const s = studio()
   s.ready('both')
   await s.submit()
-  s.socket.receive({ ...phrase, pcm: btoa('\0'.repeat(48000)) })
+  s.session.interrupt()
+  await s.session.listen()
+  expect(s.state()?.phase).toBe('Listening')
+  s.socket.receive(phrase)
+  s.socket.receive({ event: 'frame', id: 'one', seq: 0, pts_ms: 0 })
   s.socket.receive({ event: 'spoken' })
-  for (let seq = 0; seq < 25; seq++)
-    s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: 40 * seq, jpeg: 'AQ==' })
-  s.socket.receive({ event: 'end', id: 'one', frames: 25 })
-  await vi.advanceTimersByTimeAsync(60)
-  expect(s.state()?.phase).toBe(hidden ? 'Thinking' : 'Speaking')
-  await vi.advanceTimersByTimeAsync(1150)
-  const draws = drawImage.mock.calls.map(([frame]) => frame.seq)
-  if (hidden) expect(draws.length).toBeLessThan(25)
-  else expect(draws).toEqual(Array.from({ length: 25 }, (_, n) => n))
-  expect(s.starts).toEqual([0.045])
-  expect(s.state()?.phase).toBe('Ready')
+  expect(s.controls()).toHaveLength(1)
+  s.socket.receive({ event: 'end', frames: 1, id: 'one' })
+  expect(s.controls().at(-1)).toEqual({ op: 'next' })
+  expect(s.starts).toHaveLength(0)
   s.session.close()
-  expect(vi.getTimerCount()).toBe(0)
-  vi.restoreAllMocks()
+})
+test('hands free is explicit, detects barge-in, and stops capturing on discard', async () => {
+  const s = studio()
+  s.ready()
+  expect(s.getUserMedia).not.toHaveBeenCalled()
+  await s.session.listen(true)
+  const { port } = s.inputs[0]
+  expect(s.state()).toMatchObject({ phase: 'Listening', handsFree: true })
+  port.onmessage({ data: 'onset' })
+  port.onmessage({ data: new Int16Array(16000) })
+  expect(s.state()?.phase).toBe('Thinking')
+  s.socket.receive(phrase)
+  s.socket.receive({ event: 'spoken' })
+  vi.advanceTimersByTime(50)
+  expect(s.state()?.phase).toBe('Speaking')
+  expect(port.postMessage).toHaveBeenCalledWith('playing')
+  port.onmessage({ data: 'onset' })
+  expect(s.state()?.phase).toBe('Listening')
+  expect(s.stop).toHaveBeenCalledOnce()
+  expect(s.controls().at(-1)).toEqual({ op: 'next' })
+  s.session.discard()
+  expect(s.stream.track.stop).toHaveBeenCalledOnce()
+  expect(s.state()).toMatchObject({ phase: 'Ready', handsFree: false })
+  port.onmessage({ data: new Int16Array(16000) })
+  expect(s.packets()).toHaveLength(1)
+  s.session.close()
+})
+test('interrupting before the capture worklet flushes drops unsent audio', async () => {
+  const s = studio()
+  s.ready()
+  await s.session.listen()
+  s.session.sendMic()
+  s.session.interrupt()
+  s.inputs[0].port.onmessage({ data: new Int16Array(8000) })
+  expect(s.packets()).toHaveLength(0)
+  expect(s.state()?.phase).toBe('Ready')
+  await s.submit()
+  expect(s.controls()).toHaveLength(1)
+  expect(s.packets()).toHaveLength(1)
+  s.session.close()
 })

@@ -3,10 +3,9 @@ import { Canvas } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import { DatacenterDiorama, MachineRoomLight } from '@ci-avatar/core'
 import { neuralBodyFor } from '@ci-avatar/core/components/duet'
-import { Actor } from '../duet/Stage'
-import type { PresenterSession } from './session'
+import { PresenterBody, type BodyProps } from './PresenterBody'
 
-export default function PresenterRoom({ source, session }: { source: string; session: PresenterSession }) {
+export default function PresenterRoom({ source, session, onReady }: BodyProps) {
   const female = neuralBodyFor(source)!.includes('Female_')
   useEffect(() => {
     useGLTF.preload(neuralBodyFor(source)!, false)
@@ -34,7 +33,7 @@ export default function PresenterRoom({ source, session }: { source: string; ses
         <DatacenterDiorama small />
       </Suspense>
       <Suspense fallback={null}>
-        <Actor part={0} player={session} source={source} solo />
+        <PresenterBody source={source} session={session} onReady={onReady} />
       </Suspense>
     </Canvas>
   )

@@ -1,9 +1,18 @@
 import type { LineTimings } from '@ci-avatar/core/components/duet'
+import gateURL from './handsFree.worklet.ts?worker&url'
+import { createJohnEnhancer } from './johnEnhancer'
 import { opening, pictureAt } from './clock'
 import { MAX_WAIT, PictureTurn, videoLead, type ActorName } from './turn'
 
 export type Phase = 'Connecting' | 'Ready' | 'Opening mic' | 'Listening' | 'Thinking' | 'Speaking' | 'Offline'
-type State = { phase: Phase; caption: string; video: boolean; idle: boolean; error: string }
+export type State = {
+  handsFree?: boolean
+  phase: Phase
+  caption: string
+  video: boolean
+  idle: boolean
+  error: string
+}
 type Speech = {
   text: string
   rate: number
@@ -22,6 +31,7 @@ type Line = {
 type Packet = Speech & {
   event: string
   id: string
+  canInterrupt?: boolean
   renderer?: string
   via?: string
   jpeg: string
@@ -81,10 +91,25 @@ export class PresenterSession {
   private backup = 0
   private retired = 0
   private until = 0
+  private readonly sources = new Set<AudioBufferSourceNode>()
+  private enhancer?: ReturnType<typeof createJohnEnhancer>
+  private interruptible = false
+  private interrupted?: { id: string; frames: number; ack: boolean; spoken: boolean; ended: boolean }
+  private lastRetired = ''
   private release = 0
   private deadline = 0
   private micTimer = 0
   private mic?: MediaStream
+  private meter?: AnalyserNode
+  private readonly levelData = new Float32Array(512)
+  visitorLevel() {
+    if (!this.meter || this.current.phase !== 'Listening') return 0
+    this.meter.getFloatTimeDomainData(this.levelData)
+    let sum = 0
+    for (const f of this.levelData) sum += f * f
+    this.levelData.fill(0)
+    return Math.sqrt(sum / this.levelData.length)
+  }
   private recorder?: AudioContext
   private node?: AudioWorkletNode
 
@@ -95,6 +120,7 @@ export class PresenterSession {
     portrait?: HTMLCanvasElement,
   ) {
     this.actor = actor
+    this.enhancer = createJohnEnhancer(actor)
     this.image = image
     this.portrait = portrait
     this.sink = sink
@@ -123,6 +149,12 @@ export class PresenterSession {
     }
     this.socket.onclose = this.socket.onerror = () => this.fail()
     this.arm()
+  }
+  get phase() {
+    return this.current.phase
+  }
+  get character() {
+    return this.actor
   }
   private arm() {
     clearTimeout(this.deadline)
@@ -202,8 +234,32 @@ export class PresenterSession {
     if (p.event === 'failure') throw Error()
     if (p.event === 'intro') {
       if (this.primed || p.via !== this.route) throw Error()
+      this.interruptible = p.canInterrupt === true
       this.primed = true
       this.ready()
+      return
+    }
+    if (p.id && p.id === this.lastRetired) return
+    const old = this.interrupted
+    if (old) {
+      // Never play the tail of an interrupted utterance. A legacy server
+      // serializes turns, so drain its remaining media without decoding.
+      if (p.id && p.id !== old.id) return
+      if (old.ack) {
+        if (p.event !== 'interrupted' || p.id !== old.id) return
+      } else {
+        if (p.event === 'spoken') old.spoken = true
+        if (p.event === 'frame') this.validateFrame(p, old.frames++)
+        if (p.event === 'end') {
+          if (old.frames !== p.frames) throw Error()
+          old.ended = true
+        }
+        if (!old.spoken || !old.ended) return
+      }
+      this.interrupted = undefined
+      this.lastRetired = old.id
+      if (this.current.phase !== 'Thinking') clearTimeout(this.deadline)
+      if (this.current.phase === 'Listening' || this.current.phase === 'Thinking') this.reserve()
       return
     }
     if (p.event === 'ready') {
@@ -238,6 +294,7 @@ export class PresenterSession {
       }
       if (p.id && p.id !== this.id) return
     }
+    if (p.id && p.id !== this.id) return
     if (!this.sent) throw Error()
     if (p.event === 'heard') {
       this.update({ caption: p.text })
@@ -316,14 +373,15 @@ export class PresenterSession {
   private draw(index: number) {
     const frame = this.frames[index]
     if (!frame || this.previous === index) return
-    if (this.image.width !== frame.width) this.image.width = frame.width
-    if (this.image.height !== frame.height) this.image.height = frame.height
+    const source = this.enhancer?.render(frame, index) ?? frame
+    if (this.image.width !== source.width) this.image.width = source.width
+    if (this.image.height !== source.height) this.image.height = source.height
     const canvas = this.image.getContext('2d')
     if (!canvas) {
       this.video.mode = 'gaussian'
       return
     }
-    canvas.drawImage(frame, 0, 0)
+    canvas.drawImage(source, 0, 0)
     this.previous = index
     this.paintedAt = this.context.currentTime
   }
@@ -380,6 +438,8 @@ export class PresenterSession {
         offset: this.samples / 24000,
         timings: { ...p.timings, revision: ++this.revision },
       })
+      this.sources.add(source)
+      source.onended = () => this.sources.delete(source)
       source.start(start)
       this.samples += raw.length
       this.until = start + audio.duration
@@ -418,6 +478,7 @@ export class PresenterSession {
         this.draw(j)
         show = this.video.mode === 'video'
       }
+      if (this.current.handsFree && this.current.phase !== 'Speaking') this.node?.port.postMessage('playing')
       if (this.current.caption !== c.text || this.current.phase !== 'Speaking' || this.current.video !== show)
         this.update({ phase: 'Speaking', caption: c.text, video: show })
     }
@@ -428,12 +489,59 @@ export class PresenterSession {
       // the single-stream worker for another ID.
       if (!this.rendered) this.drain = { id: this.id, frames: this.framesIn }
       this.reset()
-      this.update({ phase: 'Ready', video: false })
+      if (this.current.handsFree && this.node) {
+        this.node.port.postMessage('clear')
+        this.beginListening()
+      } else this.update({ phase: 'Ready', video: false })
       return
     }
     this.requestPaint()
   }
+  private stopAudio() {
+    clearTimeout(this.release)
+    clearTimeout(this.backup)
+    cancelAnimationFrame(this.animate)
+    for (const source of this.sources) {
+      source.onended = null
+      source.stop()
+      source.disconnect()
+    }
+    this.sources.clear()
+  }
+  private cancelReply() {
+    this.stopAudio()
+    this.pending = undefined
+    if (!this.sent) return
+    const now = this.context.currentTime
+    const heardSamples = Math.min(
+      this.samples,
+      Math.round(
+        this.line.reduce((total, line) => total + Math.max(0, Math.min(now - line.start, line.duration)), 0) *
+          24000,
+      ),
+    )
+    const id = this.id
+    const ack = this.interruptible
+    if (ack || !this.complete || !this.rendered)
+      this.interrupted = { id, frames: this.framesIn, ack, spoken: this.complete, ended: this.rendered }
+    else this.lastRetired = id
+    this.reset()
+    if (this.interrupted) this.arm()
+    if (ack) this.socket.send(JSON.stringify({ op: 'interrupt', id, heardSamples }))
+  }
+  interrupt() {
+    if (this.disposed || !['Speaking', 'Thinking'].includes(this.current.phase)) return
+    this.releaseMic()
+    try {
+      this.cancelReply()
+      if (!this.drain && !this.interrupted) clearTimeout(this.deadline)
+      this.update({ phase: 'Ready', caption: '', video: false, handsFree: false })
+    } catch {
+      this.fail()
+    }
+  }
   private reset() {
+    this.enhancer?.reset()
     this.frames.slice(this.retired).forEach((f) => f?.close())
     this.retired = 0
     this.frames = []
@@ -445,19 +553,30 @@ export class PresenterSession {
     this.previous = -1
     this.id = ''
     this.waiting = true
-    if (!this.drain) clearTimeout(this.deadline)
+    if (!this.drain && !this.interrupted) clearTimeout(this.deadline)
   }
-  async listen() {
+  private beginListening() {
+    this.reserve()
+    this.update({ phase: 'Listening', caption: '', video: false })
+    clearTimeout(this.micTimer)
+    this.micTimer = window.setTimeout(() => {
+      this.discard()
+      this.update({ error: 'Recording discarded after 19 seconds. Ask a shorter question.' })
+    }, 19000)
+  }
+  async listen(handsFree = false) {
     if (this.current.phase !== 'Ready' || this.disposed) return
-    this.update({ phase: 'Opening mic', error: '', caption: '' })
+    this.update({ phase: 'Opening mic', error: '', caption: '', handsFree })
     let capture: AudioContext | undefined
     try {
       capture = this.recorder = new AudioContext({ sampleRate: 16000 })
-      const permission = navigator.mediaDevices.getUserMedia({ audio: true })
+      const permission = navigator.mediaDevices.getUserMedia({
+        audio: handsFree ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true } : true,
+      })
       const init = Promise.all([
         this.context.resume(),
         capture.resume(),
-        capture.audioWorklet.addModule('/story-mic.js'),
+        capture.audioWorklet.addModule(handsFree ? gateURL : '/story-mic.js'),
       ])
       const [stream] = await Promise.all([
         permission.then((s) => {
@@ -468,40 +587,74 @@ export class PresenterSession {
         init,
       ])
       if (this.disposed || this.recorder !== capture) return
-      const node = (this.node = new AudioWorkletNode(capture, 'story-mic'))
-      capture.createMediaStreamSource(stream).connect(node)
+      const node = (this.node = new AudioWorkletNode(
+        capture,
+        handsFree ? 'presenter-hands-free' : 'story-mic',
+      ))
+      const input = capture.createMediaStreamSource(stream)
+      input.connect(node)
+      this.meter = capture.createAnalyser()
+      this.meter.fftSize = this.levelData.length
+      input.connect(this.meter)
       node.connect(capture.destination)
+      const stop = () => {
+        if (!this.disposed && this.node === node) {
+          this.discard()
+          this.update({ error: 'Microphone stopped. Reopen it to continue.' })
+        }
+      }
+      node.onprocessorerror = stop
+      for (const t of stream.getTracks()) t.addEventListener?.('ended', stop, { once: true })
       node.port.onmessage = ({ data }) => {
         if (this.disposed || this.node !== node) return
-        this.releaseMic()
-        if (!(data instanceof Int16Array) || data.length < 4000 || data.length > 320000) {
-          this.update({ phase: 'Ready', error: 'Ask a question between one and nineteen seconds long.' })
+        if (handsFree && data === 'onset') {
+          if (this.current.phase === 'Speaking') {
+            try {
+              this.cancelReply()
+              // Preserve the worklet's pre-roll, including initial consonants.
+              node.port.postMessage('listening')
+              this.beginListening()
+            } catch {
+              this.fail()
+            }
+          }
           return
         }
-        this.send(data)
+        if (!(data instanceof Int16Array) || data.length < 4000 || data.length > 320000) {
+          this.discard()
+          this.update({ error: 'Ask a question between one and nineteen seconds long.' })
+          return
+        }
+        if (!handsFree) this.releaseMic()
+        else {
+          if (this.current.phase !== 'Listening') return
+          clearTimeout(this.micTimer)
+          this.update({ phase: 'Thinking' })
+          this.arm()
+        }
+        try {
+          this.send(data)
+        } catch {
+          this.fail()
+        }
       }
       // Overlap the follow-up renderer handshake with the visitor's speech.
       // Reserve the turn only after permission. A discard or a short question
       // leaves this empty reservation for the next attempt, even mid-flight.
       try {
-        this.reserve()
+        this.beginListening()
       } catch {
         this.fail()
         return
       }
-      this.update({ phase: 'Listening' })
-      this.micTimer = window.setTimeout(() => {
-        this.discard()
-        this.update({ error: 'Recording discarded after 19 seconds. Ask a shorter question.' })
-      }, 19000)
     } catch {
       if (this.recorder !== capture) return
       this.releaseMic()
-      this.update({ phase: 'Ready', error: 'Check microphone access and try again.' })
+      this.update({ phase: 'Ready', handsFree: false, error: 'Check microphone access and try again.' })
     }
   }
   sendMic() {
-    if (this.current.phase !== 'Listening') return
+    if (this.current.phase !== 'Listening' || this.current.handsFree) return
     clearTimeout(this.micTimer)
     this.update({ phase: 'Thinking' })
     this.arm()
@@ -510,13 +663,14 @@ export class PresenterSession {
   discard() {
     if (!this.mic && !this.recorder) return
     this.releaseMic()
+    if (this.current.handsFree && this.current.phase === 'Thinking' && this.pending) this.pending = undefined
     if (!this.sent) {
-      if (!this.drain) clearTimeout(this.deadline)
-      this.update({ phase: 'Ready' })
-    }
+      if (!this.drain && !this.interrupted) clearTimeout(this.deadline)
+      this.update({ phase: 'Ready', handsFree: false })
+    } else this.update({ handsFree: false })
   }
   private reserve() {
-    if (!this.waiting || this.drain) return
+    if (!this.waiting || this.drain || this.interrupted) return
     this.socket.send(JSON.stringify({ op: 'next' }))
     this.waiting = false
   }
@@ -534,6 +688,7 @@ export class PresenterSession {
     clearTimeout(this.micTimer)
     this.mic?.getTracks().forEach((t) => t.stop())
     this.mic = undefined
+    this.meter = undefined
     this.node?.disconnect()
     this.node = undefined
     void this.recorder?.close()
@@ -541,19 +696,19 @@ export class PresenterSession {
   }
   private fail() {
     if (this.disposed) return
-    this.update({ phase: 'Offline', caption: '', error: message, video: false })
+    this.update({ phase: 'Offline', caption: '', error: message, video: false, handsFree: false })
     this.close()
   }
   close() {
     if (this.disposed) return
     this.disposed = true
-    clearTimeout(this.release)
+    this.stopAudio()
     clearTimeout(this.deadline)
-    clearTimeout(this.backup)
-    cancelAnimationFrame(this.animate)
     this.releaseMic()
     this.reset()
+    this.enhancer?.dispose()
     this.drain = undefined
+    this.interrupted = undefined
     this.pending = undefined
     this.socket.close()
     void this.context.close()

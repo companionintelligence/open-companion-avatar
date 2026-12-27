@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, Suspense, lazy } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowLeft, ArrowUp, Mic, Square, X, Columns2, ScanFace } from 'lucide-react'
-import { PresenterSession, presenterRoute, type Phase } from './session'
+import { PresenterSession, presenterRoute, type Phase, type State } from './session'
 import { actors, actorName } from './turn'
 import './presenter.css'
 
@@ -35,7 +35,15 @@ export function Presenter({ actor }: { actor: string }) {
   const ending = useRef<HTMLCanvasElement>(null)
   const [session, setSession] = useState<PresenterSession>()
   const [compare, setCompare] = useState(false)
-  const [{ phase, caption, error, video, idle }, setState] = useState({
+  const [moving, setMoving] = useState<PresenterSession>()
+  const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  useEffect(() => {
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const change = () => setReduced(motion.matches)
+    motion.addEventListener('change', change)
+    return () => motion.removeEventListener('change', change)
+  }, [])
+  const [{ phase, caption, error, video, idle, handsFree }, setState] = useState<State>({
     phase: 'Connecting' as Phase,
     caption: '',
     video: false,
@@ -96,13 +104,16 @@ export function Presenter({ actor }: { actor: string }) {
   const interrupt = phase === 'Speaking' || phase === 'Thinking'
   const ready = phase === 'Ready'
   const name = title(id)
-  const resting = idle && connected && phase !== 'Speaking' && !video
+  const atRest = idle && connected && phase !== 'Speaking' && !video
+  const resting = atRest && (reduced || compare || !moving || moving !== session)
+  const auto = Boolean(handsFree)
   return (
     <main
       className="presenter"
       data-phase={phase}
       data-renderer={video ? 'both' : 'gaussian'}
-      data-idle={resting}
+      data-idle={atRest}
+      data-hands-free={auto}
     >
       <header>
         <a aria-label="Back to Avatar" href="/">
@@ -124,7 +135,7 @@ export function Presenter({ actor }: { actor: string }) {
         <div className="pr-local" data-visible={(!video && !resting) || compare}>
           {session && room === session && (
             <Suspense fallback={null}>
-              <PresenterRoom source={source} session={session} />
+              <PresenterRoom source={source} session={session} onReady={setMoving} />
             </Suspense>
           )}
           <span>Gaussian · Local</span>
@@ -162,41 +173,68 @@ export function Presenter({ actor }: { actor: string }) {
           <div role="status" aria-live="polite">
             {error ||
               caption ||
-              (listening ? 'Listening…' : 'Ask ' + name + ' about Companion Intelligence.')}
+              (listening
+                ? auto
+                  ? 'Listening… Pause to send.'
+                  : 'Listening…'
+                : 'Ask ' + name + ' about Companion Intelligence.')}
           </div>
         </div>
         <div className="pr-controls">
-          {cancellable && (
+          {auto && (
+            <button onClick={() => session?.discard()}>
+              <Mic size={17} /> Mic off
+            </button>
+          )}
+          {!auto && cancellable && (
             <button onClick={() => session?.discard()}>
               <X size={18} /> Discard
             </button>
           )}
-          {interrupt || phase === 'Offline' ? (
-            <button
-              onClick={() => {
-                session?.close()
-                location.reload()
-              }}
-            >
-              <Square size={16} />
-              {interrupt ? 'Stop and reset' : 'Reconnect'}
-            </button>
-          ) : (
-            <button
-              className="pr-mic"
-              disabled={!ready && !listening}
-              onClick={() => (listening ? session?.sendMic() : void session?.listen())}
-            >
-              {listening ? <ArrowUp size={20} /> : <Mic size={20} />}{' '}
-              {listening ? 'Send question' : ready ? 'Ask a question' : phase}
+          {ready && !auto && (
+            <button aria-describedby="pr-permission" onClick={() => void session?.listen(true)}>
+              <Mic size={16} /> Hands free
             </button>
           )}
+          {phase === 'Offline' ? (
+            <button onClick={() => location.reload()}>Reconnect</button>
+          ) : interrupt ? (
+            <>
+              <button onClick={() => session?.interrupt()}>
+                <Square size={15} /> Stop reply
+              </button>
+              {!auto && (
+                <button
+                  className="pr-mic"
+                  onClick={() => {
+                    session?.interrupt()
+                    void session?.listen()
+                  }}
+                >
+                  <Mic size={17} /> Interrupt and ask
+                </button>
+              )}
+            </>
+          ) : (
+            !auto && (
+              <button
+                className="pr-mic"
+                disabled={!ready && !listening}
+                onClick={() => (listening ? session?.sendMic() : void session?.listen())}
+              >
+                {listening ? <ArrowUp size={20} /> : <Mic size={20} />}{' '}
+                {listening ? 'Send question' : ready ? 'Ask a question' : phase}
+              </button>
+            )
+          )}
         </div>
-        <p>
-          AI presenter · Your microphone opens only when you ask. Unsent recordings expire after 19 seconds.{' '}
-          {worker
-            ? 'Send shares your recording with your private speech server.'
-            : 'Send shares your recording with the local speech service.'}{' '}
+        <p id="pr-permission">
+          AI presenter ·{' '}
+          {auto
+            ? 'Mic on. Hands free sends speech automatically and listens during replies. Use headphones.'
+            : 'Ask to record and send manually. Hands free keeps the mic open and sends speech automatically, including during replies.'}{' '}
+          Unsent recordings expire after 19 seconds.{' '}
+          {worker ? 'Audio goes to your private speech server.' : 'Audio goes to the local speech service.'}{' '}
           {route === 'dedicated' ? 'The dedicated worker' : 'The Hub'} receives text and the video renderer
           receives the AI voice.
         </p>

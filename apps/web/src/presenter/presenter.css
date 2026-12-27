@@ -258,3 +258,16 @@
     top: 50.2%;
   }
 }
+.presenter[data-hands-free='true'] .pr-caption i {
+  background: #ffc573;
+  box-shadow: 0 0 0 4px #ffc57323;
+}
+@media (max-width: 410px) {
+  .pr-controls button,
+  .pr-controls button.pr-mic {
+    font-size: 14px;
+    padding: 5px 8px;
+    gap: 5px;
+    white-space: normal;
+  }
+}
