@@ -209,8 +209,11 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
       } else if (residents && cast) {
         // Start both actors on their last visible marks when taking over mid-scene.
         const from = cast.manual && !previous.current?.exploring ? previous.current : undefined
-        const a = residents[0](frame.a, dt, cast.manual?.[3], director.position, [cast.listeningTo], from?.a)
-        const b = residents[1](frame.b, dt, cast.manual?.[1], director.position, [a], from?.b)
+        const visit = cast.demonstration
+        const a = residents[0](frame.a, dt, cast.manual?.[3], director.position, [cast.listeningTo], from?.a,
+          visit?.listener === 3 ? visit.stand : undefined)
+        const b = residents[1](frame.b, dt, cast.manual?.[1], director.position, [a], from?.b,
+          visit?.listener === 1 ? visit.stand : undefined)
         const { floorHeight } = sceneFor(id)
         frame = { ...frame, a, b }
         actors.current.forEach((actor, i) => {

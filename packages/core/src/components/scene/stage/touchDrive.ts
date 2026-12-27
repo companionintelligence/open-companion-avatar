@@ -99,6 +99,7 @@ export class TouchDrive {
     this.reactions.clear()
     this.cast.waiting = undefined
     this.cast.approach = undefined
+    this.cast.demonstration = undefined
     this.arrival = this.reach = this.cast.signals = undefined
   }
 

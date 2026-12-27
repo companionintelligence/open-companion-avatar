@@ -5,6 +5,7 @@ import {
   free,
   inside,
   nearestFree,
+  waysFrom,
   type Area,
   type Point,
   type Vec3
@@ -103,6 +104,7 @@ export function residentWalk(floor: Area) {
   let drive: ReturnType<typeof manualMotion> | undefined
   let walker: Walker
   let clearance: Point | undefined
+  let visit: Point | undefined
   let retry = 0
   const home: ManualWalk = { right: 0, forward: 0, look: 0, moving: false }
   return (
@@ -111,10 +113,11 @@ export function residentWalk(floor: Area) {
     input: ManualWalk | undefined,
     lead: Point,
     others: (Point | undefined)[],
-    previous?: Pose
+    previous?: Pose,
+    demonstration?: Point
   ) => {
     if (!drive) {
-      if (!input && !previous) return mark
+      if (!input && !previous && !demonstration) return mark
       const start = previous ?? mark
       walker = new Walker(start, start.yaw)
       walker.travelled = start.distance
@@ -129,10 +132,53 @@ export function residentWalk(floor: Area) {
       if (input) input.moving = true
       return poseOf(walker)
     }
+    if (demonstration !== visit) {
+      visit = demonstration
+      home.target = undefined
+      walker.pace = 1
+      retry = 0
+      walker.stop()
+    }
     if (input) {
       home.target = undefined
       retry = 0
       return drive(input, dt, lead, ...others)
+    }
+    if (demonstration) {
+      // Reserve a separate viewing spot before the presenter arrives. Start
+      // from the actual pose, including a handoff mid-stride, and keep it
+      // until the next order so the listener stays for the reply.
+      const gap = distance(walker.position, demonstration)
+      if (!home.target && (retry -= dt) <= 0) {
+        retry = 0.8
+        if (gap < 0.8 || gap > 1.58) {
+          const area = occupied(floor, walker.position, others)
+          const path = waysFrom(walker.position, area)
+          const heading = Math.atan2(walker.position.x - demonstration.x, walker.position.z - demonstration.z)
+          const near = { x: demonstration.x + Math.sin(heading) * 1.1, z: demonstration.z + Math.cos(heading) * 1.1 }
+          home.target = nearestFree(
+            near,
+            area,
+            2.4,
+            (p) =>
+              distance(p, demonstration) >= 0.92 &&
+              distance(p, demonstration) <= 1.48 &&
+              distance(p, lead) > 0.72 &&
+              path(p).length > 0
+          )
+        }
+      }
+      walker.pace = gap > 3 ? 1.24 : 1
+      if (!home.target) {
+        walker.stop()
+        const turn = delta(
+          walker.yaw,
+          Math.atan2(demonstration.x - walker.position.x, demonstration.z - walker.position.z)
+        )
+        walker.yaw += Math.max(-4 * dt, Math.min(4 * dt, turn))
+        return poseOf(walker)
+      }
+      return drive(home, dt, lead, ...others)
     }
     if (distance(walker.position, mark) < 0.02) {
       walker.stop()

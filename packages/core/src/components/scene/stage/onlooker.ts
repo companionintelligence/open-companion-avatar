@@ -50,7 +50,9 @@ export function fitConversation(
     .sort((a, b) => Math.abs(a) - Math.abs(b))
   const preferred = 3.65 * Math.max(0.9, size)
   const tried: number[] = []
-  for (const turn of [0, ...options]) {
+  // At a pier end either diagonal can still face straight into the
+  // landmark. Try the sides before giving up on framing both people.
+  for (const turn of [0, ...options, 1.58, -1.58]) {
     // Approach each end from the visitor's side to avoid crossing through the actors.
     const yaw = side + turn - clamp(turn, -0.01, 0.01)
     const pair = conversationView(a, b, { x: Math.sin(yaw), z: Math.cos(yaw) }, wide, size)

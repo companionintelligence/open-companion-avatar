@@ -14,7 +14,7 @@ import { leaveStage, setStageStatus } from '../../../../packages/core/src/servic
 import { guestMotion } from '../../../../packages/core/src/components/scene/environment/live/guestMotion'
 import { companionWalk } from '../../../../packages/core/src/components/scene/environment/live/performance'
 import { guestFloor, residentWalk } from '../../../../packages/core/src/components/scene/environment/live/manualWalk'
-import { greet, meetingSpot } from './activities'
+import { greet, inspect, meetingSpot } from './activities'
 
 vi.mock('../../../../packages/core/src/components/scene/avatar/AvatarModel', () => ({
   AvatarModel: () => null
@@ -26,6 +26,21 @@ beforeEach(() => {
   setStageStatus({ ready: true })
 })
 afterEach(leaveStage)
+
+it('releases the invited listener on a canceled prop visit and a new manual order', () => {
+  const drive = new TouchDrive({ since: 0, firstAt: { x: -1, z: 0 }, listeningTo: { x: 1, z: 0 } })
+  const item = kitchen.things.find((t) => t.id === 'herbs')!
+  const earned = vi.fn()
+  inspect(drive, item, 3, earned)
+  expect(drive.cast.demonstration).toEqual({ listener: 3, stand: item.stand })
+  drive.stop()
+  expect(drive.cast.demonstration).toBeUndefined()
+  inspect(drive, item, 1, earned)
+  expect(drive.cast.demonstration?.listener).toBe(1)
+  drive.go(kitchen.start)
+  expect(drive.cast.demonstration).toBeUndefined()
+  expect(earned).not.toHaveBeenCalled()
+})
 
 it('waits for the partner to wave before replying and drops a pending reply on stop', () => {
   const event = vi.fn()

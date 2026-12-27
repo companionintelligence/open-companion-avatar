@@ -431,6 +431,23 @@ describe('the flat-screen camera', () => {
     }
   })
 
+  it.each([
+    ['Star Ferry airlock', -1.099, 16.262, -1.404, 15.205, 16.85],
+    ['Tidewatch boathouse', .436, 17.335, -.185, 15.603, 17.5]
+  ] as const)('steps to the side of the %s when both diagonals look through a wall', (_, x, z, bx, bz, wall) => {
+    const mid = (z + bz) / 2
+    const pair = fitConversation({ x, z }, { x: bx, z: bz }, { x: 0, z: 1 }, phone.wide, .82,
+      (way, wanted) => way.z > 0 ? Math.min(wanted, (wall - mid) / way.z) : wanted)
+    expect(pair).toBeDefined()
+    const { back, way } = pair!
+    expect(mid + back * way.z).toBeLessThanOrEqual(wall)
+    const target = { x: (x + bx) / 2, y: .62, z: mid }
+    const camera = { x: target.x + back * way.x, y: 1.968, z: mid + back * way.z }
+    for (const actor of [{ x, z }, { x: bx, z: bz }]) {
+      expect(Math.abs(seen({ camera, target }, { ...actor, y: 1.33 }, phone).x)).toBeLessThan(.84)
+    }
+  })
+
   it('keeps June as the subject when there is no room for both actors', () => {
     const june = { x: -0.594, z: -0.402 }
     const sol = { x: 1.144, z: -0.183 }

@@ -237,7 +237,7 @@ export function station(k: Kit, id: Site, x: number, z: number) {
       for (let i = 0; i < 6; i++)
         for (const s of sides)
           box(g, (i + s * 0.5 + 0.5) % 2 ? ink : ivory, 0.106 * s, 1.47 + i * 0.118, 0, 0.21, 0.12, 0.043)
-      plate(g, 'SWEEP', [0, 2.27, 0], 0.706, 0.212, ink, '#fbc243')
+      plate(g, 'SWEEP', [0, 1.024, 0.306], 0.264, 0.083, ink, '#fbc243')
       break
     case 'observatory': {
       for (let i = 0; i < 3; i++) {
