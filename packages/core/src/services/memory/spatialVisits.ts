@@ -11,7 +11,7 @@ export interface Observation {
   evidenceId: string | null
 }
 
-export interface Visit {
+interface VisitIdentity {
   placeId: string
   placeName: string
   roomId: string
@@ -19,13 +19,20 @@ export interface Visit {
   visitId: string
   observedAt: string
   revision: number
+}
+
+export interface VisitSummary extends VisitIdentity {
+  objectCount: number
+}
+
+export interface Visit extends VisitIdentity {
   aligned: boolean
   frameId: string | null
   objects: Observation[]
 }
 
 export interface VisitPage {
-  visits: Visit[]
+  visits: VisitSummary[]
   nextCursor: string | null
 }
 
@@ -49,7 +56,7 @@ const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 const accuracy = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 1e6
 const invalid = () => new Error('Memory returned inconsistent visits. Refresh and try again.')
 
-function validVisit(v: unknown): v is Visit {
+function validIdentity(v: unknown): v is VisitIdentity & Record<string, unknown> {
   return (
     record(v) &&
     id(v.visitId) &&
@@ -62,7 +69,13 @@ function validVisit(v: unknown): v is Visit {
     Number.isFinite(Date.parse(v.observedAt)) &&
     typeof v.revision === 'number' &&
     Number.isSafeInteger(v.revision) &&
-    v.revision >= 1 &&
+    v.revision >= 1
+  )
+}
+
+function validVisit(v: unknown): v is Visit {
+  return (
+    validIdentity(v) &&
     typeof v.aligned === 'boolean' &&
     (id(v.frameId) || (!v.aligned && v.frameId === null)) &&
     Array.isArray(v.objects) &&
@@ -84,23 +97,47 @@ function validVisit(v: unknown): v is Visit {
   )
 }
 
-export function parseVisits(raw: unknown): VisitPage {
+// Keep only picker fields, even when an older server returns complete visits.
+export function visitSummary(visit: Visit | VisitSummary): VisitSummary {
+  const { visitId, revision, observedAt, placeId, placeName, roomId, roomName } = visit
+  const objectCount = 'objects' in visit ? visit.objects.length : visit.objectCount
+  return { visitId, revision, observedAt, placeId, placeName, roomId, roomName, objectCount }
+}
+
+function validSummary(v: unknown): v is VisitSummary {
+  return (
+    validIdentity(v) &&
+    !('objects' in v) &&
+    !('aligned' in v) &&
+    !('frameId' in v) &&
+    typeof v.objectCount === 'number' &&
+    Number.isInteger(v.objectCount) &&
+    v.objectCount >= 0 &&
+    v.objectCount <= 200
+  )
+}
+
+export function parseVisits(raw: unknown, summaries = false): VisitPage {
   if (
     !record(raw) ||
     !Array.isArray(raw.visits) ||
     raw.visits.length > 50 ||
-    !raw.visits.every(validVisit) ||
-    new Set(raw.visits.map((v) => v.visitId)).size !== raw.visits.length ||
     !(
       raw.nextCursor === null ||
       (typeof raw.nextCursor === 'string' && raw.nextCursor.length > 0 && raw.nextCursor.length <= 2048)
     )
   )
     throw invalid()
-  return { visits: raw.visits, nextCursor: raw.nextCursor }
+  const visits = raw.visits.map((value: unknown) => {
+    if (summaries && validSummary(value)) return visitSummary(value)
+    if (!summaries && validVisit(value)) return visitSummary(value)
+    throw invalid()
+  })
+  if (new Set(visits.map((v) => v.visitId)).size !== visits.length) throw invalid()
+  return { visits, nextCursor: raw.nextCursor }
 }
 
-export function earlier(a: Visit, b: Visit): boolean {
+export function earlier(a: VisitIdentity, b: VisitIdentity): boolean {
   return (
     a.placeId === b.placeId &&
     a.roomId === b.roomId &&
@@ -109,21 +146,26 @@ export function earlier(a: Visit, b: Visit): boolean {
   )
 }
 
+function matchesSelection(actual: Visit, selected: VisitSummary | Visit): boolean {
+  const expected = visitSummary(selected)
+  return (
+    actual.visitId === expected.visitId &&
+    actual.placeId === expected.placeId &&
+    actual.roomId === expected.roomId &&
+    actual.placeName === expected.placeName &&
+    actual.roomName === expected.roomName &&
+    actual.revision === expected.revision &&
+    Date.parse(actual.observedAt) === Date.parse(expected.observedAt) &&
+    actual.objects.length === expected.objectCount
+  )
+}
+
 // Check correspondence before narrating. A model, an object label and an approximate map pin
 // cannot supply a missing link, scale or alignment.
-export function parseComparison(raw: unknown, first: Visit, second: Visit): Comparison {
+export function parseComparison(raw: unknown, first: Visit | VisitSummary, second: Visit | VisitSummary): Comparison {
   if (!record(raw) || !validVisit(raw.before) || !validVisit(raw.after) || !Array.isArray(raw.changes)) throw invalid()
   const { before, after } = raw
-  if (
-    !earlier(before, after) ||
-    before.visitId !== first.visitId ||
-    after.visitId !== second.visitId ||
-    before.placeId !== first.placeId ||
-    before.roomId !== first.roomId ||
-    before.revision !== first.revision ||
-    after.revision !== second.revision
-  )
-    throw invalid()
+  if (!earlier(before, after) || !matchesSelection(before, first) || !matchesSelection(after, second)) throw invalid()
   const a = new Map(before.objects.map((o) => [o.objectId, o]))
   const b = new Map(after.objects.map((o) => [o.objectId, o]))
   const ids = new Set([...a.keys(), ...b.keys()])
@@ -278,7 +320,7 @@ export interface SpatialReader {
   host: string
   list(cursor?: string): Promise<VisitPage>
   linked(pair: RequestedPair): Promise<Comparison>
-  compare(first: Visit, second: Visit): Promise<Comparison>
+  compare(first: VisitSummary, second: VisitSummary): Promise<Comparison>
 }
 
 /** One in-memory capability per open panel and persona. The account is derived from the
@@ -306,11 +348,13 @@ export async function openSpatialReader(signal: AbortSignal, direct?: Direct): P
     !record(session) ||
     session.version !== 1 ||
     session.canRead !== true ||
+    (session.canSummarize !== undefined && typeof session.canSummarize !== 'boolean') ||
     typeof session.accountId !== 'string' ||
     !/^[\w-]{1,128}$/.test(session.accountId)
   )
     throw new Error('This Memory has not granted visit access.')
   const accountId = session.accountId
+  const summaries = session.canSummarize === true
   const getComparison = (pair: RequestedPair) => {
     if (!id(pair.before) || !id(pair.after) || pair.before === pair.after) throw invalid()
     return read(base + '/compare?before=' + pair.before + '&after=' + pair.after, token, signal, accountId)
@@ -320,11 +364,15 @@ export async function openSpatialReader(signal: AbortSignal, direct?: Direct): P
     list: async (cursor) =>
       parseVisits(
         await read(
-          base + '/visits?limit=50' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+          base +
+            '/visits?limit=50' +
+            (summaries ? '&summary=1' : '') +
+            (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
           token,
           signal,
           accountId
-        )
+        ),
+        summaries
       ),
     linked: async (pair) => {
       const result = await getComparison(pair)

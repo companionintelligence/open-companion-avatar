@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { portalAccountSession } from '../../services/account/portalAccountSession'
 import { CAST } from '../../services/characters'
 import { VisitReview } from './VisitReview'
 
@@ -172,4 +173,75 @@ it('never falls back to an online recognition engine', async () => {
   expect(screen.queryByText('Ask by voice')).toBeNull()
   expect(screen.getByLabelText('Ask about these visits')).toBeDefined()
   expect(start).not.toHaveBeenCalled()
+})
+
+const summaries = page.visits.map(
+  ({ placeId, roomId, visitId, revision, observedAt, placeName, roomName, objects }) => ({
+    placeId,
+    roomId,
+    visitId,
+    revision,
+    observedAt,
+    placeName,
+    roomName,
+    objectCount: objects.length
+  })
+)
+it('drops a delayed picker page when a Portal account takes over the tab', async () => {
+  const subscribers = new Set<() => void>()
+  vi.spyOn(portalAccountSession, 'subscribe').mockImplementation((listener) => {
+    subscribers.add(listener)
+    return () => subscribers.delete(listener)
+  })
+  const replies = [
+    { ...session, canSummarize: true },
+    { visits: summaries, nextCursor: 'older' }
+  ]
+  let finish: (value: Response) => void = () => {}
+  const delayed = new Promise<Response>((resolve) => {
+    finish = resolve
+  })
+  const network = vi.fn(async (_url: string, _init: RequestInit) =>
+    replies.length ? Response.json(replies.shift()) : delayed
+  )
+  vi.stubGlobal('fetch', network)
+  render(<VisitReview avatar={CAST[0].source} />)
+  await connect()
+  fireEvent.click(screen.getByText('Load older visits'))
+  const snapshot = portalAccountSession.getSnapshot()
+  const identity = vi.spyOn(portalAccountSession, 'getSnapshot')
+  act(() => {
+    identity.mockReturnValue({
+      ...snapshot,
+      status: 'signedIn',
+      profile: { subject: 'next', name: null, email: null, picture: null }
+    })
+    subscribers.forEach((fn) => fn())
+    identity.mockReturnValue(snapshot)
+    subscribers.forEach((fn) => fn())
+  })
+  await act(async () =>
+    finish(Response.json({ visits: [{ ...summaries[1], visitId: 'a'.repeat(32) }], nextCursor: null }))
+  )
+  expect(network.mock.calls[2][1].signal?.aborted).toBe(true)
+  expect(screen.queryByText(/Storage/)).toBeNull()
+  expect(screen.queryByText('Disconnect and clear')).toBeNull()
+})
+it('clears the picker on a stale summary instead of showing an unrelated answer', async () => {
+  const replies = [
+    { ...session, canSummarize: true },
+    { visits: summaries, nextCursor: null },
+    { ...answer, before: { ...before, revision: 2 } }
+  ]
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(replies.shift()))
+  )
+  render(<VisitReview avatar={CAST[0].source} />)
+  await connect()
+  expect(screen.queryByText(/Drill/)).toBeNull()
+  fireEvent.click(screen.getByText(/what moved/))
+  await screen.findByRole('alert')
+  expect(screen.queryByText(/Storage|Drill/)).toBeNull()
+  expect(screen.queryByText('Disconnect and clear')).toBeNull()
 })
