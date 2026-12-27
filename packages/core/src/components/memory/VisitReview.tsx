@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Box, ExternalLink, Volume2 } from 'lucide-react'
+import { Mic, Box, ExternalLink, Volume2 } from 'lucide-react'
 import { portalAccountSession } from '../../services/account/portalAccountSession'
 import { CAST, characterFor, characterName, portraitOf } from '../../services/characters'
 import {
   changeText,
-  describeComparison,
   earlier,
   exploreLink,
   linkedVisits,
@@ -14,6 +13,8 @@ import {
   type SpatialReader,
   type Comparison
 } from '../../services/memory/spatialVisits'
+import { answerVisitQuestion } from '../../services/memory/visitQuestions'
+import { listenLocally, localQuestionSupported } from '../../services/memory/localQuestion'
 import { AccountSettings } from '../control/AccountSettings'
 import { AvatarState } from '../scene/avatar/avatarState'
 import './visitReview.css'
@@ -63,12 +64,17 @@ function Sightings({ visits, objectId }: { visits: Visit[]; objectId: string }) 
   )
 }
 
-function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean }) {
+function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedIn: boolean; allowMic: boolean }) {
   const [connection, setConnection] = useState<SpatialReader | null>(null)
   const [visits, setVisits] = useState<Visit[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [pair, setPair] = useState({ first: '', last: '' })
   const [answer, setAnswer] = useState<Comparison | null>(null)
+  const [question, setQuestion] = useState('')
+  const [asked, setAsked] = useState('')
+  const [listening, setListening] = useState(false)
+  const microphone = useRef<AbortController | null>(null)
+  const reply = answer && answerVisitQuestion(answer, asked)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [speaking, setSpeaking] = useState(false)
@@ -85,6 +91,9 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
   const before = visits.find((v) => v.visitId === pair.first)
 
   function stop() {
+    microphone.current?.abort()
+    microphone.current = null
+    setListening(false)
     if (utterance.current) {
       utterance.current = null
       window.speechSynthesis?.cancel()
@@ -98,6 +107,8 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
     if (password.current) password.current.value = ''
     if (username.current) username.current.value = ''
     setAddress('')
+    setAsked('')
+    setQuestion('')
     setTrusted('')
     stop()
     setConnection(null)
@@ -120,6 +131,7 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
       window.removeEventListener('pagehide', clear)
       window.removeEventListener('hashchange', clear)
       document.removeEventListener('visibilitychange', hide)
+      microphone.current?.abort()
       session.current?.abort()
       if (utterance.current) {
         utterance.current = null
@@ -147,6 +159,8 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
     setAnswer(null)
     stop()
     try {
+      setAsked('')
+      setQuestion('')
       const linked = linkedVisits(window.location.hash)
       const direct =
         !signedIn && !more
@@ -203,7 +217,30 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
     setSpeaking(true)
     synth.speak(line)
   }
-  async function compare(readAloud: boolean) {
+  async function askByVoice() {
+    if (busy || !before || !after) return
+    stop()
+    setError('')
+    const owner = new AbortController()
+    microphone.current = owner
+    setListening(true)
+    try {
+      const words = await listenLocally(owner.signal)
+      if (!owner.signal.aborted) {
+        setQuestion(words)
+        await compare(true, words)
+      }
+    } catch {
+      if (!owner.signal.aborted) setError('Could not hear a question with local speech. Please type it instead.')
+    } finally {
+      if (microphone.current === owner) {
+        microphone.current = null
+        setListening(false)
+      }
+    }
+  }
+
+  async function compare(readAloud: boolean, prompt = '') {
     const owner = session.current
     if (!connection || !before || !after || !owner || busy) return
     setError('')
@@ -214,7 +251,9 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
       const result = await connection.compare(before, after)
       if (owner.signal.aborted) return
       setAnswer(result)
-      if (readAloud) speak(describeComparison(result))
+      setAsked(prompt)
+      setQuestion(prompt)
+      if (readAloud) speak(answerVisitQuestion(result, prompt).text)
     } catch {
       if (!owner.signal.aborted) fail()
     } finally {
@@ -229,9 +268,7 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
         <div>
           <strong>{name}</strong>
           <p aria-live="polite">
-            {answer
-              ? describeComparison(answer)
-              : 'Choose two scans of the same room. I’ll compare the recorded positions.'}
+            {reply ? reply.text : 'Choose two scans of the same room. I’ll compare the recorded positions.'}
           </p>
         </div>
       </div>
@@ -332,6 +369,8 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
                 onChange={(e) => {
                   const last = visits.find((v) => v.visitId === e.target.value)!
                   setPair({ last: last.visitId, first: visits.find((v) => earlier(v, last))?.visitId ?? '' })
+                  setQuestion('')
+                  setAsked('')
                   setAnswer(null)
                   setError('')
                   stop()
@@ -354,6 +393,8 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
                   value={pair.first}
                   onChange={(e) => {
                     setPair({ ...pair, first: e.target.value })
+                    setQuestion('')
+                    setAsked('')
                     setAnswer(null)
                     setError('')
                     stop()
@@ -371,6 +412,50 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
               <button type="button" className="visit-ask" disabled={busy} onClick={() => void compare(false)}>
                 Ask {name} what moved
               </button>
+              <div className="visit-question">
+                <label>
+                  Ask about these visits
+                  <input
+                    type="text"
+                    placeholder="When was the drill last seen?"
+                    maxLength={220}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    disabled={busy || listening}
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing && question.trim()) {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        void compare(false, question.trim())
+                      }
+                    }}
+                  />
+                </label>
+                <div className="visit-links">
+                  <button
+                    type="button"
+                    disabled={!question.trim() || busy || listening}
+                    onClick={() => void compare(false, question.trim())}
+                  >
+                    Ask about an object
+                  </button>
+                  {allowMic && localQuestionSupported() && (
+                    <button type="button" disabled={busy} onClick={() => (listening ? stop() : void askByVoice())}>
+                      <Mic size={16} aria-hidden />
+                      {listening ? 'Stop listening' : 'Ask by voice'}
+                    </button>
+                  )}
+                </div>
+                <p>
+                  {allowMic && localQuestionSupported()
+                    ? 'Voice uses an installed English language pack. Ask by voice reads the answer aloud. '
+                    : ''}
+                  Questions stay here. Memory checks the two source visits again for every answer.
+                </p>
+              </div>
             </>
           )}
           {!before && (
@@ -387,7 +472,7 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
       {error && <div role="alert">{error}</div>}
       {answer && (
         <>
-          <button type="button" onClick={() => (speaking ? stop() : void compare(true))}>
+          <button type="button" onClick={() => (speaking ? stop() : void compare(true, asked))}>
             <Volume2 size={17} aria-hidden />
             {speaking ? 'Stop reading' : 'Read aloud on this device'}
           </button>
@@ -406,14 +491,16 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
             ))}
           </div>
           <p>Both viewers check access again. Only visit IDs travel in the link.</p>
-          <h3>Recorded changes</h3>
+          <h3>{asked && reply?.sources.length ? 'Evidence for this answer' : 'Recorded changes'}</h3>
           {answer.changes.length === 0 && <p>Neither visit has reviewed object sightings.</p>}
-          {answer.changes.map((change) => (
-            <article key={change.objectId}>
-              <strong>{changeText(change)}</strong>
-              <Sightings visits={[answer.before, answer.after]} objectId={change.objectId} />
-            </article>
-          ))}
+          {answer.changes
+            .filter((change) => !reply?.sources.length || reply.sources.includes(change.objectId))
+            .map((change) => (
+              <article key={change.objectId}>
+                <strong>{changeText(change)}</strong>
+                <Sightings visits={[answer.before, answer.after]} objectId={change.objectId} />
+              </article>
+            ))}
         </>
       )}
       {(connection || busy) && (
@@ -425,14 +512,14 @@ function ReviewSession({ avatar, signedIn }: { avatar: string; signedIn: boolean
   )
 }
 
-export function VisitReview({ avatar }: { avatar: string }) {
+export function VisitReview({ avatar, allowMic = false }: { avatar: string; allowMic?: boolean }) {
   const account = useSyncExternalStore(
     portalAccountSession.subscribe,
     portalAccountSession.getSnapshot,
     portalAccountSession.getSnapshot
   )
   const key = JSON.stringify([avatar, account.status, account.profile?.subject, portalAccountSession.memoryAudience()])
-  return <ReviewSession key={key} avatar={avatar} signedIn={account.status === 'signedIn'} />
+  return <ReviewSession allowMic={allowMic} key={key} avatar={avatar} signedIn={account.status === 'signedIn'} />
 }
 
 export function RoomVisits() {
@@ -455,7 +542,7 @@ export function RoomVisits() {
             ))}
           </select>
         </label>
-        <VisitReview avatar={avatar} />
+        <VisitReview avatar={avatar} allowMic />
       </div>
     </main>
   )

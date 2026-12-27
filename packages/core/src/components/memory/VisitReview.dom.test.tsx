@@ -89,3 +89,83 @@ it('drops a delayed comparison when the reader disconnects', async () => {
   expect(screen.queryByText(/Drill/)).toBeNull()
   expect(screen.queryByText(/Storage/)).toBeNull()
 })
+
+it('answers typed questions locally and shows no result when access is withdrawn', async () => {
+  const replies = [session, page, answer]
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+    replies.length ? Response.json(replies.shift()) : new Response(null, { status: 403 })
+  )
+  vi.stubGlobal('fetch', fetch)
+  render(<VisitReview avatar={CAST[0].source} />)
+  await connect()
+  const prompt = 'When did you last see my drill?'
+  fireEvent.change(screen.getByLabelText('Ask about these visits'), { target: { value: prompt } })
+  fireEvent.click(screen.getByText('Ask about an object'))
+  await screen.findByText(/last recorded sighting/)
+  expect(screen.getByText(/last recorded sighting/).textContent).toContain('Dec 25')
+  expect(JSON.stringify(fetch.mock.calls)).not.toContain(prompt)
+  fireEvent.click(screen.getByText(/Read aloud/))
+  await screen.findByRole('alert')
+  expect(screen.queryByText(/Drill/)).toBeNull()
+  expect(screen.queryByLabelText('Ask about these visits')).toBeNull()
+})
+it('requires local recognition and cancels a pending question on a persona switch', async () => {
+  let active: Recognizer | undefined
+  const cancel = vi.fn()
+  class Recognizer {
+    static available = vi.fn(async () => 'available')
+    get processLocally() {
+      return this.local
+    }
+    set processLocally(x: boolean) {
+      this.local = x
+    }
+    private local = false
+    start() {
+      active = this
+    }
+    abort = cancel
+    onresult?: (e: unknown) => void
+  }
+  vi.stubGlobal('SpeechRecognition', Recognizer)
+  const replies = [session, page, answer]
+  const network = vi.fn(async () => Response.json(replies.shift()))
+  vi.stubGlobal('fetch', network)
+  const { rerender } = render(<VisitReview avatar={CAST[0].source} allowMic />)
+  await connect()
+  await act(async () => {
+    fireEvent.click(screen.getByText('Ask by voice'))
+  })
+  expect(active?.processLocally).toBe(true)
+  expect(Recognizer.available).toHaveBeenCalledWith({ langs: ['en-US'], processLocally: true })
+  await act(async () => active?.onresult?.({ results: [{ isFinal: true, 0: { transcript: 'Where was my drill?' } }] }))
+  expect(screen.getByText(/last recorded sighting/).textContent).toContain('2.00, 1.00, 2.00')
+  expect(network).toHaveBeenCalledTimes(3)
+  await act(async () => {
+    fireEvent.click(screen.getByText('Ask by voice'))
+  })
+  rerender(<VisitReview avatar={CAST[1].source} allowMic />)
+  expect(cancel).toHaveBeenCalledTimes(2)
+  await act(async () => active?.onresult?.({ results: [{ isFinal: true, 0: { transcript: 'What moved?' } }] }))
+  expect(network).toHaveBeenCalledTimes(3)
+  expect(screen.queryByText(/Drill/)).toBeNull()
+})
+it('never falls back to an online recognition engine', async () => {
+  const start = vi.fn()
+  vi.stubGlobal(
+    'SpeechRecognition',
+    class {
+      start = start
+    }
+  )
+  const replies = [session, page]
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(replies.shift()))
+  )
+  render(<VisitReview avatar={CAST[0].source} allowMic />)
+  await connect()
+  expect(screen.queryByText('Ask by voice')).toBeNull()
+  expect(screen.getByLabelText('Ask about these visits')).toBeDefined()
+  expect(start).not.toHaveBeenCalled()
+})

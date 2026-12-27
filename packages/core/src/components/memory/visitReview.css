@@ -124,3 +124,21 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.visit-question {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+.visit-question .visit-links button {
+  flex: 1 1 10rem;
+}
+.visit-question p {
+  font-size: 0.84rem;
+  color: var(--muted-foreground);
+}
+.visit-question input {
+  margin-top: 0.4rem;
+}
