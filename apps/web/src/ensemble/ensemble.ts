@@ -9,7 +9,7 @@ import {
   periodAt,
   phaseOf,
   reportLine,
-  residents,
+  projectMark,
   routineBeat,
   routinePoint,
   type Life,
@@ -149,6 +149,7 @@ export class Ensemble {
       const errand = this.state.errand
       if (errand) {
         if (event.type === 'refused' || (event.type === 'done' && event.action.do === 'stop')) {
+          this.show.routine = undefined
           this.update({ errand: undefined, action: event.type === 'refused' ? 'Couldn’t get there. Try again.' : '' })
           this.background()
           this.schedule()
@@ -192,10 +193,10 @@ export class Ensemble {
     return projects(this.home.id, this.state.life)
   }
   private background() {
+    if (this.state.errand || (this.state.daily && this.state.life.recent.length && this.show.routine?.stand)) return
     this.show.routine = undefined
     if (
       this.ended ||
-      this.state.errand ||
       this.state.inspection ||
       this.state.phase !== 'Listening' ||
       this.show.station ||
@@ -294,22 +295,23 @@ export class Ensemble {
       action: label,
       errand: { owner, partner, target, period: life.period }
     })
-    // A collaborator takes a second position instead of crowding the
-    // visitor at the same instrument.
-    const role = partner === 0 ? owner : partner
-    if (partner !== undefined && (role === 1 || role === 2)) {
-      const stand = routinePoint(this.scene, owner, phaseOf(life))
-      const at = [phaseOf(life), ...residents]
-        .map((slot) => routinePoint(this.scene, partner, slot))
-        .find((point) => point && (!stand || Math.hypot(stand.x - point.x, stand.z - point.z) > 0.95))
-      if (at) this.show.routine = { role, at }
+    // The lead is already approaching the instrument. Bring the host along
+    // when their project involves them, even on a direct visit.
+    const role = owner === 2 || partner === 2 ? 2 : partner !== undefined ? 1 : undefined
+    const stand = routinePoint(this.scene, owner, phaseOf(life))
+    if (role && stand) {
+      const peer = role === 2 ? this.show.listeningTo : this.show.guestAt
+      const at = projectMark(this.scene, stand, [peer, this.show.firstAt])
+      if (at) this.show.routine = { role, at, stand }
     }
     if (!direct(actions)) {
+      this.show.routine = undefined
       this.update({ errand: undefined, action: 'Wait for the scene to load.' })
       this.background()
     }
   }
   private finishErrand({ owner, partner, period }: Errand) {
+    const meeting = this.show.routine
     this.show.routine = undefined
     const life = readLife(this.home.id, this.state.past)
     this.update({ errand: undefined, action: '' })
@@ -328,7 +330,7 @@ export class Ensemble {
       (partner !== undefined ? ' with ' + this.people[partner].name : '') +
       '.'
     this.note('Project', this.stageEvent)
-    void this.sayLines([[responder, task.answer]])
+    void this.sayLines([[responder, task.answer]], meeting)
   }
   get location() {
     return this.scene
@@ -504,9 +506,10 @@ export class Ensemble {
         : [[2, question]]
     )
   }
-  private async sayLines(lines: [Resident, string][]) {
+  private async sayLines(lines: [Resident, string][], meeting?: CastPerformance['routine']) {
     this.releaseTouch?.()
     this.interrupt()
+    this.show.routine = meeting
     const controller = (this.pending = new AbortController())
     const { signal } = controller
     this.update({

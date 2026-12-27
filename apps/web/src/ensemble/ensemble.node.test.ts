@@ -477,3 +477,27 @@ describe('daily life on stage', () => {
     expect(last.progress.step).toBe(0)
   })
 })
+
+it('keeps a collaborating field host beside the visitor’s instrument instead of sending them to a distant stop', async () => {
+  company.close()
+  localStorage.removeItem('ci.scene.life.1.kitchen')
+  vi.setSystemTime(new Date(2026, 7, 12, 9))
+  company = open()
+  await company.act('join')
+  company.travel(true)
+  company.help(2, true)
+  const garden = company.location.stage.things.find((t) => t.id === 'garden')!.stand!
+  const mark = company.show.routine!
+  expect(mark.role).toBe(2)
+  const gap = Math.hypot(mark.at.x - garden.x, mark.at.z - garden.z)
+  expect(gap).toBeGreaterThan(0.9)
+  expect(gap).toBeLessThan(1.66)
+  company.daily(true)
+  expect(company.show.routine).toBe(mark)
+  deliver({ type: 'done', action: { do: 'show', what: 'garden' } })
+  await vi.advanceTimersByTimeAsync(1)
+  expect(last.life.helped).toBe(4)
+  expect(company.show.routine).toBe(mark)
+  company.daily(false)
+  expect(company.show.routine?.stand).toBeUndefined()
+})

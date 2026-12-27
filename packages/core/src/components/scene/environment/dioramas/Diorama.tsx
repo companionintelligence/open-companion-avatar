@@ -203,7 +203,7 @@ function Performance({ id, playback, assets = [], world }: Props & { assets?: As
           undefined, live.approach, waitingFor(live, 3, director.position)) ?? frame.a
         const b = company[1]?.(director.position, delta, a, live.station, live.manual?.[1] ?? task,
           undefined, live.approach, waitingFor(live, 1, director.position)) ?? frame.b
-        const gesture = inspect(floorStage.things, stop, b)
+        const gesture = inspect(floorStage.things, stop, b, live.routine?.stand)
         live.reportPosition?.(b)
         frame = { ...frame, t: performance.now()/1000, a, b, speaker: live.speaking ?? 0, speaking: live.speaking === undefined ? 100 : (performance.now()-live.since)/1000 }
         const fixture = director.showing ?? (frame.effect > 0 && frame.effect < 6 ? frame.prop : undefined)

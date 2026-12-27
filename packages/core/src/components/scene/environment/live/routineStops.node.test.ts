@@ -7,7 +7,7 @@ import { isDiorama } from '../environmentTypes'
 import { SCENES } from '../scenes'
 import { completedKey, hasJourney, fieldScene } from './episodes'
 import { availableBeats } from './sceneCast'
-import { routineBeat, routinePoint } from './routineStops'
+import { projectMark, routineBeat, routinePoint } from './routineStops'
 
 const indexes = [0, 1, 2] as const
 describe.each(SCENES.filter(hasJourney))('daily errands in $id', (home) => {
@@ -20,7 +20,15 @@ describe.each(SCENES.filter(hasJourney))('daily errands in $id', (home) => {
         const key = routineBeat(scene.id, away, actor, slot)
         const at = routinePoint(scene, actor, slot)
         expect(!!at, key).toBe(!!stage.things.length)
-        if (at) expect(free(at, stage.floor), key).toBe(true)
+        if (at) {
+          expect(free(at, stage.floor), key).toBe(true)
+          const mark = projectMark(scene, at)
+          expect(mark, key).toBeDefined()
+          expect(free(mark!, stage.floor)).toBe(true)
+          expect(distance(mark!, at)).toBeGreaterThan(0.9)
+          expect(distance(mark!, at)).toBeLessThan(1.66)
+          expect(routineGesture()(stage.things, mark, mark!, at)?.kind).toBe('inspect')
+        }
         expect(['start-beacon', 'start-guest']).not.toContain(key)
         stops.add(key)
         let completed = false

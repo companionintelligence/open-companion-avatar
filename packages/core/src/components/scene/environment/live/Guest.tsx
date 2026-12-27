@@ -70,7 +70,7 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
     const task = errand(stop, show.guestAt, dt)
     const input =
       show.manual?.[2] ??
-      (invited || (away.current && (speaking || show.speaking !== undefined)) ? listening.current : task)
+      (invited || (!task && away.current && (speaking || show.speaking !== undefined)) ? listening.current : task)
     const speaker = speakerAt(show, 2, director.position)
     const {
       mark: home,
@@ -87,7 +87,7 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
     const mark = walk(home, dt, input, director.position, [show.listeningTo, show.firstAt])
     away.current = mark !== home
     show.guestAt = mark
-    const gesture = inspect(scene.stage.things, stop, mark)
+    const gesture = inspect(scene.stage.things, stop, mark, show.routine?.stand)
     player.pose(
       {
         t: clock.elapsedTime,

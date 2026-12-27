@@ -28,7 +28,7 @@ export type Performance = {
   firstAt?: Point
   partner?: string
   station?: Point
-  routine?: { role: 1 | 2; at: Point }
+  routine?: { role: 1 | 2; at: Point; stand?: Point }
   reportPosition?: (point: Point) => void
   listeningTo?: Point
   addressing?: boolean
@@ -52,8 +52,7 @@ export function routineStation(show: Performance, role: 1 | 2, lead: Point) {
     show.demonstration ||
     show.signals?.[role] ||
     show.addressing ||
-    show.guestSpeaking ||
-    show.speaking !== undefined
+    (!job.stand && (show.guestSpeaking || show.speaking !== undefined))
   )
     return
   const peer = role === 1 ? show.guestAt : show.listeningTo
@@ -71,14 +70,14 @@ export function routineStation(show: Performance, role: 1 | 2, lead: Point) {
 export function routineGesture() {
   let last: Point | undefined
   let signal: Signal | undefined
-  return (things: readonly Thing[], station: Point | undefined, actor: Point) => {
+  return (things: readonly Thing[], station: Point | undefined, actor: Point, stand = station) => {
     if (!station || distance(station, actor) > 0.26) {
       last = signal = undefined
       return
     }
     if (last !== station) {
       last = station
-      const item = things.find((t) => t.stand === station || (t.stand && distance(t.stand, station) < 0.001))
+      const item = things.find((t) => t.stand === stand || (stand && t.stand && distance(t.stand, stand) < 0.001))
       signal = item && { kind: 'inspect', at: item.use?.hand ?? item.at, start: performance.now() }
     }
     return signal

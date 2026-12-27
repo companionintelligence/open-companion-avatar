@@ -556,3 +556,28 @@
     pointer-events: none;
   }
 }
+
+/* Keep the actors visible above the controls on a portrait screen. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .cast-bar.cast-open:has(.life-errand) {
+    width: fit-content;
+    max-width: calc(100% - 1rem);
+  }
+  .cast-bar:has(.life-errand) :is(.cast-tools-row, .cast-row),
+  .cast-bar:has([data-life-done]) > small,
+  .cast-life:has([data-life-done]) > header,
+  .life-project:has([data-life-done]) > :is(strong, .life-next, .life-progress, p) {
+    display: none;
+  }
+  .cast-bar.cast-open:has([data-life-done]) {
+    top: auto;
+    bottom: var(--caption-bottom);
+  }
+  .cast-life:has([data-life-done]) {
+    max-height: min(27dvh, 100dvh - 20rem);
+    min-height: 6rem;
+  }
+  .cast-life:has([data-life-done]) .life-people {
+    margin-block: 0 0.5rem;
+  }
+}

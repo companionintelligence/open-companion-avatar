@@ -76,7 +76,7 @@ export default function RoomPartner({
     const guide = { ...lead, yaw: director.yaw, weight: 0, distance: 0 }
     const speaking = !show.guestSpeaking && show.speaking !== undefined
     const speaker = speakerAt(show, actor, lead)
-    const gesture = inspect(scene.stage.things, stop, mark)
+    const gesture = inspect(scene.stage.things, stop, mark, show.routine?.stand)
     companion.current.pose(
       {
         t: clock.elapsedTime,

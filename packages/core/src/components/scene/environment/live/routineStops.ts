@@ -1,4 +1,4 @@
-import type { Point } from '@ci-avatar/engine/walk'
+import { clear, distance, nearestFree, type Point } from '@ci-avatar/engine/walk'
 import type { JourneyId } from '../environmentTypes'
 import type { JourneyScene } from './episodes'
 
@@ -138,4 +138,18 @@ export function routinePoint(scene: JourneyScene, actor: Index, slot: Index): Po
     slot
   )
   return things.find((t) => t.id === key.replace(/^(show|start)-/, ''))?.stand
+}
+
+// Reserve a second mark at this prop, not the collaborator's unrelated job
+// across the room. Prefer the open side of the shot, away from the controls.
+export function projectMark(scene: JourneyScene, stand: Point, peers: (Point | undefined)[] = []) {
+  const floor = scene.stage.floor
+  const clearOfLead = (p: Point) => distance(stand, p) >= 0.93 && distance(stand, p) <= 1.65 && clear(stand, p, floor)
+  const room = (p: Point) => clearOfLead(p) && peers.every((peer) => !peer || distance(p, peer) > 0.83)
+  for (const side of [1, -1]) {
+    const target = { x: stand.x + 1.11 * side, z: stand.z - 0.2 }
+    const point = nearestFree(target, floor, 0.72, room)
+    if (point) return point
+  }
+  return nearestFree(stand, floor, 1.65, room) ?? nearestFree(stand, floor, 1.65, clearOfLead)
 }
