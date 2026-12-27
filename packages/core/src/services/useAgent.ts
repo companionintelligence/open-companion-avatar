@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import type { Feeling } from '@ci-avatar/engine/walk'
 
+import { useConversationOwner } from './account/useConversationOwner'
 import { useAnimationService } from './animation/useAnimationService'
 import { useConversationService } from './conversation/useConversationService'
 import type { ConversationId, ConversationMessage } from './conversation/conversationType'
@@ -81,6 +82,8 @@ export interface AgentConfig {
 
 // Callback interfaces
 export interface AgentCallbacks {
+  /** The owning account changed. The host must also switch off its microphone control. */
+  onConversationOwnerChange?: () => void
   /** A visitor can explicitly address a story cast while ordinary stage orders remain available. */
   onStoryTurn?: (text: string) => boolean
   /** Whether an ensemble has joined. A yes is then for them, and no longer for the host's greeting. */
@@ -907,6 +910,19 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     turnsRef.current.discardVoiceInput()
     turnsRef.current.cancelTurn()
   }, [])
+
+  useConversationOwner(() => {
+    // Discarding both the displayed and the model history also rotates the proxy session ID.
+    // Cancel first because a normal interruption writes the partial reply back to history.
+    stopSpeaking()
+    callbacks.onCastInterrupt?.()
+    stt.actions.setDesired(false)
+    vad.actions.stopListening()
+    setDictated(undefined)
+    llmService.actions.clearHistory()
+    conversation.actions.clearAllMessages()
+    callbacks.onConversationOwnerChange?.()
+  })
 
   // WebKit can pause a buffer on backgrounding and resume the old reply when
   // the visitor returns. Discard the whole turn, including unfinished speech

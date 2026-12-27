@@ -1,6 +1,7 @@
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AvatarState } from '../../components/scene/avatar/avatarState'
+import { useConversationOwner } from '../account/useConversationOwner'
 import { characterName } from '../characters'
 import { askConsent, consentApplies, useVoiceBlocked, voiceDestination } from '../consent/remoteConsent'
 import { getAudioGraph } from '../tts/audioGraph'
@@ -123,6 +124,10 @@ export function useJuneTalk(enabled: boolean, agent: AgentService, pcm16 = false
     active.current = null
     setStage('idle')
   }, [])
+  useConversationOwner(() => {
+    cancel()
+    setError(undefined)
+  })
   const { messages } = agent.state
   // What the visitor types takes the place of what they were saying. A line of the avatar's own, on a walk or a
   // tour, does not, and is not spoken into the recording either.

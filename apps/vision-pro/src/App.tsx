@@ -176,7 +176,11 @@ export const App = () => {
   // So the Mic button does not read on while nothing is listening. Turning it on again retries; after a
   // .wasm that did not load, only a reload does.
   const stopListening = () => AppConfigState.set((prev) => ({ ...prev, microphone: false }))
-  const agent = useAgent(agentConfig, { onMicUnavailable: stopListening, onSpeechRecognitionDenied: stopListening })
+  const agent = useAgent(agentConfig, {
+    onConversationOwnerChange: stopListening,
+    onMicUnavailable: stopListening,
+    onSpeechRecognitionDenied: stopListening
+  })
 
   // In the app the microphone turns on only once the person has allowed where its audio goes, as in apps/web:
   // their server's transcription, or the system's speech recognition.

@@ -34,23 +34,32 @@ export function createOllamaAdapter(cfg: ResolvedConfig): UpstreamAdapter {
         return
       }
 
+      // A done event authorizes a Memory write. Neither EOF nor a damaged response proves completion.
+      const incomplete = { type: 'error', message: 'ollama response incomplete' } as const
+      let damaged = false
       for await (const line of readLines(res.body)) {
         const trimmed = line.trim()
         if (!trimmed) continue
-        let obj: { message?: { content?: string }; done?: boolean }
+        let obj: { message?: { content?: string }; done?: boolean; done_reason?: string; error?: unknown }
         try {
           obj = JSON.parse(trimmed)
         } catch {
-          continue // skip malformed lines rather than aborting the stream
+          damaged = true
+          continue
+        }
+        if (!obj || typeof obj !== 'object' || obj.error || (!obj.message && obj.done !== true)) {
+          yield incomplete
+          return
         }
         const content = obj.message?.content
-        if (content) yield { type: 'chunk', content }
-        if (obj.done) {
-          yield { type: 'done' }
+        if (content != null && typeof content !== 'string') damaged = true
+        else if (content) yield { type: 'chunk', content }
+        if (obj.done === true) {
+          yield damaged || (obj.done_reason != null && obj.done_reason !== 'stop') ? incomplete : { type: 'done' }
           return
         }
       }
-      yield { type: 'done' }
+      yield incomplete
     },
 
     async health() {

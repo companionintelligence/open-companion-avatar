@@ -23,14 +23,15 @@ OpenAI-compatible Chat Completions endpoint, `/v1/chat/completions`, as an upstr
 ```bash
 APP_UPSTREAM=aiavatarkit
 APP_AIAVATARKIT_URL=http://aiavatarkit:8000/v1
-APP_AIAVATARKIT_TOKEN=<one stable identifier for this deployment>
 ```
 
 Read these before you use it:
 
-- **The token is an identifier, not a credential.** AIAvatarKit keys its conversation on it and does not check it. The
-  proxy sends the same value for every visitor, so all visitors share one conversation. That suits one person running their
-  own companion. Several visitors would each need their own stable value, which the app does not send yet.
+- **Each turn gets a fresh identifier.** AIAvatarKit uses its bearer as a conversation key and does not authenticate
+  visitors. The proxy generates a random identifier per request and ignores the old `APP_AIAVATARKIT_TOKEN` setting.
+  Remove that setting and review retention of any existing shared conversation on the AIAvatarKit server. This change
+  does not erase historical data. The visitor can read the local chat transcript, but this experimental backend has
+  no multi-turn recall.
 - **Keep AIAvatarKit private.** Its endpoint has no authentication of its own. Run it on a private network that only the
   proxy can reach.
 - **It answers from its own system prompt.** It reads the newest user message and ignores the rest of the history the app
