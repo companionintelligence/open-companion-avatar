@@ -1,4 +1,5 @@
-import { validPast, type Past, type Decision, type Outcome } from '@ci-avatar/core'
+import { keepLife, readLife } from './daybook'
+import { reflectDecision, validPast, type Past, type Decision, type Outcome } from '@ci-avatar/core'
 
 const key = (id: string) => 'ci.scene.outcomes.1.' + id
 const fallback = new Map<string, Past>()
@@ -32,9 +33,12 @@ function write(id: string, past?: Past) {
   updates.dispatchEvent(new Event(id))
 }
 export function saveDecision(id: string, kind: Outcome, choice: Decision) {
-  write(id, { ...outcomes(id), [kind]: choice, latest: kind })
+  const past = outcomes(id)
+  if (past[kind] !== choice) keepLife(id, reflectDecision(readLife(id, past), kind, choice))
+  write(id, { ...past, [kind]: choice, latest: kind })
 }
 export function clearDecisions(id: string) {
+  keepLife(id)
   try {
     const base = 'ci.scene.touch.1.' + id
     sessionStorage.removeItem(base)

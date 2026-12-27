@@ -10,7 +10,14 @@ import type { JourneyScene } from './episodes'
 import { guestModels } from './guestModels'
 import { guestMotion } from './guestMotion'
 import { guestFloor, residentWalk } from './manualWalk'
-import { speakerAt, type ManualWalk, type Performance } from './performance'
+import {
+  routineGesture,
+  routineWalk,
+  routineStation,
+  speakerAt,
+  type ManualWalk,
+  type Performance
+} from './performance'
 
 type GuestProps = {
   show: Performance
@@ -35,6 +42,8 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
   const assets = useGLTF(files) as unknown as Asset[]
   const table = scene.stage.things.find((t) => t.id === 'guest')!
   const perform = useMemo(() => guestMotion(table.at, scene.id), [table, scene.id])
+  const inspect = useMemo(routineGesture, [])
+  const errand = useMemo(routineWalk, [])
   const walk = useMemo(() => residentWalk(guestFloor(scene.stage.floor, table.at)), [scene, table])
   const away = useRef(false)
   const listening = useRef<ManualWalk>({ right: 0, forward: 0, look: 0, moving: false })
@@ -57,7 +66,11 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
     // Pause a return to the counter for the greeting. Otherwise the walk
     // blend can hide the answering hand before the visitor sees it.
     const invited = show.waiting?.listener === 2 || !!show.signals?.[2]
-    const input = show.manual?.[2] ?? (invited ? listening.current : undefined)
+    const stop = routineStation(show, 2, director.position)
+    const task = errand(stop, show.guestAt, dt)
+    const input =
+      show.manual?.[2] ??
+      (invited || (away.current && (speaking || show.speaking !== undefined)) ? listening.current : task)
     const speaker = speakerAt(show, 2, director.position)
     const {
       mark: home,
@@ -74,6 +87,7 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
     const mark = walk(home, dt, input, director.position, [show.listeningTo, show.firstAt])
     away.current = mark !== home
     show.guestAt = mark
+    const gesture = inspect(scene.stage.things, stop, mark)
     player.pose(
       {
         t: clock.elapsedTime,
@@ -83,7 +97,7 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
         speaker: speaking ? 0 : 1,
         speaking: speaking ? (performance.now() - show.since) / 1000 : 100,
         live: speaking,
-        fixture: !away.current && grip > 0.18 ? prop : speaker ? [speaker.x, 1.52, speaker.z] : undefined,
+        fixture: !away.current && grip > 0.18 ? prop : speaker ? [speaker.x, 1.52, speaker.z] : gesture?.at,
         exploring: true,
         line: {},
         firstGrip: away.current ? 0 : grip,
@@ -95,7 +109,7 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
       },
       undefined,
       speaking ? show.voice?.() : undefined,
-      show.signals?.[2]
+      show.signals?.[2] ?? gesture
     )
   })
   return <group ref={stage} name="scene-guest" userData={{ model }} />

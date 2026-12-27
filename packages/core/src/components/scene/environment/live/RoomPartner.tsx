@@ -7,7 +7,15 @@ import { AvatarOptions } from '../../avatar/AvatarOptions'
 import type { SceneSpec } from '../scenes'
 import { isDiorama } from '../environmentTypes'
 import { castFiles, castMoves, ensembleSkin, makeActor, type Asset } from '../dioramas/cast'
-import { companionWalk, speakerAt, waitingFor, type Performance } from './performance'
+import {
+  companionWalk,
+  routineGesture,
+  routineWalk,
+  routineStation,
+  speakerAt,
+  waitingFor,
+  type Performance
+} from './performance'
 
 export default function RoomPartner({
   show,
@@ -31,6 +39,8 @@ export default function RoomPartner({
   const stage = useRef<Group>(null)
   const companion = useRef<ReturnType<typeof makeActor> | undefined>(undefined)
   const table = scene.stage.things.find((t) => t.id === 'guest')?.at
+  const errand = useMemo(routineWalk, [])
+  const inspect = useMemo(routineGesture, [])
   const walk = useMemo(() => companionWalk(scene.stage.floor, scene.stage.start, role ? 1 : -1), [scene, role])
   useLayoutEffect(() => {
     if (!stage.current || !walk) return
@@ -46,12 +56,14 @@ export default function RoomPartner({
   useFrame(({ clock, camera }, dt) => {
     const lead = director.position
     const actor = role ? 1 : 3
+    const stop = role ? routineStation(show, 1, lead) : undefined
+    const task = errand(stop, show.listeningTo, dt)
     const mark = walk?.(
       lead,
       dt,
       role ? show.firstAt : show.listeningTo,
       role ? show.station : undefined,
-      show.manual?.[role ? 1 : 3],
+      show.manual?.[actor] ?? task,
       show.guestAt,
       show.approach,
       waitingFor(show, actor, lead)
@@ -64,6 +76,7 @@ export default function RoomPartner({
     const guide = { ...lead, yaw: director.yaw, weight: 0, distance: 0 }
     const speaking = !show.guestSpeaking && show.speaking !== undefined
     const speaker = speakerAt(show, actor, lead)
+    const gesture = inspect(scene.stage.things, stop, mark)
     companion.current.pose(
       {
         t: clock.elapsedTime,
@@ -79,7 +92,7 @@ export default function RoomPartner({
             ? [speaker.x, 1.52, speaker.z]
             : show.guestSpeaking && table
               ? [table[0], 1.57, table[2] - 1.02]
-              : undefined),
+              : gesture?.at),
         visitor:
           show.addressing && !director.showing ? stage.current?.worldToLocal(camera.position.clone()) : undefined,
         exploring: true,
@@ -93,7 +106,7 @@ export default function RoomPartner({
       },
       undefined,
       speaking ? show.voice?.() : undefined,
-      show.signals?.[actor]
+      show.signals?.[actor] ?? gesture
     )
   })
   return <group ref={stage} name="scene-partner" />

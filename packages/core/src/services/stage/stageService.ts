@@ -103,8 +103,13 @@ export function fitUnder(most: number): number {
   return size
 }
 
+// Keep its identity so the automatic greeting animates, but only an ordered
+// wave can complete a quest in the studio.
+const greeting = { do: 'perform', move: 'wave' } as const
+
 export const director = new Director(emptyStage, {
   onEvent(event) {
+    if (event.type === 'done' && event.action === greeting) return
     if (event.type === 'size') resize(event.size)
     tell(event)
   }
@@ -197,7 +202,7 @@ export function direct(actions: Action | readonly Action[]): boolean {
  */
 export function begin(wave = true): boolean {
   if (!wave && !early) return false
-  if (!director.busy && !direct(early ?? { do: 'perform', move: 'wave' })) return false
+  if (!director.busy && !direct(early ?? greeting)) return false
   early = undefined
   return true
 }

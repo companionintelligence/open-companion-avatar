@@ -6,6 +6,7 @@ import {
   segmentDistance,
   type Area,
   type Point,
+  type Thing,
   type Vec3
 } from '@ci-avatar/engine/walk'
 import type { TouchRole } from '../../stage/touchDrive'
@@ -27,6 +28,7 @@ export type Performance = {
   firstAt?: Point
   partner?: string
   station?: Point
+  routine?: { role: 1 | 2; at: Point }
   reportPosition?: (point: Point) => void
   listeningTo?: Point
   addressing?: boolean
@@ -35,6 +37,52 @@ export type Performance = {
   speaking?: Role
   since: number
   voice?: () => Articulation | undefined
+}
+
+/** Never countermand a direction, or occupy the visitor's own working mark. */
+export function routineStation(show: Performance, role: 1 | 2, lead: Point) {
+  const job = show.routine
+  if (
+    !job ||
+    job.role !== role ||
+    show.station ||
+    show.manual ||
+    show.approach ||
+    show.waiting ||
+    show.demonstration ||
+    show.signals?.[role] ||
+    show.addressing ||
+    show.guestSpeaking ||
+    show.speaking !== undefined
+  )
+    return
+  const peer = role === 1 ? show.guestAt : show.listeningTo
+  if (
+    distance(job.at, lead) < 0.88 ||
+    (peer && distance(job.at, peer) < 0.8) ||
+    (show.firstAt && distance(job.at, show.firstAt) < 0.8)
+  )
+    return
+  return job.at
+}
+
+/** One inspection gesture per arrival. This is visual work only. A switch
+ * or story action still needs confirmation from the director. */
+export function routineGesture() {
+  let last: Point | undefined
+  let signal: Signal | undefined
+  return (things: readonly Thing[], station: Point | undefined, actor: Point) => {
+    if (!station || distance(station, actor) > 0.26) {
+      last = signal = undefined
+      return
+    }
+    if (last !== station) {
+      last = station
+      const item = things.find((t) => t.stand === station || (t.stand && distance(t.stand, station) < 0.001))
+      signal = item && { kind: 'inspect', at: item.use?.hand ?? item.at, start: performance.now() }
+    }
+    return signal
+  }
 }
 
 export function waitingFor(show: Performance, role: TouchRole, lead: Point) {
@@ -169,5 +217,28 @@ export function companionWalk(floor: Area, start: Point, side: number) {
     walker.facing = station && distance(station, walker.position) < 0.32 ? { x: station.x, z: station.z - 1 } : lead
     walker.tick(dt, area, lead, 0)
     return poseOf(walker)
+  }
+}
+
+/** A companion takes the same navigable aisle as a manually directed visit.
+ * Retry a route if another actor was crossing it, without commanding the
+ * walker afresh each frame. Removing the assignment releases it to go home. */
+export function routineWalk() {
+  let goal: Point | undefined
+  let retry = 0
+  const input: ManualWalk = { right: 0, forward: 0, look: 0, moving: false }
+  return (station: Point | undefined, actor: Point | undefined, dt: number) => {
+    if (!station) {
+      goal = input.target = undefined
+      return
+    }
+    if (
+      station !== goal ||
+      (!input.target && (retry -= dt) <= 0 && actor && Math.hypot(station.x - actor.x, station.z - actor.z) > 0.24)
+    ) {
+      goal = input.target = station
+      retry = 1.2
+    }
+    return input
   }
 }
