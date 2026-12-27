@@ -44,6 +44,18 @@ const last: Visit = {
 const change = { objectId: sighting.objectId, label: 'Drill', distanceM: 2, status: 'moved' }
 const answer = { before: first, after: last, changes: [change] }
 const page = { visits: [last, first], nextCursor: null }
+const summaries = page.visits.map(
+  ({ placeId, roomId, visitId, revision, observedAt, placeName, roomName, objects }) => ({
+    placeId,
+    roomId,
+    visitId,
+    revision,
+    observedAt,
+    placeName,
+    roomName,
+    objectCount: objects.length
+  })
+)
 const session = { accountId: 'owner', canRead: true, canWrite: false, version: 1 }
 const fresh = () => new AbortController()
 afterEach(() => {
@@ -112,6 +124,7 @@ describe('room visit review', () => {
     const controller = fresh()
     const conn = await openSpatialReader(controller.signal, { url: base, username: 'user', password: 'example-only' })
     const list = await conn.list()
+    expect(list.visits).toEqual(summaries)
     expect((await conn.compare(list.visits[1], list.visits[0])).changes).toEqual([change])
     expect(network.mock.calls.map((c) => c[0])).toEqual([
       base + '/authenticate/csrf',
@@ -137,6 +150,45 @@ describe('room visit review', () => {
     controller.abort()
     await expect(conn.list()).rejects.toThrow()
     expect(network).toHaveBeenCalledTimes(5)
+  })
+  it('requests summaries on every picker page and checks the pair against both selections', async () => {
+    const cursor = 'opaque/+?='
+    const responses = [
+      { ...session, canSummarize: true },
+      { visits: [summaries[0]], nextCursor: cursor },
+      { visits: [summaries[1]], nextCursor: null },
+      answer
+    ]
+    const network = vi.fn(async (_url: string, _init: RequestInit) => Response.json(responses.shift()))
+    vi.stubGlobal('fetch', network)
+    const reader = await openSpatialReader(fresh().signal, { url: base, token })
+    const latest = await reader.list()
+    const older = await reader.list(latest.nextCursor!)
+    expect([latest.visits[0], older.visits[0]]).toEqual(summaries)
+    expect((await reader.compare(older.visits[0], latest.visits[0])).changes).toEqual([change])
+    const requests = network.mock.calls.slice(1)
+    expect(requests.map(([url]) => new URL(url).searchParams.get('summary'))).toEqual(['1', '1', null])
+    expect(new URL(requests[1][0]).searchParams.get('cursor')).toBe(cursor)
+    for (const [, init] of requests) expect(init.headers).toMatchObject({ 'X-Spatial-Account': 'owner' })
+  })
+  it('rejects unsafe summaries or stale labels, counts, revisions and times without downgrading', async () => {
+    const responses = [{ ...session, canSummarize: true }, page]
+    const network = vi.fn(async () => Response.json(responses.shift()))
+    vi.stubGlobal('fetch', network)
+    const reader = await openSpatialReader(fresh().signal, { url: base, token })
+    await expect(reader.list()).rejects.toThrow()
+    expect(network).toHaveBeenCalledTimes(2)
+    for (const objectCount of [-1, 0.5, 201, '1', null]) {
+      expect(() => parseVisits({ visits: [{ ...summaries[0], objectCount }], nextCursor: null }, true)).toThrow()
+    }
+    for (const changed of [
+      { roomName: 'Another' },
+      { objectCount: 2 },
+      { revision: 2 },
+      { observedAt: '2026-12-26T00:00:00Z' }
+    ]) {
+      expect(() => parseComparison(answer, summaries[1], { ...summaries[0], ...changed })).toThrow()
+    }
   })
   it('never sends an addressed Portal token to an unlisted server', async () => {
     vi.spyOn(portalAccountSession, 'memoryAudience').mockReturnValue('urn:ci:device:mine')

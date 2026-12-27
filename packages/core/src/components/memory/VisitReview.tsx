@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Mic, Box, ExternalLink, Volume2 } from 'lucide-react'
+import { useConversationOwner } from '../../services/account/useConversationOwner'
 import { portalAccountSession } from '../../services/account/portalAccountSession'
 import { CAST, characterFor, characterName, portraitOf } from '../../services/characters'
 import {
@@ -9,6 +10,8 @@ import {
   linkedVisits,
   openSpatialReader,
   spatialBase,
+  visitSummary,
+  type VisitSummary,
   type Visit,
   type SpatialReader,
   type Comparison
@@ -19,11 +22,11 @@ import { AccountSettings } from '../control/AccountSettings'
 import { AvatarState } from '../scene/avatar/avatarState'
 import './visitReview.css'
 
-function when(visit: Visit) {
+function when(visit: Pick<Visit, 'observedAt'>) {
   return new Date(visit.observedAt).toLocaleString()
 }
 
-function choosePair(visits: Visit[]) {
+function choosePair(visits: VisitSummary[]) {
   const after = visits.find((b) => visits.some((a) => earlier(a, b)))
   const before = after && visits.find((a) => earlier(a, after))
   return { first: before?.visitId ?? '', last: after?.visitId ?? visits[0]?.visitId ?? '' }
@@ -66,7 +69,7 @@ function Sightings({ visits, objectId }: { visits: Visit[]; objectId: string }) 
 
 function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedIn: boolean; allowMic: boolean }) {
   const [connection, setConnection] = useState<SpatialReader | null>(null)
-  const [visits, setVisits] = useState<Visit[]>([])
+  const [visits, setVisits] = useState<VisitSummary[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [pair, setPair] = useState({ first: '', last: '' })
   const [answer, setAnswer] = useState<Comparison | null>(null)
@@ -124,6 +127,7 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
     setBusy(false)
     setError('')
   }, [stop])
+  useConversationOwner(clear)
   useEffect(() => {
     // Drop private content on app handoff, bfcache, account change or closing the view.
     const hide = () => {
@@ -181,7 +185,7 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
         const result = await reader.linked(linked)
         if (owner.signal.aborted) return
         setConnection(reader)
-        setVisits([result.after, result.before])
+        setVisits([visitSummary(result.after), visitSummary(result.before)])
         setPair({ first: linked.before, last: linked.after })
         setAnswer(result)
         return
