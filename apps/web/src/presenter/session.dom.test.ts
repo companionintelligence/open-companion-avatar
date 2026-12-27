@@ -416,6 +416,56 @@ test.each([
   expect(s.state()?.video).toBe(false)
 })
 
+// Captured intervals from Send, rounded to the nearest millisecond. A third
+// JPEG is deliberately withheld to exercise pressure at the old 1.6 s cutoff.
+test.each([
+  [1122, 1782, 1790],
+  [1174, 1639, 1647],
+  [1171, 1628, 1635],
+])('the live stream opens on frame zero when PCM arrives at %i ms', async (pcm, first, second) => {
+  const s = studio()
+  const drawImage = vi.fn()
+  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+  const frames = Array.from({ length: 2 }, () => ({ width: 448, height: 448, close: vi.fn() }))
+  let seq = 0
+  vi.stubGlobal('createImageBitmap', async () => frames[seq++])
+  const frame = (seq: number) =>
+    s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: 40 * seq, jpeg: 'AQ==' })
+  s.ready('both')
+  await s.submit()
+  vi.advanceTimersByTime(pcm)
+  s.socket.receive(phrase)
+  vi.advanceTimersByTime(first - pcm)
+  frame(0)
+  await vi.advanceTimersByTimeAsync(second - first)
+  expect(s.starts).toHaveLength(0)
+  frame(1)
+  await vi.advanceTimersByTimeAsync(1)
+  // A pair outside the final 150 ms still waits for the next packet.
+  if (!s.starts.length) await vi.advanceTimersByTimeAsync(1830 - second)
+  expect(s.state()).toMatchObject({ phase: 'Thinking', video: true })
+  expect(drawImage.mock.calls.map(([bitmap]) => bitmap)).toEqual([frames[0]])
+  expect(s.starts).toHaveLength(1)
+  expect(s.starts[0] - s.contexts[0].currentTime).toBeGreaterThan(0.04)
+  expect(s.starts[0]).toBeLessThanOrEqual(1.876)
+  s.session.close()
+})
+
+test('a slow output route consumes the opening extension before speech is scheduled', async () => {
+  const s = studio()
+  s.ready('both')
+  await s.submit()
+  Object.assign(s.contexts[0], { baseLatency: 0.025, outputLatency: 0.2 })
+  vi.advanceTimersByTime(1170)
+  s.socket.receive(phrase)
+  vi.advanceTimersByTime(459)
+  expect(s.starts).toEqual([])
+  vi.advanceTimersByTime(1)
+  expect(s.starts[0]).toBeCloseTo(1.655)
+  expect(s.state()?.video).toBe(false)
+  s.session.close()
+})
+
 test('a Hub turn inside the budget paints frame zero before scheduling speech and plays subsequent audio continuously', async () => {
   const s = studio()
   const drawImage = vi.fn()

@@ -3,7 +3,7 @@ import gateURL from './handsFree.worklet.ts?worker&url'
 import { createJohnEnhancer } from './johnEnhancer'
 import { ENDPOINT_MS } from './voiceGate'
 import { opening, pictureAt } from './clock'
-import { MAX_WAIT, PictureTurn, videoLead, type ActorName } from './turn'
+import { MAX_WAIT, PictureTurn, openingExtension, videoLead, type ActorName } from './turn'
 
 export type Phase = 'Connecting' | 'Ready' | 'Opening mic' | 'Listening' | 'Thinking' | 'Speaking' | 'Offline'
 export type State = {
@@ -352,6 +352,8 @@ export class PresenterSession {
         // Count from Send, including time spent waiting for a pending ID.
         const remaining = () => Math.max(0, this.videoCutoff - performance.now())
         if (!remaining()) return this.play(true)
+        const ctx = this.context
+        this.videoCutoff += openingExtension(remaining(), (ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0))
         this.release = window.setTimeout(() => {
           // A split burst can get one extension, within the same deadline.
           const grace = this.buffered ? Math.min(200, remaining()) : 0
@@ -415,7 +417,10 @@ export class PresenterSession {
   private schedule(expired: boolean) {
     const ctx = this.context
     const decoded = this.rendered && this.buffered === this.framesIn
-    if (!this.queue.length || this.video.choose(this.buffered, expired, decoded) === 'pending') return
+    // A contiguous pair establishes a real, moving opening. Near the
+    // deadline use that pair immediately, even if a third JPEG is delayed.
+    const pairReady = this.buffered >= 2 && this.videoCutoff - performance.now() <= 150
+    if (!this.queue.length || this.video.choose(this.buffered, expired || pairReady, decoded) === 'pending') return
     clearTimeout(this.release)
     while (this.queue.length) {
       const p = this.queue.shift()!
@@ -434,7 +439,11 @@ export class PresenterSession {
         if (this.video.mode === 'video') {
           this.update({ video: true })
           if (this.disposed) return
-          this.until = ctx.currentTime + videoLead(raw.length, !this.complete && !this.queue.length)
+          const lead = videoLead(raw.length, !this.complete && !this.queue.length)
+          // A short first phrase must not spend its 150 ms reserve twice.
+          // Retain at least one frame of visible preroll before speech.
+          const available = 0.045 + Math.max(0, this.videoCutoff - performance.now()) / 1000
+          this.until = ctx.currentTime + Math.min(lead, available)
         } else this.until = ctx.currentTime + 0.025
         this.requestPaint()
       }

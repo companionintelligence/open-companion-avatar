@@ -7,6 +7,15 @@ export const actorName = (name: string) => actors.find((x) => x === name) ?? 'jo
 // transcription or text response must not spend the renderer's entire window.
 export const MAX_WAIT = 850
 
+// Keep the normal fallback for late speech. On a timely response the
+// renderer can still generate a 16-frame block before the two-second target.
+// Reserve 170 ms for minimum paint lead, output, capture and scheduler jitter.
+// Charge Bluetooth and other slow audio routes for additional output latency.
+export function openingExtension(remainingMs: number, outputSeconds: number) {
+  if (remainingMs < 200 || !Number.isFinite(outputSeconds)) return 0
+  return Math.max(0, 230 - Math.max(0, outputSeconds * 1000 - 25))
+}
+
 // Two 16-frame blocks plus four frames of lookahead at 25 Hz. If the
 // second block still needs PCM, allow extra time for the next phrase.
 export function videoLead(samples: number, waitingForSpeech: boolean) {
