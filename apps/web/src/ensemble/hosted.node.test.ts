@@ -213,3 +213,53 @@ describe('guest dialogue at the destination', () => {
     )
   })
 })
+
+describe('hosted gatherings', () => {
+  it('grounds the visiting speaker, previous result and rivalry at every venue', async () => {
+    const { visitStories, freshVisit, finishVisit, visitStop, visitingCast } =
+      await import('../../../../packages/core/src/components/scene/environment/live/sceneCast')
+    for (const { id: source } of SCENES.filter(hasJourney)) {
+      for (const way of [1, 2] as const) {
+        let log = freshVisit(0)
+        for (let step = 0; step < 4; step++) {
+          const meeting = { source, log }
+          const { host, away, stop } = visitStop(source, step, log.tie)
+          const pair = visitingCast(meeting).people
+          const call = unpack({
+            ...visit,
+            id: host,
+            meeting,
+            progress: { step: 0, away },
+            text: pair[1].name + ', what did we do last time?'
+          })
+          expect(call.first).toBe(1)
+          expect(call.choices).toEqual(['talk'])
+          expect(call.speakers).toEqual(pair.map((x) => x.name))
+          expect(call.context).toContain(stop.title)
+          if (step) {
+            const previous = visitStories[source].stops[step - 1]
+            expect(call.anchor).toBe(way === 1 ? previous.together : previous.contest)
+          }
+          log = finishVisit(log, way, 0)
+        }
+      }
+    }
+  })
+  it('only accepts validated route state for the current host and venue', async () => {
+    const run = vi.fn()
+    const log = { step: 0, at: 0, tie: 0, history: [] }
+    const good = { source: 'kitchen', log }
+    for (const edit of [
+      { source: 'old-gate' },
+      { source: 'constructor' },
+      { source: 'unlisted' },
+      { result: 3 },
+      { log: { ...log, at: 67121 } },
+      { log: { ...log, history: ['fake'] } },
+      { invite: 'invented prompt' }
+    ])
+      expect((await ask({ ...visit, meeting: { ...good, ...edit } }, run)).status).toBe(400)
+    expect((await ask({ ...visit, meeting: good, progress: { step: 0, away: true } }, run)).status).toBe(400)
+    expect(run).not.toHaveBeenCalled()
+  })
+})

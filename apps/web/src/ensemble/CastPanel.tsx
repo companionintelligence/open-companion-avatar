@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { browserReady } from './inference'
 import { ChevronDown, ChevronUp, Pause, Play, Sparkles, Trash2, X } from 'lucide-react'
-import { journeyLength, type Cast } from '@ci-avatar/core'
+import { journeyLength, visitingCast, visitStop, type VisitId, type Cast } from '@ci-avatar/core'
 import type { Display, Ensemble } from './ensemble'
+import { Invitation } from './Visits'
+import { arrivalFor, visitMemory } from './visitBook'
 import { DailyLife } from './DailyLife'
 import { Rehearsal } from './Rehearsal'
 import './cast.css'
 
 export function CastPanel({
+  id,
   xr,
   cast,
   source,
@@ -18,13 +21,14 @@ export function CastPanel({
   leave,
   room
 }: {
+  id?: string
   xr?: import('@react-three/xr').XRStore | null
   cast: Cast
   source?: string
   loading: boolean
   company?: Ensemble
   state?: Display
-  start: (watching: boolean) => void
+  start: (watching: boolean, arrival?: { source: VisitId; step: number }) => void
   leave: () => void
   room: boolean
 }) {
@@ -101,10 +105,32 @@ export function CastPanel({
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [company])
-  const names = cast.people.map((p) => p.name).join(' & ')
+  const arrival = id && !company ? arrivalFor(id, window.location.search) : undefined
+  const names = (state?.meeting ? visitingCast(state.meeting) : cast).people.map((p) => p.name).join(' & ')
   if (!company || !state)
     return (
       <div className={'cast-invite' + (room ? ' cast-room' : '')}>
+        {arrival && source && !intro && (
+          <section className="cast-intro visit-arrival">
+            <strong>{visitStop(arrival.source, arrival.step, arrival.tie).stop.title}</strong>
+            <p>
+              {cast.people[1].name} is hosting.{' '}
+              {source === 'Online cast'
+                ? 'Chat sends dialogue and shared visit history to Cloudflare Workers AI. '
+                : ''}
+              Visits are saved on this device.
+            </p>
+            <button
+              className="cast-enter"
+              type="button"
+              data-visit-arrive=""
+              disabled={loading}
+              onClick={() => start(false, arrival)}
+            >
+              Join gathering
+            </button>
+          </section>
+        )}
         <button className="cast-pill" aria-expanded={intro} onClick={() => setIntro(!intro)}>
           <Sparkles size={16} aria-hidden /> Live cast
         </button>
@@ -120,7 +146,7 @@ export function CastPanel({
                   <>
                     <p>
                       Joining or watching sends this scene’s dialogue, notes, decisions, daily activities, shared plans,
-                      relationships and actions to Cloudflare Workers AI. Replies may be inaccurate.
+                      relationships, gatherings and actions to Cloudflare Workers AI. Replies may be inaccurate.
                     </p>
                     <p>
                       Voices play on this device after a one-time download of about 70 MB. Your tab keeps six exchanges
@@ -135,7 +161,7 @@ export function CastPanel({
                 )}
                 <p>
                   Choices, projects, relationships and changes to buildings stay on this device across visits. Use
-                  Forget this scene to clear them.
+                  Forget this scene to clear them, including visits shared with other worlds.
                 </p>
                 {source === 'Browser AI' && <p>Your browser may need to download its on-device model.</p>}
                 <button
@@ -171,6 +197,8 @@ export function CastPanel({
       </div>
     )
 
+  const activeCast = state.meeting ? visitingCast(state.meeting) : cast
+  const notes = state.meeting ? visitMemory(state.meeting.source, company.location.id).notes : state.notes
   const choices = company.storyChoices
   const { episode, route, narrative, homeFork, returnStory, travel, promise, discovery } = company.story
   const { step, away } = state.progress
@@ -227,7 +255,7 @@ export function CastPanel({
             aria-label="Cast memory"
             aria-expanded={history}
             onClick={() => {
-              company.daily(false)
+              if (!state.meeting) company.daily(false)
               direct(false)
               fold(false)
               setHistory(!history)
@@ -329,6 +357,7 @@ export function CastPanel({
                 </button>
               )
             )}
+            <Invitation company={company} state={state} />
             {!away && step < 3 && (
               <button
                 className="cast-detour"
@@ -344,16 +373,16 @@ export function CastPanel({
         {state.watching && <button onClick={() => void company.act('join')}>Join conversation</button>}
         {history && (
           <div className="cast-history">
-            <p>{cast.people.map((p) => p.name + ' · ' + p.role).join(' / ')}</p>
-            {state.notes.map(
+            <p>{activeCast.people.map((p) => p.name + ' · ' + p.role).join(' / ')}</p>
+            {notes.map(
               (note, i) =>
                 note && (
                   <p key={i}>
-                    <b>{cast.people[i].name} remembers</b> {note}
+                    <b>{activeCast.people[i].name} remembers</b> {note}
                   </p>
                 )
             )}
-            {(away || state.progress.guest !== undefined) && (
+            {!state.meeting && (away || state.progress.guest !== undefined) && (
               <p>
                 <b>
                   {guest.name} · {guest.role}
@@ -361,7 +390,7 @@ export function CastPanel({
                 {outcome || guest.personality}
               </p>
             )}
-            {state.guestNote && (
+            {!state.meeting && state.guestNote && (
               <p>
                 <b>{guest.name} remembers</b> {state.guestNote}
               </p>
@@ -371,19 +400,27 @@ export function CastPanel({
                 <b>{l.name}</b> {l.text}
               </p>
             ))}
-            <label>
-              <input type="checkbox" checked={state.automatic} onChange={() => company.auto()} /> Keep improvising
-              between questions
-            </label>
-            <button
-              onClick={() => {
-                company.travel(!away)
-                setHistory(false)
-              }}
-            >
-              {away ? 'Return to the start' : 'Explore ' + episode.place}
-            </button>
-            {state.past.latest && (
+            {state.meeting ? (
+              <button type="button" onClick={() => setHistory(false)}>
+                Back to gathering
+              </button>
+            ) : (
+              <>
+                <label>
+                  <input type="checkbox" checked={state.automatic} onChange={() => company.auto()} /> Keep improvising
+                  between questions
+                </label>
+                <button
+                  onClick={() => {
+                    company.travel(!away)
+                    setHistory(false)
+                  }}
+                >
+                  {away ? 'Return to the start' : 'Explore ' + episode.place}
+                </button>
+              </>
+            )}
+            {!state.meeting && state.past.latest && (
               <>
                 <strong>What changed</strong>
                 {Object.entries(company.rememberedDecisions).map(([kind, text]) => (
@@ -402,10 +439,12 @@ export function CastPanel({
             )}
             <p>
               Notes and dialogue stay in this tab. This device keeps your decisions, projects, relationships and
-              finished installations. Forget removes them from this scene. Say “Remember that…” to leave a note.
+              finished installations. Forget clears this scene and both of its shared visit histories. Say “Remember
+              that…” to leave a note.
             </p>
             <button
               disabled={
+                !state.visits.some((v) => v.log.step) &&
                 !state.life.plans?.rounds &&
                 !state.life.plans?.suggestion &&
                 !state.life.deferred &&

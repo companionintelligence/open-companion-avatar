@@ -1,3 +1,4 @@
+import { Visits } from './Visits'
 import { Plans, Exhibit } from './Plans'
 import { useState } from 'react'
 import { Check, Sunrise, Sun, Moon, UsersRound } from 'lucide-react'
@@ -35,6 +36,7 @@ export function DailyLife({ company, state }: { company: Ensemble; state: Displa
   const deferred = !!(life.deferred & (1 << index))
   const elsewhere = index === 2 && !progress.away
   const latest = life.news[0]
+  if (state.meeting) return <Visits company={company} state={state} />
   if (state.exhibit !== undefined) return <Exhibit state={state} company={company} slot={state.exhibit} />
   if (errand)
     return (
@@ -61,14 +63,33 @@ export function DailyLife({ company, state }: { company: Ensemble; state: Displa
         <span>Local time</span>
       </header>
       <div className="life-tabs" role="group" aria-label="Daily life views">
-        <button type="button" aria-pressed={!planning} onClick={() => setPlanning(false)}>
+        <button
+          type="button"
+          aria-pressed={!planning && !state.visitPage}
+          onClick={() => {
+            company.today()
+            setPlanning(false)
+          }}
+        >
           Today
         </button>
-        <button type="button" aria-pressed={planning} onClick={() => setPlanning(true)}>
+        <button
+          type="button"
+          aria-pressed={planning && !state.visitPage}
+          onClick={() => {
+            company.today()
+            setPlanning(true)
+          }}
+        >
           Plans
         </button>
+        <button type="button" aria-pressed={!!state.visitPage} onClick={() => company.showVisits()}>
+          Visits
+        </button>
       </div>
-      {planning ? (
+      {state.visitPage ? (
+        <Visits company={company} state={state} />
+      ) : planning ? (
         <Plans state={state} company={company} />
       ) : (
         <>

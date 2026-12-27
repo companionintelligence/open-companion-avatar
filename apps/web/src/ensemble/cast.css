@@ -711,3 +711,56 @@
     max-height: 59dvh;
   }
 }
+.cast-bar .visit-teaser {
+  order: 4;
+  width: 100%;
+  font-size: .81rem;
+  color: #ffdb9a;
+  background: #eaba6121;
+  border: 1px solid #ffc88447;
+}
+.visit-teaser svg, .visit-link svg { flex-shrink: 0; }
+.visit-link {
+  padding: .6rem .8rem;
+  border: 1px solid #9cead978;
+  border-radius: .72rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  background: #204644;
+  color: #c6ffed;
+  font-size: .84rem;
+  gap: .4rem;
+  text-decoration: none;
+  font-weight: 650;
+  min-height: 2.7rem;
+}
+.visit-link:hover { background:#2b5b58 }
+.visits section {padding:.52rem 0 .72rem;border-bottom:1px solid #ffffff24}
+.visits .life-project-head { margin:.12rem 0 .4rem; }
+.visits .life-project-head span {display:flex;gap:.32rem;align-items:center}
+.visits details { margin-top:.36rem }
+.visits p, .gathering p { line-height:1.35; margin-block:.45rem; }
+.visits p b, .gathering p b { color:#a2ecd8; }
+.visit-place { display:flex;gap:.25rem;align-items:center;font-weight:600;font-size:.8rem;color:#ffd392;margin:.16rem 0 .4rem; }
+.gathering strong {display:block;margin-bottom:.24rem}
+.gathering .visit-leave {margin-top:.34rem;background:transparent;color:#c4d5d5}
+@media(max-width:640px) and (orientation:portrait){
+ .cast-bar:has(.gathering){ max-width:calc(100vw - 1.6rem) }
+ .cast-bar .gathering {max-height:36dvh; padding-bottom:.2rem;}
+ .gathering p {font-size:.81rem;margin-block:.28rem;}
+}
+.gathering .life-pair button {flex: 1}
+.cast-bar:has(.gathering) .cast-tools-row {display: none}
+@media(max-width:640px) and (orientation:portrait) {
+  .cast-bar.cast-open:has(.gathering) {
+    top:calc(.5rem + env(safe-area-inset-top));
+    max-width:calc(100vw - 1.6rem)
+  }
+  .cast-bar:has(.gathering) .cast-row { padding-right: 4.3rem; }
+  .cast-bar:has(.gathering) .gathering { max-height: min(35dvh, 18rem); }
+}
+@media(max-width:740px), (max-height:540px) {
+  .cast-bar:has(.gathering) ~ .cast-line { clip-path: none; max-height: 13dvh; overflow: auto; }
+}

@@ -20,6 +20,7 @@ import {
   sceneFor,
   AvatarState,
   sceneVoice,
+  visitStop, type VisitId,
   castFor,
   hasJourney,
   characterFor,
@@ -197,7 +198,9 @@ export const App = () => {
   const [performance, setPerformance] = useState<Display>()
   const [stage] = useSimpleStore(StageState)
   const [museum] = useSimpleStore(MuseumView)
-  const outing=performance?.progress.away ? company?.location : undefined
+  const meeting = performance?.meeting
+  const visitor = meeting ? visitStop(meeting.source,meeting.log.step).visitor : undefined
+  const outing=company?.away ? company?.location : undefined
   const touchKey = [scene?.id, selectedModel, company ? 'live' : 'solo', outing?.label, story.playback?.replay].join('/')
   const [duet, setDuet] = useState(false)
   const touch = useMemo(() => touchscreen ? new TouchDrive(
@@ -212,8 +215,8 @@ export const App = () => {
   const performers = company?.show ?? (duet && !world ? driving?.cast : undefined)
   const finishes = useImprovements(scene?.id, performance?.life)
   const activeSceneConfig = useMemo(
-    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : sceneConfig,
-    [scene, framing, playback, company, outing, performance, stage, driving, performers, finishes]
+    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, visitor, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : sceneConfig,
+    [scene, framing, playback, company, outing, performance, stage, driving, performers, visitor, finishes]
   )
   // Why voice input last failed to start, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
@@ -329,7 +332,7 @@ export const App = () => {
   }, [agent.actions])
 
   const engine = llmSettings.llm_provider === 'mlc' ? agent.services.llm.state.engine : null
-  const startCast = (watching: boolean) => {
+  const startCast = (watching: boolean, arrival?: {source: VisitId; step:number}) => {
     if (!scene || !hasJourney(scene) || !cast || !source(engine) || !stage.ready || company) return
     stopAvatar()
     openControls(false)
@@ -337,7 +340,7 @@ export const App = () => {
     if (world) story.explore()
     const active = new Ensemble(scene, cast, agent, engine, setPerformance)
     setCompany(active)
-    active.start(watching)
+    active.start(watching, arrival)
   }
   const leaveCast = () => {
     company?.close()
@@ -478,7 +481,7 @@ export const App = () => {
           duet={duet} setDuet={!world && !company && cast?.people[1].model ? setDuet : undefined}
           explore={world && !company && !story.exploring ? story.explore : undefined} />}
         {cast && !galleryOpen && !inRoom && !showOnboarding && !moveOpen && (!controlsOpen || (!tour && !world)) && (
-          <CastPanel xr={xrStore} cast={cast} company={company} state={performance} room={!tour && !world}
+          <CastPanel id={scene?.id} xr={xrStore} cast={cast} company={company} state={performance} room={!tour && !world}
             source={source(engine)} loading={!stage.ready || agent.state.llmLoading} start={startCast} leave={leaveCast} />
         )}
         {!company && (scene && tour ? !controlsOpen && <SceneConsole

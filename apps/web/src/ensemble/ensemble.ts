@@ -1,4 +1,13 @@
 import {
+  visitStop,
+  visitIdea,
+  visitingCast,
+  finishVisit,
+  prepareVisitTurn,
+  type Gathering,
+  type VisitCard,
+  type VisitId,
+  type VisitWay,
   availableBeats,
   ally,
   chooseProject,
@@ -48,6 +57,7 @@ import {
   type Role,
   type takeOrders
 } from '@ci-avatar/core'
+import { invitations, writeVisit, clearVisits, visitMemory } from './visitBook'
 import { keepLife, readLife } from './daybook'
 import { outcomes, saveDecision, onOutcomes, clearDecisions } from './outcomes'
 import { voice, warmVoices } from './voices'
@@ -58,6 +68,9 @@ type Errand = { owner: Resident; partner?: Resident; target: string; period: num
 export type Display = {
   life: Life
   daily: boolean
+  visitPage?: boolean
+  visits: VisitCard[]
+  meeting?: Gathering
   exhibit?: Resident
   errand?: Errand
   progress: Progress
@@ -137,6 +150,7 @@ export class Ensemble {
       past,
       life,
       daily: false,
+      visits: invitations(scene.id, life, true),
       notes: this.memory.notes,
       guestNote: this.guestMemory.notes[1],
       lines: [],
@@ -155,6 +169,7 @@ export class Ensemble {
     })
     this.assign(progress)
     this.unsubscribe = onStageEvent((event) => {
+      if (this.state.meeting) return
       // Daily errands are separate from the main journey. A physical completion,
       // never a click or a generated promise, earns the relationship change.
       const errand = this.state.errand
@@ -187,6 +202,100 @@ export class Ensemble {
           }
         }
       }
+    })
+  }
+
+  get away() {
+    const m = this.state.meeting
+    return m ? visitStop(m.source, m.log.step, m.log.tie).away : this.state.progress.away
+  }
+  today() {
+    this.update({ visitPage: false })
+  }
+  showVisits() {
+    this.daily(true)
+    this.update({ visitPage: true })
+  }
+  private closeStaleVisit() {
+    this.leaveGathering()
+    this.update({
+      visits: invitations(this.home.id, this.state.life),
+      daily: true,
+      visitPage: true,
+      action: 'That gathering ended. Check the next invitation.'
+    })
+  }
+  joinVisit(card: VisitCard) {
+    if (this.ended || this.pending || this.state.errand || this.state.meeting) return
+    const { source, log } = card
+    const { host, away, stop } = visitStop(source, log.step, log.tie)
+    const current = invitations(this.home.id, this.state.life).find((i) => i.source === source)
+    if (host !== this.home.id || !current || current.log.step !== log.step) {
+      this.closeStaleVisit()
+      return
+    }
+    this.releaseTouch?.()
+    this.interrupt()
+    this.stopInspection()
+    this.scene = away ? fieldScene(host) : this.home
+    this.show.station = undefined
+    this.update({ daily: true, visitPage: true, meeting: current, watching: false, phase: 'Listening' })
+    const way = visitIdea(current, this.state.life.plans)
+    this.show.visitorMood = way === 1 ? 'cooperate' : 'contest'
+    void this.sayLines([
+      [1, stop.invite],
+      [3, way === 1 ? stop.accept : stop.dare]
+    ])
+  }
+  // One shared outcome even if the invitation is open in two windows.
+  joinActivity(way: VisitWay) {
+    const m = this.state.meeting
+    if (!m || this.ended || this.pending || m.result !== undefined) return
+    const { source, log } = m
+    const life = readLife(this.home.id, this.state.past)
+    const current = invitations(this.home.id, life).find((i) => i.source === source)
+    if (
+      !current ||
+      current.log.step !== log.step ||
+      current.log.tie !== log.tie ||
+      current.log.history.join() !== log.history.join()
+    )
+      return this.closeStaleVisit()
+    const finished = finishVisit(log, way, life.period)
+    writeVisit(source, finished)
+    const { stop, away } = visitStop(source, log.step, log.tie)
+    const [, visitor] = visitingCast(m).people
+    this.show.visitorMood = way === 1 ? 'cooperate' : 'contest'
+    this.note('You', (way === 1 ? 'Joined forces with ' : 'Challenged ') + visitor.name + ' · ' + stop.title)
+    this.update({ meeting: { ...m, result: way }, visits: invitations(this.home.id, life) })
+    const reaction =
+      way === 1
+        ? log.tie < 0
+          ? 'You two finally put the scorebook down. Can I come next time?'
+          : log.tie >= 2
+            ? 'You’re starting to finish each other’s sentences. Save me a seat next time.'
+            : 'You made room for each other. Can we do this at your place next time?'
+        : log.tie > 0
+          ? 'We’ll call that a friendly match. Who gets to pick the next one?'
+          : log.tie < 0
+            ? 'I’m keeping the scorecard this time. You two need a referee.'
+            : 'A rematch, then? I’ll ask the others to judge.'
+    void this.sayLines([
+      [1, way === 1 ? stop.together : stop.contest],
+      [away ? 2 : 0, reaction]
+    ])
+  }
+  leaveGathering() {
+    if (!this.state.meeting) return
+    this.interrupt()
+    this.scene = this.state.progress.away ? fieldScene(this.home.id) : this.home
+    this.show.visitorMood = undefined
+    this.assign(this.state.progress)
+    this.update({
+      meeting: undefined,
+      phase: 'Listening',
+      action: '',
+      visits: invitations(this.home.id, this.state.life)
     })
   }
 
@@ -245,6 +354,7 @@ export class Ensemble {
     this.update({ exhibit: slot })
   }
   private background() {
+    if (this.state.meeting) return
     if (this.state.errand || (this.state.daily && this.state.life.recent.length && this.show.routine?.stand)) return
     this.show.routine = undefined
     if (
@@ -264,6 +374,16 @@ export class Ensemble {
     if (this.ended || this.state.errand || this.pending || document.hidden) return
     const past = outcomes(this.home.id)
     const life = readLife(this.home.id, past)
+    const visits = invitations(this.home.id, life)
+    if (JSON.stringify(visits) !== JSON.stringify(this.state.visits)) {
+      if (
+        this.state.meeting &&
+        visits.find((c) => c.source === this.state.meeting?.source)?.log.step !==
+          this.state.meeting.log.step + (this.state.meeting.result ? 1 : 0)
+      )
+        this.leaveGathering()
+      this.update({ visits })
+    }
     if (
       JSON.stringify(this.state.life) === JSON.stringify(life) &&
       JSON.stringify(this.state.past) === JSON.stringify(past)
@@ -277,6 +397,7 @@ export class Ensemble {
     this.background()
     if (
       changed &&
+      !this.state.meeting &&
       this.state.automatic &&
       !this.state.daily &&
       this.state.phase === 'Listening' &&
@@ -291,11 +412,12 @@ export class Ensemble {
     }
   }
   daily(open: boolean) {
+    if (!open && this.state.meeting) this.leaveGathering()
     if (open === this.state.daily || this.ended) return
     if (!open && this.state.exhibit !== undefined) this.lookAt()
     this.refreshLife()
     clearTimeout(this.next)
-    this.update({ daily: open })
+    this.update({ daily: open, visitPage: false })
     this.background()
     if (!open && !this.state.errand && this.state.phase === 'Listening') this.schedule()
   }
@@ -580,7 +702,7 @@ export class Ensemble {
         : [[2, question]]
     )
   }
-  private async sayLines(lines: [Resident, string][], meeting?: CastPerformance['routine']) {
+  private async sayLines(lines: [Resident | 3, string][], meeting?: CastPerformance['routine']) {
     this.releaseTouch?.()
     this.interrupt()
     this.show.routine = meeting
@@ -595,8 +717,8 @@ export class Ensemble {
     })
     try {
       for (const [role, text] of lines) {
-        const person = this.people[role]
-        const pair: Cast = role === 2 ? { people: [this.cast.people[0], person], plot: this.cast.plot } : this.cast
+        const person = role === 3 ? visitingCast(this.state.meeting!).people[1] : this.people[role]
+        const pair: Cast = role >= 2 ? { people: [this.cast.people[0], person], plot: this.cast.plot } : this.cast
         this.note(person.name, text)
         this.update({ phase: 'Speaking', lines: [...this.state.lines.slice(-5), { name: person.name, text }] })
         const clip = hosted(this.engine)
@@ -621,6 +743,24 @@ export class Ensemble {
   }
 
   get headset() {
+    const m = this.state.meeting
+    if (m) {
+      const stop = visitStop(m.source, m.log.step, m.log.tie).stop
+      const commands = [{ id: 'leave-visit', label: 'Leave gathering', run: () => this.daily(false) }]
+      if (!m.result && !this.pending)
+        for (const way of [1, 2] as const)
+          commands.unshift({
+            id: 'join-' + way,
+            label: way === 1 ? 'Work together' : 'Make it a contest',
+            run: () => {
+              if (this.state.meeting === m) this.joinActivity(way)
+            }
+          })
+      return {
+        status: this.state.phase === 'Speaking' ? (this.state.lines.at(-1)?.text ?? stop.title) : stop.title,
+        commands
+      }
+    }
     const { episode, travel } = this.story
     const { progress, phase, watching, inspection } = this.state
     const paused = phase === 'Paused' || phase === 'Retry'
@@ -655,6 +795,13 @@ export class Ensemble {
           }
         })
     }
+    const localVisit = this.state.visits.find((c) => visitStop(c.source, c.log.step, c.log.tie).host === this.home.id)
+    if (localVisit && !this.state.errand && phase === 'Listening')
+      commands.push({
+        id: 'cast-gathering',
+        label: 'Join · ' + visitStop(localVisit.source, localVisit.log.step, localVisit.log.tie).stop.title,
+        run: () => this.joinVisit(localVisit)
+      })
     if (owner !== undefined && !this.state.errand && phase === 'Listening') {
       for (const team of [false, true])
         commands.push({
@@ -742,6 +889,7 @@ export class Ensemble {
   }
 
   travel(away: boolean) {
+    this.leaveGathering()
     this.pause()
     this.scene = away ? fieldScene(this.home.id) : this.home
     this.stageEvent = 'Arrived at ' + this.scene.label
@@ -798,11 +946,19 @@ export class Ensemble {
     this.show.addressing = false
     this.show.speaking = undefined
     this.show.guestSpeaking = false
+    this.show.visitorSpeaking = false
     this.show.voice = undefined
   }
 
-  start(watching = false) {
+  start(watching = false, arrival?: { source: VisitId; step: number }) {
     void resumeAudioGraph()
+    if (arrival) {
+      const invite = this.state.visits.find((c) => c.source === arrival.source && c.log.step === arrival.step)
+      if (invite) {
+        this.joinVisit(invite)
+        return
+      }
+    }
     this.update({ watching })
     void this.act(watching ? 'continue' : 'join')
   }
@@ -826,6 +982,8 @@ export class Ensemble {
   }
 
   forget() {
+    this.leaveGathering()
+    clearVisits(this.home.id)
     this.discovery = ''
     this.pause()
     this.stopInspection()
@@ -848,6 +1006,8 @@ export class Ensemble {
       guestNote: '',
       remembered: false,
       daily: false,
+      visitPage: false,
+      visits: invitations(this.home.id, newLife(periodAt(new Date()))),
       life: newLife(periodAt(new Date()))
     })
   }
@@ -884,7 +1044,7 @@ export class Ensemble {
   }
 
   get speaking() {
-    return this.show.speaking !== undefined || !!this.show.guestSpeaking
+    return this.show.speaking !== undefined || !!this.show.guestSpeaking || !!this.show.visitorSpeaking
   }
 
   hear(text: string, order: ReturnType<typeof takeOrders>, danger: boolean) {
@@ -894,6 +1054,24 @@ export class Ensemble {
     }
     if (order && !order.question && order.actions.some((a) => ['stop', 'stay', 'quiet'].includes(a.do)))
       this.pause(order.actions.length > 1)
+    else if (this.state.meeting) {
+      if (/^(?:leave (?:the )?gathering|back to (?:the )?story)[.!]?$/i.test(text.trim())) this.daily(false)
+      else if (
+        !this.state.meeting.result &&
+        /^(?:(?:let['’]s )?team up|work together|count me in|make it a contest|compete)[.!]?$/i.test(text.trim())
+      ) {
+        if (this.pending) {
+          this.interrupt()
+          this.update({ phase: 'Listening' })
+        }
+        this.joinActivity(/compete|contest/i.test(text) ? 2 : 1)
+      } else void this.act('visitor', text)
+    } else if (
+      !order &&
+      !this.state.errand &&
+      /^(?:any invitations|who['’]s visiting|show (?:my )?invitations)[?!.]?$/i.test(text.trim())
+    )
+      this.showVisits()
     else if (
       !order &&
       /^(?:what are you (?:two |both )?planning together|what are you two planning|let me hear (?:the|your) plan|discuss the plan)[?!.]?$/i.test(
@@ -941,9 +1119,11 @@ export class Ensemble {
     this.update({ phase: 'Thinking', warming: false, captionsOnly: false, action: '', lines })
     // Only transmit the phase, never the local calendar or clock.
     const life = { ...this.state.life, period: phaseOf(this.state.life) }
-    const cast = turnCast(this.home.id, this.cast, this.state.progress.away, reason, text, life)
-    const withGuest = cast !== this.cast
-    const memory = withGuest ? this.guestMemory : this.memory
+    const m = this.state.meeting
+    const meeting = m ? { ...m, log: { ...m.log, at: 0 } } : undefined
+    const cast = m ? visitingCast(m) : turnCast(this.home.id, this.cast, this.state.progress.away, reason, text, life)
+    const withGuest = !m && cast !== this.cast
+    const memory = m ? visitMemory(m.source, this.home.id) : withGuest ? this.guestMemory : this.memory
     const timer = setTimeout(() => {
       if (this.pending !== controller) return
       this.interrupt()
@@ -952,20 +1132,22 @@ export class Ensemble {
     try {
       const initial = StageState.get()
       const event = [this.discovery, this.stageEvent].filter(Boolean).join(' ')
-      const request = prepareTurn(
-        this.scene,
-        cast,
-        initial,
-        memory,
-        text,
-        reason,
-        commanded,
-        event,
-        this.sequence,
-        this.state.progress,
-        this.state.past,
-        life
-      )
+      const request = meeting
+        ? prepareVisitTurn(this.scene, this.away, meeting, memory, text, this.sequence)
+        : prepareTurn(
+            this.scene,
+            cast,
+            initial,
+            memory,
+            text,
+            reason,
+            commanded,
+            event,
+            this.sequence,
+            this.state.progress,
+            this.state.past,
+            life
+          )
       const online = hosted(this.engine)
       if (online) void warmVoices(cast).catch(() => {})
       const { using, placements, carrying, seated, busy, gesturing } = initial
@@ -977,9 +1159,8 @@ export class Ensemble {
         online
           ? {
               id: this.scene.id,
-              progress: this.state.progress,
-              past: this.state.past,
-              life,
+              progress: meeting ? { ...beginning(), away: this.away } : this.state.progress,
+              ...(meeting ? { meeting } : { past: this.state.past, life }),
               reason,
               text: text.slice(0, 440),
               commanded,
@@ -993,12 +1174,12 @@ export class Ensemble {
       signal.throwIfAborted()
       this.discovery = ''
       this.sequence++
-      if (request.anchor) {
+      if (!m && request.anchor) {
         const speaker = withGuest && turn.first === 1 ? 2 : turn.first
         if (request.anchor === this.ambitions[speaker].request) this.proposed = speaker
       }
       const now = StageState.get()
-      if (this.story.assignment && !commanded) {
+      if (!m && this.story.assignment && !commanded) {
         const plan = this.story.tasks.indexOf(turn.action)
         if (plan === 0 || plan === 1) this.record({ ...this.state.progress, plan })
       }
@@ -1029,17 +1210,27 @@ export class Ensemble {
           warming: false,
           lines: [...this.state.lines.slice(-5), { name: person.name, text: words }]
         })
-        await perform(person, who === 1 && withGuest ? 2 : who, this.show, words, clip, this.agent, signal, () =>
-          this.update({ captionsOnly: true })
+        await perform(
+          person,
+          m ? (who === 1 ? 3 : 1) : who === 1 && withGuest ? 2 : who,
+          this.show,
+          words,
+          clip,
+          this.agent,
+          signal,
+          () => this.update({ captionsOnly: true })
         )
       }
       signal.throwIfAborted()
       if (text) this.note('You', text.slice(0, 440))
       for (const [who, words] of parts) this.note(cast.people[who].name, words)
       const saved = remember(memory, { ...turn, action }, cast)
-      if (withGuest) this.guestMemory = saved
-      else this.memory = saved
-      keepTurns(this.scene.id + (withGuest ? '.guest' : ''), saved)
+      if (m) visitMemory(m.source, this.home.id, saved)
+      else {
+        if (withGuest) this.guestMemory = saved
+        else this.memory = saved
+        keepTurns(this.scene.id + (withGuest ? '.guest' : ''), saved)
+      }
       this.update({
         phase: 'Listening',
         notes: this.memory.notes,

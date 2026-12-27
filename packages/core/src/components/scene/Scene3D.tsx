@@ -53,6 +53,7 @@ import { createHeadsetStore, useHeadset } from './xr/headsetStore'
 installToneCurve()
 installSoftShadows()
 
+const Visitor = lazy(() => twice(() => import('./environment/live/Visitor')))
 const Guest = lazy(() => twice(() => import('./environment/live/Guest')))
 const BuiltWorks = lazy(() => twice(() => import('./environment/live/BuiltWorks')))
 const HouseLight = lazy(() => twice(() => import('./environment/live/HouseLight')))
@@ -339,6 +340,14 @@ const SceneContent = ({
           <EnvironmentBoundary fallback={null}>
             <Suspense fallback={null}>
               <RoomPartner scene={scene} show={sceneConfig.liveCast} selected={selected} scale={life} />
+            </Suspense>
+          </EnvironmentBoundary>
+        )}
+        {!real && hasJourney(scene) && sceneConfig.liveCast && sceneConfig.visitor && (
+          <EnvironmentBoundary key={sceneConfig.visitor} fallback={null}>
+            <Suspense fallback={null}>
+              <Visitor scene={scene} show={sceneConfig.liveCast} from={sceneConfig.visitor}
+                away={!!outing} selected={selected} scale={life} />
             </Suspense>
           </EnvironmentBoundary>
         )}

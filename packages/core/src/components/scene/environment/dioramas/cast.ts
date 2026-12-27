@@ -22,9 +22,9 @@ export function ensembleSkin(model: string, selected: string, alsoExclude: reado
   const taken = new Set([selected, ...alsoExclude].map(face))
   if (!taken.has(face(model))) return model
   const standIns = isFeminineAvatar(model)
-    ? ['Rocketbox Female 07', 'Rocketbox Female 01', 'Rocketbox Female 02', 'Rocketbox Female 09'] as const
-    : ['Rocketbox Male 07', 'Rocketbox Male 04', 'Rocketbox Male 05', 'Rocketbox Male 13'] as const
-  // There are at most three other people on stage, including the visitor.
+    ? ['Rocketbox Female 07', 'Rocketbox Female 01', 'Rocketbox Female 02', 'Rocketbox Female 09', 'Rocketbox Female 04'] as const
+    : ['Rocketbox Male 07', 'Rocketbox Male 04', 'Rocketbox Male 05', 'Rocketbox Male 13', 'Rocketbox Male 09'] as const
+  // There are up to four others on stage when a companion visits the field.
   const available = standIns.find(key => !taken.has(face(AvatarOptions[key])))!
   return AvatarOptions[available]
 }

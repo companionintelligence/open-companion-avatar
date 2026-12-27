@@ -11,6 +11,8 @@ import {
   type Past,
   type Progress,
   prepareTurn,
+  prepareVisitTurn,
+  type Gathering,
   readTurn,
   type SceneTurn,
   type Memory,
@@ -36,6 +38,7 @@ const isTurn = (t: SceneTurn) =>
   validText(t.action, 64)
 
 type Packet = {
+  meeting?: Gathering
   progress?: Progress
   past?: Past
   life?: Life
@@ -96,6 +99,7 @@ export function unpack(data: Packet) {
     notes: memory.notes,
     turns: memory.turns.map(({ visitor, lead, reply, action, first }) => ({ visitor, lead, reply, action, first }))
   }
+  if (data.meeting !== undefined) return prepareVisitTurn(scene, !!progress?.away, data.meeting, prior, text, sequence)
   return prepareTurn(
     scene,
     turnCast(scene.id, cast, !!progress?.away, reason, text, life),
@@ -164,14 +168,9 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
   try {
     if (!(await allow(request))) return reply({ error: 'Please pause for a minute' }, 429)
     const { system, context, choices, anchor } = turn
-    const { people } = turnCast(
-      turn.id,
-      castFor(turn.id)!,
-      !!packet.progress?.away,
-      packet.reason,
-      packet.text,
-      packet.life
-    )
+    const people =
+      turn.speakers?.map((name) => ({ name })) ??
+      turnCast(turn.id, castFor(turn.id)!, !!packet.progress?.away, packet.reason, packet.text, packet.life).people
     const names = people.map((p) => p.name.toLowerCase())
     const take = async (allowed: string[], retry = false) => {
       const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {

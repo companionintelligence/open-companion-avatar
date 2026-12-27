@@ -566,3 +566,61 @@ describe('companions making plans', () => {
     expect(last.life.plans!.ties).toEqual([0, 0, 0])
   })
 })
+
+describe('travelling companions', () => {
+  const key = 'ci.scene.visits.1.kitchen'
+  it('carries a memory and a rivalry to the other host without advancing the main story', async () => {
+    await company.act('join')
+    const narrative = last.progress
+    const invitation = last.visits[0]
+    company.joinVisit(invitation)
+    await vi.advanceTimersByTimeAsync(20)
+    expect(last.lines.slice(-2).map((x) => x.name)).toEqual(['Nell', 'Oren'])
+    expect(stage.spoken.mock.calls.slice(-2).map((x) => x[1])).toEqual([1, 3])
+    await company.act('visitor', 'Oren, remember that I collect cedar postcards.')
+    company.joinActivity(2)
+    await vi.advanceTimersByTimeAsync(10)
+    company.joinActivity(1)
+    expect(last.visits[0].log).toMatchObject({ step: 1, tie: -2, history: [2] })
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(last.visits[0].log)
+    expect(localStorage.getItem(key)).not.toContain('postcards')
+    company.leaveGathering()
+    expect(last.progress).toEqual(narrative)
+    expect(recall('kitchen').notes).toEqual(['', ''])
+    company.close()
+    const away = SCENES.filter(hasJourney).find((s) => s.id === 'storm-orchard')!
+    company = new Ensemble(away, castFor(away.id)!, {} as AgentService, model, (s) => {
+      last = s
+    })
+    company.start(false, { source: 'kitchen', step: 1 })
+    await vi.advanceTimersByTimeAsync(30)
+    expect(company.away).toBe(true)
+    expect(last.progress.away).toBe(false)
+    expect(last.lines.map((l) => l.name)).toEqual(['Oren', 'Nell'])
+    expect(company.show.visitorMood).toBe('contest')
+    await company.act('visitor', 'Oren, what do I collect?')
+    expect(last.lines.at(-2)).toEqual({ name: 'Oren', text: 'You collect cedar postcards.' })
+    company.hear('Work together', undefined, false)
+    await vi.advanceTimersByTimeAsync(20)
+    expect(last.visits[1].log).toMatchObject({ step: 2, tie: 0, history: [2, 1] })
+    company.leaveGathering()
+    expect(company.away).toBe(false)
+    expect(last.progress.step).toBe(0)
+    expect(sessionStorage.getItem('ci.scene.journey.1.storm-orchard')).toBeNull()
+    company.forget()
+    expect(localStorage.getItem(key)).toBeNull()
+    expect(recall('visit.kitchen').notes).toEqual(['', ''])
+  })
+  it('ignores an old invitation after another tab completes it', async () => {
+    await company.act('join')
+    const invite = last.visits[0]
+    company.joinVisit(invite)
+    await vi.advanceTimersByTimeAsync(5)
+    const elsewhere = { ...invite.log, step: 1, tie: 2, history: [1] }
+    localStorage.setItem(key, JSON.stringify(elsewhere))
+    company.joinActivity(2)
+    expect(last.meeting).toBeUndefined()
+    expect(last.visits[0].log).toEqual(elsewhere)
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(elsewhere)
+  })
+})
