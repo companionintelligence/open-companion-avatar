@@ -27,8 +27,18 @@
 - [Voice test screen](https://github.com/companionintelligence/companion-avatar/issues/63)
 - [Docs: Agent behavior and safety policy](https://github.com/companionintelligence/companion-avatar/issues/69)
 
+### Shared scene interactions
+
+Use the [cross-platform feature matrix and test plan](docs/interaction/README.md) and [comparison of nine game mods](docs/interaction/references.md) to prioritize work on #53 and #54.
+
+1. **Local controls first.** Exercise the [scene contract](packages/core/src/services/stage/sceneInteraction.node.test.ts) against the museum tape drive. Require stale selections, unsupported actions and attempts to move real objects to fail safely. Keep stop local.
+2. **Close the loop.** Correlate each accepted request with one completion, refusal or cancellation. Prove that switching rooms or interrupting a walk cannot credit a stale action. Include a blocked path, occupied slot and late model reply.
+3. **Share fixtures across engines.** Replay the same museum transcript in the web shells, Unity and Unreal. Test tracked rooms separately in WebXR, visionOS, Quest, Android XR and PICO. Include denied access, lost tracking and missing labels.
+4. **Expand by use case.** Add guest-specific memory, read-only Scan context and host-owned game events behind separate capabilities. Require explicit consent and deletion tests before retaining new visitor context.
+
 ## Phase 4: Performance and Scale
 
+- [Measure fully cold startup and first audible reply independently](docs/interaction/latency.md). Publish per-target misses, failures and tail latency against the two-second goal separately from warm runs.
 - [Runtime quality slider + auto-throttle](https://github.com/companionintelligence/companion-avatar/issues/59)
 - [Foveated rendering + LOD](https://github.com/companionintelligence/companion-avatar/issues/60)
 - [Performance HUD toggle](https://github.com/companionintelligence/companion-avatar/issues/61)
