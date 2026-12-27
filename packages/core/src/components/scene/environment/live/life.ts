@@ -1,3 +1,4 @@
+import { advancePlans, initialPlans, pairSlot, teamBond, validPlans, type Plans } from './plans'
 import { sharedProjects } from './sharedProjects'
 import { lifeStories } from './lifeStories'
 import type { JourneyId } from '../environmentTypes'
@@ -20,6 +21,7 @@ export type Development = {
   kind: 'practice' | 'help' | 'team' | 'breakthrough'
 }
 export type Life = {
+  plans?: Plans
   period: number
   initiator: Resident
   work: Trio
@@ -53,10 +55,21 @@ export function validLife(l: Life) {
     !!l &&
     typeof l === 'object' &&
     Object.keys(l).every((k) =>
-      ['period', 'initiator', 'work', 'trust', 'bonds', 'established', 'helped', 'deferred', 'recent', 'news'].includes(
-        k
-      )
+      [
+        'plans',
+        'period',
+        'initiator',
+        'work',
+        'trust',
+        'bonds',
+        'established',
+        'helped',
+        'deferred',
+        'recent',
+        'news'
+      ].includes(k)
     ) &&
+    (l.plans === undefined || validPlans(l.plans)) &&
     integer(l.period, 300000000) &&
     integer(l.initiator, 2) &&
     counts(l.work, 3) &&
@@ -98,7 +111,8 @@ export function connection(n: number) {
 }
 export function ally(l: Life, actor: Resident, away: boolean): Resident {
   const available = residents.filter((r) => r !== actor && (away || r !== 2))
-  return available.sort((a, b) => l.bonds[edge(actor, b)] - l.bonds[edge(actor, a)])[0]
+  const affinity = (r: Resident) => l.bonds[edge(actor, r)] + 4 * (l.plans?.ties[pairSlot(actor, r)] ?? 0)
+  return available.sort((a, b) => affinity(b) - affinity(a))[0]
 }
 const bump = (n: number) => Math.min(9, n + 1)
 export function projects(id: JourneyId, l?: Life) {
@@ -113,6 +127,7 @@ export function chooseProject(l: Life, away: boolean) {
 }
 export function newLife(period: number, past: Past = {}): Life {
   const initial: Life = {
+    plans: initialPlans(),
     period,
     initiator: (period % 2) as Resident,
     work: [0, 0, 0],
@@ -157,6 +172,7 @@ export function lendHand(l: Life, owner: Resident, partner?: Resident): Life {
   if (l.established & bit) last.follow = true
   return {
     ...l,
+    plans: partner === undefined ? l.plans : teamBond(l.plans ?? initialPlans(), owner, partner),
     recent: [last, ...l.recent],
     work,
     trust,
@@ -169,7 +185,7 @@ export function lendHand(l: Life, owner: Resident, partner?: Resident): Life {
 
 // Bounded catch-up. Compute from the old checkpoint only, never grant the visitor credit for elapsed time.
 // A completed favour produces a follow-up even if the next visit is weeks later.
-export function catchUp(l: Life, period: number): Life {
+export function catchUp(l: Life, period: number, id = ''): Life {
   if (period <= l.period) return l
   const elapsed = period - l.period
   const owner = l.recent[0]?.owner ?? l.initiator
@@ -200,6 +216,7 @@ export function catchUp(l: Life, period: number): Life {
   ].slice(0, 4)
   return {
     period,
+    plans: advancePlans(l, id, elapsed),
     initiator: l.recent.length ? owner : (change.partner ?? next(owner)),
     established: l.established | l.helped,
     trust: l.trust,

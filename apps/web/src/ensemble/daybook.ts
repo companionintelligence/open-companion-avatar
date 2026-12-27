@@ -1,7 +1,15 @@
-import { catchUp, newLife, periodAt, validLife, type Life, type Past } from '@ci-avatar/core'
+import { initialPlans, catchUp, newLife, periodAt, validLife, type Life, type Past } from '@ci-avatar/core'
 
 export const lifeKey = (id: string) => 'ci.scene.life.1.' + id
 const transient = new Map<string, Life>()
+export function hasLife(id: string) {
+  if (transient.has(id)) return true
+  try {
+    return !!localStorage.getItem(lifeKey(id))
+  } catch {
+    return false
+  }
+}
 
 export function keepLife(id: string, life?: Life) {
   try {
@@ -26,5 +34,5 @@ export function readLife(id: string, past: Past, now = new Date()): Life {
     }
   }
   if (!existing) return newLife(period, past)
-  return catchUp(existing, period)
+  return catchUp(existing.plans ? existing : { ...existing, plans: initialPlans() }, period, id)
 }

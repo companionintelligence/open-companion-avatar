@@ -15,6 +15,7 @@ export interface SceneConfig {
   roomLighting?: boolean
   /** Which built environment surrounds the avatar. Left out, it is 'none': the plain studio. */
   environment?: EnvironmentPreset
+  finishes?: readonly number[]
   castMenu?: {
     status: string
     commands: { id: string; label: string; run: () => void }[]

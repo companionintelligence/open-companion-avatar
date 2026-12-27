@@ -54,6 +54,7 @@ installToneCurve()
 installSoftShadows()
 
 const Guest = lazy(() => twice(() => import('./environment/live/Guest')))
+const BuiltWorks = lazy(() => twice(() => import('./environment/live/BuiltWorks')))
 const HouseLight = lazy(() => twice(() => import('./environment/live/HouseLight')))
 const Field = lazy(() => twice(() => import('./environment/live/Field')))
 const RoomPartner = lazy(() => twice(() => import('./environment/live/RoomPartner')))
@@ -307,6 +308,13 @@ const SceneContent = ({
             {outing ? <Field scene={outing}/> : <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />}
           </Suspense>
         </EnvironmentBoundary>
+        {!real && hasJourney(scene) && sceneConfig.finishes?.some(Boolean) && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <BuiltWorks scene={scene} away={!!outing} finishes={sceneConfig.finishes} />
+            </Suspense>
+          </EnvironmentBoundary>
+        )}
         {!outing && !real && !world && hasJourney(scene) && (scene.id !== 'none' || sceneConfig.liveCast) && (
           <EnvironmentBoundary fallback={null}>
             <Suspense fallback={null}><HouseLight scene={scene} live={!!sceneConfig.liveCast} /></Suspense>

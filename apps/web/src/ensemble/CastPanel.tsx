@@ -119,8 +119,8 @@ export function CastPanel({
                 {source === 'Online cast' ? (
                   <>
                     <p>
-                      Joining or watching sends this scene’s dialogue, notes, decisions, daily activities, relationships
-                      and actions to Cloudflare Workers AI. Replies may be inaccurate.
+                      Joining or watching sends this scene’s dialogue, notes, decisions, daily activities, shared plans,
+                      relationships and actions to Cloudflare Workers AI. Replies may be inaccurate.
                     </p>
                     <p>
                       Voices play on this device after a one-time download of about 70 MB. Your tab keeps six exchanges
@@ -134,8 +134,8 @@ export function CastPanel({
                   </p>
                 )}
                 <p>
-                  Choices, project progress and relationships stay on this device across visits. Use Forget this scene
-                  to clear them.
+                  Choices, projects, relationships and changes to buildings stay on this device across visits. Use
+                  Forget this scene to clear them.
                 </p>
                 {source === 'Browser AI' && <p>Your browser may need to download its on-device model.</p>}
                 <button
@@ -401,11 +401,13 @@ export function CastPanel({
               </>
             )}
             <p>
-              Notes and dialogue stay in this tab. This device keeps your decisions, daily projects and relationships.
-              Say “Remember that…” to leave a note.
+              Notes and dialogue stay in this tab. This device keeps your decisions, projects, relationships and
+              finished installations. Forget removes them from this scene. Say “Remember that…” to leave a note.
             </p>
             <button
               disabled={
+                !state.life.plans?.rounds &&
+                !state.life.plans?.suggestion &&
                 !state.life.deferred &&
                 !state.life.helped &&
                 !state.life.news.length &&
