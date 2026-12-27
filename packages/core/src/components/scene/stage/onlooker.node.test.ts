@@ -699,6 +699,19 @@ describe('the flat-screen camera', () => {
       expect(eye.held).toBeUndefined()
     })
 
+    it('keeps a fitted conversation steady over a low exhibit between the actors', () => {
+      const eye = new Onlooker()
+      const picture = { camera: { x: 0, y: 2.26, z: 3.65 }, target: { x: 0, y: .76, z: 0 } }
+      const pair = { ...indoors, track: true, pairHeight: 2.26 }
+      for (let i = 0; i < 8; i++) {
+        run(eye, picture, 0.25, standing, { ...pair, over: i % 2 ? 2 : 0.15 })
+        expect(picture.camera.z).toBeCloseTo(3.65)
+      }
+      turn(picture, Math.PI)
+      run(eye, picture, 1, standing, pair)
+      expect(picture.camera.z).toBeCloseTo(-edge)
+    })
+
     it('stays under the ceiling when the visitor raises the view and then goes back', () => {
       const eye = new Onlooker()
       const picture = { camera: { x: 0, y: 2.2, z: 1.2 }, target: { x: 0, y: 1, z: 0 } }

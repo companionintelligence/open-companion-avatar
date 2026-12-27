@@ -402,6 +402,7 @@ export function Stage({
     const middle = other && scratch.middle.copy(other).lerp(person, 0.5)
     // Tilt down once when taking the controls. From then on the visitor can
     // orbit and pinch freely, with the view travelling alongside this actor.
+    const height = base + Math.min(look.touchEyeHeight ?? 2.55, 2.4 * life)
     const recentering = !!manual && (
       centered.current !== (touch?.recenter ?? 0) || sharing.current !== shared || separation < scratch.retryAt
     )
@@ -413,7 +414,6 @@ export function Stage({
       if (manual || changingActor) {
         const orbit = scratch.back.subVectors(camera.position, view.target).setY(0).normalize()
         if (!orbit.lengthSq()) orbit.set(0, 0, 1)
-        const height = base + Math.min(look.touchEyeHeight ?? 2.55, 2.4 * life)
         const pair = other && middle && fitConversation(person, other, orbit, half * aspect, life, (way, wanted) => {
           const from = { x: middle.x, y: height, z: middle.z }
           return Math.min(
@@ -463,6 +463,7 @@ export function Stage({
       {
         track: !!manual,
         eyeHeight: look.touchEyeHeight,
+        pairHeight: scratch.pair && middle ? height : undefined,
         half,
         wide: half * aspect,
         landmark: real || watchingStory || manual ? undefined : look.landmark,

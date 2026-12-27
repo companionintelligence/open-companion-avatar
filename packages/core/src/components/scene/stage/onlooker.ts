@@ -87,6 +87,8 @@ export interface Lens {
   track?: boolean
   /** Maximum eye height above the floor during touch tracking. */
   eyeHeight?: number
+  /** Height checked by a horizontal ray when positioning a conversation. */
+  pairHeight?: number
   /** Tangent of half the vertical field of view. */
   half: number
   /** Tangent of half the horizontal one. */
@@ -416,7 +418,14 @@ export class Onlooker {
         place.y -= above
         place.z -= z * beside
       }
-      if (floor) this.hold(dt, avatar, camera, target, { floor, over: lens.over })
+      if (floor) {
+        // An exhibit between two people can catch the overhead ray. Pulling
+        // closer then raises the aim above it, repeatedly releasing the pull.
+        // Keep the already cleared eye height, still respecting the walls.
+        const over = lens.pairHeight === undefined ? lens.over
+          : Math.max(lens.over ?? Infinity, lens.pairHeight - target.y)
+        this.hold(dt, avatar, camera, target, { floor, over })
+      }
       if (this.tracking) {
         // A close pinch can put a stationary face behind the phone header.
         // Lift the whole orbit temporarily so reversing the zoom returns
