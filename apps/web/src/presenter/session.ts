@@ -1,6 +1,7 @@
 import type { LineTimings } from '@ci-avatar/core/components/duet'
 import gateURL from './handsFree.worklet.ts?worker&url'
 import { createJohnEnhancer } from './johnEnhancer'
+import { ENDPOINT_MS } from './voiceGate'
 import { opening, pictureAt } from './clock'
 import { MAX_WAIT, PictureTurn, videoLead, type ActorName } from './turn'
 
@@ -97,6 +98,7 @@ export class PresenterSession {
   private interrupted?: { id: string; frames: number; ack: boolean; spoken: boolean; ended: boolean }
   private lastRetired = ''
   private release = 0
+  private videoCutoff = 0
   private deadline = 0
   private micTimer = 0
   private mic?: MediaStream
@@ -346,12 +348,16 @@ export class PresenterSession {
         throw Error()
       this.queue.push(p)
       if (!p.seq && this.video.mode === 'pending') {
+        // A slow speech response has already spent part of the turn budget.
+        // Count from Send, including time spent waiting for a pending ID.
+        const remaining = () => Math.max(0, this.videoCutoff - performance.now())
+        if (!remaining()) return this.play(true)
         this.release = window.setTimeout(() => {
-          // A split packet burst can leave just the first image or two
-          // decoded. Grant one extension only when frame zero is present.
-          if (this.buffered) this.release = window.setTimeout(() => this.play(true), 200)
+          // A split burst can get one extension, within the same deadline.
+          const grace = this.buffered ? Math.min(200, remaining()) : 0
+          if (grace) this.release = window.setTimeout(() => this.play(true), grace)
           else this.play(true)
-        }, MAX_WAIT)
+        }, Math.min(MAX_WAIT, remaining()))
       }
       this.play()
       return
@@ -631,8 +637,7 @@ export class PresenterSession {
         else {
           if (this.current.phase !== 'Listening') return
           clearTimeout(this.micTimer)
-          this.update({ phase: 'Thinking' })
-          this.arm()
+          this.startThinking(true)
         }
         try {
           this.send(data)
@@ -655,11 +660,17 @@ export class PresenterSession {
       this.update({ phase: 'Ready', handsFree: false, error: 'Check microphone access and try again.' })
     }
   }
+  private startThinking(handsFree: boolean) {
+    // Leave room for the audio queue, the output device and turn detection.
+    // The local head can speak first and yield to the stream once it catches up.
+    this.videoCutoff = performance.now() + 1600 - (handsFree ? ENDPOINT_MS : 0)
+    this.update({ phase: 'Thinking' })
+    this.arm()
+  }
   sendMic() {
     if (this.current.phase !== 'Listening' || this.current.handsFree) return
     clearTimeout(this.micTimer)
-    this.update({ phase: 'Thinking' })
-    this.arm()
+    this.startThinking(false)
     this.node?.port.postMessage('finish')
   }
   discard() {

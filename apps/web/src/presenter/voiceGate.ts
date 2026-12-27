@@ -1,3 +1,5 @@
+export const ENDPOINT_MS = 440
+
 // Gate microphone samples inside the 16 kHz worklet. Only completed phrases
 // leave the processor. Use sample counts so stalled animation cannot extend a turn.
 export class VoiceGate {
@@ -84,7 +86,7 @@ export class VoiceGate {
       if (this.quiet > 960) this.voiced = 0
     }
     if (this.active) {
-      if (this.quiet >= 16 * 440) this.finish()
+      if (this.quiet >= 16 * ENDPOINT_MS) this.finish()
       return
     }
     this.near = this.playing && rms > Math.max(0.06, this.floor * 6) ? this.near + chunk.length : 0

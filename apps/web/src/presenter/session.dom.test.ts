@@ -325,13 +325,13 @@ test('waiting for frame zero is bounded even if the service never sends a frame'
   const s = studio()
   s.ready('both')
   await s.submit()
-  vi.advanceTimersByTime(1538)
+  vi.advanceTimersByTime(400)
   s.socket.receive(phrase)
   vi.advanceTimersByTime(MAX_WAIT - 1)
   expect(s.starts).toHaveLength(0)
   vi.advanceTimersByTime(1)
   expect(s.starts).toHaveLength(1)
-  expect(s.starts[0]).toBeCloseTo(1.538 + MAX_WAIT / 1000 + 0.025)
+  expect(s.starts[0]).toBeCloseTo(0.4 + MAX_WAIT / 1000 + 0.025)
   s.socket.receive({ event: 'spoken' })
   vi.advanceTimersByTime(40)
   expect(s.state()).toMatchObject({ phase: 'Speaking', video: false })
@@ -395,7 +395,28 @@ test.each([true, false])(
   },
 )
 
-test('a slow Hub turn paints frame zero before scheduling speech and plays subsequent audio continuously', async () => {
+test.each([
+  [false, 1538, 1625],
+  [true, 1100, 1185],
+  [false, 2120, 2145],
+])('limits extra video wait after a slow response (hands free %s, speech at %i ms)', async (handsFree, delay, scheduled) => {
+  const s = studio()
+  s.ready('both')
+  if (handsFree) {
+    await s.session.listen(true)
+    const { port } = s.inputs[0]
+    port.onmessage({ data: 'onset' })
+    port.onmessage({ data: new Int16Array(16000) })
+  } else await s.submit()
+  vi.advanceTimersByTime(delay)
+  s.socket.receive(phrase)
+  vi.advanceTimersByTime(scheduled - 25 - delay)
+  expect(s.starts).toHaveLength(1)
+  expect(s.starts[0]).toBeCloseTo(scheduled / 1000)
+  expect(s.state()?.video).toBe(false)
+})
+
+test('a Hub turn inside the budget paints frame zero before scheduling speech and plays subsequent audio continuously', async () => {
   const s = studio()
   const drawImage = vi.fn()
   Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
@@ -409,7 +430,7 @@ test('a slow Hub turn paints frame zero before scheduling speech and plays subse
   })
   s.ready('both')
   await s.submit()
-  vi.advanceTimersByTime(1538)
+  vi.advanceTimersByTime(1000)
   s.socket.receive(phrase)
   vi.advanceTimersByTime(520)
   s.socket.receive({ ...phrase, seq: 1, offset: 2400, text: 'Next.' })
