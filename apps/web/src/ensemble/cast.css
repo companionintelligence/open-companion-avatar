@@ -392,3 +392,192 @@
     overflow: auto;
   }
 }
+
+.cast-tools-three {
+  grid-template-columns: 1.06fr 1fr 1fr;
+}
+.cast-tools-three button {
+  padding-inline: 0.3rem;
+}
+.cast-life {
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  max-height: min(61dvh, 35rem);
+  padding: 0.45rem 0.55rem 0.65rem;
+  font-size: 0.88rem;
+  border-top: 1px solid #ffffff24;
+}
+.cast-life header,
+.life-progress,
+.life-pair,
+.life-row,
+.life-people {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.cast-life header,
+.life-news strong,
+.life-row[aria-current],
+.life-project [data-life-done] strong {
+  color: #a2ecd8;
+}
+.cast-life header span,
+.life-role,
+.life-progress {
+  font-size: 0.78rem;
+  color: #bbced0;
+}
+.cast-life header span {
+  margin-left: auto;
+}
+.cast-life p {
+  margin: 0.32rem 0 0.55rem;
+}
+.cast-life button {
+  font-size: 0.83rem;
+  width: 100%;
+  padding: 0.38rem 0.45rem;
+}
+.life-news {
+  margin-top: 0.6rem;
+  padding-left: 0.7rem;
+  border-left: 2px solid #e2ae6e;
+}
+.life-news strong {
+  color: #f2c98b;
+  font-size: 0.78rem;
+}
+.life-people {
+  margin: 0.65rem 0;
+}
+.life-people button {
+  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+  gap: 0.15rem;
+}
+.life-people [aria-pressed='true'] {
+  background: #245452;
+  box-shadow: inset 0 0 0 1px #9cf2d8;
+}
+.life-project strong {
+  font-size: 1rem;
+}
+.life-role {
+  margin-bottom: 0.25rem;
+}
+.life-progress {
+  margin: 0.38rem 0 0.7rem;
+}
+.life-progress progress {
+  flex: 1;
+  min-width: 3rem;
+  width: auto;
+  height: 0.38rem;
+  accent-color: #9cf2d8;
+}
+.life-question {
+  color: #fff4da;
+}
+.cast-life .life-help {
+  color: #09272a;
+  background: #9cf2d8;
+}
+.cast-life .life-help:hover {
+  background: #c0ffed;
+}
+.life-pair {
+  margin-top: 0.4rem;
+}
+.life-pair button:last-child {
+  width: auto;
+  padding-inline: 0.85rem;
+}
+.cast-life summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 0.75rem;
+  color: #c0e6e4;
+}
+.life-row {
+  justify-content: space-between;
+  border-top: 1px solid #ffffff24;
+  padding: 0.48rem 0;
+  font-size: 0.82rem;
+}
+.life-row span {
+  text-align: right;
+}
+.cast-life details p {
+  color: #bdd1d2;
+  font-size: 0.82rem;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .cast-life {
+    max-height: min(54dvh, calc(100dvh - 18.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  }
+}
+@media (max-width: 480px) {
+  .cast-bar:not(.cast-open) .cast-tools-three {
+    margin-inline: 0;
+    gap: 0.18rem;
+  }
+  .cast-bar:not(.cast-open) .cast-tools-three button {
+    font-size: 0.75rem;
+    padding-inline: 0.12rem;
+    min-width: 0;
+  }
+}
+@media (max-height: 500px) {
+  .cast-life {
+    max-height: none;
+  }
+  .cast-bar.cast-open:has(.cast-life) {
+    max-height: calc(100dvh - 1.3rem);
+  }
+}
+.life-next {
+  color: #a2ecd8;
+  font-size: 0.8rem;
+  margin-block: 0.42rem 0.15rem;
+}
+.cast-daily[data-offer]::before {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #a2ecd8;
+}
+@media (max-width: 740px), (max-height: 540px) {
+  .cast-bar:has(.cast-life:not(.life-errand)) ~ .cast-line {
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
+}
+
+/* Keep the actors visible above the controls on a portrait screen. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .cast-bar.cast-open:has(.life-errand) {
+    width: fit-content;
+    max-width: calc(100% - 1rem);
+  }
+  .cast-bar:has(.life-errand) :is(.cast-tools-row, .cast-row),
+  .cast-bar:has([data-life-done]) > small,
+  .cast-life:has([data-life-done]) > header,
+  .life-project:has([data-life-done]) > :is(strong, .life-next, .life-progress, p) {
+    display: none;
+  }
+  .cast-bar.cast-open:has([data-life-done]) {
+    top: auto;
+    bottom: var(--caption-bottom);
+  }
+  .cast-life:has([data-life-done]) {
+    max-height: min(27dvh, 100dvh - 20rem);
+    min-height: 6rem;
+  }
+  .cast-life:has([data-life-done]) .life-people {
+    margin-block: 0 0.5rem;
+  }
+}

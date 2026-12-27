@@ -1,7 +1,17 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { onRequest, unpack } from '../../../../functions/api/scene-turn'
 import { SCENES } from '../../../../packages/core/src/components/scene/environment/scenes'
-import { hasJourney } from '../../../../packages/core/src/components/scene/environment/live/sceneCast'
+import {
+  hasJourney,
+  newLife,
+  projects,
+  catchUp,
+  lendHand,
+  guestFor,
+  residents,
+  reportLine,
+  readTurn
+} from '../../../../packages/core/src/components/scene/environment/live/sceneCast'
 
 const visit = {
   id: 'kitchen',
@@ -45,11 +55,42 @@ describe('Pages live cast', () => {
     for (const { id } of SCENES.filter(hasJourney))
       expect(unpack({ ...visit, id, reason: 'continue', text: '' }).choices.length).toBeGreaterThan(0)
   })
+  it('grounds every opening, return and follow-up in the correct voice and leaves control with the visitor', () => {
+    for (const { id } of SCENES.filter(hasJourney)) {
+      for (const owner of residents) {
+        const progress = owner === 2 ? { away: true, step: 3, choice: 0 as const } : { away: false, step: 0 }
+        const initial = { ...newLife(0), initiator: owner }
+        const visitAt = (life: typeof initial) => unpack({ ...visit, id, progress, life, reason: 'join', text: '' })
+        const invite = visitAt(initial)
+        expect(invite.anchor).toBe(projects(id)[owner].request)
+        expect(invite.first).toBe(owner === 0 ? 0 : 1)
+        if (owner === 2) expect(invite.guest).toBe(guestFor(id).name)
+        const second = catchUp(lendHand(initial, owner), 1)
+        const third = catchUp(lendHand(second, owner, owner === 0 ? 1 : 0), 2)
+        for (const life of [second, third]) {
+          const call = visitAt(life)
+          expect(call.choices).toEqual(['talk'])
+          expect(call.context).toContain(projects(id, life)[owner].goal)
+          expect(call.anchor).toBe(reportLine(id, life.news[0]))
+          expect(call.first).toBe(invite.first)
+          const atHome = unpack({ ...visit, id, life, reason: 'join', text: '' })
+          const lines = readTurn({ action: 'talk', lead: 'Wait.', reply: 'I remember.' }, atHome, '')
+          expect(lines.lead).toContain(call.anchor)
+          if (owner === 2) expect(lines.lead).toContain(guestFor(id).name)
+        }
+      }
+    }
+  })
   it('rejects other sites and invalid scenes before inference', async () => {
     const run = vi.fn()
     expect((await ask(visit, run, 'https://elsewhere.example')).status).toBe(403)
     for (const item of [
       { id: 'unknown' },
+      { life: newLife(12345) },
+      { life: { ...newLife(0), goal: 'invented goal' } },
+      { life: { ...newLife(2), news: [{ owner: 1, kind: 'talk' }] } },
+      { life: { ...newLife(1), news: [{ owner: 1, kind: 'help', text: 'untrusted' }] } },
+      { life: { ...newLife(2), trust: [99, 0, 0] } },
       { id: 'unknown', progress: { step: 3, choice: 0, away: true } },
       { id: 'old-gate', progress: { step: 7, choice: 0, away: false, resolution: 2 } },
       { past: { home: 'visitor supplied outcome' } },

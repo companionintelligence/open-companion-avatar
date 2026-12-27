@@ -3,6 +3,7 @@ import { browserReady } from './inference'
 import { ChevronDown, ChevronUp, Pause, Play, Sparkles, Trash2, X } from 'lucide-react'
 import { journeyLength, type Cast } from '@ci-avatar/core'
 import type { Display, Ensemble } from './ensemble'
+import { DailyLife } from './DailyLife'
 import { Rehearsal } from './Rehearsal'
 import './cast.css'
 
@@ -35,6 +36,18 @@ export function CastPanel({
     portrait.addEventListener('change', sync)
     return () => portrait.removeEventListener('change', sync)
   }, [])
+  useEffect(() => {
+    if (!company) return
+    const refresh = () => company.refreshLife()
+    const clock = window.setInterval(refresh, 60000)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('storage', refresh)
+    return () => {
+      window.clearInterval(clock)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('storage', refresh)
+    }
+  }, [company])
   const [intro, setIntro] = useState(false)
   const [directing, direct] = useState(false)
   const [folded, fold] = useState(false)
@@ -73,11 +86,13 @@ export function CastPanel({
       )
         return
       if (e.key === 'Escape') {
+        company.daily(false)
         direct(false)
         setHistory(false)
       }
       if (e.key.toLowerCase() === 'd' && e.shiftKey) {
         e.preventDefault()
+        company.daily(false)
         direct((v) => !v)
         setHistory(false)
         fold(false)
@@ -104,8 +119,8 @@ export function CastPanel({
                 {source === 'Online cast' ? (
                   <>
                     <p>
-                      Joining or watching sends this scene’s dialogue, notes, decisions and actions to Cloudflare
-                      Workers AI. Replies may be inaccurate.
+                      Joining or watching sends this scene’s dialogue, notes, decisions, daily activities, relationships
+                      and actions to Cloudflare Workers AI. Replies may be inaccurate.
                     </p>
                     <p>
                       Voices play on this device after a one-time download of about 70 MB. Your tab keeps six exchanges
@@ -118,7 +133,10 @@ export function CastPanel({
                     their notes. Clear them with Forget.
                   </p>
                 )}
-                <p>Completed choices stay on this device across visits. Use Forget this scene to clear them.</p>
+                <p>
+                  Choices, project progress and relationships stay on this device across visits. Use Forget this scene
+                  to clear them.
+                </p>
                 {source === 'Browser AI' && <p>Your browser may need to download its on-device model.</p>}
                 <button
                   className="cast-enter"
@@ -187,11 +205,16 @@ export function CastPanel({
     </div>
   )
   const questionInPanel =
-    compact && !folded && away && state.progress.guest === 'asked' && state.lines.at(-1)?.text === encounter.question
+    !state.daily &&
+    compact &&
+    !folded &&
+    away &&
+    state.progress.guest === 'asked' &&
+    state.lines.at(-1)?.text === encounter.question
   const paused = state.phase === 'Paused' || state.phase === 'Retry'
   return (
     <>
-      <section className={'cast-bar' + (directing ? ' cast-open' : '')} aria-label="Live cast controls">
+      <section className={'cast-bar' + (directing || state.daily ? ' cast-open' : '')} aria-label="Live cast controls">
         <div className="cast-row">
           <strong>{names}</strong>
           <button
@@ -204,6 +227,7 @@ export function CastPanel({
             aria-label="Cast memory"
             aria-expanded={history}
             onClick={() => {
+              company.daily(false)
               direct(false)
               fold(false)
               setHistory(!history)
@@ -221,19 +245,35 @@ export function CastPanel({
           {state.action ? ' · ' + state.action : ''}
         </small>
         {!history && (
-          <div className="cast-tools-row">
+          <div className={'cast-tools-row' + (!directing && !state.daily ? ' cast-tools-three' : '')}>
+            {!directing && (
+              <button
+                type="button"
+                aria-expanded={state.daily}
+                aria-label={state.daily ? 'Back to story' : 'Daily life'}
+                className="cast-daily"
+                data-offer={company.invitation !== undefined && !state.daily ? 'yes' : undefined}
+                onClick={() => {
+                  company.daily(!state.daily)
+                  fold(false)
+                }}
+              >
+                {state.daily ? 'Back to story' : 'Daily life'}
+              </button>
+            )}
             <button
               aria-expanded={directing}
               aria-keyshortcuts="Shift+D"
               title="Director (Shift+D)"
               onClick={() => {
+                company.daily(false)
                 direct(!directing)
                 fold(false)
               }}
             >
               {directing ? 'Back to story' : 'Director'}
             </button>
-            {!directing && (
+            {!directing && !state.daily && (
               <button aria-expanded={!folded} onClick={() => fold(!folded)}>
                 {folded ? 'Show story' : 'Collapse'}
               </button>
@@ -241,7 +281,8 @@ export function CastPanel({
           </div>
         )}
         {directing && <Rehearsal xr={xr} company={company} state={state} cast={cast} />}
-        {!history && !directing && !folded && (
+        {state.daily && !history && !directing && <DailyLife key={state.life.period} state={state} company={company} />}
+        {!state.daily && !history && !directing && !folded && (
           <div className={'cast-chapter' + (away ? ' cast-away' : '')} hidden={questionInPanel}>
             <div className="cast-title">
               <b>{episode.title}</b>
@@ -360,11 +401,20 @@ export function CastPanel({
               </>
             )}
             <p>
-              Notes and dialogue stay in this tab. Completed choices stay on this device. Say “Remember that…” to leave
-              a note.
+              Notes and dialogue stay in this tab. This device keeps your decisions, daily projects and relationships.
+              Say “Remember that…” to leave a note.
             </p>
             <button
-              disabled={!state.past.latest && !state.remembered && !state.lines.length && !step && !away}
+              disabled={
+                !state.life.deferred &&
+                !state.life.helped &&
+                !state.life.news.length &&
+                !state.past.latest &&
+                !state.remembered &&
+                !state.lines.length &&
+                !step &&
+                !away
+              }
               onClick={() => company.forget()}
             >
               <Trash2 size={15} /> Forget this scene
@@ -396,7 +446,7 @@ export function CastPanel({
               <p>{state.lines.at(-1)?.text}</p>
             </>
           )}
-          {compact && guestPanel}
+          {!state.daily && compact && guestPanel}
         </aside>
       )}
     </>

@@ -101,11 +101,12 @@ function pearTree(k: Kit, x: number, z: number, height: number) {
 function lanterns(k: Kit) {
   const lights = k.add(new T.Group(), [0, 0, 0])
   lights.name = 'Harvest lanterns'
-  k.beam([.64,0,-1.5],[.64,2.28,-1.5],.045,wood)
+  // Leave headroom for a second worker on the orchard side of the path.
+  k.beam([.64,0,-1.5],[.64,2.92,-1.5],.045,wood)
   for (const side of [-1, 1]) {
     const x = side * 2.39
-    k.beam([x, 0, 1.17], [x, 1.81, 1.17], 0.043, wood)
-    const cord = pathThrough([x, 1.76, 1.17], [x, 1.72, 0], [side * 1.99, 1.94, -0.82], [0.64, 2.22, -1.5])
+    k.beam([x, 0, 1.17], [x, 2.56, 1.17], 0.043, wood)
+    const cord = pathThrough([x, 2.51, 1.17], [x, 2.47, 0], [side * 1.99, 2.65, -0.82], [0.64, 2.86, -1.5])
     for (let j = 0; j < 25; j++) {
       const at = cord.getPointAt(j / 25)
       k.beam(at.toArray(), cord.getPointAt((j + 1) / 25).toArray(), .007, slate)
@@ -117,7 +118,7 @@ function lanterns(k: Kit) {
       k.drum(bulb,.05,.05,.103, j % 2 ? '#ff8b39' : '#ffe583', 10, lights, true)
       k.halo(bulb,.56,'#ff9825',.89,lights)
     }
-    k.add(new T.PointLight('#ff9b37', 3.7, 3.2), [side * 2.13, 1.19, 0.57], lights)
+    k.add(new T.PointLight('#ff9b37', 3.7, 3.2), [side * 2.13, 1.94, 0.57], lights)
   }
   k.ticks.push((_, p) => { lights.visible = p > 2.93 && p < 9.56 })
 }

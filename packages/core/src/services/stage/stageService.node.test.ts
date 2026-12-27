@@ -78,10 +78,7 @@ test('in danger, “stop everything” stops the avatar and sends it nowhere', (
   expect(takeOrders('I can’t go on. Stop everything.', 'Maya', true)?.actions).toEqual([{ do: 'stop' }])
   run(8)
   expect(director.using).toEqual(['kettle'])
-  expect(takeOrders('Stop everything!')?.actions).toEqual([
-    { do: 'stop' },
-    { do: 'use', what: 'kettle', on: false }
-  ])
+  expect(takeOrders('Stop everything!')?.actions).toEqual([{ do: 'stop' }, { do: 'use', what: 'kettle', on: false }])
   run(8)
   expect(director.using).toEqual([])
 })
@@ -140,8 +137,7 @@ test('the avatar grows and shrinks in steps, within limits, and can go back to l
 })
 
 test('says so when it can grow or shrink no further', () => {
-  const refusals = () =>
-    events.splice(0).flatMap((event) => (event.type === 'refused' ? [event.trouble] : []))
+  const refusals = () => events.splice(0).flatMap((event) => (event.type === 'refused' ? [event.trouble] : []))
   const ask = (size: 'bigger' | 'smaller' | 'life') => {
     direct({ do: 'size', size })
     return refusals()
@@ -281,4 +277,14 @@ test('a point in the visitor’s own room means nothing in the next scene', () =
   expect(aimed()).toEqual({ x: 1, z: -1 })
   enterStage({ ...director.stage })
   expect(aimed()).toBeUndefined()
+})
+
+test('the welcome wave never earns a Studio story step or a project credit', () => {
+  begin()
+  run(5)
+  expect(events).toContainEqual({ type: 'perform', move: 'wave' })
+  expect(events.filter((e) => e.type === 'done')).toEqual([])
+  direct({ do: 'perform', move: 'wave' })
+  run(5)
+  expect(events.filter((e) => e.type === 'done')).toEqual([{ type: 'done', action: { do: 'perform', move: 'wave' } }])
 })

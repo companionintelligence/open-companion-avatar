@@ -1,11 +1,13 @@
 import { SCENES } from '../../packages/core/src/components/scene/environment/scenes'
 import {
   castFor,
-  speakingCast,
+  turnCast,
   fieldScene,
   hasJourney,
   validProgress,
   validPast,
+  validLife,
+  type Life,
   type Past,
   type Progress,
   prepareTurn,
@@ -36,6 +38,7 @@ const isTurn = (t: SceneTurn) =>
 type Packet = {
   progress?: Progress
   past?: Past
+  life?: Life
   id: string
   reason: Reason
   text: string
@@ -58,7 +61,8 @@ type Packet = {
 export function unpack(data: Packet) {
   const { id, reason, stage, memory, text, event, sequence, commanded } = data
   const start = SCENES.filter(hasJourney).find((s) => s.id === id)
-  const { progress, past } = data
+  const { progress, past, life } = data
+  if (life !== undefined && (!validLife(life) || life.period > 2)) throw Error('Invalid routine')
   if (past !== undefined && !validPast(past)) throw Error('Invalid decisions')
   if (progress !== undefined && !validProgress(progress)) throw Error('Invalid chapter')
   const scene = start && progress?.away ? fieldScene(start.id) : start
@@ -94,7 +98,7 @@ export function unpack(data: Packet) {
   }
   return prepareTurn(
     scene,
-    speakingCast(scene.id, cast, !!progress?.away, reason === 'visitor' ? text : ''),
+    turnCast(scene.id, cast, !!progress?.away, reason, text, life),
     {
       using: stage.using,
       placements: new Map(stage.placements),
@@ -110,7 +114,8 @@ export function unpack(data: Packet) {
     event,
     sequence,
     progress,
-    past
+    past,
+    life
   )
 }
 
@@ -159,11 +164,13 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
   try {
     if (!(await allow(request))) return reply({ error: 'Please pause for a minute' }, 429)
     const { system, context, choices, anchor } = turn
-    const { people } = speakingCast(
+    const { people } = turnCast(
       turn.id,
       castFor(turn.id)!,
       !!packet.progress?.away,
-      packet.reason === 'visitor' ? packet.text : ''
+      packet.reason,
+      packet.text,
+      packet.life
     )
     const names = people.map((p) => p.name.toLowerCase())
     const take = async (allowed: string[], retry = false) => {

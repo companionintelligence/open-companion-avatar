@@ -6,8 +6,26 @@ import stories from '../dioramas/dialogue.json'
 import players from './players.json'
 import { chapter, episodes, journeyLength, type JourneyScene, type Progress } from './episodes'
 import { nextAct, type Decision } from './homecoming'
-import { encounters } from './guests'
+import { encounters, speakingCast } from './guests'
+import {
+  projects,
+  phaseOf,
+  chooseProject,
+  reportLine,
+  connection,
+  trustNames,
+  bondNames,
+  edge,
+  projectStages,
+  timesOfDay,
+  residents,
+  type Life,
+  type Resident
+} from './life'
 export * from './episodes'
+export * from './life'
+export * from './lifeStories'
+export * from './routineStops'
 export { guestFor, speakingCast, encounters } from './guests'
 
 export type Actor = { name: string; voice: string; role: string; personality: string; model?: string }
@@ -204,6 +222,13 @@ export type TurnRequest = {
   choices: string[]
 }
 export type Reason = 'join' | 'visitor' | 'continue'
+// Use the same pairing for memory, voices and inference. The field host can
+// start a conversation on their own when the visitor returns to their post.
+export function turnCast(id: JourneyScene['id'], cast: Cast, away: boolean, reason: Reason, text: string, life?: Life) {
+  const hostStarts = away && life && reason === 'join' && (life.news[0]?.owner ?? chooseProject(life, true)) === 2
+  return speakingCast(id, cast, away, hostStarts ? encounters[id].person.name : reason === 'visitor' ? text : '')
+}
+
 export function prepareTurn(
   scene: JourneyScene,
   cast: Cast,
@@ -215,14 +240,50 @@ export function prepareTurn(
   event: string,
   sequence: number,
   progress?: Progress,
-  past: Past = {}
+  past: Past = {},
+  life?: Life
 ): TurnRequest {
   const named = addressed(cast.people, visitor)
   const owner = memory.notes.findIndex((note) => !!recallLine(note, visitor))
-  const first = named ?? (owner >= 0 ? (owner as Role) : ((sequence % 2) as Role))
   const names = cast.people.map((p) => p.name)
   const visitorRole = encounters[scene.id].person
   const guest = progress?.away && cast.people[1].name === visitorRole.name ? visitorRole.name : undefined
+  const actors = castFor(scene.id)!.people
+  const people = [...actors, visitorRole]
+  const ambitions = projects(scene.id, life)
+  const update = life?.news[0]
+  const askingNews =
+    reason === 'visitor' &&
+    /\b(while i was (?:away|gone)|since (?:last time|i left|my last visit)|what['’]s new|what happened overnight|catch me up)\b/i.test(
+      visitor
+    )
+  const asksGoal =
+    reason === 'visitor' &&
+    /\b(what are you (?:up to|doing|working on|planning)|what do you (?:want|need)|your (?:goal|project|plans?)|can i help)\b/i.test(
+      visitor
+    )
+  const offers = life && chooseProject(life, !!progress?.away)
+  const initiative = reason === 'join' || askingNews ? (update?.owner ?? offers) : asksGoal ? offers : undefined
+  const speakingOwner: Role | undefined = initiative === 0 ? 0 : initiative === (guest ? 2 : 1) ? 1 : undefined
+  const first = named ?? speakingOwner ?? (owner >= 0 ? (owner as Role) : ((sequence % 2) as Role))
+  const resident: Resident = guest && first === 1 ? 2 : first
+  const news = life?.news.find((n) => n.owner === resident)
+  const development =
+    update && update.owner === 2 && !guest && named === undefined
+      ? visitorRole.name + ' wrote, “' + reportLine(scene.id, update) + '”'
+      : news && (askingNews || news === update)
+        ? reportLine(scene.id, news)
+        : undefined
+  const lifeLead =
+    life && !commanded
+      ? askingNews
+        ? development
+        : asksGoal && !(life.helped & (1 << resident))
+          ? ambitions[resident].request
+          : reason === 'join'
+            ? (development ?? (offers === resident ? ambitions[resident].request : undefined))
+            : undefined
+      : undefined
   const beats = availableBeats(scene, state)
   // “What did I help with?” asks about the shared activity. Including a
   // personal fact here made the actors recite it in place of the result.
@@ -233,6 +294,7 @@ export function prepareTurn(
     )
   const previous = consequences(scene.id, past)
   const remembering =
+    !askingNews &&
     reason === 'visitor' &&
     /\b(last time|previous visit|what (?:did|have) (?:we|i|you) (?:choose|decide|promise|chosen|decided|promised)|our (?:promise|decision)|remember (?:our|what we))\b/i.test(
       visitor
@@ -267,7 +329,7 @@ export function prepareTurn(
   const parcel = errand && scene.stage.things.find((t) => t.id === 'parcel')
   const socket = errand && scene.stage.things.find((t) => t.id === 'receiver')
   const actions =
-    commanded || personal || remembering || recap || reason === 'join'
+    commanded || personal || remembering || askingNews || asksGoal || recap || reason === 'join'
       ? beats.slice(0, 1)
       : reason === 'continue' && beats.length > 1
         ? beats.filter(
@@ -299,11 +361,12 @@ export function prepareTurn(
   const menu = arc && autonomous ? recommended : errand ? [errand] : actions.length ? actions : beats
   const note = recap ? '' : memory.notes[first]
   const anchor =
-    callback && callback.length <= 145
+    lifeLead ??
+    (callback && callback.length <= 145
       ? callback
       : reason === 'visitor' && !remembering
         ? recallLine(note, visitor)
-        : undefined
+        : undefined)
   const system = [
     'Return JSON containing two lines of spoken English dialogue plus one action key. Both lead and reply must be the exact words someone says aloud, in first person, no narration, names as labels, actions in text or stage directions. Under 18 words per speaker.',
     names[first] +
@@ -407,6 +470,38 @@ export function prepareTurn(
   })
   const label = (id: string) => scene.stage.things.find((t) => t.id === id)?.label ?? id
   const context = [
+    life &&
+      'Current projects and relationships. Let them change what you ask for and who you trust with it. Use one detail, never recite ratings. Leave deferred requests alone. Do not imply the visitor helped unless confirmed. ' +
+        JSON.stringify({
+          time: timesOfDay[phaseOf(life)],
+          cast: residents.map((r) => ({
+            name: people[r].name,
+            goal: ambitions[r].goal,
+            now: ambitions[r].routine[phaseOf(life)],
+            followUp: !!(life.established & (1 << r)),
+            stage: projectStages[life.work[r]],
+            relationship: trustNames[connection(life.trust[r])],
+            helpedThisPeriod: !!(life.helped & (1 << r)),
+            ...(life.deferred & (1 << r) ? { deferred: true } : {})
+          })),
+          connections: [
+            [0, 1],
+            [0, 2],
+            [1, 2]
+          ].map(([a, b]) => [
+            people[a].name,
+            people[b].name,
+            bondNames[connection(life.bonds[edge(a as Resident, b as Resident)])]
+          ]),
+          developments: life.news.slice(0, 2).map((n) => [people[n.owner].name, reportLine(scene.id, n)]),
+          completedWithVisitor: life.recent.map((n) => [
+            people[n.owner].name,
+            ambitions[n.owner].goal,
+            n.partner === undefined ? 'directly' : people[n.partner].name
+          ])
+        }),
+    lifeLead &&
+      'Respond to this person’s actual news or request. Propose a specific next step, never answer for the visitor.',
     past.latest &&
       'These are consequences of earlier completed decisions, not current prop states. ' +
         'Remember them even on a replay. ' +
