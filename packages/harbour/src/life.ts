@@ -232,6 +232,25 @@ const rival: Scene = {
   ],
   news: ['The winning cut kept one crackle before the handshake.', 'Nine listeners called to vote for the clean cut.']
 }
+// A saved choice names the action and its outcome, but often omits the question
+// it answered. Reconnect only an exact, still-retained choice to its public
+// scene. Story progress alone must never resurrect a forgotten decision.
+export function completedScene(text: string) {
+  for (const scene of [...beats, rival]) {
+    for (const choice of [0, 1] as const) {
+      const action = scene.choices[choice]
+      if (text === 'You chose “' + action + '”. ' + scene.outcomes[choice]) {
+        return {
+          subject: scene === beats[0] ? 'The sound we picked for a handshake in Rose’s silent film' : scene.line,
+          visitorChoice: action,
+          result: scene.news[choice],
+          experience: scene.outcomes[choice]
+        }
+      }
+    }
+  }
+}
+
 const bondOf = (answers: Answer[]) => {
   const score = answers.slice(0, 4).reduce<number>((n, a) => Math.max(-2, Math.min(2, n + (a === 0 ? 1 : -1))), 0)
   return {
