@@ -764,3 +764,30 @@
 @media(max-width:740px), (max-height:540px) {
   .cast-bar:has(.gathering) ~ .cast-line { clip-path: none; max-height: 13dvh; overflow: auto; }
 }
+
+.cast-chapter .cast-exchange {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 8px 10px;
+  text-align: left;
+  background: #183c43;
+  color: #f3fffb;
+  border: 1px solid #65cbb5;
+  margin: 0 0 8px;
+  min-height: 44px;
+}
+.cast-chapter .cast-exchange span { color: #a3e8d6; font-size: .79rem; }
+.cast-bar:not([data-work-phase="idle"]) .cast-chapter > :not(.cast-exchange),
+.cast-bar:not([data-work-phase="idle"]) .cast-tools-row { display: none; }
+.cast-bar:not([data-work-phase="idle"]) .cast-chapter { max-height: none; }
+
+.cast-invite .cast-preview, .cast-bar .cast-replay {
+  background: #183c43;
+  border: 1px solid #65cbb5;
+  color: #bdfae8;
+  min-height: 44px;
+  width: 100%;
+}
+.cast-invite .cast-preview { margin-bottom: .8rem; }

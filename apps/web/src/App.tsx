@@ -332,15 +332,15 @@ export const App = () => {
   }, [agent.actions])
 
   const engine = llmSettings.llm_provider === 'mlc' ? agent.services.llm.state.engine : null
-  const startCast = (watching: boolean, arrival?: {source: VisitId; step:number}) => {
-    if (!scene || !hasJourney(scene) || !cast || !source(engine) || !stage.ready || company) return
+  const startCast = (watching: boolean | 'handoff', arrival?: {source: VisitId; step:number}) => {
+    if (!scene || !hasJourney(scene) || !cast || (watching !== 'handoff' && !source(engine)) || !stage.ready || company) return
     stopAvatar()
     openControls(false)
     openMoves(false)
     if (world) story.explore()
-    const active = new Ensemble(scene, cast, agent, engine, setPerformance)
+    const active = new Ensemble(scene, cast, agent, engine, setPerformance, watching === 'handoff')
     setCompany(active)
-    active.start(watching, arrival)
+    active.start(watching === true, arrival)
   }
   const leaveCast = () => {
     company?.close()

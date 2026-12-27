@@ -8,6 +8,9 @@ import {
   type VisitCard,
   type VisitId,
   type VisitWay,
+  exchangeFor,
+  playExchange,
+  type ExchangePhase,
   availableBeats,
   ally,
   chooseProject,
@@ -66,6 +69,7 @@ import { delay, perform } from './speech'
 
 type Errand = { owner: Resident; partner?: Resident; target: string; period: number }
 export type Display = {
+  work?: ExchangePhase
   life: Life
   daily: boolean
   visitPage?: boolean
@@ -90,6 +94,7 @@ export type Display = {
 }
 
 export class Ensemble {
+  readonly preview: boolean
   readonly show: CastPerformance
   /** Story cues reclaim the camera and any actor held by the touch controls. */
   releaseTouch?: () => void
@@ -116,7 +121,15 @@ export class Ensemble {
   private engine: Engine
   private publish: (state: Display) => void
 
-  constructor(scene: JourneyScene, cast: Cast, agent: AgentService, engine: Engine, publish: (state: Display) => void) {
+  constructor(
+    scene: JourneyScene,
+    cast: Cast,
+    agent: AgentService,
+    engine: Engine,
+    publish: (state: Display) => void,
+    preview = false
+  ) {
+    this.preview = preview
     this.home = scene
     this.journal = 'ci.scene.journey.1.' + scene.id
     let progress = beginning()
@@ -134,6 +147,8 @@ export class Ensemble {
     } catch {
       /* storage is optional */
     }
+    // A standalone scene starts in the field without moving the visitor's saved journey.
+    if (preview) progress = { ...beginning(), away: true }
     this.scene = progress.away ? fieldScene(scene.id) : scene
     this.cast = cast
     this.agent = agent
@@ -144,13 +159,13 @@ export class Ensemble {
     this.show = { partner: cast.people[1].model, since: 0 }
     const past = outcomes(scene.id)
     const life = readLife(scene.id, past)
-    keepLife(scene.id, life)
+    if (!preview) keepLife(scene.id, life)
     this.state = {
       progress,
       past,
       life,
       daily: false,
-      visits: invitations(scene.id, life, true),
+      visits: preview ? [] : invitations(scene.id, life, true),
       notes: this.memory.notes,
       guestNote: this.guestMemory.notes[1],
       lines: [],
@@ -159,7 +174,7 @@ export class Ensemble {
       action: '',
       captionsOnly: false,
       remembered: !!(this.memory.turns.length || this.guestMemory.turns.length || progress.guest !== undefined),
-      automatic: !matchMedia('(prefers-reduced-motion: reduce)').matches
+      automatic: !preview && !matchMedia('(prefers-reduced-motion: reduce)').matches
     }
     this.unsubscribePast = onOutcomes(scene.id, () => {
       const past = outcomes(scene.id)
@@ -169,6 +184,7 @@ export class Ensemble {
     })
     this.assign(progress)
     this.unsubscribe = onStageEvent((event) => {
+      if (this.preview) return
       if (this.state.meeting) return
       // Daily errands are separate from the main journey. A physical completion,
       // never a click or a generated promise, earns the relationship change.
@@ -371,7 +387,7 @@ export class Ensemble {
   }
   // Local time only. Sleeping tabs do not run timers, move characters or contact AI.
   refreshLife() {
-    if (this.ended || this.state.errand || this.pending || document.hidden) return
+    if (this.preview || this.ended || this.state.errand || this.pending || document.hidden) return
     const past = outcomes(this.home.id)
     const life = readLife(this.home.id, past)
     const visits = invitations(this.home.id, life)
@@ -649,8 +665,76 @@ export class Ensemble {
     return { inspect, moves, follow }
   }
 
-  // A side story can be taken before or after a main objective. A choice is
-  // offered only once the lead has physically worked the guest's instrument.
+  get workshop() {
+    return exchangeFor(this.home.id)!
+  }
+
+  private asksForWork(text: string) {
+    const { object, door, title } = this.workshop
+    const ask = text
+      .toLowerCase()
+      .trim()
+      .replace(/[.?!]+$/, '')
+      .replace(/^(?:(?:can|would|could) you |please )/, '')
+    return [
+      'show me the handoff',
+      'show me how you work together',
+      'pass the ' + object,
+      'pick up the ' + object,
+      'open the ' + door,
+      'show me ' + title.toLowerCase()
+    ].includes(ask)
+  }
+
+  async workTogether() {
+    if (this.ended || this.show.exchange) return
+    const story = this.workshop
+    if (!story) return
+    if (!this.state.progress.away) this.travel(true)
+    this.pause()
+    this.stopInspection()
+    const controller = (this.pending = new AbortController())
+    const { signal } = controller
+    const guest = guestFor(this.home.id)
+    const partner = this.cast.people[1]
+    const { run, done } = playExchange(
+      story,
+      signal,
+      (work) => this.update({ work }),
+      async (role, words) => {
+        const person = role === 1 ? partner : guest
+        const pair: Cast = { people: [this.cast.people[0], person], plot: this.cast.plot }
+        const clip =
+          !this.preview && hosted(this.engine) ? await voice(pair, 1, words, signal).catch(() => undefined) : undefined
+        signal.throwIfAborted()
+        this.note(person.name, words)
+        this.update({ phase: 'Speaking', lines: [...this.state.lines.slice(-5), { name: person.name, text: words }] })
+        await perform(person, role, this.show, words, clip, this.agent, signal, () =>
+          this.update({ captionsOnly: true })
+        )
+        signal.throwIfAborted()
+        this.update({ phase: 'Listening' })
+      }
+    )
+    this.show.exchange = run
+    this.update({ phase: 'Listening', work: 'walk', warming: false, action: '', captionsOnly: false })
+    const completed = await done
+    if (this.pending !== controller || signal.aborted) return
+    this.pending = undefined
+    this.show.exchange = undefined
+    controller.abort()
+    if (completed) {
+      this.stageEvent = partner.name + ' passed the ' + story.object + ' to ' + guest.name + '. ' + story.finish
+      this.note('Stage', this.stageEvent)
+    }
+    this.update({
+      phase: 'Listening',
+      work: undefined,
+      action: completed ? story.title + ' · Complete' : 'The pair stopped. Clear the work area to try again.'
+    })
+    this.schedule()
+  }
+
   get guestCues() {
     const progress = this.state.progress
     if (!progress.away || this.ended) return []
@@ -665,7 +749,16 @@ export class Ensemble {
           this.note('Decision', label)
           this.stageEvent = outcome
           this.record({ ...progress, guest: i as 0 | 1 })
-          void this.guestLines(answer, response)
+          void this.guestLines(answer, response).then(() => {
+            if (
+              this.show.workReady &&
+              this.state.phase === 'Listening' &&
+              !this.pending &&
+              this.state.progress.away &&
+              this.state.progress.guest === i
+            )
+              void this.workTogether()
+          })
         }
       }))
     if (progress.guest !== undefined) return []
@@ -743,6 +836,12 @@ export class Ensemble {
   }
 
   get headset() {
+    const work = {
+      id: 'cast-work',
+      label: this.show.exchange ? 'Stop scene' : 'Watch · ' + this.workshop.title,
+      run: () => (this.show.exchange ? this.pause() : void this.workTogether())
+    }
+    if (this.preview) return { status: this.state.lines.at(-1)?.text ?? this.workshop.title, commands: [work] }
     const m = this.state.meeting
     if (m) {
       const stop = visitStop(m.source, m.log.step, m.log.tie).stop
@@ -812,6 +911,7 @@ export class Ensemble {
           }
         })
     }
+    commands.push(work)
     if (watching) commands.push({ id: 'cast-join', label: 'Join conversation', run: () => void this.act('join') })
     commands.push({
       id: 'cast-pause',
@@ -938,6 +1038,10 @@ export class Ensemble {
     clearTimeout(this.next)
     this.pending?.abort()
     this.pending = undefined
+    if (this.show.exchange) {
+      this.show.exchange = undefined
+      this.update({ work: undefined, action: '' })
+    }
     this.show.routine = undefined
     if (this.state.errand) {
       this.update({ errand: undefined, action: '' })
@@ -952,6 +1056,10 @@ export class Ensemble {
 
   start(watching = false, arrival?: { source: VisitId; step: number }) {
     void resumeAudioGraph()
+    if (this.preview) {
+      void this.workTogether()
+      return
+    }
     if (arrival) {
       const invite = this.state.visits.find((c) => c.source === arrival.source && c.log.step === arrival.step)
       if (invite) {
@@ -1020,6 +1128,7 @@ export class Ensemble {
   }
 
   private schedule() {
+    if (this.show.exchange || this.preview) return
     if (!this.state.automatic || this.ended || this.state.daily || this.state.errand) return
     clearTimeout(this.next)
     this.next = window.setTimeout(() => {
@@ -1027,7 +1136,10 @@ export class Ensemble {
       if (document.hidden || this.state.phase !== 'Listening') return
       if (stage.busy || stage.gesturing || !stage.ready) this.schedule()
       else if (this.story.travel) {
-        if (this.state.watching) this.travel(!this.state.progress.away)
+        if (this.state.watching) {
+          if (this.state.progress.away) this.travel(false)
+          else void this.workTogether()
+        }
       } else if (this.finale) {
         this.finale = false
         void this.act('continue')
@@ -1049,6 +1161,15 @@ export class Ensemble {
 
   hear(text: string, order: ReturnType<typeof takeOrders>, danger: boolean) {
     if (danger) {
+      this.pause()
+      return false
+    }
+    if (!order && !this.state.meeting && !this.state.errand && this.asksForWork(text)) {
+      this.note('You', text)
+      void this.workTogether()
+      return true
+    }
+    if (this.preview) {
       this.pause()
       return false
     }
@@ -1108,7 +1229,7 @@ export class Ensemble {
   }
 
   async act(reason: Reason, text = '', commanded = false) {
-    if (this.ended) return
+    if (this.ended || this.preview) return
     this.releaseTouch?.()
     this.interrupt(commanded)
     if (reason !== 'continue' && this.state.watching) this.update({ watching: false })

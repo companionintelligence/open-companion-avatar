@@ -4,6 +4,7 @@ import { AvatarOptions, isFeminineAvatar } from '../../avatar/AvatarOptions'
 import { bipedBodyTracks } from '../../avatar/animationTrackBinding'
 import { bindClip } from '../../avatar/motionLibrary'
 import { strideInPlace } from './stride'
+import { createContactRig, loadContactGestures, type ContactCue } from '../live/contactRig'
 import type { Signal } from '../live/performance'
 import { turnToFront } from '../../avatar/headLocate'
 import type { DioramaId } from '../environmentTypes'
@@ -101,10 +102,11 @@ type Pose = Omit<StoryFrame, 'line' | 'owner'> & {
   visitor?: T.Vector3
   fixture?: readonly number[]
   ground?: number
+  contact?: ContactCue
 }
 
 export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 0 | 1,
-  part: DioramaId | { model: string; scale: number }) {
+  part: DioramaId | { model: string; scale: number }, gesturesUrl?: string) {
   const person = typeof part === 'string' ? stories[part].cast[index] : undefined
   const scale = typeof part === 'string' ? castScale : part.scale
   // A clone owns its skeleton and mixer. Geometry, materials and textures stay
@@ -176,6 +178,8 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
   const freeSide = 'Bip01_L_'
   const freeArm = ['UpperArm','Forearm','Hand'].map(name => joint(freeSide + name))
   const resting = freeArm.map(bone => bone.quaternion.clone())
+  const hands = createContactRig(body)
+  void loadContactGestures(gesturesUrl)
   const arm = armSolver(body, index ? 'Left' : 'Right')
   const world = new T.Vector3()
   let engagement = 0
@@ -228,6 +232,7 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
       const waving = greeting ? pulse(time, 0, .32, 1.8, 2.4) : cue === 'wave' ? react * .89 : 0
       const shielding = cue === 'shield-eyes' ? react : 0
       const reset = frame.exploring ? 0 : (1 - attention) * fade(t, duration - 0.87, duration - 0.06)
+      hands.restore()
       arm.restore()
       opening.time = offset % listening.duration
       walk.time = (here.distance / (stride * scale) % 1) * walkClip.duration
@@ -303,6 +308,16 @@ export function makeActor(stage: T.Group, avatar: Asset, moves: Asset[], index: 
         const brow = actor.localToWorld(world.set(0.055, 1.61, 0.26))
         arm.grasp(stage, stage.worldToLocal(brow).toArray(), shielding)
       } else arm.grasp(stage, prop, grip)
+      if (frame.contact) {
+        const contact = frame.contact
+        const target = stage.localToWorld(world.fromArray(contact.target)).toArray()
+        hands.apply({ ...contact, target })
+      } else if (waving) {
+        hands.fingers({ hand: 'Right', gesture: 'Wave', weight: waving, grip: 0, progress: wave.time / wave.getClip().duration })
+      } else if (grip > 0) {
+        hands.fingers({ hand: index ? 'Left' : 'Right', gesture: signal?.kind === 'inspect' ? 'Point' : 'Handle',
+          weight: grip, grip, progress: Math.max(0, time) / 1.85 })
+      }
       const voice = speech && index === speaker ? speech : undefined
       const amount = voice?.amplitude ?? talking * (.41+.24*Math.sin(clock*24)+.14*Math.sin(clock*41))
       const hiss = amount * (voice?.fricative ?? 0)

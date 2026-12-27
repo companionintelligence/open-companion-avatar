@@ -46,6 +46,13 @@ export default defineConfig({
         }
       },
       {
+        test: {
+          name: 'harbour-node',
+          environment: 'node',
+          include: ['packages/harbour/src/**/*.node.test.ts']
+        }
+      },
+      {
         // Pure service logic — no DOM.
         test: {
           name: 'core-node',

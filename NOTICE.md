@@ -5,6 +5,13 @@ upstream projects legally require us to reproduce. It is not a full dependency
 list — see [THIRD_PARTY.md](THIRD_PARTY.md) for that, and [CREDITS.md](CREDITS.md)
 for acknowledgements.
 
+## Live cast hand gestures
+
+[Handcraft](https://github.com/kevintngo/handcraft/tree/af2c578e6489afe88bf5dcc092a5da5cac11be68)
+by Kevin Ngo, copyright (c) 2026 Kevin Ngo. The
+[gesture bank](assets/animations/handcraft-grips.glb) contains the MIT notice
+and 11 pairs of finger curves. See the [bank tests](packages/core/src/components/scene/environment/live/contactRig.node.test.ts).
+
 ## Voice avatar animation
 
 The audio lip sync and avatar motion code draws on

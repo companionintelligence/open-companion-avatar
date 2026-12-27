@@ -1,3 +1,5 @@
+import { working } from './workActor'
+import { WorkTable } from './WorkTable'
 import { useGLTF } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
@@ -61,7 +63,7 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
 
   useFrame(({ clock }, dt) => {
     const player = attendant.current
-    if (!player) return
+    if (!player || working(player, show, 2, clock.elapsedTime, scene.floorHeight)) return
     const speaking = !!show.guestSpeaking
     // Pause a return to the counter for the greeting. Otherwise the walk
     // blend can hide the answering hand before the visitor sees it.
@@ -112,5 +114,9 @@ export default function Guest({ show, scene, selected, scale }: GuestProps) {
       show.signals?.[2] ?? gesture
     )
   })
-  return <group ref={stage} name="scene-guest" userData={{ model }} />
+  return (
+    <group ref={stage} name="scene-guest" userData={{ model }}>
+      <WorkTable scene={scene} show={show} scale={scale} />
+    </group>
+  )
 }
