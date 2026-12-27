@@ -162,19 +162,13 @@ function matchesSelection(actual: Visit, selected: VisitSummary | Visit): boolea
 
 // Check correspondence before narrating. A model, an object label and an approximate map pin
 // cannot supply a missing link, scale or alignment.
-export function parseComparison(raw: unknown, first: Visit | VisitSummary, second: Visit | VisitSummary): Comparison {
-  if (!record(raw) || !validVisit(raw.before) || !validVisit(raw.after) || !Array.isArray(raw.changes)) throw invalid()
-  const { before, after } = raw
-  if (!earlier(before, after) || !matchesSelection(before, first) || !matchesSelection(after, second)) throw invalid()
+function measuredChanges(before: Visit, after: Visit): Change[] {
   const a = new Map(before.objects.map((o) => [o.objectId, o]))
   const b = new Map(after.objects.map((o) => [o.objectId, o]))
   const ids = new Set([...a.keys(), ...b.keys()])
-  if (raw.changes.length !== ids.size) throw invalid()
-  const changes = raw.changes.map((c): Change => {
-    if (!record(c) || !id(c.objectId) || !ids.delete(c.objectId) || !label(c.label)) throw invalid()
-    const x = a.get(c.objectId),
-      y = b.get(c.objectId)
-    if (c.label !== x?.label && c.label !== y?.label) throw invalid()
+  return [...ids].sort().map((objectId): Change => {
+    const x = a.get(objectId)
+    const y = b.get(objectId)
     let status: Change['status'] = !x ? 'only_after' : !y ? 'only_before' : 'unverified'
     let distanceM: number | null = null
     if (
@@ -193,6 +187,26 @@ export function parseComparison(raw: unknown, first: Visit | VisitSummary, secon
       distanceM = Math.hypot(u - r, v - s, w - t)
       status = distanceM >= 0.15 && distanceM > x.accuracyM + y.accuracyM ? 'moved' : 'within_error'
     }
+    return { objectId, label: (y ?? x)!.label, status, distanceM }
+  })
+}
+
+export function parseComparison(raw: unknown, first: Visit | VisitSummary, second: Visit | VisitSummary): Comparison {
+  if (!record(raw) || !validVisit(raw.before) || !validVisit(raw.after) || !Array.isArray(raw.changes)) throw invalid()
+  const { before, after } = raw
+  if (!earlier(before, after) || !matchesSelection(before, first) || !matchesSelection(after, second)) throw invalid()
+  const expected = new Map(measuredChanges(before, after).map((change) => [change.objectId, change]))
+  if (raw.changes.length !== expected.size) throw invalid()
+  const changes = raw.changes.map((c): Change => {
+    if (!record(c) || !id(c.objectId) || !label(c.label)) throw invalid()
+    const change = expected.get(c.objectId)
+    if (
+      !change ||
+      (c.label !== change.label && !before.objects.some((o) => o.objectId === c.objectId && o.label === c.label))
+    )
+      throw invalid()
+    expected.delete(c.objectId)
+    const { status, distanceM } = change
     if (
       status !== c.status ||
       (distanceM === null
@@ -203,6 +217,84 @@ export function parseComparison(raw: unknown, first: Visit | VisitSummary, secon
     return { objectId: c.objectId, label: c.label, status, distanceM }
   })
   return { before, after, changes }
+}
+
+const only = (value: object, fields: string[]) =>
+  Object.keys(value).length === fields.length && fields.every((key) => Object.hasOwn(value, key))
+
+// Match Memory's strict export schema. Discard map coordinates before retaining any file data.
+function fileVisit(value: unknown): Visit {
+  if (
+    !validVisit(value) ||
+    !only(value, [
+      'visitId',
+      'revision',
+      'placeId',
+      'placeName',
+      'roomId',
+      'roomName',
+      'observedAt',
+      'aligned',
+      'frameId',
+      'objects'
+    ])
+  )
+    throw invalid()
+  const { observedAt, revision, placeName, roomName } = value
+  if (
+    revision > 2147483647 ||
+    observedAt.startsWith('0000') ||
+    new Date(observedAt).toISOString().slice(0, 19) !== observedAt.slice(0, 19)
+  )
+    throw invalid()
+  for (const name of [placeName, roomName, ...value.objects.map((o) => o.label)]) {
+    if (name.trim() !== name || /[\p{Cs}]/u.test(name)) throw invalid()
+  }
+  const objects = value.objects.map((o) => {
+    if (
+      !only(o, ['objectId', 'label', 'confirmed', 'positionM', 'accuracyM', 'earth', 'evidenceId']) ||
+      !('earth' in o)
+    )
+      throw invalid()
+    const { earth, ...sighting } = o
+    if (
+      earth !== null &&
+      !(
+        record(earth) &&
+        only(earth, ['lat', 'lng', 'accuracyM', 'approximate']) &&
+        typeof earth.lat === 'number' &&
+        Math.abs(earth.lat) <= 90 &&
+        typeof earth.lng === 'number' &&
+        Math.abs(earth.lng) <= 180 &&
+        typeof earth.approximate === 'boolean' &&
+        (accuracy(earth.accuracyM) || (earth.approximate && earth.accuracyM === null))
+      )
+    )
+      throw invalid()
+    return sighting
+  })
+  return { ...value, objects }
+}
+
+export async function readVisitFile(file: File): Promise<Comparison> {
+  if (!file.size || file.size > 1024 * 1024) throw invalid()
+  const raw: unknown = JSON.parse(await file.text())
+  if (
+    !record(raw) ||
+    !only(raw, ['schema', 'visits']) ||
+    raw.schema !== 'companion.visits.v1' ||
+    !Array.isArray(raw.visits) ||
+    raw.visits.length !== 2
+  )
+    throw invalid()
+  const before = fileVisit(raw.visits[0])
+  const after = fileVisit(raw.visits[1])
+  if (!earlier(before, after)) throw invalid()
+  return { before, after, changes: measuredChanges(before, after) }
+}
+
+export function usesUploadTimes({ before, after }: Comparison) {
+  return [before, after].some((v) => /\bupload times?\b/i.test(v.roomName))
 }
 
 export function changeText(change: Change): string {
@@ -220,15 +312,16 @@ export function changeText(change: Change): string {
   }
 }
 
-export function describeComparison({ before, changes }: Comparison): string {
+export function describeComparison(result: Comparison): string {
+  const { before, changes } = result
   const moved = changes.filter((c) => c.status === 'moved')
   const summary = moved.length
     ? moved.slice(0, 3).map(changeText).join(' ')
     : 'I can’t confirm any movement between these visits.'
   return (
     'I compared two visits to ' +
-    before.roomName +
-    '. ' +
+    before.roomName.replace(/ · upload times$/i, '') +
+    (usesUploadTimes(result) ? '. The dates show upload times. ' : '. ') +
     summary +
     (moved.length > 3 ? ' See the list for ' + (moved.length - 3) + ' more.' : '') +
     (changes.some((c) => c.status === 'unverified' || c.status.startsWith('only_'))

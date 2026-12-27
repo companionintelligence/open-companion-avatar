@@ -29,14 +29,17 @@ import { App } from './App'
 import { registerServiceWorker } from './lib/registerServiceWorker'
 import { initTelemetry } from './lib/telemetry'
 
+// Room labels, evidence and questions must never be captured by reporting SDKs.
+const reviewingVisits = new URLSearchParams(location.search).has('visits') || location.hash.startsWith('#spatial?')
+
 // Fixed-code reporting takes precedence. Events require local opt-in and operator permission.
-xrDiagnostics?.start()
+if (!reviewingVisits) xrDiagnostics?.start()
 
 // Legacy SDK. No-op unless VITE_SENTRY_DSN was baked in at build time AND the BFF confirms
 // reporting is permitted. Deliberately not awaited: reporting must never delay
 // first render — and with no DSN this call, and the whole Sentry SDK, are gone
 // from the bundle at build time.
-void initTelemetry()
+if (!reviewingVisits) void initTelemetry()
 
 // Installable as an app, with an offline page. Production builds only; see
 // src/lib/registerServiceWorker.ts and public/sw.js. It catches its own errors, so the
@@ -49,7 +52,7 @@ registerServiceWorker()
  * loader never rejects, so a missing config.json just falls back to defaults.
  */
 async function page(): Promise<ReactElement> {
-  if (new URLSearchParams(location.search).has('visits') || location.hash.startsWith('#spatial?')) {
+  if (reviewingVisits) {
     const { RoomVisits } = await import('@ci-avatar/core/components/memory')
     return <ThemeProvider defaultTheme="dark" storageKey="vite-ui-theme"><RoomVisits /></ThemeProvider>
   }
