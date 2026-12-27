@@ -399,7 +399,10 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
 
   // Settings opens on its fields, not on a licence list left open when it was last closed.
   useEffect(() => {
-    if (!isOpen) setShowLicences(false)
+    if (!isOpen) {
+      setShowLicences(false)
+      setReviewVisits(false)
+    }
   }, [isOpen])
 
   // Re-hydrate the form whenever it opens or the resolved settings change.
@@ -599,10 +602,6 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
           )}
           <ErrorSharing />
           <MemoryHistorySection isXR={isXR} />
-          {visit === 'outside' && <details onToggle={e=>setReviewVisits(e.currentTarget.open)}>
-            <summary className="visit-heading">Compare room visits</summary>
-            {reviewVisits && <VisitReview avatar={avatarState.selectedModel}/>}
-          </details>}
           {/* Near the account, whose sign-in the privacy policy covers too. */}
           <section aria-label="About" style={{ marginBottom: '1rem' }}>
             <SectionHeader plain icon={<Info size={13} aria-hidden />}>
@@ -632,6 +631,10 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
               </button>
             )}
           </section>
+          {visit === 'outside' && <details onToggle={e=>setReviewVisits(e.currentTarget.open)}>
+            <summary className="visit-heading">Compare room visits</summary>
+            {reviewVisits && <VisitReview avatar={avatarState.selectedModel}/>}
+          </details>}
         <SectionHeader plain icon={<Server size={13} aria-hidden />}>
           Connection
         </SectionHeader>
