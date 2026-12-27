@@ -197,7 +197,7 @@ export const App = () => {
   const [stage] = useSimpleStore(StageState)
   const [museum] = useSimpleStore(MuseumView)
   const outing=performance?.progress.away ? company?.location : undefined
-  const touchKey = [selectedModel, company ? 'live' : 'solo', outing?.label, story.playback?.replay].join('/')
+  const touchKey = [scene?.id, selectedModel, company ? 'live' : 'solo', outing?.label, story.playback?.replay].join('/')
   const [duet, setDuet] = useState(false)
   const touch = useMemo(() => touchscreen ? new TouchDrive(
     company?.show ?? { since: 0, partner: cast?.people[1].model }

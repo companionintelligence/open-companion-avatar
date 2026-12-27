@@ -21,6 +21,10 @@ function finish(name: string, scan: Finish['scan'], tile: number, normal: number
 // Detail scales in metres. The scan supplies small-scale relief and grain,
 // leaving joints, markings, tire wear and material colours to the site plan.
 const surfaces: Record<Site, Finish> = {
+  'old-gate': finish('Honey limestone and survey marks', 'stone', 2.21, 0.47, 0.69),
+  'northern-lights': finish('Packed snow and sled runners', 'ground', 3.61, 0.87, 0.57),
+  'star-deck': finish('Anodised growth bays', 'stone', 1.76, 0.097, 0.33),
+  'concert-stage': finish('Weathered oak sound deck', 'timber', 2.99, 0.23, 0.52),
   kitchen: finish('Glazed terracotta and stall drains', 'ground', 1.8, 0.23, 0.55),
   workshop: finish('Varnished cycle banking', 'timber', 3.38, 0.23, 0.49),
   observatory: finish('Slate azimuth court', 'stone', 2.7, 0.29, 0.52),
@@ -45,7 +49,7 @@ function material(k: Kit, id: Site) {
   const ground = new T.MeshStandardMaterial({
     roughness: f.roughness,
     envMapIntensity:id==='tidewatch'?.3:.12,
-    metalness: id === 'star-ferry' ? 0.42 : 0.025,
+    metalness: id === 'star-ferry' || id === 'star-deck' ? 0.42 : 0.025,
     normalScale: new T.Vector2(f.normal, f.normal)
   })
   const assets = k.assets
@@ -115,12 +119,19 @@ function material(k: Kit, id: Site) {
 function perimeter(k: Kit, id: Site) {
   const point = (x: number, z: number, y = 0): V => [x, grade(id, x, z) + y, z]
   const steel = '#424953'
-  if (id === 'aurora-post' || id === 'observatory') {
+  const orbit = id === 'star-deck' || id === 'star-ferry'
+  if (id === 'aurora-post' || id === 'northern-lights' || id === 'observatory') {
     for (const s of [-1, 1]) {
       for (let j = 0; j < 9; j++) {
         const x = s * 14.95,
           z = 10 - j * 3.38
-        if (id === 'aurora-post') {
+        if (id === 'northern-lights') {
+          const lamp = point(x, z, 0.69)
+          k.drum(point(x, z, 0.27), 0.071, 0.094, 0.62, steel, 12)
+          k.drum(lamp, 0.138, 0.12, 0.28, '#ffbe64', 12, undefined, true)
+          k.drum(point(x, z, 0.87), 0.07, 0.187, 0.118, '#475e6a', 12)
+          k.halo(lamp, 1.78, '#ff9b36', 0.61)
+        } else if (id === 'aurora-post') {
           const h = 0.7 + k.random() * 0.73
           k.beam(point(x, z, -0.08), point(x, z, h), 0.025, '#aa5030')
           k.beam(point(x, z, h - 0.14), point(x, z, h), 0.031, '#ffbd6f', undefined, 1, true)
@@ -160,8 +171,7 @@ function perimeter(k: Kit, id: Site) {
         prior = top
       }
     }
-  } else if (id === 'star-ferry' || id === 'retrofutura') {
-    const orbit = id === 'star-ferry'
+  } else if (orbit || id === 'retrofutura') {
     for (const s of [-1, 1])
       for (let i = 0; i < 21; i++) {
         const z = 11 - i * 1.39,
@@ -207,7 +217,7 @@ function perimeter(k: Kit, id: Site) {
         for (const off of [0.16, 0.28]) k.drum(point(x, -18.86, 0.93 - off), 0.126, 0.126, 0.063, steel, 12)
       }
     }
-  } else if (id === 'gaussian-workshop' || id === 'museum-1960s') {
+  } else if (id === 'gaussian-workshop' || id === 'museum-1960s' || id === 'old-gate') {
     for (const s of [-1, 1])
       for (let i = 0; i < 18; i++) {
         const x = s * 14.79,
@@ -244,13 +254,13 @@ export function paving(k: Kit, id: Site) {
     // whole navigation mesh on grade, including the vertical seams of
     // the two level landings where the cast can stop and use a prop.
     const drop = Math.abs(x) > 15.49 || Math.abs(z + 3.5) > 15.99
-    const skirt = id === 'star-ferry' ? 1.52 : 6.4
+    const skirt = id === 'star-ferry' || id === 'star-deck' ? 1.52 : 6.4
     p.setXYZ(i, x, grade(id, x, z) - (drop ? skirt : 0), z)
     // The scan contains thirteen boards with a seam halfway through
     // the first. Align it with the cuts in the decks and the velodrome.
     const joint = 0.5 / 13
     if (id === 'none') uv.setXY(i, z / tile, -(x + 16) / tile + joint)
-    else if (id === 'record-shop') uv.setXY(i, x / tile, -(z + 20) / tile + joint)
+    else if (id === 'record-shop' || id === 'concert-stage') uv.setXY(i, x / tile, -(z + 20) / tile + joint)
     else if (id === 'workshop') {
       const radius = Math.hypot(23 - x, z + 8)
       const angle = Math.atan2(z + 8, 23 - x)

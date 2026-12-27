@@ -7,13 +7,13 @@ import {
 } from '../../../../packages/core/src/components/scene/environment/live/episodes'
 import { encounters, fieldEncounters, studioMarks } from './encounters'
 
-it('has a distinct hook and title in all 21 worlds and all 17 supported outings', () => {
+it('has a distinct hook and title in all 21 worlds and all 21 supported outings', () => {
   const ids = SCENES.map((scene) => scene.id).sort()
   const outings = SCENES.filter(hasJourney)
     .map((scene) => scene.id)
     .sort()
   expect(ids).toHaveLength(21)
-  expect(outings).toHaveLength(17)
+  expect(outings).toHaveLength(21)
   expect(Object.keys(encounters).sort()).toEqual(ids)
   expect(Object.keys(fieldEncounters).sort()).toEqual(outings)
   const stories = [...Object.values(encounters), ...Object.values(fieldEncounters)]

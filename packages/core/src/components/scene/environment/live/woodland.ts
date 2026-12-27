@@ -9,6 +9,10 @@ type Palette = [TreeSite['kind'], string, TreeSite['kind'], string]
 // The second canopy rises above the local dominant tree. The understory
 // is also used around its roots, so these colours repeat at walking height.
 const companions: Record<JourneyId, Palette> = {
+  'old-gate': ['cypress', '#435039', 'juniper', '#757d51'],
+  'northern-lights': ['birch', '#85a368', 'juniper', '#507757'],
+  'star-deck': ['lemon', '#65a23d', 'hazel', '#71b94b'],
+  'concert-stage': ['alder', '#687342', 'dogwood', '#a34c39'],
   kitchen: ['cypress', '#3c6741', 'lemon', '#649333'],
   workshop: ['poplar', '#638032', 'dogwood', '#a94027'],
   observatory: ['cedar', '#407573', 'juniper', '#708d7a'],

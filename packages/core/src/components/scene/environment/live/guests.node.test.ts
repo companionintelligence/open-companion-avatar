@@ -15,6 +15,18 @@ import {
   prepareTurn
 } from './sceneCast'
 
+it('provides 21 individually voiced guest roles with their own workstations', () => {
+  const guests = SCENES.filter(hasJourney).map(({ id }) => guestFor(id))
+  expect(guests).toHaveLength(21)
+  for (const field of ['name', 'voice', 'role', 'personality', 'model'] as const) {
+    expect(new Set(guests.map((guest) => guest[field])).size).toBe(guests.length)
+  }
+  const stations = SCENES.filter(hasJourney).map(
+    ({ id }) => fieldScene(id).stage.things.find((t) => t.id === 'guest')!
+  )
+  expect(new Set(stations.map(({ label }) => label)).size).toBe(guests.length)
+})
+
 describe.each(SCENES.filter(hasJourney))('workbench in $label', ({ id }) => {
   it('permits a visit from the main objective and continues the story after both guest answers', () => {
     const scene = fieldScene(id)

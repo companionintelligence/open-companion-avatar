@@ -8,7 +8,7 @@ import { wildlife } from './wildlife'
 // intake and bubbles are in the centre, leaving an open swimming annulus.
 export function aquarium(k: Kit, id: JourneyId, at: V, r: number, h: number) {
   const { label, color } = wildlife[id]
-  const cold = id === 'aurora-post'
+  const cold = id === 'aurora-post' || id === 'northern-lights'
   const tank = k.add(new T.Group(), at)
   tank.name = 'wildlife-' + id
   tank.userData.species = label

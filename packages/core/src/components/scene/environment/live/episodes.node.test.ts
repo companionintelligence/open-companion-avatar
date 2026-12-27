@@ -20,7 +20,7 @@ import { buildField } from './fieldSet'
 
 const journeys = SCENES.filter(hasJourney)
 it('has a distinct landmark, working finale, terrain profile and light direction for each environment', () => {
-  expect(journeys).toHaveLength(17)
+  expect(journeys).toHaveLength(21)
   for (const key of ['structure', 'effect', 'sun', 'crest'] as const)
     expect(new Set(journeys.map((s) => String(surveys[s.id][key]))).size).toBe(journeys.length)
   expect(new Set(journeys.map((s) => fieldStories[s.id].finish)).size).toBe(journeys.length)
@@ -120,5 +120,57 @@ describe.each(journeys)('journey in $label', (home) => {
     expect(p.step).toBe(6)
     expect(p.plan).toBe(plan)
     expect(chapter(home.id, p).discovery).toBe(plan ? fieldStories[home.id].outreach : fieldStories[home.id].bench)
+    expect(chapter(home.id, p).travel).toBe(true)
+    const returned = { ...p, away: false }
+    expect(validProgress({ ...returned, step: 7 })).toBe(false)
+    for (const resolution of [0, 1] as const) {
+      p = returned
+      const arc = chapter(home.id, p)
+      const job = arc.returnStory.options[resolution]
+      expect(new Set(arc.returnTasks).size).toBe(2)
+      expect(arc.homeFork).toBe(true)
+      const d = new Director(home.stage, {
+        onEvent(event) {
+          if (event.type === 'refused') throw new Error(JSON.stringify(event))
+          if (event.type === 'done') p = advance(home.id, p, event.action)
+        }
+      })
+      const frame = { viewer: { x: home.stage.start.x, z: home.stage.start.z + 3 }, look: Math.PI }
+      d.tick(0, frame)
+      for (const target of [job.first, job.last]) {
+        expect(advance(home.id, p, { do: 'stop' })).toBe(p)
+        const status = {
+          using: d.using,
+          placements: d.placements,
+          carrying: d.carrying,
+          busy: false,
+          gesturing: false,
+          seated: false
+        }
+        const turn = prepareTurn(
+          home,
+          castFor(home.id)!,
+          status,
+          { turns: [], notes: ['', ''] },
+          '',
+          'continue',
+          false,
+          '',
+          6,
+          p
+        )
+        expect(turn.choices).toContain(target)
+        d.order(availableBeats(home, status).find((b) => b.key === target)!.actions)
+        for (let tick = 0; tick < 3600; tick++) {
+          d.tick(1 / 60, frame)
+          if (!d.busy) break
+        }
+        expect(p.resolution).toBe(resolution)
+        expect(validProgress(p)).toBe(true)
+        expect(free(d.position, home.stage.floor)).toBe(true)
+      }
+      expect(p.step).toBe(8)
+      expect(chapter(home.id, p).narrative).toBe(job.result)
+    }
   })
 })

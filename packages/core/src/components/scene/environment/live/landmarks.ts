@@ -102,6 +102,70 @@ export function landmark(k: Kit, id: JourneyId) {
   }
   // Keep glass reveals, trusses, stone courses and roof seams at human scale.
   switch (id) {
+    case 'old-gate':
+      // Radial voussoirs meet the spring line above the two surviving buttresses.
+      for (const s of [-1, 1]) {
+        wall(s * 6.83, 0.18, -0.28, 6, 7.22, 2.62, '#907660')
+        for (let i = 0; i < 7; i++) {
+          box(s * 3.44, 0.274 + i * 0.545, 0.89, 0.95, 0.531, 1.46, i % 2 ? '#c3a582' : '#b79879')
+          box(s * (5.3 + i * 0.14), 0.3 + i * 0.6, 1, 1.35, 0.582, 2.5 - i * 0.23, '#957b5f')
+        }
+        box(s * 3.44, 3.8, 0.89, 1.25, 0.21, 1.7, ivory)
+        for (let i = 0; i < 4; i++) box(s * (5 + 1.36 * i), 4.13, -0.28, 0.82, 0.73, 2.59, '#8e7663')
+      }
+      for (let i = 0; i <= 20; i++) {
+        const a = (i + 0.5) * Math.PI / 21
+        box(3.4 * Math.cos(a), 3.8 + 3.4 * Math.sin(a), 0.89, i === 10 ? 1.36 : 0.94, 0.51, 1.46,
+          i === 10 ? ivory : i % 2 ? '#b2906e' : '#c6a989', a)
+      }
+      break
+    case 'northern-lights':
+      // Elevated hut on piles, snow guards and a tiny amber light trap.
+      for (const x of [-4.92, 0, 4.92]) for (const z of [-2.4, 2.4]) post(x, z, 1.25, 0.19)
+      wall(0, 2.46, 0, 10.6, 3.17, 5.34, '#7c352a')
+      for (let i = 0; i < 43; i++) box(i * 0.247 - 5.18, 2.43, 2.68, 0.04, 3.08, 0.039, '#9a5241')
+      for (const s of [-1, 1]) {
+        box(s * 2.87, 5, 0, 6.23, 0.44, 6.4, '#c3d9e3', -s * 0.37)
+        glazing(3.18 * s, 2.6, 2.74, 4, 2.7, 1.24)
+      }
+      box(0, 2.07, 2.78, 1.44, 2.38, 0.22, iron)
+      box(0, 3.46, 2.84, 1.35, 0.17, 0.43, '#ff9b53', 0, true)
+      for (let i = 0; i < 5; i++) box(0, 0.79 - i * 0.18, 3 + 0.24 * i, 1.97, 0.18, 0.31, copper)
+      mast(-7.8, 0, 10)
+      break
+    case 'star-deck': {
+      const hub = k.add(new T.Group(), [0, 7.1, 0], g)
+      k.ring([0, 0, 0], 5, 0.46, ivory, upright, hub)
+      for (let i = 0; i < 12; i++) {
+        const a = i * tau / 12
+        const panel = k.add(new T.Group(), [0, 0, 0], hub)
+        panel.rotation.z = a
+        k.box([2.4, 0, 0], [4.81, 0.18, 0.27], iron, upright, panel)
+        k.box([5.78, 0, 0], [1.3, 2.59, 0.14], '#314773', upright, panel)
+        for (let j = -2; j <= 2; j++) k.box([5.78, j * 0.5, 0.09], [1.31, 0.034, 0.025], ivory, upright, panel)
+      }
+      k.ticks.push((t) => { hub.rotation.z = t * 0.0325 })
+      for (const s of [-1, 1]) brace([s * 4.4, -1, -2], [0, 7.1, -1], 0.49, copper)
+      k.drum([0, 7.1, 0], 1.25, 1.25, 3, iron, 36, g, false, [Math.PI / 2, 0, 0])
+      break
+    }
+    case 'concert-stage':
+      for (let i = 0; i <= 12; i++) {
+        const a = Math.PI * (i + 0.5) / 13
+        box(9 * Math.cos(a), 9 * Math.sin(a), -1, 0.46, 2.19, 6, '#a87356', a)
+        box(9 * Math.cos(a), 9 * Math.sin(a), 2.05, 0.49, 2.15, 0.09, ivory, a)
+      }
+      for (const s of [-1, 1]) {
+        post(s * 7.26, 2.73, 8.25, 0.17)
+        for (let j = 0; j < 7; j++) box(s * 6.82, 5.89 - j * 0.49, 2.88, 1.19, 0.45, 0.81, '#181d26')
+      }
+      for (const y of [8.1, 8.65]) box(0, y, 2.73, 14.62, 0.17, 0.17)
+      for (let i = 0; i < 24; i++) box((i - 11.5) * 0.59, 8.38, 2.73, 0.75, 0.083, 0.12, iron, i % 2 ? 0.72 : -0.72)
+      for (let i = -1.5; i <= 1.5; i++) {
+        box(3.4 * i, 7.86, 2.73, 0.55, 0.6, 0.48)
+        box(3.4 * i, 7.86, 3, 0.43, 0.39, 0.08, i < 0 ? '#81baf0' : p.accent, 0, true)
+      }
+      break
     case 'kitchen':
       for (const side of [-1, 1]) {
         const roof = k.add(new T.Group(), [side * 5.2, 6, 0], g)

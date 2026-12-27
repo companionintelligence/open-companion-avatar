@@ -717,6 +717,138 @@ export const encounters: Record<string, Encounter> = {
 
 // Outings keep their home scene id, but have a different cast, floor and props.
 export const fieldEncounters: Record<string, Encounter> = {
+  'old-gate': story(
+    'The last letter',
+    'The rubbing ends in a crooked Y. A school class wants to know whose initial it was.',
+    path(
+      step(
+        'wildlife',
+        'Follow the silver moth',
+        'Hold still. There’s our silver Y, sitting right on the wall.',
+        'One of the children traced it. Can we put her sketch beside the stone?'
+      ),
+      step(
+        'desk',
+        'Match the wing shape',
+        'The angles agree, right down to that little kink in the tail.',
+        'We’ll call this the moth’s signature. Let the girl sign the drawing.',
+        true
+      )
+    ),
+    path(
+      step(
+        'garden',
+        'Find the fork in the ivy',
+        'Look where the stem splits. It fits that groove exactly.',
+        'Would a mason leave room for a vine?'
+      ),
+      step(
+        'guest',
+        'Inspect the tool marks',
+        'See those rounded edges? Somebody finished both sides by hand.',
+        'They built round the ivy. The class wants to measure how far it’s grown.'
+      )
+    )
+  ),
+  'northern-lights': story(
+    'An orange smudge',
+    'Every print has the same orange blur. The children insist they photographed a fox.',
+    path(
+      step(
+        'garden',
+        'Peek under the scarf',
+        'There’s an orange lamp under here, keeping the little leaves warm.',
+        'What does the picture look like with the scarf back in place?'
+      ),
+      step(
+        'desk',
+        'Compare the prints',
+        'The blur has vanished. Our fox lives in a flowerpot.',
+        'The children are making a label for the pot. “Please feed the fox.”',
+        true
+      )
+    ),
+    path(
+      step(
+        'wildlife',
+        'Watch the whitefish',
+        'The whole shoal turns as the lantern swings. Look at those flashes!',
+        'Can we see the lantern reflected in the glass?'
+      ),
+      step(
+        'guest',
+        'Look through the ice',
+        'Through this chipped bit it has two ears and a long orange tail.',
+        'Let’s show the children. They can make their fox run across the wall.'
+      )
+    )
+  ),
+  'star-deck': story(
+    'The backwards garden',
+    'The new seedlings all lean away from sunrise. A student wants to turn the whole tray round.',
+    path(
+      step(
+        'garden',
+        'Check the young leaves',
+        'Just the leaves on the lower shelf lean that way.',
+        'Could the window be bouncing light back under the shelf?'
+      ),
+      step(
+        'desk',
+        'Map the reflections',
+        'There’s a second sunrise reflected off the floor.',
+        'Keep the tray where it is. We’ll let the class name the second sun.',
+        true
+      )
+    ),
+    path(
+      step(
+        'wildlife',
+        'Watch the danios',
+        'They’re holding steady against the flow. That little pump still works.',
+        'Is the water reaching the far end of the roots?'
+      ),
+      step(
+        'guest',
+        'Check the root image',
+        'The longest roots are all on the inlet side. There’s a kink in the line.',
+        'The student spotted it first. Give her the next shift on the scanner.'
+      )
+    )
+  ),
+  'concert-stage': story(
+    'The phantom cue',
+    'The drummer swears the red light came on early. The board says nobody touched it.',
+    path(
+      step(
+        'wildlife',
+        'Track the red wings',
+        'A scarlet darter just landed on the lamp. From here it looks lit.',
+        'What can we use as a second signal?'
+      ),
+      step(
+        'guest',
+        'Try a double flash',
+        'Twice for the entrance. Even a dragonfly would struggle with that.',
+        'The drummer flashed both sticks back at us. We have a deal.'
+      )
+    ),
+    path(
+      step(
+        'garden',
+        'Read the reed screen',
+        'The wind blows that strip of red tape straight towards the seats.',
+        'What does the last row see when the reeds bend?'
+      ),
+      step(
+        'radio-post',
+        'Call the last row',
+        'They saw a red flash too. They’re tying the strip lower down.',
+        'Now we can use the reeds to read the wind without starting the show.',
+        true
+      )
+    )
+  ),
   retrofutura: story(
     'The moth patrol',
     'The apron lights go out at dawn. One night worker keeps coming back to count the moths.',

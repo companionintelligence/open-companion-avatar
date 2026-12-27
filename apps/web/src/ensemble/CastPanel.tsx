@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { browserReady } from './inference'
 import { ChevronDown, ChevronUp, Pause, Play, Sparkles, Trash2, X } from 'lucide-react'
-import type { Cast } from '@ci-avatar/core'
+import { journeyLength, type Cast } from '@ci-avatar/core'
 import type { Display, Ensemble } from './ensemble'
 import { Rehearsal } from './Rehearsal'
 import './cast.css'
@@ -104,8 +104,8 @@ export function CastPanel({
                 {source === 'Online cast' ? (
                   <>
                     <p>
-                      Joining or watching sends this scene’s dialogue, notes and actions to Cloudflare Workers AI.
-                      Replies may be inaccurate.
+                      Joining or watching sends this scene’s dialogue, notes, decisions and actions to Cloudflare
+                      Workers AI. Replies may be inaccurate.
                     </p>
                     <p>
                       Voices play on this device after a one-time download of about 70 MB. Your tab keeps six exchanges
@@ -118,6 +118,7 @@ export function CastPanel({
                     their notes. Clear them with Forget.
                   </p>
                 )}
+                <p>Completed choices stay on this device across visits. Use Forget this scene to clear them.</p>
                 {source === 'Browser AI' && <p>Your browser may need to download its on-device model.</p>}
                 <button
                   className="cast-enter"
@@ -152,7 +153,8 @@ export function CastPanel({
       </div>
     )
 
-  const { episode, route, narrative, fork, travel, assignment, plans, discovery } = company.story
+  const choices = company.storyChoices
+  const { episode, route, narrative, homeFork, returnStory, travel, promise, discovery } = company.story
   const { step, away } = state.progress
   const { encounter, outcome } = company.story
   const guest = encounter.person
@@ -243,9 +245,11 @@ export function CastPanel({
           <div className={'cast-chapter' + (away ? ' cast-away' : '')} hidden={questionInPanel}>
             <div className="cast-title">
               <b>{episode.title}</b>
-              <span>{step} / 6</span>
+              <span>
+                {step} / {journeyLength}
+              </span>
             </div>
-            <progress max={6} value={step} aria-label="Story progress" />
+            <progress max={journeyLength} value={step} aria-label="Story progress" />
             {route && (
               <span>
                 {route} · {company.location.label}
@@ -253,19 +257,29 @@ export function CastPanel({
             )}
             {step === 6 && discovery && <p>{discovery}</p>}
             {narrative && <p>{narrative}</p>}
+            {homeFork && (
+              <p>
+                <b>{returnStory.question}</b>
+              </p>
+            )}
+            {promise && step < journeyLength && (
+              <p>
+                {promise.label} · {step === 7 ? promise.reply : returnStory.question}
+              </p>
+            )}
             {travel ? (
               <button onClick={() => company.travel(!away)}>
                 {away ? 'Return to the start' : 'Travel to ' + episode.place}
               </button>
-            ) : fork || assignment ? (
+            ) : choices ? (
               <div className="cast-choices">
-                {(assignment ? plans : episode.routes.map(([label]) => label)).map((label, i) => (
+                {choices.map((label, i) => (
                   <button key={label} disabled={state.phase === 'Thinking'} onClick={() => company.pursue(i as 0 | 1)}>
                     {label}
                   </button>
                 ))}
               </div>
-            ) : step === 6 ? (
+            ) : step === journeyLength ? (
               <button onClick={() => company.pursue()}>Try the other path</button>
             ) : (
               objective && (
@@ -328,9 +342,29 @@ export function CastPanel({
             >
               {away ? 'Return to the start' : 'Explore ' + episode.place}
             </button>
-            <p>Memory stays in this tab, separately for each scene. Say “Remember that…” to leave a note.</p>
+            {state.past.latest && (
+              <>
+                <strong>What changed</strong>
+                {Object.entries(company.rememberedDecisions).map(([kind, text]) => (
+                  <p key={kind}>{text}</p>
+                ))}
+                <button
+                  disabled={state.phase === 'Thinking'}
+                  onClick={() => {
+                    setHistory(false)
+                    void company.act('visitor', 'What did we decide last time?')
+                  }}
+                >
+                  Ask about last time
+                </button>
+              </>
+            )}
+            <p>
+              Notes and dialogue stay in this tab. Completed choices stay on this device. Say “Remember that…” to leave
+              a note.
+            </p>
             <button
-              disabled={!state.remembered && !state.lines.length && !step && !away}
+              disabled={!state.past.latest && !state.remembered && !state.lines.length && !step && !away}
               onClick={() => company.forget()}
             >
               <Trash2 size={15} /> Forget this scene

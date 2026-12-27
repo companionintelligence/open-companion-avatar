@@ -856,3 +856,82 @@ for i in range(10):
         light if i % 3 else rescue,
     )
 save("star-ferry")
+
+# Rubbings clipped to a mason's board. Each half of the mark is on a
+# separate leaf, aligned at the torn edge by the two brass registration pins.
+begin()
+easel(0.62, 0.45, cedar)
+slab((0, 0.05, 1.05), (0.94, 0.075, 0.82), oak, 0.023)
+for s in (-1, 1):
+    x = s * 0.2
+    slab((x, 0, 1.05), (0.394, 0.025, 0.7), paper, 0.002)
+    slab((x, -0.027, 1.38), (0.19, 0.025, 0.062), brass)
+    drum((s * 0.032, -0.024, 0.744), 0.012, 0.03, brass, X)
+    for i in range(4):
+        j = i * 0.009
+        bar((s * (0.33-j), -0.015, 0.91), (s * 0.011, -0.015, 1.25-j), 0.004, iron)
+        bar((s * (0.33-j), -0.015, 0.91), (s * (0.33-j), -0.015, 1.14), 0.004, iron)
+    text((x, -0.018, 0.8), "VI" if s > 0 else "IV", 0.07, ink)
+ring((0, -0.016, 1.047), 0.129, 0.012, iron, X)
+slab((0, -0.041, 0.67), (0.94, 0.115, 0.034), cedar)
+drum((0.16, -0.056, 0.704), 0.016, 0.21, ink, Y)
+save("old-gate")
+
+# Plate holders in a photographer's winter case with a brass-latched lid.
+begin()
+trolley(1.03, 0.58, 0.74, mat=indigo)
+slab((0, 0, 0.845), (0.84, 0.46, 0.21), leather, 0.026)
+slab((0, 0.205, 1.15), (0.84, 0.05, 0.46), leather, 0.024)
+slab((0, 0.173, 1.15), (0.77, 0.016, 0.386), ink)
+for s in (-1, 1):
+    slab((0.27*s, -0.237, 0.89), (0.065, 0.026, 0.108), brass)
+    slab((0.27*s, -0.257, 0.89), (0.044, 0.02, 0.052), iron)
+    bar((0.407*s, -0.12, 0.93), (0.407*s, 0.17, 1.27), 0.013, steel)
+for i in range(4):
+    x = (i-1.5) * 0.186
+    slab((x, 0.06, 1.07), (0.17, 0.027, 0.274), iron)
+    slab((x, 0.045, 1.07), (0.15, 0.012, 0.232), glass)
+    for j in range(7):
+        slab((x+0.018*(j-3), 0.035, 1.08+0.026*sin(i+j)), (0.011, 0.004, 0.09), light, 0.001)
+    text((x, 0.035, 0.993), f"{12+i}", 0.029)
+text((0, -0.233, 0.846), "POLAR  /  4 x 5", 0.048)
+save("northern-lights")
+
+# Hydroponic plug tray. Roots start below the collar of each insert.
+begin()
+trolley(1.03, 0.65, 0.78, True, steel)
+slab((0, 0, 0.833), (0.96, 0.584, 0.106), cream, 0.022)
+slab((0, 0, 0.886), (0.912, 0.544, 0.023), iron)
+for x in (-0.35, -0.175, 0, 0.175, 0.35):
+    for y in (-0.174, 0, 0.174):
+        drum((x, y, 0.903), 0.072, 0.017, steel)
+        drum((x, y, 0.912), 0.057, 0.008, leather)
+        h = 0.96 + random.random() * 0.092
+        bar((x, y, 0.912), (x, y, h), 0.004, jade)
+        for s in (-1, 1):
+            oval((x+s*0.026, y, h+0.015), (0.04, 0.021, 0.007), jade, (0, -s*0.57, 0))
+for s in (-1, 1):
+    bar((s*0.47, 0.206, 0.874), (s*0.47, 0.206, 1.31), 0.018, iron)
+slab((0, 0.206, 1.31), (0.985, 0.157, 0.071), steel)
+slab((0, 0.153, 1.271), (0.921, 0.061, 0.013), light)
+text((0, -0.295, 0.832), "PROPAGATION  /  A", 0.052, ink)
+save("star-deck")
+
+# Concert call sheets on a folding music stand with clip-on gooseneck light.
+begin()
+easel(0.81, 0.392, iron)
+slab((0, 0.018, 1.103), (0.82, 0.042, 0.586), iron, 0.019)
+slab((0, -0.046, 0.83), (0.82, 0.127, 0.031), ink)
+for s in (-1, 1):
+    x = s*0.186
+    slab((x, -0.013, 1.11), (0.346, 0.014, 0.503), paper, 0.001)
+    slab((x, -0.028, 1.347), (0.08, 0.019, 0.047), steel)
+    text((x, -0.022, 1.269), "LX  /  01" if s < 0 else "LX  /  02", 0.052, ink)
+    for i in range(8):
+        slab((x, -0.022, 1.208-i*0.042), (0.29, 0.002, 0.006), iron, 0)
+        slab((x-0.107, -0.024, 1.208-i*0.042), (0.068, 0.002, 0.019), rescue if i==3 else indigo, 0)
+bar((0, 0.035, 1.341), (0, 0.035, 1.498), 0.012, iron)
+bar((0, 0.035, 1.498), (0, -0.154, 1.498), 0.012, iron)
+drum((0, -0.154, 1.488), 0.032, 0.311, ink, Y)
+slab((0, -0.154, 1.458), (0.292, 0.024, 0.012), light)
+save("concert-stage")

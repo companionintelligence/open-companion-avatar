@@ -32,6 +32,16 @@ function ask(visit: object, run = vi.fn(), origin = address) {
 describe('Pages live cast', () => {
   afterEach(() => vi.unstubAllGlobals())
   it('uses the same authored cast and props in every public scene that has a cast', () => {
+    expect(SCENES.filter(hasJourney)).toHaveLength(21)
+    for (const { id } of SCENES.filter(hasJourney)) {
+      expect(
+        unpack({ ...visit, id, reason: 'continue', progress: { away: true, choice: 0, step: 3 } }).choices.length
+      ).toBeGreaterThan(0)
+      const past = { latest: 'home', home: 1 } as const
+      const known = unpack({ ...visit, id, text: 'What did we decide last time?', past })
+      expect(known.anchor, id).toBeTruthy()
+      expect(known.choices).toEqual(['talk'])
+    }
     for (const { id } of SCENES.filter(hasJourney))
       expect(unpack({ ...visit, id, reason: 'continue', text: '' }).choices.length).toBeGreaterThan(0)
   })
@@ -40,8 +50,11 @@ describe('Pages live cast', () => {
     expect((await ask(visit, run, 'https://elsewhere.example')).status).toBe(403)
     for (const item of [
       { id: 'unknown' },
-      { id: 'old-gate' },
-      { id: 'old-gate', progress: { step: 3, choice: 0, away: true } },
+      { id: 'unknown', progress: { step: 3, choice: 0, away: true } },
+      { id: 'old-gate', progress: { step: 7, choice: 0, away: false, resolution: 2 } },
+      { past: { home: 'visitor supplied outcome' } },
+      { past: { latest: 'guest', field: 0 } },
+      { past: { extra: 1 } },
       { text: 'a'.repeat(600) },
       { memory: null },
       { stage: { using: ['outside'] } }

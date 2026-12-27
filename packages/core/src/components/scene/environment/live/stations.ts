@@ -185,6 +185,30 @@ export function station(k: Kit, id: Site, x: number, z: number) {
   const accent = surveys[id].accent
   let pointer: T.Group | undefined
   switch (id) {
+    case 'old-gate':
+    case 'northern-lights':
+    case 'star-deck':
+    case 'concert-stage': {
+      const camp = id === 'northern-lights'
+      const portable = camp || id === 'concert-stage'
+      const paint = camp ? red : id === 'star-deck' ? alloy : id === 'old-gate' ? oak : ink
+      if (portable) {
+        for (const s of sides) for (const t of sides)
+          cyl(g, steel, s * 0.272, 0.473, t * 0.172, 0.024, 1.064).rotation.x = t * -0.26
+      } else {
+        box(g, paint, 0, 0.474, 0, 0.391, 0.984, 0.27, 0.045)
+        box(g, ink, 0, 0.037, 0, 0.594, 0.093, 0.49, 0.036)
+      }
+      box(g, paint, 0, 1.21, 0, 0.7, 0.582, 0.426, 0.032)
+      box(g, slate, 0, 1.25, 0.211, 0.643, 0.415, 0.031, 0.014)
+      pointer = gauge(g, [0.105, 1.293, 0.227], 0.124)
+      grille(g, [-0.17, 1.291, 0.231], 0.19, 6)
+      if (portable) runAerial(g, -0.239, 1.49, camp ? 0.74 : 0.51)
+      else handset(g, -0.281, 1.19, ink)
+      plate(g, camp ? 'BASE' : id === 'star-deck' ? 'HAB  04' : id === 'old-gate' ? 'QUARRY' : 'STAGE  L',
+        [0.146, 1.101, 0.229], 0.244, 0.06)
+      break
+    }
     case 'kitchen':
       // Outdoor telephone under a folded sheet-metal rain hood.
       box(g, green, 0, 0.7, -0.16, 0.34, 1.52, 0.2, 0.034)
@@ -533,9 +557,37 @@ function fruit(g: T.Group, x: number, skin: string) {
 }
 
 // A second site is a piece of infrastructure, not a copy of the working desk.
+// Paired gloves on the rim, measured from the worktop.
+function gloves(g: T.Group, x: number, paint: string, size: number) {
+  for (const s of sides) {
+    const mitten = group(g, x + s * 0.076 * size, 0.922, -0.09)
+    mitten.rotation.y = s * 0.19
+    mitten.scale.setScalar(size)
+    box(mitten, paint, 0, 0, 0, 0.118, 0.038, 0.221, 0.017)
+    box(mitten, paint, 0.06 * s, 0, -0.027, 0.052, 0.036, 0.099, 0.018).rotation.y = 0.72 * s
+    box(mitten, ivory, 0, 0, 0.081, 0.128, 0.044, 0.055, 0.011)
+  }
+}
+
 function satellite(k: Kit, g: T.Group, id: Site, [, , z]: V) {
   const near = z > 0
   switch (id) {
+    case 'old-gate':
+      base(k, g, 'timber', oak)
+      for (let i = -2; i <= 2; i++) {
+        const h = 0.28 + 0.06 * (i % 2)
+        box(g, i % 2 ? ivory : '#b59982', 0.48 * i, 0.9 + h / 2, -0.11, 0.445, h, 0.527, 0.024)
+      }
+      break
+    case 'concert-stage':
+      for (const s of sides) {
+        box(g, ink, s * 0.56, 0.63, 0, 0.962, 1.26, 0.664, 0.04)
+        for (const y of [0.34, 0.92]) {
+          cyl(g, slate, s * 0.56, y, 0.32, 0.264, 0.072, 'z')
+          cyl(g, ink, s * 0.56, y, 0.356, 0.113, 0.045, 'z')
+        }
+      }
+      break
     case 'kitchen':
       base(k, g, 'timber', oak)
       shade(g, near ? green : '#974a39', near ? 'CUT HERBS' : z < -9 ? 'CITRUS' : 'GARDEN ROW')
@@ -764,6 +816,56 @@ export function counter(k: Kit, id: Site, at: V, working: boolean) {
   let axis: 'x' | 'z' = 'z'
   const accent = surveys[id].accent
   switch (id) {
+    case 'old-gate':
+      base(k, g, 'timber', oak)
+      box(g, ivory, 0, 0.912, -0.083, 1.61, 0.022, 0.69)
+      for (const s of sides) cyl(g, '#d8be97', 0.811 * s, 0.994, -0.083, 0.088, 0.69, 'z')
+      screen = motion(g, 'aligned outlines', 'on')
+      for (const s of sides) {
+        box(screen, ink, 0.237 * s, 0.926, -0.07, 0.54, 0.004, 0.032).rotation.y = s * 0.46
+        box(screen, ink, 0.474 * s, 0.926, -0.052, 0.252, 0.004, 0.037).rotation.y = -s * 1.55
+      }
+      books(g, [-1.16, 0.906, -0.23], 4)
+      break
+    case 'northern-lights':
+      base(k, g, 'folding', slate)
+      gloves(g, 0.951, red, 1.13)
+      box(g, ink, 0, 0.987, -0.086, 1.14, 0.174, 0.635, 0.017)
+      box(g, ivory, 0, 1.079, -0.086, 0.93, 0.012, 0.48)
+      screen = motion(g, 'contact print', 'on')
+      for (let i = -2; i <= 2; i++) {
+        box(screen, green, i * 0.173, 1.086, -0.086, 0.157, 0.004, 0.364)
+        for (let j = 0; j < 6; j++)
+          box(screen, brass, i * 0.173 + j * 0.023 - 0.057, 1.089, 0.034 - j * 0.013, 0.013, 0.003, 0.021)
+      }
+      for (const s of sides) cyl(g, steel, s * 0.51, 1.355, -0.256, 0.026, 0.68)
+      box(g, ink, 0, 1.712, -0.128, 1.194, 0.151, 0.431, 0.017)
+      box(screen, red, 0, 1.63, -0.113, 0.921, 0.024, 0.31)
+      break
+    case 'star-deck':
+      base(k, g, 'cabinet', alloy)
+      gloves(g, -0.931, green, 0.81)
+      box(g, slate, 0, 1.387, -0.26, 1.362, 0.974, 0.212, 0.042)
+      box(g, ink, 0, 1.421, -0.15, 1.241, 0.716, 0.014)
+      screen = motion(g, 'growth curve', 'on')
+      for (let i = 0; i < 24; i++) {
+        const h = 0.08 + 0.00087 * i * i
+        box(screen, accent, 0.046 * (i - 11.5), 1.112 + h / 2, -0.133, 0.029, h, 0.025)
+      }
+      plate(g, 'GROWTH  /  mm', [0, 0.989, -0.146], 0.549, 0.093)
+      break
+    case 'concert-stage':
+      base(k, g, 'cast', ink)
+      box(g, slate, 0, 0.984, -0.09, 2.321, 0.169, 0.76, 0.037)
+      screen = motion(g, 'channel lights', 'on')
+      for (let i = 0; i < 20; i++) {
+        const x = (i - 9.5) * 0.106
+        box(g, ink, x, 1.069, 0, 0.016, 0.011, 0.404)
+        box(g, ivory, x, 1.094, 0.146 * Math.cos(i), 0.072, 0.05, 0.061, 0.007)
+        cyl(g, i % 4 ? ink : red, x, 1.098, -0.306, 0.034, 0.068)
+        box(screen, i % 4 ? accent : '#6bc9ff', x, 1.075, -0.39, 0.06, 0.013, 0.027)
+      }
+      break
     case 'kitchen':
       base(k, g, 'timber', oak)
       shade(g, '#8c4228', 'MARKET   SCALES')

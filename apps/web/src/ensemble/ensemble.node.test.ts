@@ -53,6 +53,13 @@ beforeEach(() => {
     setItem: (k: string, v: string) => values.set(k, v),
     removeItem: (k: string) => values.delete(k)
   })
+  // A separate browser store survives a tab reset.
+  const device = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => device.get(k) ?? null,
+    setItem: (k: string, v: string) => device.set(k, v),
+    removeItem: (k: string) => device.delete(k)
+  })
   stage.get.mockReturnValue(local)
   stage.direct.mockReturnValue(true)
   create.mockResolvedValue(response())
@@ -66,10 +73,66 @@ afterEach(() => {
 })
 
 describe('live cast session', () => {
+  it('resumes a six-step save, earns a promise, remembers it in another tab and forgets it on request', async () => {
+    const key = 'ci.scene.journey.1.kitchen'
+    const stored = 'ci.scene.outcomes.1.kitchen'
+    company.close()
+    sessionStorage.setItem(key, JSON.stringify({ step: 6, choice: 0, plan: 1, away: true }))
+    company = open()
+    expect(company.story.travel).toBe(true)
+    company.travel(false)
+    expect(company.storyChoices).toEqual(['Trust the neighbours', 'Start a night shift'])
+    expect(company.headset.commands.filter((c) => c.id.startsWith('cast-step-6-'))).toHaveLength(2)
+    company.pursue(0)
+    expect(company.story.target).toBe('show-herbs')
+    expect(company.show.station).toBeTruthy()
+    deliver({ type: 'done', action: { do: 'stop' } })
+    expect(company.rehearsal().progress.step).toBe(6)
+    deliver({ type: 'done', action: { do: 'show', what: 'herbs' } })
+    expect(company.rehearsal().progress.step).toBe(7)
+    company.close()
+    company = open()
+    expect(company.story.target).toBe('start-lamp')
+    expect(localStorage.getItem(stored)).toBeNull()
+    deliver({ type: 'done', action: { do: 'use', what: 'lamp', on: true } })
+    const result = company.story.narrative
+    expect(company.rehearsal().progress.step).toBe(8)
+    expect(JSON.parse(localStorage.getItem(stored)!)).toEqual({ home: 0, latest: 'home' })
+    company.pursue()
+    expect(company.rehearsal().progress.step).toBe(0)
+    company.close()
+    company = open()
+    await company.act('visitor', 'What did we decide last time?')
+    expect(last.lines.at(-2)?.text).toBe(result)
+    company.forget()
+    expect(company.rememberedDecisions).toEqual({})
+    expect(localStorage.getItem(stored)).toBeNull()
+  })
+
+  it('keeps the last confirmed route and discovery across trips without saving visitor speech', () => {
+    company.close()
+    sessionStorage.setItem('ci.scene.journey.1.kitchen', JSON.stringify({ step: 5, choice: 1, plan: 0, away: true }))
+    company = open()
+    company.discovered('Maya', 'A private note.')
+    deliver({ type: 'done', action: { do: 'use', what: 'beacon', on: true } })
+    expect(company.rememberedDecisions.route).toBe(company.story.narrative)
+    expect(company.rememberedDecisions.plan).toBe(company.story.discovery)
+    company.travel(false)
+    expect(JSON.parse(localStorage.getItem('ci.scene.outcomes.1.kitchen')!)).toEqual({
+      route: 1,
+      plan: 0,
+      latest: 'route'
+    })
+  })
   it('carries a completed discovery past the pointing gesture into one improvised turn', async () => {
     company.discovered('Maya', 'The thyme came from next door.', { name: 'Nell', text: 'I remember the pot.' })
     deliver({ type: 'done', action: { do: 'point', at: 'herbs' } })
-    expect(company.rehearsal().events.slice(-2).map((x) => x.actor)).toEqual(['Maya', 'Nell'])
+    expect(
+      company
+        .rehearsal()
+        .events.slice(-2)
+        .map((x) => x.actor)
+    ).toEqual(['Maya', 'Nell'])
     await company.act('visitor', 'Maya, tell me more.', true)
     expect(last.phase).toBe('Listening')
     expect(JSON.stringify(create.mock.calls.at(-1))).toContain('The thyme came from next door.')
@@ -157,7 +220,9 @@ describe('live cast session', () => {
   it('leaves the rest of “stop everything” to a host on the move, and stops them itself for a plain “be quiet”', () => {
     stage.get.mockReturnValue({ ...local, busy: true })
     const words = (...actions: object[]) => ({ question: false, actions }) as unknown as Parameters<Ensemble['hear']>[1]
-    expect(company.hear('Stop everything', words({ do: 'stop' }, { do: 'use', what: 'stove', on: false }), false)).toBe(true)
+    expect(company.hear('Stop everything', words({ do: 'stop' }, { do: 'use', what: 'stove', on: false }), false)).toBe(
+      true
+    )
     expect(last.phase).toBe('Paused')
     expect(stage.direct).not.toHaveBeenCalled()
     company.hear('Be quiet', words({ do: 'quiet' }), false)
@@ -270,6 +335,7 @@ describe('the guest at the workbench', () => {
     expect(last.lines.slice(-2).map((l) => l.name)).toEqual(['Hugo', 'Nell'])
     expect(stage.spoken.mock.calls.map((c) => c[1])).toEqual([2, 2, 1])
     expect(company.rehearsal().guestOutcome).toBe(result)
+    expect(company.rememberedDecisions.guest).toBe(result)
     expect(company.rehearsal().progress.step).toBe(0)
     answers[1 - pick].run()
     expect(company.story.outcome).toBe(result)

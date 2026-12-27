@@ -4,6 +4,10 @@ import type { JourneyId } from '../environmentTypes'
 import { grade, surveys } from './places'
 
 export const bankNames: Record<JourneyId, string> = {
+  'old-gate': 'Quarry sluice',
+  'northern-lights': 'Fractured blue moraine',
+  'star-deck': 'Orbital oxygen pond',
+  'concert-stage': 'Willow backwater',
   kitchen: 'Market millrace',
   workshop: 'Grassy chalk bluffs',
   observatory: 'Slate scree and snowmelt',
@@ -47,6 +51,10 @@ function profile(
 // Side selects the channel's bank, zero for dry sites. Width is the typical
 // half-width of the channel in metres. Each outer ridge has its own relief.
 const banksById: Record<JourneyId, Bank> = {
+  'old-gate': profile('ledge', 1, 0.85, 3.74, '#927743', '#987258', '#45675e'),
+  'northern-lights': profile('ice', -1, 1.11, 5.2, '#dbeaf4', '#7aa8c8', '#164e68'),
+  'star-deck': profile('garden', 1, 0.87, 1.23, '#468653', '#65838a', '#37746c'),
+  'concert-stage': profile('grass', -1, 2.1, 1.6, '#728844', '#a08771', '#3a646e'),
   kitchen: profile('grass', -1, 1.15, 2.2, '#8d994f', '#a08763', '#437367'),
   workshop: profile('grass', 0, 0, 2.7, '#799449', '#dbcfab'),
   observatory: profile('ledge', 1, 0.68, 4.8, '#829085', '#667283', '#468fa6'),
@@ -131,7 +139,7 @@ function sample(id: JourneyId, x: number, z: number) {
 // Interpolate the exact triangle under a root or stone. Sampling the continuous
 // erosion field directly would leave gaps on steep, fractured rock faces.
 function seat(id: JourneyId, x: number, z: number) {
-  if (id === 'star-ferry') return sample(id, x, z).y
+  if (banksById[id].form === 'garden') return sample(id, x, z).y
   const dx = (outside - inside) / columns,
     dz = (last - first) / rows
   const u = (x - (x < 0 ? -outside : inside)) / dx,
@@ -147,7 +155,7 @@ function seat(id: JourneyId, x: number, z: number) {
 }
 
 export function bankHeight(id: JourneyId, x: number, z: number): number | undefined {
-  if (id === 'star-ferry' || abs(x) < inside || abs(x) > 23.5 || z < first + 2 || z > last - 2) return
+  if (banksById[id].form === 'garden' || abs(x) < inside || abs(x) > 23.5 || z < first + 2 || z > last - 2) return
   const s = sample(id, x, z)
   if (!s.wet || abs(s.u) > 1.34) return seat(id, x, z)
 }
@@ -157,7 +165,7 @@ export function bankHeight(id: JourneyId, x: number, z: number): number | undefi
 export function shoreline(id: JourneyId) {
   const { side, form } = banksById[id]
   const tufts: V[] = []
-  if (id === 'aurora-post') return tufts
+  if (id === 'aurora-post' || id === 'northern-lights') return tufts
   const basin = form === 'garden'
   let seed = Math.round(200 * Math.abs(surveys[id].bend)) + id.length
   const rand = () => {
@@ -444,7 +452,7 @@ export function banks(k: Kit, id: JourneyId): void {
   }
   deposits(group, id, material)
   if (side) flow(k, id, group, texture)
-  if (['kitchen', 'museum-1960s', 'museum-1970s', 'storm-orchard', 'star-ferry'].includes(id)) lilies(id, group)
+  if (['kitchen', 'museum-1960s', 'museum-1970s', 'storm-orchard', 'star-ferry', 'star-deck', 'concert-stage'].includes(id)) lilies(id, group)
   if (form === 'garden') {
     // The ship's shallow planted filter sits in a steel tray projecting
     // from the galley deck. Brace its underside back against the hull.

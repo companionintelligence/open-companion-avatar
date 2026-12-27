@@ -91,7 +91,7 @@ export const stories: Record<DioramaId, Story> = {
     take: 2.22, pass: 5.6, install: 8.92,
     ...stations['aurora-post'],
     cast: [
-      { ...book['aurora-post'].cast[0], model: 'Rocketbox Female 04', route: [
+      { ...book['aurora-post'].cast[0], model: 'Rocketbox Female Adult 10', route: [
         [0, 0.46, -0.68, 2.15, 1.86], [1.79, 2.79, -0.83, 1.13, north],
         [4.31, 6.28, -0.17, 1.65, east], [7.59, 12.8, -0.83, 1.18, 1.84],
         [14.23, 17.51, -0.07, 1.68, 2.54], [18.83, 22, -0.68, 2.15, 1.86]
@@ -127,7 +127,7 @@ export const stories: Record<DioramaId, Story> = {
     take: 2.16, pass: 5.04, install: 8.8,
     ...stations['star-ferry'],
     cast: [
-      { ...book['star-ferry'].cast[0], model: 'Rocketbox Male 09', route: [
+      { ...book['star-ferry'].cast[0], model: 'Rocketbox Pilot Male 02', route: [
         [0, 0.49, -0.79, 0.8, 1.22], [1.64, 2.57, -1.22, -0.21, north],
         [4.39, 5.7, -0.14, 0.83, east], [7.37, 11.53, -0.67, 1.79, 2.8],
         [13.16, 17.84, -0.55, 0.64, 2.33], [19.24, 20.1, -0.08, 1.41, east],

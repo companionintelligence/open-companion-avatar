@@ -20,12 +20,10 @@ const quiet = { using: [], seated: false, carrying: undefined, busy: false, gest
 const empty = (): Memory => ({ notes: ['', ''], turns: [] })
 
 describe('live gallery', () => {
-  // A scene that is new here needs a cast, or a reason to stand in this list.
-  it('covers every scene but those whose host puts on a show', () => {
-    const without = SCENES.filter((scene) => !castFor(scene.id))
-    expect(without.map(({ id }) => id)).toEqual(['old-gate', 'northern-lights', 'star-deck', 'concert-stage'])
-    expect(without.filter(hasJourney)).toEqual([])
-    expect(casts).toHaveLength(17)
+  it('keeps a live pair and an outing in every gallery scene', () => {
+    expect(SCENES).toHaveLength(21)
+    expect(casts).toEqual(SCENES)
+    expect(SCENES.filter((scene) => !castFor(scene.id))).toEqual([])
   })
 
   it('has two speaking parts in each and gives recurring characters consistent voices', () => {
@@ -40,6 +38,7 @@ describe('live gallery', () => {
         roles.set(actor.name, actor.voice)
       }
     }
+    expect(roles.size).toBe(32)
     expect(new Set(roles.values()).size).toBe(roles.size)
     expect(castFor('constructor')).toBeUndefined()
   })

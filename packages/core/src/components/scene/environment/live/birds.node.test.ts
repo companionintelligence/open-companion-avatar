@@ -15,17 +15,21 @@ function flock(id: JourneyId) {
   return { kit, root, body, parts, step: kit.ticks[0] }
 }
 
-it('assigns each terrestrial world its own birds and leaves the orbital dock clear', () => {
-  expect(new Set(worlds.map(birdSpecies).filter(Boolean)).size).toBe(16)
+const orbit: JourneyId[] = ['star-ferry', 'star-deck']
+it('assigns each terrestrial world its own birds', () => {
+  expect(new Set(worlds.map(birdSpecies).filter(Boolean)).size).toBe(19)
+})
+
+it.each(orbit)('leaves the orbital deck clear in %s', (id) => {
   const kit = new Kit()
-  birds(kit, 'star-ferry')
-  expect(birdSpecies('star-ferry')).toBeUndefined()
+  birds(kit, id)
+  expect(birdSpecies(id)).toBeUndefined()
   expect(kit.root.children).toHaveLength(0)
   expect(kit.ticks).toHaveLength(0)
   kit.dispose()
 })
 
-it.each(worlds.filter((id) => id !== 'star-ferry'))(
+it.each(worlds.filter((id) => !orbit.includes(id)))(
   'animates the %s flock above the terraces with one shared finish',
   (id) => {
     const { kit, root, body, parts, step } = flock(id)

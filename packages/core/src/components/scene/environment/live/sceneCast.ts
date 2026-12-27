@@ -4,7 +4,8 @@ import { isDiorama } from '../environmentTypes'
 import type { SceneSpec } from '../scenes/sceneSpec'
 import stories from '../dioramas/dialogue.json'
 import players from './players.json'
-import { chapter, type JourneyScene, type Progress } from './episodes'
+import { chapter, episodes, journeyLength, type JourneyScene, type Progress } from './episodes'
+import { nextAct, type Decision } from './homecoming'
 import { encounters } from './guests'
 export * from './episodes'
 export { guestFor, speakingCast, encounters } from './guests'
@@ -13,6 +14,35 @@ export type Actor = { name: string; voice: string; role: string; personality: st
 export type Cast = { people: [Actor, Actor]; plot: string }
 export type Role = 0 | 1
 export type SceneTurn = { first: Role; visitor: string; lead: string; reply: string; action: string }
+export type Outcome = 'home' | 'field' | 'guest' | 'route' | 'plan'
+export type Past = Partial<Record<Outcome, Decision>> & { latest?: Outcome }
+const kinds: Outcome[] = ['home', 'field', 'guest', 'route', 'plan']
+export function validPast(value: unknown): value is Past {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const past = value as Past
+  return (
+    Object.keys(past).every((k) => k === 'latest' || kinds.includes(k as Outcome)) &&
+    kinds.every((k) => past[k] === undefined || past[k] === 0 || past[k] === 1) &&
+    (!Object.hasOwn(past, 'latest') || (kinds.includes(past.latest!) && past[past.latest!] !== undefined))
+  )
+}
+
+// Only small choice identifiers cross the storage and inference boundaries.
+// Resolve all callbacks from the current scene's authored outcomes.
+export function consequences(id: JourneyScene['id'], past: Past) {
+  const facts: Partial<Record<Outcome, string>> = {}
+  for (const kind of kinds) {
+    const choice = past[kind]
+    if (choice === undefined) continue
+    if (kind === 'route') facts.route = episodes[id].routes[choice][4]
+    else if (kind === 'plan')
+      facts.plan = chapter(id, { step: 5, choice: past.route, plan: choice, away: true }).discovery
+    else if (kind === 'guest') facts.guest = encounters[id].options[choice][3]
+    else facts[kind] = nextAct(id, kind === 'field').options[choice].result
+  }
+  return facts
+}
+
 export type Memory = { turns: SceneTurn[]; notes: [string, string] }
 
 export function castFor(id: string): Cast | undefined {
@@ -184,7 +214,8 @@ export function prepareTurn(
   commanded: boolean,
   event: string,
   sequence: number,
-  progress?: Progress
+  progress?: Progress,
+  past: Past = {}
 ): TurnRequest {
   const named = addressed(cast.people, visitor)
   const owner = memory.notes.findIndex((note) => !!recallLine(note, visitor))
@@ -200,7 +231,29 @@ export function prepareTurn(
     /\b(what (?:just )?(?:happened|changed)|what (?:did|have) (?:i|we|you) (?:just )?(?:help|do|done|make|build|fix|change|move|finish|deliver|turn|switch)|did (?:it|that) work|how did (?:it|that) go|what['’]s on)\b/i.test(
       visitor
     )
+  const previous = consequences(scene.id, past)
+  const remembering =
+    reason === 'visitor' &&
+    /\b(last time|previous visit|what (?:did|have) (?:we|i|you) (?:choose|decide|promise|chosen|decided|promised)|our (?:promise|decision)|remember (?:our|what we))\b/i.test(
+      visitor
+    )
+  const subject =
+    /\bguest\b/i.test(visitor) || guest
+      ? 'guest'
+      : /\broute\b/i.test(visitor)
+        ? 'route'
+        : /\bplan\b/i.test(visitor)
+          ? 'plan'
+          : /\b(field|out(?:ing|side))\b/i.test(visitor)
+            ? previous.field
+              ? 'field'
+              : 'route'
+            : /\bhome\b/i.test(visitor)
+              ? 'home'
+              : past.latest
+  const callback = remembering && subject ? previous[subject] : undefined
   const personal =
+    !remembering &&
     !recap &&
     reason === 'visitor' &&
     /\b(remember|my name|call me|my favou?rite|what do i|did i (?:tell|say|ask)|who am i)\b/i.test(visitor)
@@ -214,7 +267,7 @@ export function prepareTurn(
   const parcel = errand && scene.stage.things.find((t) => t.id === 'parcel')
   const socket = errand && scene.stage.things.find((t) => t.id === 'receiver')
   const actions =
-    commanded || personal || recap || reason === 'join'
+    commanded || personal || remembering || recap || reason === 'join'
       ? beats.slice(0, 1)
       : reason === 'continue' && beats.length > 1
         ? beats.filter(
@@ -227,13 +280,15 @@ export function prepareTurn(
         : beats
   const arc = progress && chapter(scene.id, progress)
   const objective = arc?.target
-  const intention = arc?.assignment
-    ? arc.tasks
-    : arc?.fork
-      ? arc.episode.routes.map((r) => r[1])
-      : objective
-        ? [objective]
-        : []
+  const intention = arc?.homeFork
+    ? arc.returnTasks
+    : arc?.assignment
+      ? arc.tasks
+      : arc?.fork
+        ? arc.episode.routes.map((r) => r[1])
+        : objective
+          ? [objective]
+          : []
   const goals = beats.filter((b) => intention.includes(b.key))
   // If the visitor already operated the switch out of sequence, re-arm it
   // before testing it. Seat and carried-prop constraints still apply.
@@ -243,7 +298,12 @@ export function prepareTurn(
   const recommended = goals.length ? goals : repair ? [repair] : beats.slice(0, 1)
   const menu = arc && autonomous ? recommended : errand ? [errand] : actions.length ? actions : beats
   const note = recap ? '' : memory.notes[first]
-  const anchor = reason === 'visitor' ? recallLine(note, visitor) : undefined
+  const anchor =
+    callback && callback.length <= 145
+      ? callback
+      : reason === 'visitor' && !remembering
+        ? recallLine(note, visitor)
+        : undefined
   const system = [
     'Return JSON containing two lines of spoken English dialogue plus one action key. Both lead and reply must be the exact words someone says aloud, in first person, no narration, names as labels, actions in text or stage directions. Under 18 words per speaker.',
     names[first] +
@@ -299,8 +359,21 @@ export function prepareTurn(
               (progress.away ? 'back to the starting point' : 'to ' + arc.episode.place) +
               '.'
             : '',
-          progress.step === 6
-            ? 'Give the ending its emotional consequence. The work is finished. Ask what they make of it.'
+          arc.homeFork
+            ? 'Back home, consider this new dilemma together. ' +
+              arc.returnStory.question +
+              ' Options: ' +
+              arc.returnStory.options.map((o) => o.label).join(' or ') +
+              '.'
+            : '',
+          arc.promise && progress.step < journeyLength
+            ? 'The visitor committed to ' +
+              arc.promise.label +
+              '. Make a concrete offer to help. ' +
+              (progress.step === 7 ? arc.promise.reply : '')
+            : '',
+          progress.step === journeyLength
+            ? 'The work is finished. Tell each other who will feel the difference tomorrow. Ask how it feels.'
             : '',
           objective
             ? 'Next unresolved task: ' +
@@ -334,6 +407,12 @@ export function prepareTurn(
   })
   const label = (id: string) => scene.stage.things.find((t) => t.id === id)?.label ?? id
   const context = [
+    past.latest &&
+      'These are consequences of earlier completed decisions, not current prop states. ' +
+        'Remember them even on a replay. ' +
+        (reason === 'join' ? 'Welcome them back with a detail from the most recent decision. ' : '') +
+        JSON.stringify({ previous, latest: past.latest }),
+    remembering && !callback && 'You have no record of that decision. Say so without inventing a past event.',
     'Background for this performance: ' + facts,
     recap &&
       'Explain the result of the shared task from these confirmed facts. Mention the object in your answer. ' +

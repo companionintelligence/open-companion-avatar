@@ -58,7 +58,7 @@ describe.each(ids)('woodland in %s', (id) => {
   })
 })
 
-it.each(['star-ferry', 'aurora-post'] as const)(
+it.each(['star-ferry', 'aurora-post', 'star-deck', 'northern-lights'] as const)(
   'keeps the %s nursery crowns inside the glass and below the grow lights',
   (id) => {
     const kit = new Kit()

@@ -21,6 +21,38 @@ function scene(
   return { device, finish, contact, hook, bench, outreach }
 }
 export const fieldStories: Record<JourneyId, FieldStory> = {
+  'old-gate': scene(
+    'Return arch',
+    'Reveal the dedication',
+    'Call the stonemasons',
+    'The oldest rubbing is folded round a smaller one. Lena can feel the outline of a wing through both sheets.',
+    'Lena turns one rubbing over. The wing joins a second cut, and four initials fit inside the tail.',
+    'The masons read out the workshop roll. Arthur recognises the initials Lena found on the back of the sheet.'
+  ),
+  'northern-lights': scene(
+    'Aurora bell',
+    'Ring out the last watch',
+    'Call the last cabin',
+    'The keeper left her gloves beside the printer. Erik finds a list of addresses tucked into the lining.',
+    'The contact print shows every cabin window. Ruby picks out the keeper’s lamp by its chipped blue rim.',
+    'The last cabin counts six lit windows back down the trail. Erik hears the keeper join the count.'
+  ),
+  'star-deck': scene(
+    'Solar mirror',
+    'Turn the mirror to dawn',
+    'Hail the school deck',
+    'A row of pots has been waiting in the dark since launch. Two small gloves lie folded beside the trays.',
+    'Tess overlays the ring shadows on the growing bed. A strip of morning light reaches the shortest pots.',
+    'The class measured the window with their hands. Oscar matches their pencilled heights to the light map.'
+  ),
+  'concert-stage': scene(
+    'House lights',
+    'Give the opening cue',
+    'Reach the back row',
+    'One seat has a clear view of both wings. Jo finds her father’s old headphones hanging on its arm.',
+    'The console remembers a pause after the third count. Simon lets Jo set the fourth by hand.',
+    'A tap comes back from the last row. Jo recognises the little delay her father always put before four.'
+  ),
   kitchen: scene(
     'Dinner bell',
     'Ring the crew in',

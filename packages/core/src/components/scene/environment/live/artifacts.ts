@@ -4,6 +4,10 @@ import type { JourneyId } from '../environmentTypes'
 
 // Keep literal URLs here for the build's asset catalog check.
 export const artifacts: Record<JourneyId, string> = {
+  'old-gate': '/assets/environments/artifacts/old-gate.glb',
+  'northern-lights': '/assets/environments/artifacts/northern-lights.glb',
+  'star-deck': '/assets/environments/artifacts/star-deck.glb',
+  'concert-stage': '/assets/environments/artifacts/concert-stage.glb',
   retrofutura: '/assets/environments/artifacts/retrofutura.glb',
   kitchen: '/assets/environments/artifacts/kitchen.glb',
   workshop: '/assets/environments/artifacts/workshop.glb',

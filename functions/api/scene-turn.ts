@@ -5,6 +5,8 @@ import {
   fieldScene,
   hasJourney,
   validProgress,
+  validPast,
+  type Past,
   type Progress,
   prepareTurn,
   readTurn,
@@ -33,6 +35,7 @@ const isTurn = (t: SceneTurn) =>
 
 type Packet = {
   progress?: Progress
+  past?: Past
   id: string
   reason: Reason
   text: string
@@ -55,7 +58,8 @@ type Packet = {
 export function unpack(data: Packet) {
   const { id, reason, stage, memory, text, event, sequence, commanded } = data
   const start = SCENES.filter(hasJourney).find((s) => s.id === id)
-  const { progress } = data
+  const { progress, past } = data
+  if (past !== undefined && !validPast(past)) throw Error('Invalid decisions')
   if (progress !== undefined && !validProgress(progress)) throw Error('Invalid chapter')
   const scene = start && progress?.away ? fieldScene(start.id) : start
   const cast = scene && castFor(scene.id)
@@ -105,7 +109,8 @@ export function unpack(data: Packet) {
     !!commanded,
     event,
     sequence,
-    progress
+    progress,
+    past
   )
 }
 

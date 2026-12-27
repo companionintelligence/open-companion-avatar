@@ -105,6 +105,38 @@ export function paintPlan(ctx: CanvasRenderingContext2D, id: Site) {
   ctx.scale(ctx.canvas.width / 31, ctx.canvas.height / 32)
   ctx.translate(15.5, 19.5)
   switch (id) {
+    case 'old-gate':
+      lay(1.34, 0.7, ['#b6a287', '#bfa990', '#b19b7d', '#c1b39a'], 0.023, 0.5)
+      for (const r of [1.65, 1.72, 2.5]) ring(summit, -13, r, 0.034, '#5b382c91')
+      dials(summit, -13, 1.82, 40, '#a37238')
+      for (let i = 0; i < 80; i++) patch(rand() * 29 - 14.5, rand() * 31 - 19, 0.9, '#64504545')
+      break
+    case 'northern-lights':
+      fill('#c4d5df')
+      for (let i = 0; i < 450; i++) patch(rand() * 32 - 16, rand() * 33 - 20, 1 + rand(), '#7792b227')
+      for (const s of [-1, 1])
+        line('#637da34d', 0.08, [-6 + s * 0.4, 12.5], [-4 + s * 0.4, 4], [summit + s * 0.4, -13])
+      footprints(27, [counter, -3], [summit, -11], '#56789062')
+      break
+    case 'star-deck':
+      lay(2.37, 1.16, ['#7a8e98', '#8897a3', '#8d9fa3'], 0.024)
+      for (const s of [-1, 1]) {
+        drain(8.53 * s, -19.5, 0.33, 32)
+        line('#89cfb2', 0.065, [7.93 * s, 12.5], [7.93 * s, -19.5])
+        for (let z = -16; z < 11; z += 4) rect(8.07 * s, z, 0.13, 1, '#dae2e0')
+      }
+      label(counter, -2.17, 0.34, 'NURSERY   /   A', pitch)
+      break
+    case 'concert-stage':
+      lay(3.4, 0.23, ['#a17e66', '#9f755b', '#b08569', '#96705d'], 0.012, 0.38)
+      for (const side of [-1, 1]) {
+        for (let z = -17; z < 10; z += 1.6) {
+          rect(side * 6, z, 0.29, 0.046, amber)
+          rect(side * 6 + 0.13, z - 0.09, 0.046, 0.23, amber)
+        }
+        line('#211b20', 0.09, [counter, -4], [side * 11, -4], [side * 11, -19])
+      }
+      break
     case 'kitchen': {
       // Terracotta market court with inlaid stall pitches and wet channels.
       lay(0.52, 0.52, ['#b9704b', '#a86141', '#ad6749', '#c28058', '#995435'], 0.019)

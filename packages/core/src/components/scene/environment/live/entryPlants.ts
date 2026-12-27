@@ -53,6 +53,24 @@ export function entryPlants(k: Kit, id: JourneyId) {
   // travelling. The pier already has its own flock of sea birds.
   if (id === 'storm-orchard' || id === 'cinder-gate' || id === 'aurora-post') birds(k, id, 'story')
   switch (id) {
+    case 'old-gate':
+      for (const side of [-1, 1]) {
+        plantBed(k, plant, [side * 2.84, 0.01, -2.8], 0.81, 0.31, 0.44, 68 + side)
+        plantBed(k, flower, [side * 2.56, 0.01, -2.61], 0.32, 0.27, 0.32, 14 + side)
+      }
+      return
+    case 'northern-lights':
+      nursery(k, plant, [-2.44, 0, -1.54], 32)
+      return nursery(k, companion, [-2.38, 0, -2.28], 43)
+    case 'star-deck':
+      nursery(k, plant, [2.74, 0, -2.5], 54)
+      return nursery(k, companion, [2.77, 0, -1.74], 34)
+    case 'concert-stage':
+      for (const s of [-1, 1]) {
+        pot(k, plant, [s * 3.4, 0, -3.14], 0.24, 1.02, '#445965', 62 + s)
+        pot(k, flower, [s * 3.06, 0, -2.82], 0.17, 0.48, '#5a483b', 17 + s)
+      }
+      return
     case 'kitchen':
       pot(k, flower, [-1.88, 0.9, -1.81], 0.146, 0.4, '#386159', 30)
       return pot(k, plant, [-1.53, 0.9, -1.83], 0.136, 0.37, '#b55d3a', 43)

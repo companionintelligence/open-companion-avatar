@@ -50,9 +50,9 @@ describe('Field edges', () => {
       for (const tick of k.ticks) tick(1, 0)
       expect(ripples.offset.y).toBeLessThan(0)
       // The steel frame also uses the kit’s box and cylinder materials.
-      expect(textures.size).toBe(id === 'star-ferry' ? 4 : 2)
+      expect(textures.size).toBe((id === 'star-ferry' || id === 'star-deck') ? 4 : 2)
     }
-    if (id === 'star-ferry') {
+    if ((id === 'star-ferry' || id === 'star-deck')) {
       expect(group.getObjectByName('Water lilies')).toBeTruthy()
       expect(group.getObjectByName('West bank')).toBeUndefined()
       // Neither side of the orbital pool may spill through its raised bed.

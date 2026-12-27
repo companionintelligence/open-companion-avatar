@@ -51,7 +51,7 @@ export function TouchControls({ drive, scene, name, cast, company, explore, duet
   const [menu, open] = useState(false)
   const [manual, setManual] = useState(false)
   const [grip, resetGrip] = useState(0)
-  const [page, show] = useState<'actions' | 'places' | 'use' | 'story' | 'people'>('actions')
+  const [page, show] = useState<'actions' | 'places' | 'use' | 'story' | 'people' | 'follow'>('actions')
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLElement>(null)
   // The tour console can grow an extra row (e.g. June's hairstyle controls)
@@ -79,10 +79,7 @@ export function TouchControls({ drive, scene, name, cast, company, explore, duet
   }, [scene, company])
   const world = isDiorama(scene.id)
   const actors = {
-    0:
-      !world && cast && (company || cast.people[0].name === name)
-        ? cast.people[0]
-        : { name, role: 'Your companion' },
+    0: !world && cast && (company || cast.people[0].name === name) ? cast.people[0] : { name, role: 'Your companion' },
     1: cast?.people[1],
     2: company && hasJourney(scene) && guestFor(scene.id),
     3: world && cast?.people[0]
@@ -130,7 +127,20 @@ export function TouchControls({ drive, scene, name, cast, company, explore, duet
     dismiss()
   }
   const others = ([0, 3, 1, 2] as const).filter((id) => actors[id] && drive.position(id))
-  const { story, progress, result, dismiss, play, visit, together } = useActivities({
+  const {
+    story,
+    progress,
+    result,
+    dismiss,
+    play,
+    visit,
+    together,
+    follow,
+    continuation,
+    finishLabel,
+    remembered,
+    clear
+  } = useActivities({
     scene,
     drive,
     company,
@@ -141,6 +151,11 @@ export function TouchControls({ drive, scene, name, cast, company, explore, duet
   const showStory = () => {
     setDuet?.(true)
     show('story')
+    open(true)
+  }
+  const showFollow = () => {
+    setDuet?.(true)
+    show('follow')
     open(true)
   }
   const walk = (at: Point) => {
@@ -322,7 +337,18 @@ export function TouchControls({ drive, scene, name, cast, company, explore, duet
             </button>
           )}
           {result.step === 2 && (
-            <button type="button" onClick={showStory}>
+            <button type="button" onClick={showFollow}>
+              What happens next?
+            </button>
+          )}
+          {result.step === 3 && progress.resolution !== undefined && (
+            <button type="button" aria-label="Continue story" onClick={() => follow(progress.resolution!)}>
+              {finishLabel || 'Finish the story'} →
+            </button>
+          )}
+          {result.step === 4 && <small>Choice remembered · this device</small>}
+          {(result.step === 2 || result.step === 4) && (
+            <button type="button" className={result.step === 2 ? 'touch-replay' : ''} onClick={showStory}>
               Explore another ending
             </button>
           )}
@@ -362,10 +388,37 @@ export function TouchControls({ drive, scene, name, cast, company, explore, duet
               <X size={19} />
             </button>
           </header>
-          {page === 'story' ? (
+          {page === 'follow' ? (
+            <div className="touch-places touch-story">
+              <strong>{story.title}</strong>
+              <p>{continuation.question}</p>
+              {([0, 1] as const).map((path) => (
+                <button type="button" key={path} data-follow={path} onClick={() => follow(path)}>
+                  <span>{continuation.options[path].label}</span>
+                  {path === progress.resolution ? (
+                    <small>Continue</small>
+                  ) : (
+                    path === remembered && <small>Replay</small>
+                  )}
+                </button>
+              ))}
+              <small>Finished choices stay on this device. Clear them from Play story.</small>
+            </div>
+          ) : page === 'story' ? (
             <div className="touch-places touch-story">
               <strong>{story.title}</strong>
               <p>{story.hook}</p>
+              {!!progress.finished &&
+                progress.started === undefined &&
+                (progress.resolution === undefined ? (
+                  <button type="button" onClick={showFollow}>
+                    What happens next?
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => follow(progress.resolution!)}>
+                    Continue · {finishLabel}
+                  </button>
+                ))}
               {([0, 1] as const).map((path) => (
                 <button key={path} type="button" data-path={path} onClick={() => play(path)}>
                   <span>{nextStep(story, progress, path).label}</span>{' '}
@@ -376,6 +429,15 @@ export function TouchControls({ drive, scene, name, cast, company, explore, duet
                   )}
                 </button>
               ))}
+              {remembered !== undefined && (
+                <>
+                  <strong>Last time</strong>
+                  <p>{continuation.options[remembered].result}</p>
+                  <button type="button" onClick={clear}>
+                    {company ? 'Forget this scene' : 'Clear story decisions'}
+                  </button>
+                </>
+              )}
             </div>
           ) : page === 'people' ? (
             <div className="touch-options">
