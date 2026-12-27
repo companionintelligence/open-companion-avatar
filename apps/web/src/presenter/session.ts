@@ -244,7 +244,7 @@ export class PresenterSession {
     if (old) {
       // Never play the tail of an interrupted utterance. A legacy server
       // serializes turns, so drain its remaining media without decoding.
-      if (p.id && p.id !== old.id) return
+      if (p.event !== 'spoken' && p.id && p.id !== old.id) return
       if (old.ack) {
         if (p.event !== 'interrupted' || p.id !== old.id) return
       } else {
@@ -294,7 +294,9 @@ export class PresenterSession {
       }
       if (p.id && p.id !== this.id) return
     }
-    if (p.id && p.id !== this.id) return
+    // Older servers put the Hub receipt ID on spoken. Only the frame stream
+    // and interruption acknowledgement are keyed by the renderer reservation.
+    if (p.event !== 'spoken' && p.id && p.id !== this.id) return
     if (!this.sent) throw Error()
     if (p.event === 'heard') {
       this.update({ caption: p.text })

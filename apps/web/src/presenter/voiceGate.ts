@@ -6,6 +6,7 @@ export class VoiceGate {
   private active = false
   private voiced = 0
   private quiet = 0
+  private near = 0
   private floor = 0.004
   private paused = false
   private playing = false
@@ -21,7 +22,7 @@ export class VoiceGate {
   }
   private reset() {
     this.samples.fill(0, 0, this.offset)
-    this.voiced = this.quiet = this.offset = 0
+    this.near = this.voiced = this.quiet = this.offset = 0
     this.active = false
   }
   private finish() {
@@ -30,6 +31,33 @@ export class VoiceGate {
     this.reset()
     this.paused = true
     this.emit(result.length >= 4000 ? result : 'limit')
+  }
+  // A loud impulse or fan hiss should not invoke the low-latency path. Look
+  // for a voiced period of 2.5–13 ms in the most recent 32 ms, with the
+  // mean removed. This runs only after 64 ms of strong, consecutive input.
+  private periodic() {
+    if (this.offset < 512) return false
+    const start = this.offset - 512
+    for (let lag = 40; lag <= 208; lag += 2) {
+      let x = 0,
+        y = 0,
+        xx = 0,
+        yy = 0,
+        xy = 0
+      for (let k = start; k < start + 300; k += 3) {
+        const a = this.samples[k],
+          b = this.samples[k + lag]
+        x += a
+        y += b
+        xx += a * a
+        yy += b * b
+        xy += a * b
+      }
+      const correlation = xy - (x * y) / 100
+      if (correlation > 0 && correlation * correlation > 0.42 * (xx - (x * x) / 100) * (yy - (y * y) / 100))
+        return true
+    }
+    return false
   }
   process(chunk: Float32Array) {
     if (!chunk.length || this.paused) return
@@ -59,7 +87,10 @@ export class VoiceGate {
       if (this.quiet >= 16 * 440) this.finish()
       return
     }
-    if (this.voiced >= 16 * (this.playing ? 168 : 120)) {
+    this.near = this.playing && rms > Math.max(0.06, this.floor * 6) ? this.near + chunk.length : 0
+    const quick = this.near >= 16 * 64 && this.periodic()
+    const deliberate = this.voiced >= 16 * (this.playing ? 168 : 120)
+    if (quick || (deliberate && (!this.playing || this.periodic()))) {
       this.active = true
       this.emit('onset')
       return

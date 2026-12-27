@@ -44,3 +44,35 @@ test('a continuous overlength segment is discarded rather than submitted', () =>
   g.feed(0.08, 2500)
   expect(g.events).toEqual(['onset', 'limit'])
 })
+
+test('detects a clear synthetic voiced interruption within 64 ms, softer input takes the conservative path', () => {
+  for (const [level, wait] of [
+    [0.13, 8],
+    [0.068, 21],
+  ]) {
+    const g = gate()
+    g.gate.mode('playing')
+    g.feed(level, wait - 1)
+    expect(g.events).toEqual([])
+    g.feed(level, 1)
+    expect(g.events).toEqual(['onset'])
+  }
+})
+test('playback gate rejects a burst, strong broadband interference and low residual echo', () => {
+  const g = gate()
+  g.gate.mode('playing')
+  g.feed(0.8, 6)
+  g.feed(0, 80)
+  let seed = 58463
+  for (let i = 0; i < 100; i++) {
+    g.gate.process(
+      Float32Array.from({ length: 128 }, () => {
+        seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+        return (seed / 2 ** 32 - 0.5) * 0.5
+      }),
+    )
+  }
+  g.feed(0, 80)
+  g.feed(0.04, 160)
+  expect(g.events).toEqual([])
+})
