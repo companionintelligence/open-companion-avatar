@@ -13,7 +13,7 @@ import { OrbVoice } from './orbVoice'
 import { ConversationStatusState } from '../../../../services/conversation/conversationStatus'
 import { director, onStageEvent, sight } from '../../../../services/stage'
 import { talkAnalyser } from '../../../../services/talk/talkService'
-import { setVoicePosition } from '../../../../services/tts/audioGraph'
+import { trackVoicePosition } from '../../../../services/tts/audioGraph'
 import type { useTTSService } from '../../../../services/tts/ttsService'
 import { AudioLipSync } from '../../../../services/visemes/audioLipSync'
 import { standInScene } from '../avatarInScene'
@@ -166,7 +166,7 @@ export function OrbAvatar({
       target.toArray() as [number, number, number],
       position.toArray() as [number, number, number]
     )
-    setVoicePosition(spatialAudio ? (centre.toArray() as [number, number, number]) : null)
+    trackVoicePosition(spatialAudio ? (centre.toArray() as [number, number, number]) : null)
     return standInScene()
   }, [cameraDistance, cameraTargetDrop, spatialAudio, body])
 

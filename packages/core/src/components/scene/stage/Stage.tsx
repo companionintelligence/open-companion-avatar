@@ -27,7 +27,7 @@ import {
 } from '../../../services/stage'
 import { detailView, MuseumView } from '../environment/scenes/museumView'
 import { playClap } from '../../../services/stage/clap'
-import { setEars, setVoicePosition } from '../../../services/tts/audioGraph'
+import { setEars, trackVoicePosition } from '../../../services/tts/audioGraph'
 import { AvatarState, nobodyHere } from '../avatar/avatarState'
 import { floatsWithoutBody } from '../avatar/orb/orbCatalog'
 import { avatarName, type SceneSpec } from '../environment/scenes'
@@ -347,7 +347,7 @@ export function Stage({
 
     const { now } = stageAnchors(group)
     const head = headHeight()
-    if (placed) setVoicePosition([now.x, head, now.z], 0.05)
+    if (placed) trackVoicePosition([now.x, head, now.z], 0.05)
     if (light.current) {
       light.current.position.set(now.x + sun[0], sun[1], now.z + sun[2])
       light.current.target.position.set(now.x, 0, now.z)

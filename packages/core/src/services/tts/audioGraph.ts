@@ -20,6 +20,11 @@ let analyser: AnalyserNode | null = null
 let panner: PannerNode | null = null
 /** Whether a scene says where the listener is. */
 let placed = false
+let spatialUnavailable = false
+// The scene writes these before a gesture or playback asks for the device.
+// Keep copies because the renderer reuses vectors between frames.
+let latestVoice: Vec3 | null = null
+let pendingEars = false
 
 export interface SharedAudioGraph {
   context: AudioContext
@@ -53,6 +58,9 @@ export function getAudioGraph(): SharedAudioGraph | null {
       return null
     }
     analyser = null
+    panner = null
+    placed = false
+    spatialUnavailable = false
   }
 
   if (!analyser && typeof context.createAnalyser === 'function') {
@@ -66,6 +74,11 @@ export function getAudioGraph(): SharedAudioGraph | null {
     }
   }
 
+  if (pendingEars) {
+    pendingEars = false
+    setEars(ears.at, ears.ahead, ears.up)
+  }
+  if (!panner && latestVoice) routeVoice(context, analyser, latestVoice)
   return { context, analyser, panner }
 }
 
@@ -80,6 +93,28 @@ const voiceAt = { x: NaN, y: NaN, z: NaN }
 const near = (a: Place, b: Place, within: number) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < within
 
 /**
+ * Scene mounts and animation frames must not open an audio device. The first
+ * gesture or playback request will apply the latest pose before returning the graph.
+ */
+export function trackVoicePosition(position: Vec3 | null, within = 0): void {
+  if (!position) {
+    latestVoice = null
+    pendingEars = false
+    if (!panner) return
+  } else {
+    if (
+      panner &&
+      context?.state !== 'closed' &&
+      within &&
+      near({ x: position[0], y: position[1], z: position[2] }, voiceAt, within)
+    )
+      return
+    latestVoice = [...position]
+  }
+  if (context && context.state !== 'closed') routeVoice(context, analyser, position)
+}
+
+/**
  * Route the voice through an HRTF panner at `position`, creating it on first use.
  *
  * Call with null to go back to non-spatial output — the right default on a flat
@@ -89,13 +124,11 @@ const near = (a: Place, b: Place, within: number) => Math.hypot(a.x - b.x, a.y -
  * A walking avatar calls this every frame. `within` skips moves too small to hear, metres.
  */
 export function setVoicePosition(position: Vec3 | null, within = 0): void {
-  // Every avatar says this as it appears. Without a panner there is nothing to undo, and building the graph takes a while.
-  if (!position && !panner) return
-  if (position && panner && within && near({ x: position[0], y: position[1], z: position[2] }, voiceAt, within)) return
-  const graph = getAudioGraph()
-  if (!graph) return
-  const { context: ctx, analyser: node } = graph
+  trackVoicePosition(position, within)
+  if (position && (!context || context.state === 'closed')) getAudioGraph()
+}
 
+function routeVoice(ctx: AudioContext, node: AnalyserNode | null, position: Vec3 | null) {
   if (!position) {
     if (panner) {
       try {
@@ -116,19 +149,29 @@ export function setVoicePosition(position: Vec3 | null, within = 0): void {
   }
 
   if (!panner) {
-    panner = ctx.createPanner()
-    panner.panningModel = 'HRTF'
-    panner.distanceModel = 'inverse'
-    panner.refDistance = placed ? conversational : 1
-    // A conversational voice should not vanish across a room; a gentle rolloff
-    // keeps it audible while still placing it.
-    panner.rolloffFactor = 0.6
-    panner.connect(ctx.destination)
+    if (spatialUnavailable) return
     try {
+      panner = ctx.createPanner()
+      panner.panningModel = 'HRTF'
+      panner.distanceModel = 'inverse'
+      panner.refDistance = placed ? conversational : 1
+      // Gentle rolloff keeps the voice audible across the room.
+      panner.rolloffFactor = 0.6
+      panner.connect(ctx.destination)
       node?.disconnect()
       node?.connect(panner)
     } catch {
-      // If the analyser is gone, the panner is still connected to destination.
+      // A browser can provide Web Audio without supporting spatial output.
+      // Keep the voice audible and never retry a failed panner every frame.
+      spatialUnavailable = true
+      try {
+        panner?.disconnect()
+        node?.connect(ctx.destination)
+      } catch {
+        // The output device was torn down.
+      }
+      panner = null
+      return
     }
   }
 
@@ -150,7 +193,11 @@ export function setVoicePosition(position: Vec3 | null, within = 0): void {
  */
 const conversational = 1.5
 
-const ears = { at: { x: NaN, y: NaN, z: NaN }, ahead: { x: NaN, y: NaN, z: NaN } }
+const ears = {
+  at: { x: NaN, y: NaN, z: NaN },
+  ahead: { x: NaN, y: NaN, z: NaN },
+  up: { x: NaN, y: NaN, z: NaN }
+}
 
 /**
  * Where the visitor listens from: the camera, or the headset. Without this the voice of an avatar across the
@@ -158,10 +205,21 @@ const ears = { at: { x: NaN, y: NaN, z: NaN }, ahead: { x: NaN, y: NaN, z: NaN }
  */
 export function setEars(at: Place, ahead: Place, up: Place): void {
   // The graph is made when there is something to hear, not because a scene is on screen.
-  if (!context || context.state === 'closed') return
-  if (placed && near(at, ears.at, 0.02) && near(ahead, ears.ahead, 0.02)) return
+  const offline = !context || context.state === 'closed'
+  if (
+    (offline ? pendingEars : placed) &&
+    near(at, ears.at, 0.02) &&
+    near(ahead, ears.ahead, 0.02) &&
+    near(up, ears.up, 0.02)
+  )
+    return
   Object.assign(ears.at, { x: at.x, y: at.y, z: at.z })
   Object.assign(ears.ahead, { x: ahead.x, y: ahead.y, z: ahead.z })
+  Object.assign(ears.up, { x: up.x, y: up.y, z: up.z })
+  if (!context || offline) {
+    pendingEars = true
+    return
+  }
   const { listener } = context
   if (!listener) return
   if (!placed && panner) panner.refDistance = conversational
@@ -250,5 +308,8 @@ export function __resetAudioGraph(): void {
   analyser = null
   panner = null
   placed = false
+  spatialUnavailable = false
+  latestVoice = null
+  pendingEars = false
   Object.assign(voiceAt, { x: NaN, y: NaN, z: NaN })
 }

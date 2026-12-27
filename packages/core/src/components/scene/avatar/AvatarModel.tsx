@@ -91,7 +91,7 @@ import {
 import { createFaceRig, NULL_FACE_RIG } from '../../../services/face/faceRigFactory'
 import { ScheduledSpeechSource, selectSpeechSource } from '../../../services/face/speechSource'
 import { mark as markLatency } from '../../../services/telemetry/latency'
-import { setVoicePosition } from '../../../services/tts/audioGraph'
+import { trackVoicePosition } from '../../../services/tts/audioGraph'
 import { begin } from '../../../services/stage'
 import { requestsWebGPU } from '../rendering/guideRenderer'
 
@@ -447,7 +447,7 @@ const AvatarModelComponent = ({
   // Place the voice at the head. In XR a voice from the middle of your own
   // skull breaks presence more completely than any visual flaw; on a flat
   // desktop bust it is off, because there is no room for it to be in.
-  useEffect(() => setVoicePosition(spatialAudio ? headAt.current : null), [avatarScene, spatialAudio])
+  useEffect(() => trackVoicePosition(spatialAudio ? headAt.current : null), [avatarScene, spatialAudio])
 
   // Load external animations from animationClips.ts
   const { actions, mixer, rest } = useExternalAnimations(avatarScene as THREE.Object3D, vrm, avatarCatalog)

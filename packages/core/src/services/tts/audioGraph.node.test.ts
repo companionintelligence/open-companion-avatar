@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { __resetAudioGraph, getAudioGraph, setEars, setVoicePosition } from './audioGraph'
+import { __resetAudioGraph, getAudioGraph, setEars, setVoicePosition, trackVoicePosition } from './audioGraph'
 
 describe('shared audio graph', () => {
   it('returns null outside a browser instead of throwing', () => {
@@ -65,6 +65,69 @@ describe('a voice with a place in the room', () => {
   })
   const up = { x: 0, y: 1, z: 0 }
   const ahead = { x: 0, y: 0, z: -1 }
+
+  it('keeps silent frames off the device and places the first sound at the latest pose', () => {
+    const head: [number, number, number] = [1, 1.7, -1]
+    const eye = { x: 1, y: 1.6, z: 2 }
+    trackVoicePosition([0, 1, 0])
+    for (let i = 0; i < 60; i++) {
+      trackVoicePosition(head, 0.05)
+      setEars(eye, ahead, up)
+    }
+    head[0] = 9
+    eye.x = 8
+    expect(contexts).toEqual([])
+    const graph = getAudioGraph()
+    expect(contexts).toHaveLength(1)
+    const [{ listener, analyser, panners }] = contexts
+    expect(listener.positionX.value).toBe(1)
+    expect(panners[0]).toMatchObject({
+      positionX: { value: 1 },
+      refDistance: 1.5,
+      panningModel: 'HRTF'
+    })
+    expect(graph?.panner).toBe(panners[0])
+    expect(analyser.connect).toHaveBeenLastCalledWith(panners[0])
+    trackVoicePosition([2, 1.7, -1])
+    expect(getAudioGraph()?.panner).toBe(panners[0])
+    expect(panners[0].positionX.value).toBe(2)
+    expect(panners).toHaveLength(1)
+  })
+
+  it('cancels a pending room before sound and leaves flat audio connected', () => {
+    trackVoicePosition([1, 1, 0])
+    setEars({ x: 2, y: 1, z: 3 }, ahead, up)
+    trackVoicePosition(null)
+    expect(contexts).toEqual([])
+    expect(getAudioGraph()?.panner).toBeNull()
+    expect(contexts[0].listener.positionX.value).toBe(0)
+    expect(contexts[0].analyser.connect).toHaveBeenLastCalledWith(contexts[0].destination)
+  })
+
+  it('never reuses a panner from a closed context or opens one on a frame after closure', () => {
+    setVoicePosition([1, 0, 1])
+    contexts[0].state = 'closed'
+    trackVoicePosition([2, 1, 0], 0.05)
+    expect(contexts).toHaveLength(1)
+    const graph = getAudioGraph()
+    expect(contexts).toHaveLength(2)
+    expect(graph?.panner).toBe(contexts[1].panners[0])
+    expect(contexts[1].panners[0].positionX.value).toBe(2)
+    expect(contexts[1].analyser.connect).toHaveBeenLastCalledWith(graph?.panner)
+  })
+
+  it('stays audible without retrying an unsupported panner on each step', () => {
+    getAudioGraph()
+    const [ctx] = contexts
+    const fail = vi.spyOn(ctx, 'createPanner').mockImplementation(() => {
+      throw new Error('spatial audio unavailable')
+    })
+    trackVoicePosition([1, 0, 2])
+    trackVoicePosition([2, 0, 1])
+    expect(getAudioGraph()?.panner).toBeNull()
+    expect(fail).toHaveBeenCalledOnce()
+    expect(ctx.analyser.connect).toHaveBeenLastCalledWith(ctx.destination)
+  })
 
   it('comes from where the avatar is, and from the speakers again when that is taken back', () => {
     setVoicePosition([1, 1.5, -2])
