@@ -321,6 +321,7 @@ export interface SpatialReader {
   list(cursor?: string): Promise<VisitPage>
   linked(pair: RequestedPair): Promise<Comparison>
   compare(first: VisitSummary, second: VisitSummary): Promise<Comparison>
+  ask(pair: Comparison, prompt: string): Promise<{ text: string; sources: string[] } | null>
 }
 
 /** One in-memory capability per open panel and persona. The account is derived from the
@@ -385,6 +386,44 @@ export async function openSpatialReader(signal: AbortSignal, direct?: Direct): P
       )
         throw invalid()
       return parseComparison(result, result.before, result.after)
+    },
+    ask: async (pair, prompt) => {
+      signal.throwIfAborted()
+      const { before, after } = pair
+      if (!prompt.trim() || prompt.length > 300 || !earlier(before, after)) throw invalid()
+      const result = await defaultHttpTransport().request({
+        method: 'POST',
+        url: base + '/ask',
+        signal,
+        privateRequest: true,
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'X-Spatial-Account': accountId,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify({
+          before: before.visitId,
+          after: after.visitId,
+          beforeRevision: before.revision,
+          afterRevision: after.revision,
+          question: prompt.trim()
+        })
+      })
+      signal.throwIfAborted()
+      if (result.status === 503) return null
+      const data = result.body
+      if (
+        result.status !== 200 ||
+        !record(data) ||
+        typeof data.text !== 'string' ||
+        !data.text.trim() ||
+        data.text.length > 4000 ||
+        !Array.isArray(data.thingIds) ||
+        !data.thingIds.every((ref) => pair.changes.some((change) => change.objectId === ref))
+      )
+        throw invalid()
+      return { text: data.text, sources: data.thingIds }
     },
     compare: async (first, second) => {
       if (!earlier(first, second)) throw invalid()

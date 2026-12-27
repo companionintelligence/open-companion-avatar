@@ -82,7 +82,9 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
   const [asked, setAsked] = useState('')
   const [listening, setListening] = useState(false)
   const microphone = useRef<AbortController | null>(null)
-  const reply = answer && answerVisitQuestion(answer, asked)
+  const [useAI, setUseAI] = useState(false)
+  const [generated, setGenerated] = useState<{ pair: Comparison; text: string; sources: string[] } | null>(null)
+  const reply = answer && (generated?.pair === answer ? generated : answerVisitQuestion(answer, asked))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [speaking, setSpeaking] = useState(false)
@@ -114,6 +116,8 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
     if (token.current) token.current.value = ''
     if (password.current) password.current.value = ''
     if (username.current) username.current.value = ''
+    setGenerated(null)
+    setUseAI(false)
     setAddress('')
     setAsked('')
     setQuestion('')
@@ -256,13 +260,23 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
     setBusy(true)
     setAnswer(null)
     stop()
+    setGenerated(null)
     try {
       const result = await connection.compare(before, after)
       if (owner.signal.aborted) return
+      let spoken = answerVisitQuestion(result, prompt).text
+      if (useAI) {
+        const response = await connection.ask(result, prompt || 'What moved between these two visits?')
+        if (owner.signal.aborted) return
+        if (response) {
+          setGenerated({ pair: result, ...response })
+          spoken = response.text
+        } else setError('Memory AI is unavailable. Showing the local comparison.')
+      }
       setAnswer(result)
       setAsked(prompt)
       setQuestion(prompt)
-      if (readAloud) speak(answerVisitQuestion(result, prompt).text)
+      if (readAloud) speak(spoken)
     } catch {
       if (!owner.signal.aborted) fail()
     } finally {
@@ -341,6 +355,20 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
                   <label>
                     Memory password
                     <input type="password" ref={password} autoComplete="off" disabled={busy} />
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={useAI}
+                      disabled={busy || listening}
+                      onChange={(e) => {
+                        stop()
+                        setAnswer(null)
+                        setGenerated(null)
+                        setUseAI(e.target.checked)
+                      }}
+                    />{' '}
+                    Ask my connected Memory AI about these visits
                   </label>
                   <button type="button" className="visit-ask" disabled={busy} onClick={() => void load(false, true)}>
                     Sign in to {trusted} and read visits
@@ -463,7 +491,8 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
                   {allowMic && localQuestionSupported()
                     ? 'Voice uses an installed English language pack. Ask by voice reads the answer aloud. '
                     : ''}
-                  Questions stay here. Memory checks the two source visits again for every answer.
+                  {useAI ? 'Questions go to this Memory and its configured model. ' : 'Questions stay here. '}Memory
+                  checks the two source visits again for every answer.
                 </p>
               </div>
             </>

@@ -7,7 +7,7 @@ import {
   sampleReplay,
   type RoomReplay
 } from './shared.js'
-import { memoryMode, receiveMemory } from './receive.js'
+import { memoryMode, receiveMemory, type AskMemory } from './receive.js'
 import { Plan, type MapProps, type Mode } from './Plan.js'
 import './review.css'
 
@@ -15,6 +15,7 @@ type Options = {
   Guide?: ComponentType<{ speaking: boolean }>
   Globe?: ComponentType<MapProps>
   standalone?: boolean
+  askMemory?: AskMemory
   kitchen?: RoomReplay
   narration?: (pair: RoomReplay) => string | undefined
 }
@@ -39,7 +40,7 @@ function download(pair: RoomReplay) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000)
 }
 
-function Inspection({ pair, Guide, Globe, narration }: { pair: RoomReplay } & Options) {
+function Inspection({ pair, Guide, Globe, narration, askMemory }: { pair: RoomReplay } & Options) {
   const changes = useMemo(() => compareVisits(pair), [pair])
   const [mode, setMode] = useState<Mode>('both')
   const [focus, setFocus] = useState(changes[0].thingId)
@@ -51,6 +52,16 @@ function Inspection({ pair, Guide, Globe, narration }: { pair: RoomReplay } & Op
   const [query, type] = useState('')
   const [response, say] = useState(() => answerQuestion(pair, 'What moved?'))
   const [asked, askedQuestion] = useState('')
+  const [source, setSource] = useState<'local' | 'waiting' | 'live' | 'offline'>('local')
+  const [references, cite] = useState<string[]>([])
+  const turn = useRef(0)
+  const [useAI, setUseAI] = useState(true)
+  useEffect(
+    () => () => {
+      turn.current += 1
+    },
+    []
+  )
   const clip = useRef<HTMLAudioElement | null>(null)
   function stop() {
     if (clip.current) {
@@ -126,6 +137,9 @@ function Inspection({ pair, Guide, Globe, narration }: { pair: RoomReplay } & Op
     synth.speak(u)
   }
   function answer(text: string, q = '') {
+    turn.current++
+    setSource('local')
+    cite([])
     stop()
     setSpeech('silent')
     say(text)
@@ -152,6 +166,26 @@ function Inspection({ pair, Guide, Globe, narration }: { pair: RoomReplay } & Op
     }
     answer(reply, question.trim())
     type('')
+    if (!askMemory || !useAI) return
+    const current = turn.current
+    setSource('waiting')
+    void askMemory(question.trim(), cited[0]?.thingId ?? focus).then((result) => {
+      if (current !== turn.current) return
+      if (!result) {
+        setSource('offline')
+        return
+      }
+      stop()
+      setSpeech('silent')
+      say(result.text)
+      setSource('live')
+      cite(result.thingIds)
+      if (result.thingIds.length === 1) {
+        setFocus(result.thingIds[0])
+        setMode('both')
+        play(false)
+      }
+    })
   }
   const mapProps = { mode, replay: pair, changes, thingId: focus, select }
   const located = pair.earlier.origin && pair.later.origin
@@ -261,12 +295,23 @@ function Inspection({ pair, Guide, Globe, narration }: { pair: RoomReplay } & Op
             <div className="rr-dialog">
               {Guide && <Guide speaking={speech === 'talking'} />}
               <div>
-                <small>{Guide ? 'Rose' : 'Atlas'} · Local guide</small>
+                <small>
+                  {Guide ? 'Rose' : 'Atlas'} ·{' '}
+                  {source === 'live'
+                    ? 'Memory AI'
+                    : source === 'waiting'
+                      ? 'Checking Memory…'
+                      : source === 'offline'
+                        ? 'AI unavailable · Local answer'
+                        : 'Local guide'}
+                </small>
                 {asked && <p className="rr-query">{asked}</p>}
                 <p role="status">{response}</p>
                 <div className="rr-actions">
                   {changes.map((c, i) =>
-                    response.includes(describeChange(pair, c)) ? (
+                    (
+                      source === 'live' ? references.includes(c.thingId) : response.includes(describeChange(pair, c))
+                    ) ? (
                       <button
                         key={c.thingId}
                         onClick={() => {
@@ -288,6 +333,19 @@ function Inspection({ pair, Guide, Globe, narration }: { pair: RoomReplay } & Op
                 )}
               </div>
             </div>
+            {askMemory && (
+              <label className="rr-consent">
+                <input
+                  type="checkbox"
+                  checked={useAI}
+                  onChange={(event) => {
+                    setUseAI(event.target.checked)
+                    answer(answerQuestion(pair, 'What moved?'))
+                  }}
+                />{' '}
+                Ask my connected Memory AI about these visits
+              </label>
+            )}
             <form
               onSubmit={(e) => {
                 e.preventDefault()
@@ -301,13 +359,13 @@ function Inspection({ pair, Guide, Globe, narration }: { pair: RoomReplay } & Op
                 value={query}
                 onChange={(e) => type(e.target.value)}
               />
-              <button type="submit" disabled={!query.trim()}>
-                Ask
+              <button type="submit" disabled={!query.trim() || source === 'waiting'}>
+                {askMemory && useAI ? 'Ask Rose' : 'Ask'}
               </button>
             </form>
             <div className="rr-actions">
               {['What moved?', 'What was missing?', 'What was new?'].map((q) => (
-                <button key={q} onClick={() => ask(q)}>
+                <button key={q} disabled={source === 'waiting'} onClick={() => ask(q)}>
                   {q}
                 </button>
               ))}
@@ -342,6 +400,7 @@ export function Review(options: Options) {
   const [pair, setPair] = useState<RoomReplay | null>(() =>
     linked ? null : (options.standalone && options.kitchen) || sampleReplay()
   )
+  const channel = useRef<AskMemory | undefined>(undefined)
   const disconnect = useRef<null | (() => void)>(null)
   const [error, setError] = useState('')
   const ticket = useRef(0)
@@ -349,6 +408,7 @@ export function Review(options: Options) {
   function clear() {
     disconnect.current?.()
     disconnect.current = null
+    channel.current = undefined
     ticket.current++
     setPair(null)
     setError('')
@@ -368,10 +428,16 @@ export function Review(options: Options) {
     // Defer the single transferable port until after StrictMode's mount probe.
     queueMicrotask(() => {
       if (disposed || !linked) return
-      disconnect.current = receiveMemory(setPair, (message) => {
-        clear()
-        setError(message)
-      })
+      disconnect.current = receiveMemory(
+        (record, ask) => {
+          channel.current = ask
+          setPair(record)
+        },
+        (message) => {
+          clear()
+          setError(message)
+        }
+      )
     })
     window.addEventListener('pagehide', clear)
     return () => {
@@ -439,7 +505,7 @@ export function Review(options: Options) {
         </header>
         {error && <p role="alert">{error}</p>}
         {pair ? (
-          <Inspection key={ticket.current} {...options} pair={pair} />
+          <Inspection key={ticket.current} {...options} askMemory={linked ? channel.current : undefined} pair={pair} />
         ) : (
           <h1>{linked ? (error ? 'Connection closed' : 'Waiting for Memory…') : 'Open a room comparison'}</h1>
         )}

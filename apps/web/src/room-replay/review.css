@@ -408,3 +408,4 @@
     font-size: 14px;
   }
 }
+.rr-consent {display:flex; align-items:center; gap:10px; padding-top:14px; color:var(--rr-dim); font-size:13px} .rr-view .rr-consent input {width:20px; min-height:20px; accent-color:var(--rr-bright)}
