@@ -88,6 +88,12 @@
   color: var(--card-foreground);
   font-weight: 600;
 }
+/* Keep long native select options inside the review on narrow WebKit displays. */
+.visit-review > label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  overflow-x: clip;
+}
 .visit-review .visit-ask {
   background: var(--primary);
   color: var(--primary-foreground);

@@ -70,6 +70,11 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
   const [cursor, setCursor] = useState<string | null>(null)
   const [pair, setPair] = useState({ first: '', last: '' })
   const [answer, setAnswer] = useState<Comparison | null>(null)
+  const response = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // A mobile keyboard can leave the answer above the visible area.
+    if (answer) response.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [answer])
   const [question, setQuestion] = useState('')
   const [asked, setAsked] = useState('')
   const [listening, setListening] = useState(false)
@@ -263,7 +268,7 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
 
   return (
     <div className="visit-review">
-      <div className="visit-speaker">
+      <div className="visit-speaker" ref={response}>
         {portrait && <img src={portrait} alt="" width={58} height={72} />}
         <div>
           <strong>{name}</strong>
@@ -378,7 +383,8 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
               >
                 {visits.map((v) => (
                   <option value={v.visitId} key={v.visitId}>
-                    {v.placeName} · {v.roomName} · {when(v)}
+                    {when(v)} · {v.roomName}
+                    {v.placeName !== v.roomName ? ' · ' + v.placeName : ''}
                   </option>
                 ))}
               </select>
@@ -404,7 +410,7 @@ function ReviewSession({ avatar, signedIn, allowMic }: { avatar: string; signedI
                     .filter((v) => earlier(v, after))
                     .map((v) => (
                       <option value={v.visitId} key={v.visitId}>
-                        {v.roomName} · {when(v)}
+                        {when(v)} · {v.roomName}
                       </option>
                     ))}
                 </select>
