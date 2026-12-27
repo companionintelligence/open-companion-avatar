@@ -263,3 +263,43 @@ describe('hosted gatherings', () => {
     expect(run).not.toHaveBeenCalled()
   })
 })
+
+it('acknowledges a note in the addressed voice and keeps both speakers focused after roles switch', () => {
+  const source = 'kitchen' as const
+  const meeting = { source, log: { step: 0, at: 0, tie: 0, history: [] }, result: 2 as const }
+  const message = 'Oren, remember that I collect cedar postcards.'
+  const before = unpack({ ...visit, meeting, text: message })
+  expect(before.first).toBe(1)
+  expect(before.anchor).toBe('I’ll remember that you collect cedar postcards.')
+  expect(before.context).not.toContain('pear')
+  expect(before.system).not.toContain('windmill')
+  const reply = readTurn(
+    { action: 'talk', lead: 'How were the dumplings?', reply: 'Do you have a favourite?' },
+    before,
+    message
+  )
+  expect(reply.lead).toBe(before.anchor)
+  const next = unpack({
+    ...visit,
+    id: 'storm-orchard',
+    text: 'What do I collect?',
+    progress: { step: 0, away: true },
+    memory: { turns: [], notes: ['The guest says they collect cedar postcards', 'unrelated note'] },
+    meeting: { source, log: { step: 1, at: 0, tie: -2, history: [2] } }
+  })
+  expect(next.first).toBe(0)
+  expect(next.anchor).toBe('You collect cedar postcards.')
+  expect(next.context).not.toContain('unrelated note')
+  expect(next.context).not.toContain('pear')
+  expect(unpack({ ...visit, meeting, text: 'Nell, call me Robin.' }).anchor).toContain('Robin')
+  const memory: typeof visit.memory = {
+    notes: ['The guest wants to be called Sam', "The guest's favourite colour is gold"],
+    turns: []
+  }
+  expect(unpack({ ...visit, meeting, memory, text: 'Oren, my favourite colour is indigo.' }).anchor).toBe(
+    'I’ll remember that your favourite colour is indigo.'
+  )
+  expect(unpack({ ...visit, meeting, memory, text: 'Nell, call me Robin.' }).anchor).toContain('Robin')
+  expect(unpack({ ...visit, meeting, text: 'Remember that I <like> tags.' }).anchor).not.toContain('<')
+  expect(unpack({ ...visit, meeting, text: 'Do you remember that we made something?' }).anchor).toBeUndefined()
+})

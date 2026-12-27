@@ -114,6 +114,37 @@ describe('live gallery', () => {
     }
   })
 
+  it('keeps questions out of the two personal notes, even without speech punctuation', () => {
+    const cast = castFor('tidewatch')!
+    const say = (visitor: string) => ({
+      visitor,
+      first: 1 as const,
+      lead: 'Yes.',
+      reply: 'Okay.',
+      action: 'talk'
+    })
+    let memory = remember(empty(), say('Call me Robin.'), cast)
+    memory = remember(memory, say('Kit, my favourite colour is indigo.'), cast)
+    const notes = ['The guest wants to be called Robin', "The guest's favourite colour is indigo"]
+    expect(memory.notes).toEqual(notes)
+    for (const question of [
+      'What is my favourite colour?',
+      'Kit, what is my favorite color',
+      'Do you remember that I collect postcards?',
+      'What did I ask you to call me last time',
+      'Do you know what my name is now?',
+      'What do you call me now?',
+      'I remember that we painted it.'
+    ]) {
+      memory = remember(memory, say(question), cast)
+      expect(memory.notes).toEqual(notes)
+    }
+    expect(remember(memory, say('Kit, please call me Ash.'), cast).notes).toEqual([
+      notes[0],
+      'The guest wants to be called Ash'
+    ])
+  })
+
   it('answers a question about a shared task from the stage, without leaking unrelated personal notes', () => {
     const scene = casts.find((s) => s.id === 'tidewatch')!
     const cast = castFor(scene.id)!
