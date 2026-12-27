@@ -28,7 +28,7 @@ export function CastPanel({
   loading: boolean
   company?: Ensemble
   state?: Display
-  start: (watching: boolean, arrival?: { source: VisitId; step: number }) => void
+  start: (watching: boolean | 'handoff', arrival?: { source: VisitId; step: number }) => void
   leave: () => void
   room: boolean
 }) {
@@ -80,6 +80,7 @@ export function CastPanel({
     const key = (e: KeyboardEvent) => {
       if (
         !company ||
+        company.preview ||
         e.defaultPrevented ||
         e.repeat ||
         e.altKey ||
@@ -138,6 +139,18 @@ export function CastPanel({
           <section className="cast-intro" aria-label="Live cast">
             <strong>{names}</strong>
             <p>{cast.plot}</p>
+            <button
+              type="button"
+              data-preview=""
+              className="cast-watch cast-preview"
+              disabled={loading}
+              onClick={() => {
+                setIntro(false)
+                start('handoff')
+              }}
+            >
+              <Play size={16} aria-hidden /> Watch the handoff
+            </button>
             {source === 'Browser AI' && supported === undefined ? (
               <p role="status">Checking browser support…</p>
             ) : source && (source !== 'Browser AI' || supported) ? (
@@ -204,9 +217,49 @@ export function CastPanel({
   const { step, away } = state.progress
   const { encounter, outcome } = company.story
   const guest = encounter.person
+  if (company.preview) {
+    const line = state.lines.at(-1)
+    return (
+      <>
+        <section className="cast-bar" data-work-phase={state.work ?? 'idle'} aria-label="Handoff controls">
+          <div className="cast-row">
+            <strong>
+              {cast.people[1].name} &amp; {guest.name}
+            </strong>
+            <button type="button" aria-label="Leave handoff" onClick={leave}>
+              <X size={18} />
+            </button>
+          </div>
+          <small>
+            {state.action || company.workshop.title}
+            {state.captionsOnly && ' · Captions only'}
+          </small>
+          <button
+            type="button"
+            className="cast-replay"
+            onClick={() => (state.work ? company.pause() : void company.workTogether())}
+          >
+            {state.work ? 'Stop scene' : 'Replay handoff'}
+          </button>
+        </section>
+        <aside className="cast-line" aria-label="Live dialogue" aria-live="polite">
+          {!state.work && state.phase === 'Paused' ? (
+            <p>Scene stopped.</p>
+          ) : !line || state.work === 'walk' ? (
+            <p>Meeting at {episode.place}</p>
+          ) : (
+            <>
+              <b>{line.name}</b>
+              <p>{line.text}</p>
+            </>
+          )}
+        </aside>
+      </>
+    )
+  }
   const guestCues = company.guestCues
   const objective = company.objective
-  const guestPanel = away && !folded && (
+  const guestPanel = away && !folded && !state.work && (
     <div className="cast-guest">
       <strong>
         {guest.name} · {guest.role}
@@ -242,9 +295,13 @@ export function CastPanel({
   const paused = state.phase === 'Paused' || state.phase === 'Retry'
   return (
     <>
-      <section className={'cast-bar' + (directing || state.daily ? ' cast-open' : '')} aria-label="Live cast controls">
+      <section
+        className={'cast-bar' + (directing || state.daily ? ' cast-open' : '')}
+        data-work-phase={state.work ?? 'idle'}
+        aria-label="Live cast controls"
+      >
         <div className="cast-row">
-          <strong>{names}</strong>
+          <strong>{state.work ? cast.people[1].name + ' & ' + guest.name : names}</strong>
           <button
             aria-label={paused ? 'Resume improvising' : 'Pause improvising'}
             onClick={() => (paused ? void company.act('continue') : company.pause())}
@@ -269,6 +326,18 @@ export function CastPanel({
         </div>
         <small>
           {source} · {state.phase}
+          {state.work &&
+            ' · ' +
+              {
+                walk: 'Meeting at the ' + company.workshop.furniture,
+                open: 'Opening the ' + company.workshop.door,
+                lift: 'Lifting the ' + company.workshop.object,
+                pass: 'Passing the ' + company.workshop.object,
+                pair: 'Checking it together',
+                place: 'Setting it down',
+                close: 'Closing the ' + company.workshop.door,
+                return: 'Heading back'
+              }[state.work]}
           {state.captionsOnly && ' · Captions only'}
           {state.action ? ' · ' + state.action : ''}
         </small>
@@ -312,6 +381,15 @@ export function CastPanel({
         {state.daily && !history && !directing && <DailyLife key={state.life.period} state={state} company={company} />}
         {!state.daily && !history && !directing && !folded && (
           <div className={'cast-chapter' + (away ? ' cast-away' : '')} hidden={questionInPanel}>
+            <button
+              type="button"
+              className="cast-exchange"
+              data-exchange=""
+              onClick={() => (state.work ? company.pause() : void company.workTogether())}
+            >
+              <span>{state.work ? 'Stop scene' : away ? 'Watch the handoff' : 'Watch at ' + episode.place}</span>
+              <b>{company.workshop.title}</b>
+            </button>
             <div className="cast-title">
               <b>{episode.title}</b>
               <span>
@@ -465,7 +543,11 @@ export function CastPanel({
       </section>
       {!history && !directing && (
         <aside className="cast-line" aria-label="Live dialogue" aria-live="polite" aria-atomic="true">
-          {questionInPanel && !paused && state.phase !== 'Thinking' ? null : state.phase === 'Retry' ? (
+          {state.work === 'walk' ? (
+            <p>
+              {cast.people[1].name} and {guest.name} are meeting at the {company.workshop.furniture}.
+            </p>
+          ) : questionInPanel && !paused && state.phase !== 'Thinking' ? null : state.phase === 'Retry' ? (
             <p>
               {state.limited
                 ? 'Give the cast a minute before resuming.'

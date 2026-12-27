@@ -1,3 +1,4 @@
+import { workSite } from './exchangePlay'
 import { surveys, grade, stalls } from './places'
 import { encounters } from './guests'
 import { bedsFor, habitats } from './planting'
@@ -720,7 +721,8 @@ export function fieldScene(id: JourneyId): JourneyScene {
           { x: cargo, z: 1, radius: 0.8 },
           { x: post, z: -1, radius: 0.58 },
           { x: tower, z: -13, radius: 0.55 },
-          ...planting.map(({ x, z, radius }) => ({ x, z, radius }))
+          ...planting.map(({ x, z, radius }) => ({ x, z, radius })),
+          { ...workSite(gx), radius: 0.27 }
         ]
       },
       things: [

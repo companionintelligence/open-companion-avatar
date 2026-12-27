@@ -25,6 +25,8 @@ import {
   type Resident
 } from './life'
 export * from './episodes'
+export { exchangeFor } from './exchangeStories'
+export { playExchange, type ExchangePhase } from './exchangePlay'
 export * from './life'
 export * from './plans'
 export * from './planCast'

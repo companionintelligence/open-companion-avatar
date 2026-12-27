@@ -389,6 +389,16 @@ export const ASSET_GROUPS = [
     files: ['avatars/drawn/hologram-01.bin']
   },
   {
+    title: 'Handcraft finger animations',
+    author: 'Kevin Ngo',
+    source: 'https://github.com/kevintngo/handcraft/blob/af2c578e6489afe88bf5dcc092a5da5cac11be68/library/hands.glb',
+    license: 'MIT',
+    licenseText: 'MIT',
+    holder: 'Copyright (c) 2026 Kevin Ngo',
+    changes: 'Extracted 11 left and right pairs of finger curves and their bind hierarchy, omitting meshes and wrist animation. The full notice is also embedded in the GLB.',
+    files: ['animations/handcraft-grips.glb']
+  },
+  {
     title: 'Mixamo animation clips',
     author: 'Adobe (Mixamo)',
     source: 'Adobe Mixamo, https://www.mixamo.com. Each file holds the track "Armature|mixamo.com|Layer0" and was exported with Blender (Khronos glTF Blender I/O)',

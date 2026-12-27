@@ -624,3 +624,102 @@ describe('travelling companions', () => {
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual(elsewhere)
   })
 })
+
+describe('field work with a guest', () => {
+  it('waits for each physical cue, credits the right speaker and leaves the plot to the visitor', async () => {
+    const start = company.headset.commands.find((c) => c.id === 'cast-work')!
+    start.run()
+    const run = company.show.exchange!
+    expect(last.progress.away).toBe(true)
+    expect(stage.spoken).not.toHaveBeenCalled()
+    for (const phase of ['walk', 'open', 'lift', 'pass', 'pair', 'place', 'close', 'return'] as const) {
+      run.move(phase)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(last.work).toBe(phase)
+    }
+    expect(stage.spoken.mock.calls.map((c) => c[1])).toEqual([1, 2, 1, 2])
+    expect(last.lines.map((l) => l.text)).toEqual([run.story.lead, run.story.reply, run.story.paired, run.story.finish])
+    run.finish(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(last.work).toBeUndefined()
+    expect(last.progress.step).toBe(0)
+    expect(last.progress.guest).toBeUndefined()
+    expect(last.action).toContain('Complete')
+    expect(company.show.exchange).toBeUndefined()
+  })
+  it('follows the guest decision with teamwork and cancels the scene on travel', async () => {
+    company.travel(true)
+    company.show.workReady = true
+    deliver({ type: 'done', action: { do: 'use', what: 'guest', on: true } })
+    await vi.advanceTimersByTimeAsync(1)
+    company.guestCues[1].run()
+    await vi.advanceTimersByTimeAsync(1)
+    const run = company.show.exchange!
+    expect(run).toBeDefined()
+    expect(last.progress.guest).toBe(1)
+    company.travel(false)
+    run.move('open')
+    run.finish(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(last.progress.away).toBe(false)
+    expect(last.work).toBeUndefined()
+    expect(stage.spoken).toHaveBeenCalledTimes(3)
+    expect(last.action).not.toContain('Complete')
+  })
+  it('takes an explicit prop direction and respects a stop before a late render', async () => {
+    expect(company.hear('Could you pass the bean tin?', undefined, false)).toBe(true)
+    const run = company.show.exchange!
+    expect(run.story.object).toBe('bean tin')
+    company.pause()
+    run.move('open')
+    run.finish(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(last.phase).toBe('Paused')
+    expect(last.work).toBeUndefined()
+    expect(stage.spoken).not.toHaveBeenCalled()
+    expect(company.hear('Show me the handoff', undefined, true)).toBe(false)
+    expect(company.show.exchange).toBeUndefined()
+  })
+  it('returns control if a mesh never becomes ready', async () => {
+    const play = company.workTogether()
+    await vi.advanceTimersByTimeAsync(45050)
+    await play
+    expect(last.work).toBeUndefined()
+    expect(company.show.exchange).toBeUndefined()
+    expect(stage.spoken).not.toHaveBeenCalled()
+    expect(last.action).toContain('stopped')
+  })
+})
+
+it('plays the standalone handoff without inference or a change to the saved journey', async () => {
+  company.close()
+  const key = 'ci.scene.journey.1.kitchen'
+  const save = JSON.stringify({ step: 1, away: false })
+  sessionStorage.setItem(key, save)
+  company = new Ensemble(
+    kitchen,
+    cast,
+    {} as AgentService,
+    null,
+    (s) => {
+      last = s
+    },
+    true
+  )
+  company.start()
+  expect(last.progress.away).toBe(true)
+  expect(last.automatic).toBe(false)
+  expect(company.headset.commands.map((c) => c.id)).toEqual(['cast-work'])
+  const run = company.show.exchange!
+  for (const phase of ['open', 'lift', 'pair', 'place'] as const) {
+    run.move(phase)
+    await vi.advanceTimersByTimeAsync(1)
+  }
+  run.finish(true)
+  await vi.advanceTimersByTimeAsync(12000)
+  expect(stage.spoken).toHaveBeenCalledTimes(4)
+  expect(last.action).toContain('Complete')
+  expect(sessionStorage.getItem(key)).toBe(save)
+  expect(create).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+})

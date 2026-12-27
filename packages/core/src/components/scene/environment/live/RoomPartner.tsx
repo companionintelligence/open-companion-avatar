@@ -1,3 +1,4 @@
+import { working } from './workActor'
 import { useGLTF } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
@@ -54,6 +55,7 @@ export default function RoomPartner({
     }
   }, [assets, model, scale, walk, role, show])
   useFrame(({ clock, camera }, dt) => {
+    if (role === 1 && companion.current && working(companion.current, show, 1, clock.elapsedTime, scene.floorHeight)) return
     const lead = director.position
     const actor = role ? 1 : 3
     const stop = role ? routineStation(show, 1, lead) : undefined

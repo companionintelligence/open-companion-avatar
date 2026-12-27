@@ -365,7 +365,7 @@ export function Stage({
     // Never redirect the headset camera. Save the visitor's orbit for the return from a case.
     const slot = liveCast?.exhibit
     const display = slot !== undefined && group.getObjectByName('improvement-' + slot)?.userData.examine?.(aspect, fov)
-    const detail = display || (inspecting && detailView(scene, inspecting, aspect, fov))
+    const detail = (!manual && !director.steering && liveCast?.exchange?.view?.(aspect, fov)) || display || (inspecting && detailView(scene, inspecting, aspect, fov))
       || (!manual && !director.steering && liveCast?.visitorView?.(aspect, fov))
     if (detail) {
       if (!closeView.active) {
