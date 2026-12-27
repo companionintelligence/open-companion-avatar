@@ -1,36 +1,13 @@
-import { randomUUID } from 'node:crypto'
-
 import type { ResolvedConfig } from '../config.js'
 import { selectGeneration } from './index.js'
 import type { ChatEvent, ChatMessage, ChatRequest, UpstreamAdapter } from './types.js'
 
-/**
- * CI-Server ("Companion Memory") adapter.
- *
- * Was a stub that yielded `{ type: 'error', message: 'not implemented yet' }`.
- * That single line is why the companion had no memory of any kind: history was
- * fresh React state on every mount, nothing was persisted, nothing was recalled,
- * and the full conversation was resent unbounded on every turn.
- *
- * WHAT THIS IS, AND IS NOT
- * ------------------------
- * CI-Server's `/memory` API is a MEMORY service, not a text generator. So this
- * adapter is not a third generation backend — it is a memory wrapper around
- * whichever generation upstream is already configured, and it is in place
- * whenever APP_CISERVER_URL is set:
- *
- *   1. L0 — `GET /memory/context` once per session: a pre-formatted markdown
- *      block describing the user (name, relationships, preferences, dossier).
- *   2. L1 — `POST /memory/recall` per turn: hybrid keyword/semantic search over
- *      the knowledge graph for whatever the user just said.
- *   3. Generate — delegate to the configured chat upstream with both blocks
- *      injected ahead of the system prompt.
- *   4. `POST /memory/turn` when the reply completes, so the exchange is remembered.
- *
- * Written against the live contract in CI-Server's MemoryController, not a
- * guess: the routes, payload shapes and `{ block }` responses are all read from
- * that file. Auth is an API key with the memory scope.
- */
+// Bound to one server-side request. Never forward credentials to a generation provider.
+export interface MemoryAccess {
+  key: string
+  recall: boolean
+  save: boolean
+}
 
 interface RecallResponse {
   block?: string
@@ -41,23 +18,14 @@ interface ContextResponse {
   block?: string
 }
 
-/** Cached L0 block. It describes the USER, not the turn, so it is stable. */
-let cachedContextBlock: { value: string; fetchedAt: number } | null = null
-const CONTEXT_TTL_MS = 5 * 60_000
-
-/** How long the health probe waits for Memory, so a hung one cannot hang `/api/health`. */
 const PROBE_TIMEOUT_MS = 5_000
-
-export function __resetMemoryCache(): void {
-  cachedContextBlock = null
-}
 
 /** A Memory gateway serves its web app, not the API, at every path outside `/api/`. */
 const GATEWAY_HINT = ' (behind a Memory gateway, APP_CISERVER_URL ends in /api)'
 
 /** What to check when Memory, or the gateway in front of it, answers a status that a wrong setup produces. */
 function statusHint(status: number): string {
-  if (status === 401) return ' (check APP_CI_SERVER_API_KEY)'
+  if (status === 401) return ' (check the personal Memory key)'
   if (status === 403) return ' (the key needs the memory scope, and write access to save)'
   if (status === 404 || status === 405) return GATEWAY_HINT
   return ''
@@ -67,11 +35,11 @@ function statusHint(status: number): string {
  * Why a request threw, safe to log. Fetch errors can quote the request: an invalid header value (the key) or a URL
  * with a password in it. Both are taken out.
  */
-function failureReason(err: unknown, cfg: ResolvedConfig): string {
+function failureReason(err: unknown, key?: string): string {
   const error = err as Partial<Error> & { cause?: { code?: string } }
   let text = String(error?.message ?? err)
   if (error?.cause?.code) text += ` (${error.cause.code})`
-  if (cfg.ciServerApiKey) text = text.split(cfg.ciServerApiKey).join('<key>')
+  if (key) text = text.split(key).join('<key>')
   return text.replace(/\/\/[^/@\s]*@/g, '//').replace(/\s+/g, ' ')
 }
 
@@ -84,39 +52,44 @@ function warnMemory(route: string, what: string): void {
 }
 
 /**
- * Whether Memory would work: the URL reaches its API, and it accepts the key. Nothing is written, so a read-only
+ * Whether Memory would work: the URL reaches its API, and it accepts a caller-supplied key if provided. Nothing is written, so a read-only
  * key passes here; the warning on its refused save is what shows it.
  */
-export async function probeMemory(cfg: ResolvedConfig): Promise<{ ok: boolean; detail: string }> {
+export async function probeMemory(cfg: ResolvedConfig, credential?: string): Promise<{ ok: boolean; detail: string }> {
   const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS)
   try {
-    const health = await fetch(`${cfg.ciServerUrl}/health`, { signal })
+    const health = await fetch(`${cfg.ciServerUrl}/health`, { signal, redirect: 'error' })
     if (!health.ok) return { ok: false, detail: `Memory answered ${health.status}${statusHint(health.status)}` }
     const isApi = await health.json().then(
       () => true,
       () => false
     )
     if (!isApi) return { ok: false, detail: `The URL answered something other than Memory's API${GATEWAY_HINT}` }
-    if (!cfg.ciServerApiKey) return { ok: false, detail: 'APP_CI_SERVER_API_KEY is not set' }
+    if (!credential) return { ok: true, detail: 'Memory answered. Chat access requires a personal key.' }
 
-    const key = await fetch(`${cfg.ciServerUrl}/keys/check`, { headers: { 'x-api-key': cfg.ciServerApiKey }, signal })
+    const key = await fetch(`${cfg.ciServerUrl}/keys/check`, {
+      headers: { 'x-api-key': credential },
+      redirect: 'error',
+      signal
+    })
     if (key.status === 204) return { ok: true, detail: 'Memory answered and accepted the key' }
     // A Memory from before the check existed: what the key can do shows only when it is used.
     if (key.status === 404) return { ok: true, detail: 'Memory answered; this version cannot check the key' }
     return { ok: false, detail: `Memory answered ${key.status} to the key check${statusHint(key.status)}` }
   } catch (err) {
-    return { ok: false, detail: `Memory unreachable: ${failureReason(err, cfg)}` }
+    return { ok: false, detail: `Memory unreachable: ${failureReason(err, credential)}` }
   }
 }
 
 export function createCiServerAdapter(
   cfg: ResolvedConfig,
+  access: MemoryAccess,
   generation: UpstreamAdapter = selectGeneration(cfg)
 ): UpstreamAdapter {
   const base = cfg.ciServerUrl
   const headers = {
     'content-type': 'application/json',
-    ...(cfg.ciServerApiKey ? { 'x-api-key': cfg.ciServerApiKey } : {})
+    'x-api-key': access.key
   }
 
   /**
@@ -134,6 +107,8 @@ export function createCiServerAdapter(
       const res = await fetch(`${base}${path}`, {
         method,
         headers,
+        redirect: 'error',
+        cache: 'no-store',
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal
       })
@@ -152,20 +127,15 @@ export function createCiServerAdapter(
       }
     } catch (err) {
       // A barge-in or hang-up aborts the lookups on purpose; that is not a memory failure.
-      if (!signal.aborted) warnMemory(route, `failed: ${failureReason(err, cfg)}`)
+      if (!signal.aborted) warnMemory(route, `failed: ${failureReason(err, access.key)}`)
       return null
     }
   }
 
   const loadContextBlock = async (signal: AbortSignal): Promise<string> => {
-    const now = Date.now()
-    if (cachedContextBlock && now - cachedContextBlock.fetchedAt < CONTEXT_TTL_MS) {
-      return cachedContextBlock.value
-    }
+    // Recheck even within one conversation. The grant may have been revoked.
     const payload = await memoryCall<ContextResponse>('GET', '/memory/context', undefined, signal)
-    const value = payload?.block?.trim() ?? ''
-    cachedContextBlock = { value, fetchedAt: now }
-    return value
+    return payload?.block?.trim() ?? ''
   }
 
   const recall = async (query: string, signal: AbortSignal): Promise<string> => {
@@ -179,24 +149,45 @@ export function createCiServerAdapter(
     return payload?.block?.trim() ?? ''
   }
 
-  const persistTurn = async (messages: ChatMessage[], reply: string, sessionId?: string): Promise<void> => {
-    const lastUser = [...messages].reverse().find((m) => m.role === 'user')
-    if (!lastUser && !reply) return
-    // Without an id, Memory takes a line said before for the same line and drops it; one that does not know
-    // `messageId` ignores it. A new id here is right because each line is saved once. The id names the line, not the
-    // request: if the web app ever sends a line again (a retry, a regenerate), that line has to keep its id, so the
-    // browser would have to send it.
-    const turn = [
-      ...(lastUser ? [{ role: 'user' as const, content: lastUser.content, messageId: randomUUID() }] : []),
-      ...(reply.trim() ? [{ role: 'assistant' as const, content: reply, messageId: randomUUID() }] : [])
+  const persistTurn = async (req: ChatRequest, reply: string, signal: AbortSignal): Promise<boolean> => {
+    const { sessionId, turnId } = req
+    const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')
+    if (!sessionId || !turnId || !lastUser?.content.trim() || !reply.trim()) return false
+    const messages = [
+      { role: 'user', content: lastUser.content, messageId: turnId + '-user' },
+      { role: 'assistant', content: reply, messageId: turnId + '-assistant' }
     ]
-    if (turn.length === 0) return
-    await memoryCall(
-      'POST',
-      '/memory/turn',
-      { platform: 'spatial-companion', ...(sessionId ? { sessionId } : {}), messages: turn },
-      new AbortController().signal
-    )
+    // A lost acknowledgment may have committed either or both lines. Retry the same
+    // payload once. A rejected credential must never be retried with a different key.
+    const body = JSON.stringify({ platform: 'spatial-companion', sessionId, messages })
+    for (let attempt = 0; attempt < 2 && !signal.aborted; attempt++) {
+      try {
+        const response = await fetch(base + '/memory/turn', {
+          method: 'POST',
+          headers,
+          body,
+          redirect: 'error',
+          cache: 'no-store',
+          signal: AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)])
+        })
+        if (!response.ok) {
+          if (response.status >= 500 && !attempt) continue
+          warnMemory('POST /memory/turn', 'answered ' + response.status + statusHint(response.status))
+          return false
+        }
+        const { created, skipped = 0 } = (await response.json()) as { created: number; skipped?: number }
+        return (
+          Number.isInteger(created) &&
+          created >= 0 &&
+          Number.isInteger(skipped) &&
+          skipped >= 0 &&
+          created + skipped === messages.length
+        )
+      } catch {
+        if (attempt && !signal.aborted) warnMemory('POST /memory/turn', 'no receipt')
+      }
+    }
+    return false
   }
 
   return {
@@ -204,10 +195,9 @@ export function createCiServerAdapter(
 
     async *chat(req: ChatRequest, signal: AbortSignal): AsyncGenerator<ChatEvent> {
       const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')
-      const [contextBlock, recallBlock] = await Promise.all([
-        loadContextBlock(signal),
-        recall(lastUser?.content ?? '', signal)
-      ])
+      const [contextBlock, recallBlock] = access.recall
+        ? await Promise.all([loadContextBlock(signal), recall(lastUser?.content ?? '', signal)])
+        : ['', '']
 
       const memoryBlocks = [contextBlock, recallBlock].filter(Boolean)
       const augmented: ChatMessage[] = memoryBlocks.length
@@ -223,13 +213,11 @@ export function createCiServerAdapter(
       let reply = ''
       for await (const event of generation.chat({ ...req, messages: augmented }, signal)) {
         if (event.type === 'chunk') reply += event.content
-        // Save BEFORE passing `done` on. The chat route stops reading there, which closes this
-        // generator at the `yield`: code after the loop never runs.
-        //
-        // Only completed turns: not a barge-in, which would teach the companion half-sentences
-        // it never said, and not a failed generation. Not awaited: the user is already reading
-        // the reply, and holding the stream open for a write would make memory a latency tax.
-        if (event.type === 'done' && !signal.aborted) void persistTurn(req.messages, reply, req.sessionId)
+        if (event.type === 'done' && access.save) {
+          const memorySaved = await persistTurn(req, reply, signal)
+          yield { type: 'done', memorySaved }
+          return
+        }
         yield event
       }
     },

@@ -72,6 +72,7 @@ import { getActiveFacialRig } from '../../services/face/faceCompositorRegistry'
 import { AccountSettings } from './AccountSettings'
 import { AvatarPicker } from './AvatarPicker'
 import { ErrorSharing } from './ErrorSharing'
+import { VisitReview } from '../memory'
 import { MemoryHistorySection } from './MemoryHistorySection'
 import { VoicePicker } from './VoicePicker'
 import { PERSONALITY_OPTIONS } from '../../services/animation/config/personalityConfig'
@@ -285,6 +286,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
   // Whether the address box holds something that has not been tried yet.
   const avatarUrlTyped = useRef(false)
   const avatarUrlBox = useRef<HTMLInputElement>(null)
+  const [reviewVisits, setReviewVisits] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
   const [browserVoices, setBrowserVoices] = useState<SpeechSynthesisVoice[]>([])
   const [localVoices, setLocalVoices] = useState<string[]>([])
@@ -597,6 +599,10 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
           )}
           <ErrorSharing />
           <MemoryHistorySection isXR={isXR} />
+          {visit === 'outside' && <details onToggle={e=>setReviewVisits(e.currentTarget.open)}>
+            <summary className="visit-heading">Compare room visits</summary>
+            {reviewVisits && <VisitReview avatar={avatarState.selectedModel}/>}
+          </details>}
           {/* Near the account, whose sign-in the privacy policy covers too. */}
           <section aria-label="About" style={{ marginBottom: '1rem' }}>
             <SectionHeader plain icon={<Info size={13} aria-hidden />}>

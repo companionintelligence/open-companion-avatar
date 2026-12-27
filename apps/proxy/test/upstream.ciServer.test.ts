@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveConfig } from '../src/config.js'
-import { __resetMemoryCache, createCiServerAdapter, probeMemory } from '../src/upstreams/ciServer.js'
+import { createCiServerAdapter, probeMemory } from '../src/upstreams/ciServer.js'
 import { selectUpstream } from '../src/upstreams/index.js'
 
+const grant = { key:'k', recall:true, save:true }
 const cfg = () =>
   resolveConfig({
     APP_UPSTREAM: 'ci-server',
@@ -30,13 +31,13 @@ const ollamaStream = (text: string) =>
 
 async function drain(adapter: ReturnType<typeof createCiServerAdapter>, signal = new AbortController().signal) {
   const events = []
-  for await (const e of adapter.chat({ messages: [{ role: 'user', content: 'where is my cup' }] }, signal)) {
+  for await (const e of adapter.chat({ sessionId:'chat-1',turnId:crypto.randomUUID(),messages: [{ role: 'user', content: 'where is my cup' }] }, signal)) {
     events.push(e)
   }
   return events
 }
 
-beforeEach(() => __resetMemoryCache())
+
 afterEach(() => vi.restoreAllMocks())
 
 describe('ci-server memory adapter', () => {
@@ -53,7 +54,7 @@ describe('ci-server memory adapter', () => {
       })
     )
 
-    const events = await drain(createCiServerAdapter(cfg()))
+    const events = await drain(createCiServerAdapter(cfg(),grant))
     expect(events.some((e) => e.type === 'chunk' && e.content.includes('On your desk'))).toBe(true)
     expect(calls.some((u) => u.endsWith('/memory/context'))).toBe(true)
     expect(calls.some((u) => u.endsWith('/memory/recall'))).toBe(true)
@@ -72,7 +73,7 @@ describe('ci-server memory adapter', () => {
         return ollamaStream('ok')
       })
     )
-    await drain(createCiServerAdapter(cfg()))
+    await drain(createCiServerAdapter(cfg(),grant))
     expect(generationBody).toContain('PROFILE')
     expect(generationBody).toContain('RECALLED')
   })
@@ -87,7 +88,7 @@ describe('ci-server memory adapter', () => {
         return ollamaStream('I can still talk.')
       })
     )
-    const events = await drain(createCiServerAdapter(cfg()))
+    const events = await drain(createCiServerAdapter(cfg(),grant))
     expect(events.some((e) => e.type === 'chunk' && e.content.includes('still talk'))).toBe(true)
   })
 
@@ -99,23 +100,21 @@ describe('ci-server memory adapter', () => {
         return ollamaStream('fine')
       })
     )
-    expect((await drain(createCiServerAdapter(cfg()))).some((e) => e.type === 'chunk')).toBe(true)
+    expect((await drain(createCiServerAdapter(cfg(),grant))).some((e) => e.type === 'chunk')).toBe(true)
   })
 
-  it('caches the profile block instead of refetching it every turn', async () => {
-    // L0 describes the USER, not the turn. Refetching per turn would add a round
-    // trip to every reply for data that does not change.
+  it('re-checks the profile for each request and never retains a revoked context', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (String(url).endsWith('/memory/context')) return json({ block: 'PROFILE' })
       if (String(url).includes('/memory/')) return json({ block: '' })
       return ollamaStream('ok')
     })
     vi.stubGlobal('fetch', fetchMock)
-    const adapter = createCiServerAdapter(cfg())
+    const adapter = createCiServerAdapter(cfg(),grant)
     await drain(adapter)
     await drain(adapter)
     const contextCalls = fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/memory/context'))
-    expect(contextCalls).toHaveLength(1)
+    expect(contextCalls).toHaveLength(2)
   })
 
   it('does not persist a barged-in turn', async () => {
@@ -127,7 +126,7 @@ describe('ci-server memory adapter', () => {
       return ollamaStream('interrupted')
     })
     vi.stubGlobal('fetch', fetchMock)
-    await drain(createCiServerAdapter(cfg()), controller.signal).catch(() => undefined)
+    await drain(createCiServerAdapter(cfg(),grant), controller.signal).catch(() => undefined)
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/memory/turn'))).toBe(false)
   })
 
@@ -140,7 +139,7 @@ describe('ci-server memory adapter', () => {
         throw new Error('ECONNREFUSED')
       })
     )
-    expect(await createCiServerAdapter(cfg()).health()).toMatchObject({ ok: true })
+    expect(await createCiServerAdapter(cfg(),grant).health()).toMatchObject({ ok: true })
   })
 
   it('saves the turn under the conversation id the browser sent', async () => {
@@ -153,9 +152,9 @@ describe('ci-server memory adapter', () => {
         return ollamaStream('ok')
       })
     )
-    const adapter = createCiServerAdapter(cfg())
+    const adapter = createCiServerAdapter(cfg(),grant)
     for await (const _ of adapter.chat(
-      { messages: [{ role: 'user', content: 'hi' }], sessionId: 'c0ffee' },
+      { messages: [{ role: 'user', content: 'hi' }], sessionId: 'c0ffee',turnId: 'line-1' },
       new AbortController().signal
     )) {
       void _
@@ -177,21 +176,22 @@ describe('saved lines', () => {
         return ollamaStream('ok')
       })
     )
-    const adapter = createCiServerAdapter(cfg())
+    const adapter = createCiServerAdapter(cfg(),grant)
     await drain(adapter)
     await drain(adapter)
     await vi.waitFor(() => expect(ids).toHaveLength(4))
     expect(new Set(ids).size).toBe(4)
-    for (const id of ids) expect(id).toMatch(/^[0-9a-f-]{36}$/)
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f-]{36}-(user|assistant)$/)
   })
 })
 
 describe('where memory is used', () => {
   const env = { APP_OLLAMA_URL: 'http://ollama:11434', APP_OPENAI_API_KEY: 'sk' }
 
-  it.each(['ollama', 'openai'])('wraps APP_UPSTREAM=%s once APP_CISERVER_URL is set', (upstream) => {
+  it.each(['ollama', 'openai'])('wraps APP_UPSTREAM=%s only with a personal grant', (upstream) => {
     const memoryOn = resolveConfig({ ...env, APP_UPSTREAM: upstream, APP_CISERVER_URL: 'http://ci-memory:8642/api' })
-    expect(selectUpstream(memoryOn).name).toBe('ci-server')
+    expect(selectUpstream(memoryOn).name).toBe(upstream)
+    expect(selectUpstream(memoryOn,grant).name).toBe('ci-server')
   })
 
   it.each([undefined, '', '  '])('is off when APP_CISERVER_URL is %j', (url) => {
@@ -220,7 +220,7 @@ describe('a failed memory call', () => {
   it('is logged with its route and status, and nothing that was said', async () => {
     const logged = warnings()
     failing('/memory/turn', () => json({ message: 'where is my cup' }, 403))
-    await drain(createCiServerAdapter(cfg()))
+    await drain(createCiServerAdapter(cfg(),grant))
     await vi.waitFor(() => expect(logged()).toHaveLength(1))
     expect(logged()[0]).toBe(
       '[proxy] memory: POST /memory/turn answered 403 (the key needs the memory scope, and write access to save)'
@@ -231,7 +231,7 @@ describe('a failed memory call', () => {
   it('names the gateway mistake when a web page comes back', async () => {
     const logged = warnings()
     failing('/memory/recall', () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }))
-    await drain(createCiServerAdapter(cfg()))
+    await drain(createCiServerAdapter(cfg(),grant))
     expect(logged()).toEqual([
       '[proxy] memory: POST /memory/recall answered 200 with text/html, not JSON (behind a Memory gateway, APP_CISERVER_URL ends in /api)'
     ])
@@ -242,7 +242,7 @@ describe('a failed memory call', () => {
     failing('/memory/context', () => {
       throw new TypeError('Headers.append: "k" is an invalid header value for http://owner:hunter2@ci-server:3000/')
     })
-    await drain(createCiServerAdapter(cfg()))
+    await drain(createCiServerAdapter(cfg(),grant))
     expect(logged()).toHaveLength(1)
     expect(logged()[0]).toContain('GET /memory/context failed: Headers.append: "<key>"')
     expect(logged()[0]).not.toMatch(/hunter2|"k"/)
@@ -261,7 +261,7 @@ describe('a failed memory call', () => {
         return ollamaStream('ok')
       })
     )
-    await drain(createCiServerAdapter(cfg()), controller.signal).catch(() => undefined)
+    await drain(createCiServerAdapter(cfg(),grant), controller.signal).catch(() => undefined)
     expect(logged()).toEqual([])
   })
 })
@@ -274,34 +274,34 @@ describe('probeMemory', () => {
 
   it('passes when Memory answers and accepts the key', async () => {
     answers(healthy, status(204))
-    expect(await probeMemory(cfg())).toEqual({ ok: true, detail: 'Memory answered and accepted the key' })
+    expect(await probeMemory(cfg(),'k')).toEqual({ ok: true, detail: 'Memory answered and accepted the key' })
   })
 
   it('fails on the web page a gateway serves outside /api', async () => {
     answers(() => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }), status(204))
-    const probe = await probeMemory(cfg())
+    const probe = await probeMemory(cfg(),'k')
     expect(probe.ok).toBe(false)
     expect(probe.detail).toContain('ends in /api')
   })
 
   it('fails when Memory refuses the key', async () => {
     answers(healthy, status(401))
-    expect(await probeMemory(cfg())).toMatchObject({ ok: false, detail: expect.stringContaining('401') })
+    expect(await probeMemory(cfg(),'k')).toMatchObject({ ok: false, detail: expect.stringContaining('401') })
   })
 
   it('passes a Memory that has no key check', async () => {
     answers(healthy, status(404))
-    expect(await probeMemory(cfg())).toMatchObject({ ok: true })
+    expect(await probeMemory(cfg(),'k')).toMatchObject({ ok: true })
   })
 
-  it('fails without a key', async () => {
+  it('reports API availability only without a personal key', async () => {
     answers(healthy, status(204))
     const noKey = resolveConfig({ APP_CISERVER_URL: 'http://ci-server:3000' })
-    expect(await probeMemory(noKey)).toEqual({ ok: false, detail: 'APP_CI_SERVER_API_KEY is not set' })
+    expect(await probeMemory(noKey)).toEqual({ ok: true, detail:'Memory answered. Chat access requires a personal key.' })
   })
 
   it('fails, without throwing, when Memory is unreachable', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('fetch failed'))))
-    expect(await probeMemory(cfg())).toEqual({ ok: false, detail: 'Memory unreachable: fetch failed' })
+    expect(await probeMemory(cfg(),'k')).toEqual({ ok: false, detail: 'Memory unreachable: fetch failed' })
   })
 })

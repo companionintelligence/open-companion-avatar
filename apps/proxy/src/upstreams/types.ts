@@ -9,6 +9,8 @@ export interface ChatRequest {
   stream?: boolean
   /** The browser's id for one conversation. Companion Memory keeps the conversation's turns together by it. */
   sessionId?: string
+  /** Caller-generated, stable for retries of this completed turn. */
+  turnId?: string
 }
 
 /**
@@ -17,7 +19,7 @@ export interface ChatRequest {
  */
 export type ChatEvent =
   | { type: 'chunk'; content: string }
-  | { type: 'done' }
+  | { type: 'done'; memorySaved?: boolean }
   | { type: 'error'; message: string }
 
 export interface UpstreamAdapter {

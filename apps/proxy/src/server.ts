@@ -62,7 +62,7 @@ export function createApp(): Hono {
     return cors({
       origin: (requestOrigin) => resolveAllowedOrigin(requestOrigin, allowed),
       allowMethods: ['GET', 'POST', 'OPTIONS'],
-      allowHeaders: ['Content-Type'],
+      allowHeaders: ['Content-Type', 'X-Memory-Api-Key'],
       maxAge: 86400
     })(c, next)
   })
@@ -116,8 +116,7 @@ if (isMain) {
   console.log(`[proxy] listening on :${cfg.port} → upstream=${cfg.upstream}`)
   // Said at startup, so a deployment that meant to have a memory can see that it has none.
   const memoryUrl = cfg.ciServerUrl.replace(/\/\/[^/@]*@/, '//') // without a password the URL might carry
-  const noKey = cfg.ciServerApiKey ? '' : ', but APP_CI_SERVER_API_KEY is not set'
-  console.log(`[proxy] memory ${memoryUrl ? `on → ${memoryUrl}${noKey}` : 'off (APP_CISERVER_URL is not set)'}`)
+  console.log(`[proxy] memory ${memoryUrl ? `per request → ${memoryUrl}` : 'off (APP_CISERVER_URL is not set)'}`)
   // eslint-disable-next-line no-console
   console.log(
     `[proxy] error reporting ${

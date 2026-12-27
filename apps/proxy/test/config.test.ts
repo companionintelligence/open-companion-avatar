@@ -62,7 +62,7 @@ describe('resolveConfig', () => {
     expect(resolveConfig({ APP_CISERVER_URL: '  ' }).ciServerUrl).toBe('')
     const cfg = resolveConfig({ APP_CISERVER_URL: ' http://ci-memory:8642/api/ ', APP_CI_SERVER_API_KEY: ' k\n' })
     expect(cfg.ciServerUrl).toBe('http://ci-memory:8642/api')
-    expect(cfg.ciServerApiKey).toBe('k')
+    expect(cfg).not.toHaveProperty('ciServerApiKey')
   })
 
   it('refuses APP_UPSTREAM=ci-server with no Memory URL, or nothing to generate with', () => {
