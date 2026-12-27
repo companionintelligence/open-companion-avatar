@@ -95,7 +95,10 @@ export function inspect(
   drive.go(item.stand, (reached) => {
     const actor = drive.position(role)
     const current = destination(item.id)
-    if (!reached || !actor || !current?.stand || distance(actor, current.stand) > 0.32) return done(false)
+    if (!reached || !actor || !current?.stand || distance(actor, current.stand) > 0.32) {
+      drive.cast.demonstration = undefined
+      return done(false)
+    }
     const operating = on !== undefined && !!current.use && director.using.includes(item.id) !== on
     const target = operating ? (current.use?.hand ?? current.at) : current.at
     if (role) drive.signal(role, operating ? 'use' : 'inspect', target, 0, listener, 1850)
@@ -112,4 +115,7 @@ export function inspect(
       done(!!point && (!!role || !!director.touch) && director.operateAt(item.id, on, point))
     })
   })
+  // Give the resident time to approach while the visitor is still walking.
+  if ((listener === 1 || listener === 3) && listener !== role && drive.cast.firstAt)
+    drive.cast.demonstration = { listener, stand: item.stand }
 }

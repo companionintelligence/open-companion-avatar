@@ -199,6 +199,10 @@ export function Stage({
         Math.min(...stage.floor.bounds.map((outline) => overFloor(outline, from, way)))),
     [look, stage]
   )
+  // The workshop walls are splats, invisible to mesh raycasts. Allow a
+  // little space outside the walking area for the camera, inside the scan.
+  const workshop = useMemo(() => scene.id === 'gaussian-workshop' &&
+    ((from: Point, way: Point) => overFloor(stage.floor.bounds[0], from, way) + .45), [scene.id, stage])
   /** On whose order the avatar is going back, and how near to its start the view goes ahead of it. */
   const later = useRef<{ order?: Action; from: number }>(undefined)
   useEffect(
@@ -398,11 +402,12 @@ export function Stage({
     const other = peer && separation <= 2
       ? scratch.other.set(peer.x, base, peer.z).applyMatrix4(group.matrixWorld)
       : undefined
-    const shared = other && touch?.peerRole
+    const shared = (other || look.landmark) && touch?.peerRole
     const middle = other && scratch.middle.copy(other).lerp(person, 0.5)
     // Tilt down once when taking the controls. From then on the visitor can
     // orbit and pinch freely, with the view travelling alongside this actor.
     const height = base + Math.min(look.touchEyeHeight ?? 2.55, 2.4 * life)
+    const floor = (manual && workshop) || indoors
     const recentering = !!manual && (
       centered.current !== (touch?.recenter ?? 0) || sharing.current !== shared || separation < scratch.retryAt
     )
@@ -417,18 +422,30 @@ export function Stage({
         const pair = other && middle && fitConversation(person, other, orbit, half * aspect, life, (way, wanted) => {
           const from = { x: middle.x, y: height, z: middle.z }
           return Math.min(
-            indoors ? indoors(middle, way) : Infinity,
+            floor ? floor(middle, way) : Infinity,
             retreat(world.current, from, { ...way, y: 0 }, wanted)
           )
         })
         scratch.pair = !!pair
         // A listener may still be approaching through a doorway. Try again
         // only after they have come a substantial step closer.
-        scratch.retryAt = other && !pair ? separation - 0.4 : 0
+        scratch.retryAt = other && !pair ? separation - 0.4 : shared !== undefined && !other ? 2 : 0
         const subject = pair ? scratch.middle : person
-        const way = pair?.way ?? orbit
+        let way = pair?.way ?? orbit
         const from = { x: subject.x, y: height, z: subject.z }
-        const back = pair?.back ?? Math.max(0.35, Math.min(3.65 * Math.max(.9, life), room(from, way)))
+        const wanted = 3.65 * Math.max(.9, life)
+        const space = (dir: Point) => Math.min(wanted, floor ? floor(from, dir) : Infinity, room(from, dir))
+        let back = pair?.back ?? Math.max(.35, space(way))
+        // A listener may still be on the approach when we arrive at a wall.
+        // Keep enough distance to frame the lead until they catch up.
+        if (!pair && manual && (look.landmark || workshop) && back < 2.5 * life) {
+          for (const sign of [1, -1]) {
+            const side = { x: sign * orbit.z, z: -sign * orbit.x }
+            const free = space(side)
+            if (free > back) [way, back] = [side, free]
+            if (back >= wanted) break
+          }
+        }
         onlooker.reset(base)
         onlooker.goTo(
           [subject.x + way.x * back, height, subject.z + way.z * back],
@@ -471,7 +488,7 @@ export function Stage({
         right: scratch.free.right,
         near: away * scale,
         far: watchingStory ? farthest + 2 : Math.max(other ? 7 : 4.2, away * 1.45) * scale,
-        floor: indoors || undefined,
+        floor: floor || undefined,
         over: scratch.over,
         jump: less
       }

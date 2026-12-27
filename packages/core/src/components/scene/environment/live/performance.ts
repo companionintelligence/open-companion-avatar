@@ -20,6 +20,7 @@ export type Signal = { kind: 'wave' | 'nod' | 'inspect' | 'use'; at: Vec3; start
 export type Performance = {
   waiting?: { listener: TouchRole; speaker: TouchRole }
   signals?: Partial<Record<0 | 1 | 2 | 3, Signal>>
+  demonstration?: { listener: 1 | 3; stand: Point }
   approach?: Point
   /** Partner, host and (in dioramas) the first resident. The visitor's avatar has its own director. */
   manual?: Partial<Record<1 | 2 | 3, ManualWalk>>

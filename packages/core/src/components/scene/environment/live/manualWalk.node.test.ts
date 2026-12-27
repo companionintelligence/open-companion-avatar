@@ -143,6 +143,32 @@ describe('manually directing a supporting character', () => {
     }
   })
 
+  it.each(worlds)('brings a listener to the farthest story prop and back without a jump in $id', ({ id, stage }) => {
+    if (!isDiorama(id)) throw Error(id)
+    const spots = worldPlans[id].residents
+    const floor = residentFloor(stage.floor, spots)
+    const [x, z] = spots[0]
+    const home = { x, z, yaw: 0, weight: 0, distance: 0 }
+    const other = { x: spots[1][0], z: spots[1][1] }
+    const far = stage.things
+      .map((t) => t.stand!)
+      .filter(Boolean)
+      .sort((a, b) => distance(home, b) - distance(home, a))[0]
+    const walk = residentWalk(floor)
+    let last = home
+    function tick(at?: typeof far) {
+      const p = walk(home, dt, undefined, far, [other], undefined, at)
+      expect(distance(p, last)).toBeLessThan(0.09)
+      expect(free(p, floor)).toBe(true)
+      expect(distance(p, far)).toBeGreaterThan(0.6)
+      last = p
+    }
+    for (let i = 0; i < 1800 && distance(last, far) > 1.65; i++) tick(far)
+    expect(distance(last, far)).toBeLessThan(1.66)
+    for (let i = 0; i < 1800 && last !== home; i++) tick()
+    expect(last).toBe(home)
+  })
+
   it.each(worlds)('allows each resident to walk out of their reserved space in $id', ({ id, stage }) => {
     if (!isDiorama(id)) throw Error(id)
     const spots = worldPlans[id].residents
