@@ -67,7 +67,10 @@ it('keeps the clip on the primary if it is warm and ready before the deadline', 
 })
 
 it('uses the ready backup after 100 ms and cancels a primary still loading', async () => {
-  const { promise, resolve } = Promise.withResolvers()
+  let resolve
+  const promise = new Promise((ready) => {
+    resolve = ready
+  })
   const write = vi.fn()
   const worker = serialSpeech(() => promise, write)
   const primary = vi.fn((frames, signal) => worker.call(frames, signal))
