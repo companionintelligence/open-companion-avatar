@@ -90,7 +90,30 @@ def room_onnx(engine, voice_path):
     return synthesize
 
 
+def timed_clip(audio, units, lengths):
+    if len(lengths) != len(units)+2 or sum(lengths)*600 != len(audio) or not np.isfinite(audio).all():
+        raise ValueError("Misaligned speech")
+    active = np.flatnonzero(np.abs(audio) > 0.003)
+    if not len(active):
+        raise ValueError("Silent response")
+    start = max(0, int(active[0])-480)
+    end = min(len(audio), int(active[-1])+1700)
+    cursor = lengths[0]*600-start
+    ipa = []
+    for phoneme, frames in zip(units, lengths[1:]):
+        ipa.append([round(cursor/24000, 5), phoneme, frames/40])
+        cursor += frames*600
+    wave = audio[start:end]
+    gain = min(2, .125/max(.02, np.sqrt(np.mean(wave**2))))
+    buf = (np.tanh(wave*gain)*32767).astype("<i2")
+    return {"pcm": base64.b64encode(buf).decode(), "ipa": ipa, "rate": 24000}
+
+
 def synthesizer():
+    if os.getenv("AVATAR_JUNE_ONNX_DIR"):
+        from timed_kokoro import june_voice
+        return june_voice(os.environ["AVATAR_JUNE_ONNX_DIR"], timed_clip)
+
     if os.getenv("AVATAR_ROOM") == "1" and os.getenv("AVATAR_ROOM_ONNX"):
         import importlib.util
         from pathlib import Path
@@ -124,22 +147,7 @@ def synthesizer():
         audio = result.audio.flatten().numpy()
         units = [c for c in result.phonemes if c in pipe.model.vocab]
         lengths = result.pred_dur.flatten().tolist()
-        if len(lengths) != len(units)+2 or sum(lengths)*600 != len(audio) or not np.isfinite(audio).all():
-            raise ValueError("Misaligned speech")
-        active = np.flatnonzero(np.abs(audio) > 0.003)
-        if not len(active):
-            raise ValueError("Silent response")
-        start = max(0, int(active[0])-480)
-        end = min(len(audio), int(active[-1])+1700)
-        cursor = lengths[0]*600-start
-        ipa = []
-        for phoneme, frames in zip(units, lengths[1:]):
-            ipa.append([round(cursor/24000, 5), phoneme, frames/40])
-            cursor += frames*600
-        wave = audio[start:end]
-        gain = min(2, .125/max(.02, np.sqrt(np.mean(wave**2))))
-        buf = (np.tanh(wave*gain)*32767).astype("<i2")
-        return {"pcm": base64.b64encode(buf).decode(), "ipa": ipa, "rate": 24000}
+        return timed_clip(audio, units, lengths)
     for name in voices:
         synthesize({"text": "Ready." if room_only else "The studio is ready.", "voice": name})
     return synthesize
