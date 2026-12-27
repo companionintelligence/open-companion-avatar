@@ -1,4 +1,12 @@
-import { changeText, describeComparison, usesUploadTimes, type Comparison, type Visit } from './spatialVisits'
+import {
+  changeText,
+  describeComparison,
+  isUploadTime,
+  uploadNotice,
+  usesUploadTimes,
+  type Comparison,
+  type Visit
+} from './spatialVisits'
 
 interface VisitReply {
   text: string
@@ -24,6 +32,7 @@ const readable = (visit: Visit) =>
 export function answerVisitQuestion(result: Comparison, prompt: string): VisitReply {
   const { before, after, changes } = result
   const text = words(prompt).join(' ')
+  const uploads = usesUploadTimes(result)
   const all = changes.map((c) => c.objectId)
   const room = () => ({ text: describeComparison(result), sources: all })
   if (
@@ -34,6 +43,21 @@ export function answerVisitQuestion(result: Comparison, prompt: string): VisitRe
   )
     return room()
   if (/^(?:what (?:is |was )?(?:missing|removed|gone)|what did (?:you|i) (?:miss|remove))/.test(text)) {
+    if (uploads) {
+      const single = changes.filter((c) => c.status === 'only_before' || c.status === 'only_after')
+      return {
+        text:
+          uploadNotice +
+          ' ' +
+          (single.length
+            ? single
+                .slice(0, 3)
+                .map((c) => changeText(c, true))
+                .join(' ')
+            : 'I cannot establish a removal.'),
+        sources: single.map((c) => c.objectId)
+      }
+    }
     const missing = changes.filter((c) => c.status === 'only_before')
     return {
       text: missing.length
@@ -84,6 +108,19 @@ export function answerVisitQuestion(result: Comparison, prompt: string): VisitRe
     }
   const change = selected[0]
   const sources = [change.objectId]
+  if (uploads) {
+    // File order cannot decide the most recent sighting or which position came first.
+    const dates = [before, after]
+      .map((visit, index) => {
+        const item = visit.objects.find((o) => o.objectId === change.objectId)
+        if (!item) return ''
+        const record = index === 0 ? 'Record A' : 'Record B'
+        if (!item.confirmed) return record + ' has an unconfirmed match.'
+        return record + (isUploadTime(visit) ? ' was uploaded on ' : ' is dated ') + readable(visit) + '.'
+      })
+      .filter(Boolean)
+    return { text: changeText(change, true) + ' ' + dates.join(' ') + ' ' + uploadNotice, sources }
+  }
   const last = change.status === 'only_before' ? before : after
   const sighting = last.objects.find((o) => o.objectId === change.objectId)!
   if (!sighting.confirmed)
@@ -94,20 +131,14 @@ export function answerVisitQuestion(result: Comparison, prompt: string): VisitRe
         ' in the latest matching record. Check the sighting before relying on it.',
       sources
     }
-  const uploads = usesUploadTimes(result)
-  const lastSeen = uploads
-    ? 'The latest file showing ' +
-      sighting.label +
-      ' was uploaded on ' +
-      readable(last) +
-      '. The time of the sighting is unknown.'
-    : 'The last recorded sighting of ' +
-      sighting.label +
-      ' in these visits was in ' +
-      last.roomName +
-      ' on ' +
-      readable(last) +
-      '.'
+  const lastSeen =
+    'The last recorded sighting of ' +
+    sighting.label +
+    ' in these visits was in ' +
+    last.roomName +
+    ' on ' +
+    readable(last) +
+    '.'
   const index =
     change.status === 'only_before'
       ? ' The later scan did not record it. That cannot establish removal.'
@@ -128,16 +159,7 @@ export function answerVisitQuestion(result: Comparison, prompt: string): VisitRe
   if (/\b(?:missing|gone|removed|lost|remove|disappear|disappeared|still|now)\b/.test(text))
     return { text: lastSeen + index + ' I cannot tell whether it is still there.', sources }
   if (/\b(?:moved|move|changed|shifted|far|compare|happened|distance|change)\b/.test(text)) {
-    return {
-      text:
-        changeText(change) +
-        (uploads ? ' I compared files uploaded on ' : ' I compared ') +
-        readable(before) +
-        ' and ' +
-        readable(after) +
-        '.',
-      sources
-    }
+    return { text: changeText(change) + ' I compared ' + readable(before) + ' and ' + readable(after) + '.', sources }
   }
   return { text: 'I can check when this object was last seen and whether its position changed.', sources }
 }

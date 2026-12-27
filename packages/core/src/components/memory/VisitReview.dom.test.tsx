@@ -269,7 +269,7 @@ it('keeps files and questions off the network, labels upload dates and forgets t
   expect(screen.queryByText('Sign in')).toBeNull()
   pick()
   await screen.findByText('Upload times')
-  expect(screen.getByText(/Capture times and capture order are unknown/)).toBeTruthy()
+  expect(screen.getAllByText(/in what order the scans were taken/).length).toBeGreaterThan(0)
   expect(screen.getByText('Drill moved 2.00 m between sightings.')).toBeTruthy()
   expect(screen.queryByText(/Open in (Compass|Atlas)/)).toBeNull()
   expect(screen.queryByLabelText('Earlier scan')).toBeNull()
@@ -277,7 +277,7 @@ it('keeps files and questions off the network, labels upload dates and forgets t
     target: { value: 'When was the drill last seen?' }
   })
   fireEvent.click(screen.getByText('Ask about an object'))
-  expect(screen.getByText(/The time of the sighting is unknown/)).toBeTruthy()
+  expect(screen.getByText(/Record A was uploaded/)).toBeTruthy()
   fireEvent.click(screen.getByText('See evidence'))
   expect(screen.getAllByText('6'.repeat(32))).toHaveLength(2)
   const avatar = screen.getByLabelText('Avatar') as HTMLSelectElement
@@ -329,4 +329,122 @@ it('forgets earlier results for invalid files, cancellation and account changes 
   await act(async () => finish(localPair))
   expect(screen.queryByLabelText('Private visit file')).toBeNull()
   expect(screen.queryByText('Upload times')).toBeNull()
+})
+
+const optIn = 'Ask my connected Memory AI about these visits'
+const capable = { ...session, canAsk: true }
+it('offers no AI checkbox before connecting or for a legacy or restricted reader', async () => {
+  const replies = [session, page, answer, { ...session, canAsk: false }, page]
+  const network = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()))
+  vi.stubGlobal('fetch', network)
+  render(<VisitReview avatar={CAST[0].source} />)
+  fireEvent.click(screen.getByText('Connect directly to Memory'))
+  fireEvent.change(screen.getByLabelText('Memory address'), { target: { value: 'https://one.example' } })
+  fireEvent.click(screen.getByText('Check server address'))
+  expect(screen.queryByLabelText(optIn)).toBeNull()
+  fireEvent.change(screen.getByLabelText('Memory address'), { target: { value: 'https://two.example' } })
+  fireEvent.change(screen.getByLabelText('Memory session token'), { target: { value: 'synthetic-owner' } })
+  fireEvent.click(screen.getByText('Read visits'))
+  await screen.findByText(/2 visits loaded/)
+  expect(screen.queryByLabelText(optIn)).toBeNull()
+  fireEvent.click(screen.getByText(/what moved/))
+  await screen.findByText('See evidence')
+  fireEvent.click(screen.getByText('Disconnect and clear'))
+  await connect()
+  expect(screen.queryByLabelText(optIn)).toBeNull()
+  expect(network.mock.calls.some(([url]) => url.endsWith('/ask'))).toBe(false)
+})
+
+it('confines AI permission to a verified connection and selected pair', async () => {
+  const extra = { ...before, visitId: 'a'.repeat(32), observedAt: '2026-12-18T10:00:00.000Z' }
+  const replies = [
+    capable,
+    { ...page, visits: [after, before, extra] },
+    answer,
+    capable,
+    { text: 'Grounded response.', thingIds: [objectId] },
+    capable,
+    { ...capable, accountId: 'second' },
+    page,
+    answer
+  ]
+  const network = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()))
+  vi.stubGlobal('fetch', network)
+  render(<VisitReview avatar={CAST[0].source} />)
+  fireEvent.click(screen.getByText('Connect directly to Memory'))
+  fireEvent.change(screen.getByLabelText('Memory address'), { target: { value: 'https://one.example' } })
+  fireEvent.change(screen.getByLabelText('Memory session token'), { target: { value: 'synthetic-owner' } })
+  fireEvent.click(screen.getByText('Read visits'))
+  await screen.findByText(/3 visits loaded/)
+  const checkbox = () => screen.getByLabelText(optIn) as HTMLInputElement
+  expect(checkbox().checked).toBe(false)
+  fireEvent.click(checkbox())
+  fireEvent.click(screen.getByText(/what moved/))
+  await screen.findByText('Grounded response.')
+  fireEvent.change(screen.getByLabelText(/Earlier scan/), { target: { value: extra.visitId } })
+  expect(screen.queryByText('Grounded response.')).toBeNull()
+  expect(checkbox().checked).toBe(false)
+  fireEvent.change(screen.getByLabelText(/Earlier scan/), { target: { value: before.visitId } })
+  expect(checkbox().checked).toBe(false)
+  fireEvent.click(checkbox())
+  fireEvent.click(screen.getByText('Disconnect and clear'))
+  await connect()
+  expect(checkbox().checked).toBe(false)
+  fireEvent.click(screen.getByText(/what moved/))
+  await screen.findByText('See evidence')
+  expect(network.mock.calls.filter(([url]) => url.endsWith('/ask')).map(([url]) => new URL(url).origin)).toEqual([
+    'https://one.example'
+  ])
+})
+
+it('keeps mixed dates neutral in the picker, spoken answers and evidence without an AI opt-in', async () => {
+  const uploaded = { ...after, roomName: 'Storage · upload times' }
+  const replies = [capable, { ...page, visits: [uploaded, before] }, { ...answer, after: uploaded }]
+  const network = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()))
+  vi.stubGlobal('fetch', network)
+  render(<VisitReview avatar={CAST[0].source} />)
+  await connect()
+  expect(screen.queryByLabelText(optIn)).toBeNull()
+  expect(screen.getByLabelText(/Record A/)).toBeTruthy()
+  expect(screen.getByLabelText(/Record B/)).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Ask about these visits'), {
+    target: { value: 'When was the drill last seen?' }
+  })
+  fireEvent.click(screen.getByText('Ask about an object'))
+  await screen.findByText(/Record A is dated/)
+  expect(screen.getByText(/Record B was uploaded/)).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/earlier|later|last recorded|latest|capture time/i)
+  expect(screen.getAllByText(/^Uploaded /, { selector: 'time' })).toHaveLength(1)
+  expect(network.mock.calls.some(([url]) => url.endsWith('/ask'))).toBe(false)
+})
+
+it('drops generated answers if permission is withdrawn before they can be read aloud', async () => {
+  const speak = vi.fn()
+  vi.stubGlobal('speechSynthesis', { speak, getVoices: () => [{ localService: true, lang: 'en-US' }] })
+  vi.stubGlobal('SpeechSynthesisUtterance', class {})
+  const replies = [
+    capable,
+    page,
+    answer,
+    capable,
+    { text: 'Accepted.', thingIds: [objectId] },
+    capable,
+    answer,
+    capable,
+    { text: 'Withdrawn.', thingIds: [objectId] },
+    session
+  ]
+  const network = vi.fn(async () => Response.json(replies.shift()))
+  vi.stubGlobal('fetch', network)
+  render(<VisitReview avatar={CAST[0].source} />)
+  await connect()
+  fireEvent.click(screen.getByLabelText(optIn))
+  fireEvent.click(screen.getByText(/what moved/))
+  await screen.findByText('Accepted.')
+  fireEvent.click(screen.getByText(/Read aloud/))
+  await screen.findByRole('alert')
+  expect(screen.queryByText(/Accepted\.|Withdrawn\./)).toBeNull()
+  expect(screen.queryByText('See evidence')).toBeNull()
+  expect(screen.queryByLabelText(optIn)).toBeNull()
+  expect(speak).not.toHaveBeenCalled()
 })
