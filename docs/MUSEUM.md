@@ -102,7 +102,7 @@ What would it take to get a newer edition?
 
 ## Share the rooms with Unity and Unreal
 
-The [exporter](../packages/core/export-museum.ts) calls the same [room builder](../packages/core/src/components/scene/environment/museum/build.ts) as the web app. It writes the wide layout. Use Node 24, the repository's pnpm version and a fresh output folder. From the repository root, start Vite on loopback.
+The [exporter](../packages/core/export-museum.ts) calls the same [room builder](../packages/core/src/components/scene/environment/museum/build.ts) as the web app. It writes the wide layout. Use Node 26, the repository's pnpm version and a fresh output folder. From the repository root, start Vite on loopback.
 
 ```sh
 pnpm install --frozen-lockfile

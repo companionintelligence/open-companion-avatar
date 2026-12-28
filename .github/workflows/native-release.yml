@@ -108,7 +108,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NODE_VERSION: '22'
+  NODE_VERSION: '26'
   PNPM_VERSION: '10.28.2'
   # Inputs reach scripts through the environment, never by interpolation into a script.
   TAG: ${{ inputs.tag }}

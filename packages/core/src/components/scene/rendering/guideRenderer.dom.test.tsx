@@ -27,7 +27,6 @@ afterEach(() => {
 })
 
 it('has one camera with the shape of the window, though the canvas renders again before its renderer is there', async () => {
-  // The repository's Node 20 test runner predates Promise.withResolvers.
   let resolveRenderer!: (renderer: object) => void
   const ready = new Promise<object>((resolve) => {
     resolveRenderer = resolve
