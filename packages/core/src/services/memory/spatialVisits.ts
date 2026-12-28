@@ -89,7 +89,7 @@ function validVisit(v: unknown): v is Visit {
         (o.positionM === null ||
           (Array.isArray(o.positionM) &&
             o.positionM.length === 3 &&
-            o.positionM.every((n) => typeof n === 'number' && Math.abs(n) <= 1e6))) &&
+            [...o.positionM].every((n) => typeof n === 'number' && Math.abs(n) <= 1e6))) &&
         (o.accuracyM === null || accuracy(o.accuracyM)) &&
         (o.evidenceId === null || id(o.evidenceId))
     ) &&
@@ -257,7 +257,11 @@ function fileVisit(value: unknown, selection: boolean): Visit {
     )
       throw invalid()
     const { earth, ...sighting } = o
-    if (selection && (earth !== null || o.evidenceId !== null)) throw invalid()
+    if (
+      selection &&
+      (earth !== null || o.evidenceId !== null || (o.positionM && Object.keys(o.positionM).length !== 3))
+    )
+      throw invalid()
     if (
       earth !== null &&
       !(
@@ -274,6 +278,7 @@ function fileVisit(value: unknown, selection: boolean): Visit {
       throw invalid()
     return sighting
   })
+  if (Object.keys(value.objects).length !== objects.length) throw invalid()
   return { ...value, objects }
 }
 
@@ -284,8 +289,11 @@ export async function readVisitFile(file: File): Promise<Comparison> {
 
 /** Only the two redacted records are accepted on a temporary review port. */
 export function parseVisitSelection(raw: unknown): Comparison {
+  // MessagePort also supports sparse arrays and extra properties on arrays.
+  // Validate structure and all array bounds before measuring serialized size.
+  const result = parsePair(raw, true)
   if (new Blob([JSON.stringify(raw)]).size > 1024 * 1024) throw invalid()
-  return parsePair(raw, true)
+  return result
 }
 
 function parsePair(raw: unknown, selection: boolean): Comparison {
@@ -294,7 +302,8 @@ function parsePair(raw: unknown, selection: boolean): Comparison {
     !only(raw, ['schema', 'visits']) ||
     raw.schema !== 'companion.visits.v1' ||
     !Array.isArray(raw.visits) ||
-    raw.visits.length !== 2
+    raw.visits.length !== 2 ||
+    Object.keys(raw.visits).length !== 2
   )
     throw invalid()
   const before = fileVisit(raw.visits[0], selection)

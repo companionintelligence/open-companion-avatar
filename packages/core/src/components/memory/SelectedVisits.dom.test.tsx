@@ -214,6 +214,8 @@ it.each([
   ...[
     { evidenceId: 'a'.repeat(32) },
     { earth: { lat: 1, lng: 1, approximate: false, accuracyM: 1 } },
+    { positionM: new Array(3) },
+    { positionM: Object.assign([1, 2, 3], { photo: 'x' }) },
     { photo: 'x' }
   ].map((extra) => [{ ...open, pair: { ...open.pair, visits: [a, { ...b, objects: [{ ...item, ...extra }] }] } }])
 ])('rejects invalid or overbroad offer %#', async (offer) => {
