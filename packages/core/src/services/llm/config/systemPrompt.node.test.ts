@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { AvatarOptions } from '../../../components/scene/avatar/AvatarOptions'
 import { SCENES, sceneFor } from '../../../components/scene/environment/scenes'
+import { ROSTER, characterFor } from '../../characters'
 import { getSystemPrompt } from './systemPrompt'
 
 describe('personality guidance', () => {
@@ -67,9 +68,26 @@ describe('what the model is told of the place', () => {
     expect(getSystemPrompt('friendly', host, false, true)).toContain('nobody can move you')
   })
 
+  it('keeps Oscar grounded in the visitor’s own room even when he has another outfit', () => {
+    open('star-deck')
+    const prompt = getSystemPrompt('calm', AvatarOptions['Rocketbox Male 07 Navy'], true)
+    expect(prompt).toContain('You play Oscar, an architect')
+    expect(prompt).toContain('flag uncertainty about movement')
+    expect(prompt).toContain('Never invent memories or a relationship with the visitor.')
+    expect(prompt).toContain('calm, patient tone')
+    expect(prompt).not.toContain('starship')
+    expect(prompt).not.toContain('carrying a tray')
+  })
+
   it('is short enough for a small model in the browser', () => {
+    const cast = ROSTER.flatMap(({ avatars }) => avatars).filter(({ source }) => characterFor(source))
     for (const { id, host } of SCENES) {
       open(id)
+      // Any speaker can host a scene. The unseen fallback adds another instruction.
+      const longest = Math.max(
+        ...cast.map(({ source }) => getSystemPrompt('thoughtful', source, false, true).length)
+      )
+      expect(longest, id).toBeLessThan(2000)
       for (const realRoom of [false, true])
         expect(getSystemPrompt('thoughtful', host ?? AvatarOptions.Aria, realRoom).length, id).toBeLessThan(
           2000

@@ -1,5 +1,6 @@
 import { portalAccountSession } from '../account/portalAccountSession'
 import { defaultHttpTransport } from '../account/httpTransport'
+import { analyzeAlignment, type Alignment } from './visitAlignment'
 import { appsUrl, parseMemoryLookup } from './memoryLookup'
 
 export interface Observation {
@@ -89,7 +90,7 @@ function validVisit(v: unknown): v is Visit {
         (o.positionM === null ||
           (Array.isArray(o.positionM) &&
             o.positionM.length === 3 &&
-            o.positionM.every((n) => typeof n === 'number' && Math.abs(n) <= 1e6))) &&
+            [...o.positionM].every((n) => typeof n === 'number' && Math.abs(n) <= 1e6))) &&
         (o.accuracyM === null || accuracy(o.accuracyM)) &&
         (o.evidenceId === null || id(o.evidenceId))
     ) &&
@@ -223,7 +224,7 @@ const only = (value: object, fields: string[]) =>
   Object.keys(value).length === fields.length && fields.every((key) => Object.hasOwn(value, key))
 
 // Match Memory's strict export schema. Discard map coordinates before retaining any file data.
-function fileVisit(value: unknown): Visit {
+function fileVisit(value: unknown, selection: boolean): Visit {
   if (
     !validVisit(value) ||
     !only(value, [
@@ -258,6 +259,11 @@ function fileVisit(value: unknown): Visit {
       throw invalid()
     const { earth, ...sighting } = o
     if (
+      selection &&
+      (earth !== null || o.evidenceId !== null || (o.positionM && Object.keys(o.positionM).length !== 3))
+    )
+      throw invalid()
+    if (
       earth !== null &&
       !(
         record(earth) &&
@@ -273,22 +279,36 @@ function fileVisit(value: unknown): Visit {
       throw invalid()
     return sighting
   })
+  if (Object.keys(value.objects).length !== objects.length) throw invalid()
   return { ...value, objects }
 }
 
 export async function readVisitFile(file: File): Promise<Comparison> {
   if (!file.size || file.size > 1024 * 1024) throw invalid()
-  const raw: unknown = JSON.parse(await file.text())
+  return parsePair(JSON.parse(await file.text()), false)
+}
+
+/** Only the two redacted records are accepted on a temporary review port. */
+export function parseVisitSelection(raw: unknown): Comparison {
+  // MessagePort also supports sparse arrays and extra properties on arrays.
+  // Validate structure and all array bounds before measuring serialized size.
+  const result = parsePair(raw, true)
+  if (new Blob([JSON.stringify(raw)]).size > 1024 * 1024) throw invalid()
+  return result
+}
+
+function parsePair(raw: unknown, selection: boolean): Comparison {
   if (
     !record(raw) ||
     !only(raw, ['schema', 'visits']) ||
     raw.schema !== 'companion.visits.v1' ||
     !Array.isArray(raw.visits) ||
-    raw.visits.length !== 2
+    raw.visits.length !== 2 ||
+    Object.keys(raw.visits).length !== 2
   )
     throw invalid()
-  const before = fileVisit(raw.visits[0])
-  const after = fileVisit(raw.visits[1])
+  const before = fileVisit(raw.visits[0], selection)
+  const after = fileVisit(raw.visits[1], selection)
   if (!earlier(before, after)) throw invalid()
   return { before, after, changes: measuredChanges(before, after) }
 }
@@ -298,11 +318,39 @@ const uploadMarker = ' · upload times'
 export const isUploadTime = (visit: Pick<Visit, 'roomName'>) => visit.roomName.endsWith(uploadMarker)
 export const usesUploadTimes = ({ before, after }: Comparison) => isUploadTime(before) || isUploadTime(after)
 export const uploadNotice =
-  'Upload times show when files arrived. They cannot tell us when or in what order the scans were taken.'
+  'Upload times can’t tell us when or in what order the scans were taken.'
 export const roomLabel = (visit: Pick<Visit, 'roomName'>) =>
   isUploadTime(visit) ? visit.roomName.slice(0, -uploadMarker.length) : visit.roomName
 
-export function changeText(change: Change, neutral = false): string {
+// Render the local analysis alongside the original, validated v1 verdict.
+// An automatically fitted frame can never upgrade a verdict to "moved".
+export function distanceText(metres: number) {
+  if (metres < 0.0005) return metres === 0 ? '0 cm' : 'less than 0.1 cm'
+  return metres < 1 ? (metres * 100).toFixed(1) + ' cm' : metres.toFixed(2) + ' m'
+}
+
+export function alignmentSummary(alignment: Alignment) {
+  switch (alignment.mode) {
+    case 'shared':
+      return 'Both visits use the same room coordinates.'
+    case 'automatic':
+      return (
+        'I aligned the scans using ' +
+        alignment.inliers +
+        ' of ' +
+        alignment.matched +
+        ' matched landmarks. Their root mean square error was ' +
+        distanceText(alignment.rmsM!) +
+        '. This assumes those landmarks stayed fixed.'
+      )
+    case 'insufficient':
+      return 'I need at least four well-spaced matching landmarks to align these scans.'
+    case 'ambiguous':
+      return 'The landmarks don’t agree on a reliable alignment. I can’t compare positions.'
+  }
+}
+
+export function changeText(change: Change, neutral = false, alignment?: Alignment): string {
   if (neutral && (change.status === 'only_before' || change.status === 'only_after')) {
     return (
       change.label +
@@ -315,36 +363,73 @@ export function changeText(change: Change, neutral = false): string {
     case 'moved':
       return change.label + ' moved ' + change.distanceM!.toFixed(2) + ' m between sightings.'
     case 'within_error':
-      return change.label + ' · No movement beyond the measurement threshold.'
+      return (
+        change.label +
+        ' · Recorded positions differ by ' +
+        distanceText(change.distanceM!) +
+        '. No movement beyond the measurement threshold.'
+      )
     case 'only_before':
       return change.label + ' · Only seen on the earlier visit. It may have been missed later.'
     case 'only_after':
       return change.label + ' · Only seen on the later visit. It may have been missed earlier.'
-    case 'unverified':
-      return change.label + ' · The match or placement could not be verified.'
+    case 'unverified': {
+      const point = alignment?.points.find((p) => p.objectId === change.objectId)
+      if (point?.distanceM == null) return change.label + ' · The match or placement could not be verified.'
+      const gap = distanceText(point.distanceM)
+      if (point.status === 'estimated')
+        return (
+          change.label +
+          ' · Possible movement of ' +
+          gap +
+          ' after automatic alignment. Check both sightings to confirm.'
+        )
+      const positions = alignment?.mode === 'automatic' ? 'After automatic alignment, positions' : 'Recorded positions'
+      return (
+        change.label +
+        ' · ' +
+        positions +
+        ' differ by ' +
+        gap +
+        '. ' +
+        (point.uncertaintyM === null ? 'Measurement accuracy is unknown. ' : '') +
+        'I can’t confirm movement.'
+      )
+    }
   }
 }
 
-export function describeComparison(result: Comparison): string {
+export function describeComparison(
+  result: Comparison,
+  alignment = analyzeAlignment(result.before, result.after)
+): string {
   const { before, changes } = result
+  const byId = new Map(changes.map((c) => [c.objectId, c]))
+  const points = alignment.points.filter((p) => byId.has(p.objectId) && p.distanceM !== null)
   const moved = changes.filter((c) => c.status === 'moved')
-  const summary = moved.length
-    ? moved
-        .slice(0, 3)
-        .map((c) => changeText(c))
-        .join(' ')
-    : 'I can’t confirm any movement between these visits.'
-  return (
-    'I compared two visits to ' +
-    roomLabel(before) +
-    '. ' +
-    (usesUploadTimes(result) ? uploadNotice + ' ' : '') +
-    summary +
-    (moved.length > 3 ? ' See the list for ' + (moved.length - 3) + ' more.' : '') +
-    (changes.some((c) => c.status === 'unverified' || c.status.startsWith('only_'))
-      ? ' Some sightings cannot be compared.'
-      : '')
-  )
+  const estimates = points.filter((p) => p.status === 'estimated')
+  const review = (estimates.length ? estimates : points)
+    .sort((a, b) => b.distanceM! - a.distanceM!)
+    .slice(0, 3)
+    .map((p) => byId.get(p.objectId)!.label + ' ' + distanceText(p.distanceM!))
+    .join(', ')
+  const summary = ['I compared two visits to ' + roomLabel(before) + '.']
+  if (usesUploadTimes(result)) summary.push(uploadNotice)
+  if (moved.length) {
+    summary.push(...moved.slice(0, 3).map((c) => changeText(c)))
+    if (moved.length > 3) summary.push('See the list for ' + (moved.length - 3) + ' more.')
+  } else {
+    summary.push('I can’t confirm any movement between these visits.')
+    if (changes.length) summary.push(alignmentSummary(alignment))
+    if (review) {
+      summary.push(
+        (estimates.length ? 'Possible movement to check — ' : 'Recorded position differences — ') + review + '.'
+      )
+      if (points.some((p) => p.uncertaintyM === null)) summary.push('Some measurements have unknown accuracy.')
+    }
+  }
+  if (points.length < changes.length) summary.push('Some sightings cannot be compared.')
+  return summary.join(' ')
 }
 
 export function exploreLink(app: 'Compass' | 'Atlas', { before, after }: Comparison): string {

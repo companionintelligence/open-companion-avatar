@@ -448,3 +448,40 @@ it('drops generated answers if permission is withdrawn before they can be read a
   expect(screen.queryByLabelText(optIn)).toBeNull()
   expect(speak).not.toHaveBeenCalled()
 })
+
+it('uses the local fit for unregistered scans even after model opt-in and shows estimated coordinates', async () => {
+  const positions = [
+    [1, 2, 0],
+    [0, 0, 0],
+    [3, 1, 0],
+    [1, 2, 3],
+    [3, 2, 1],
+    [2, 1, 3]
+  ]
+  const [a, b] = [before, after].map((v, index) => ({
+    ...v,
+    aligned: false,
+    frameId: null,
+    objects: positions.map(([x, y, z], i) => ({
+      ...item,
+      accuracyM: 0.01,
+      objectId: String(i + 1).repeat(32),
+      label: i ? 'Mark ' + i : 'Drill',
+      positionM: index ? [x + 5 + (i ? 0 : 0.6), y, z] : [x, y, z]
+    }))
+  }))
+  const changes = b.objects.map(({ objectId, label }) => ({ objectId, label, status: 'unverified', distanceM: null }))
+  const replies = [capable, { visits: [b, a], nextCursor: null }, { before: a, after: b, changes }]
+  const network = vi.fn(async (_url: string) => Response.json(replies.shift()))
+  vi.stubGlobal('fetch', network)
+  render(<VisitReview avatar={CAST[0].source} />)
+  await connect()
+  fireEvent.click(screen.getByLabelText(optIn))
+  fireEvent.change(screen.getByLabelText('Ask about these visits'), { target: { value: 'Did my drill move?' } })
+  fireEvent.click(screen.getByText('Ask about an object'))
+  const response = await screen.findByText(/5 of 6 matched landmarks/)
+  expect(response.textContent).toContain('Possible movement of 60.0 cm')
+  expect(network.mock.calls.some(([url]) => url.endsWith('/ask'))).toBe(false)
+  fireEvent.click(screen.getByText('See evidence'))
+  expect(screen.getByText(/Estimated positions/).textContent).toContain('B · 1.60, 2.00, 0.00')
+})

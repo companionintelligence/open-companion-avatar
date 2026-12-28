@@ -243,8 +243,10 @@ export function rolePrompt(scene: SceneSpec | undefined, avatar = scene?.host): 
     character
       ? `You play ${character.name}, ${character.about}. You are an AI guide.`
       : `You are an AI guide${name ? ' called ' + name : ''}.`,
-    'Give a warm, precise reply in one or two short spoken sentences.',
-    ...(around ? [around, 'Speak of the place only when you are asked about it, one detail at a time.'] : []),
+    // An example can become a small model’s stock reply. Only the picker quotes the character.
+    ...(character?.dialogue ? [`When relevant, ${character.dialogue.direction}`] : []),
+    'Use one or two short, precise sentences.',
+    ...(around ? [around, 'Describe this place only on request, one detail at a time.'] : []),
     'Never claim to have accessed real records or controlled hardware.'
   ].join(' ')
 }

@@ -285,6 +285,55 @@ describe('looking', () => {
 })
 
 describe('talking', () => {
+  it('waits for the voice and settles during a long pause even when the turn stays open', () => {
+    const line: Partial<Moment> = { occasion: 'speaking', left: 15, voiced: false }
+    expect(handling(4, line)).toBeLessThan(0.02)
+    expect(handling(4, { ...line, voiced: true })).toBeGreaterThan(0.4)
+    live(2, line)
+    expect(handling(2, line)).toBeLessThan(0.05)
+  })
+
+  it('places one small dip in a live pause, scaled by personality, even before the clips load', () => {
+    const peak = (manner: Moment['manner']) => {
+      const speaker = new AvatarBody()
+      const frame = (voiced: boolean) => {
+        speaker.update(FRAME, {
+          ...quiet,
+          manner,
+          voiced,
+          occasion: voiced ? 'speaking' : 'idle'
+        })
+        return speaker.head.x
+      }
+      for (let i = 0; i < 60; i++) expect(frame(true)).toBe(0)
+      const silence = Array.from({ length: 40 }, () => frame(false))
+      expect(silence.slice(0, 9).every((x) => x === 0)).toBe(true)
+      expect(silence.slice(21).every((x) => x === 0)).toBe(true)
+      return Math.max(...silence)
+    }
+    expect(peak(MANNERS.calm)).toBeCloseTo((0.6 * 2 * Math.PI) / 180, 3)
+    expect(peak(MANNERS.playful)).toBeCloseTo((1.5 * 2 * Math.PI) / 180, 3)
+  })
+
+  it.each<[string, Partial<Moment>, [number, number, number]?]>([
+    ['reduced motion', { still: true }],
+    ['an explicit gesture', { busyHands: true }],
+    ['an interruption', { occasion: 'listening' }],
+    ['a directed look', {}, [1, 0.8, 1.9]]
+  ])('yields to %s and drops the beat', (_, blocked, at) => {
+    live(1.2, { occasion: 'speaking', voiced: true, left: 4 })
+    stage.gaze = at
+    live(0.4, { occasion: 'speaking', voiced: false, ...blocked }, () => expect(body.head.x).toBe(0))
+    stage.gaze = undefined
+    live(0.5, { voiced: false }, () => expect(body.head.x).toBe(0))
+  })
+
+  it('drops the last phrase when the visitor stops playback', () => {
+    live(1.2, { occasion: 'speaking', voiced: true, left: 4 })
+    body.rest()
+    live(0.8, { voiced: false }, () => expect(body.head.x).toBe(0))
+  })
+
   it('moves the hands with the line, and lets them hang after it', () => {
     const talking = handling(8, { occasion: 'speaking', left: 8 })
     live(1.5)

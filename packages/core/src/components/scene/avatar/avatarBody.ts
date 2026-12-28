@@ -31,6 +31,7 @@ import { lookAngles, seatDrop } from '../stage/onlooker'
 import type { BoneOffsets } from './boneOffsets'
 import { headMove, isHeadMove, type HeadMove } from './headMoves'
 import { bodyClips, rigOf, takeFor } from './motionLibrary'
+import { SpeechPhrasing } from './speechPhrasing'
 
 /** 1 up to `near`, easing to 0 at `far`. */
 const fade = (value: number, near: number, far: number) => {
@@ -47,6 +48,8 @@ const byJoint = (turns: BoneOffsets) =>
 /** What goes on this frame that the stage knows nothing of. */
 export interface Moment {
   occasion: Occasion
+  /** Audible speech this frame. Absent for a text-only speech engine. */
+  voiced?: boolean
   /** Seconds until the line being said is over. */
   left: number
   /** Whether it is a sad one. */
@@ -84,6 +87,7 @@ export class AvatarBody {
   private request = 0
   private readonly last = new Map<readonly Cut[], Cut>()
   private readonly poise = new Poise()
+  private readonly phrasing = new SpeechPhrasing()
   private glance = { yaw: 0, pitch: 0 }
   /** How the head is held apart from where the avatar looks: a nod, a tilt, the turns that go with speech. */
   head = { x: 0, y: 0, z: 0 }
@@ -163,6 +167,7 @@ export class AvatarBody {
     this.request++
     this.gestures.end()
     this.nodding = undefined
+    this.phrasing.reset()
   }
 
   /** The visitor is writing, which is listened to like speech. */
@@ -182,17 +187,28 @@ export class AvatarBody {
       this.stage.usualPace = walker.pace = usualPace * manner.pace
     }
     this.heeding -= dt
-    const occasion = moment.occasion === 'idle' && this.heeding > 0 ? 'listening' : moment.occasion
+    let occasion = moment.occasion === 'idle' && this.heeding > 0 ? 'listening' : moment.occasion
 
     const asked = moment.busyHands || !!this.nodding || (!!this.motion && this.gestures.busy && !this.waiting)
     sight.gesturing = asked
     const busy =
       asked || moving || !!(gaze || point || touch || palm) || posture === 'sitting' || posture === 'rising'
-    const poised = this.poise.update(dt, occasion, manner.restless, busy || still)
+    // Conversation state can span silent buffering. Conversely a live reply can read
+    // as idle between syllables. Follow playback when available, yielding on interruption.
+    const voiced = occasion === 'speaking' || occasion === 'idle' ? moment.voiced : undefined
+    let phraseDip: number | undefined
+    if (voiced === undefined || still) {
+      this.phrasing.reset()
+    } else {
+      phraseDip = this.phrasing.update(dt, voiced, !busy && !this.stage.minding)
+      occasion = this.phrasing.speaking ? 'speaking' : 'idle'
+    }
+    const buffering = moment.occasion === 'speaking' && occasion === 'idle'
+    const poised = this.poise.update(dt, occasion, manner.restless, busy || still || buffering)
     this.glance = { yaw: poised.yaw * manner.head, pitch: poised.pitch * manner.head }
     const { x, y } = this.nods(dt)
     this.head = {
-      x: x + poised.nod * manner.head,
+      x: x + (still ? 0 : (phraseDip ?? poised.nod) * manner.head),
       y: y + poised.turn * manner.head,
       z: poised.tilt * manner.head
     }
