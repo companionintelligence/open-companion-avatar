@@ -93,6 +93,45 @@ it('suppresses broad lighting while retaining small local detail and protecting 
   expect(base[mark + 3]).toBe(210)
 })
 
+it('rejects a moving glint, shadow and colour cast while retaining a mark across exposures', () => {
+  const g = plane()
+  const photos = [source(), source(0.83), source(1.09)]
+  const clean = projectPortrait(g, photos, project).pixels
+  // Only one camera sees each lighting artifact. The final reflection
+  // obscures the small pigmented mark at (286, 286) in that camera.
+  const spots = [
+    [0, 315, 274, 228, 172, 143],
+    [1, 304, 309, 73, 48, 36],
+    [2, 270, 265, 214, 112, 132],
+    [0, 286, 286, 218, 162, 138],
+  ]
+  for (const [id, x, y, r, green, b] of spots)
+    for (let j = y - 3; j <= y + 3; j++)
+      for (let i = x - 3; i <= x + 3; i++) photos[id].image.data.set([r, green, b, 255], key(i, j))
+  const { pixels } = projectPortrait(g, photos, project)
+  const errors = spots.map(([, x, y]) => {
+    const k = key(x, y)
+    expect(pixels[k + 3]).toBeGreaterThan(210)
+    return Math.max(...[0, 1, 2].map((c) => Math.abs(pixels[k + c] - clean[k + c])))
+  })
+  // The confidence-weighted average alone missed by 18, 27, 9 and 33 levels.
+  expect(Math.max(...errors)).toBeLessThanOrEqual(4)
+  expect(pixels[key(286, 286)]).toBeLessThan(pixels[key(296, 286)] - 34)
+})
+
+it('keeps the best view when two near-hidden samples agree on a different shade', () => {
+  const g = plane()
+  const face = source()
+  const edge = source()
+  const k = key(315, 274)
+  for (let y = 271; y <= 277; y++)
+    for (let x = 312; x <= 318; x++) edge.image.data.set([88, 58, 44, 12], key(x, y))
+  const clean = projectPortrait(g, [face], project).pixels
+  const { pixels } = projectPortrait(g, [edge, face, edge], project)
+  expect(Math.abs(pixels[k] - clean[k])).toBeLessThan(10)
+  expect(pixels[k + 3]).toBeGreaterThan(210)
+})
+
 it('matches broad skin colour across the patch boundary while retaining small markings', () => {
   const base = new Uint8ClampedArray(2048 * 2048 * 4).fill(150)
   const pixels = new Uint8ClampedArray(524 * 436 * 4)

@@ -443,6 +443,61 @@ function illumination(data: Float32Array, tone: RGB) {
   return (i: number) => clamp((area(light, i, 35) + 20) / (area(weights, i, 35) + 20), 0.61, 1.52)
 }
 
+// Compare the exposure-corrected observations of each skin texel. A glint,
+// reflection or shadow can move between photos. Only suppress an isolated
+// colour if two reliable cameras agree on another one. This leaves a lone
+// profile observation, an ambiguous pair and consistent markings intact.
+function fuse(samples: Float32Array[]) {
+  const merged = samples[0]
+  if (samples.length === 1) return merged
+  const agreement = new Float32Array(samples.length)
+  for (let k = 0; k < merged.length; k += 4) {
+    let strongest = 0
+    if (samples.length > 2) {
+      agreement.fill(0)
+      for (let i = 0; i < samples.length; i++) {
+        const a = samples[i]
+        if (!a[k + 3]) continue
+        for (let j = i + 1; j < samples.length; j++) {
+          const b = samples[j]
+          if (!b[k + 3]) continue
+          // RGB values are relative to the median complexion of each view.
+          const distance = Math.max(
+            Math.abs(a[k] - b[k]),
+            Math.abs(a[k + 1] - b[k + 1]),
+            Math.abs(a[k + 2] - b[k + 2]),
+          )
+          // A reliable peer can confirm a weaker observation. A weak pair
+          // cannot veto a strong observation at the edge of its visibility.
+          const match = 1 - fade(distance, 0.08, 0.24)
+          agreement[i] = Math.max(agreement[i], b[k + 3] * match)
+          agreement[j] = Math.max(agreement[j], a[k + 3] * match)
+          strongest = Math.max(strongest, Math.min(a[k + 3], b[k + 3]) * match)
+        }
+      }
+    }
+    let r = 0,
+      g = 0,
+      b = 0,
+      weight = 0
+    for (let i = 0; i < samples.length; i++) {
+      const sample = samples[i]
+      const w = sample[k + 3] * (1 - fade(strongest - agreement[i], 0.05, 0.5))
+      r += w * sample[k]
+      g += w * sample[k + 1]
+      b += w * sample[k + 2]
+      weight += w
+    }
+    // Reuse the first view's buffer once all cameras have been sampled.
+    merged[k + 3] = weight
+    if (!weight) continue
+    merged[k] = r / weight
+    merged[k + 1] = g / weight
+    merged[k + 2] = b / weight
+  }
+  return merged
+}
+
 /** CPU-only core. The output is one small RGBA island in the atlas, never
  * a copy of the photograph. Coverage counts accepted UV texels per view. */
 export function projectPortrait(
@@ -455,7 +510,7 @@ export function projectPortrait(
     throw Error('The portrait needs indexed skin with normals and UVs.')
   const u = Float32Array.from({ length: position.count }, (_, i) => uv.getX(i) * atlas - left)
   const v = Float32Array.from({ length: position.count }, (_, i) => (1 - uv.getY(i)) * atlas - top)
-  const accum = new Float32Array(count * 4)
+  const samples: Float32Array[] = []
   const tone: RGB = [0, 0, 0]
   let total = 0
   const coverage = views.map((view, id) => {
@@ -471,14 +526,14 @@ export function projectPortrait(
     for (let i = 0; i < count; i++) {
       const k = i * 4,
         weight = data[k + 3] * quality
-      if (!(weight > 0.003)) continue
+      data[k + 3] = weight > 0.003 ? weight : 0
+      if (!data[k + 3]) continue
       pixels++
       mass += weight
       const gain = 1 / (0.15 + 0.85 * field(i))
-      for (let c = 0; c < 3; c++)
-        accum[k + c] += (weight * gain * data[k + c]) / Math.max(1, median[c])
-      accum[k + 3] += weight
+      for (let c = 0; c < 3; c++) data[k + c] = (gain * data[k + c]) / Math.max(1, median[c])
     }
+    samples.push(data)
     // Correct exposure and white balance before fusing the views. Prefer
     // frontal, evenly visible input for the common neck and body tint.
     const influence = mass * (0.25 + 0.75 * sample.front)
@@ -488,20 +543,21 @@ export function projectPortrait(
   })
   if (!(total > 100)) throw Error('Too little visible skin. Try a clear portrait in even light.')
   for (let c = 0; c < 3; c++) tone[c] = clamp(Math.round(tone[c] / total), 1, 255)
+  const merged = fuse(samples)
   const pixels = new Uint8ClampedArray(count * 4)
   for (let i = 0; i < count; i++) {
     const k = 4 * i,
-      w = accum[k + 3]
+      w = merged[k + 3]
     if (!w) continue
     for (let c = 0; c < 3; c++) {
       // Restore fine contrast softened by bilinear sampling. Never sharpen
       // across the edge of the measured area.
-      const center = accum[k + c] / w
+      const center = merged[k + c]
       let sum = 0,
         n = 0
       for (const j of [k - 4, k + 4, k - 4 * width, k + 4 * width])
-        if (accum[j + 3] > 0.04) {
-          sum += accum[j + c] / accum[j + 3]
+        if (merged[j + 3] > 0.04) {
+          sum += merged[j + c]
           n++
         }
       pixels[k + c] = tone[c] * (center + (n === 4 ? 0.28 * (center - sum * 0.25) : 0))

@@ -1,4 +1,5 @@
 import {
+  type AnimationAction,
   AnimationMixer,
   Mesh,
   MeshStandardMaterial,
@@ -40,6 +41,12 @@ function newCanvas(width: number, height: number) {
   canvas.height = height
   return canvas
 }
+export function sampleAction(action: AnimationAction, time: number) {
+  // The lab owns the playback clock. Advancing a looping mixer to duration
+  // wraps to frame zero, even when the user is paused on the last frame.
+  action.time = Math.max(0, Math.min(action.getClip().duration, time))
+  action.getMixer().update(0)
+}
 export function labScene() {
   const gl = new WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
   const stage = new Scene(),
@@ -49,15 +56,15 @@ export function labScene() {
   stage.add(lights.group)
   let model: Scene | undefined, fabric: ReturnType<typeof createFabric> | undefined
   let signature = '',
-    mixer: AnimationMixer | undefined,
+    preview: AnimationAction | undefined,
     performance: Performance | undefined,
     elapsed = 0
   const dir = new Vector3(),
     center = new Vector3()
   function stop() {
-    mixer?.stopAllAction()
-    if (model) mixer?.uncacheRoot(model)
-    mixer = undefined
+    preview?.stop()
+    if (model) preview?.getMixer().uncacheRoot(model)
+    preview = undefined
     performance = undefined
     elapsed = 0
   }
@@ -117,12 +124,11 @@ export function labScene() {
       if (performance !== take) {
         stop()
         poseAvatar(root, 0, 'rest', 'neutral')
-        mixer = new AnimationMixer(root)
-        mixer.clipAction(clip(root, take)).play()
+        preview = new AnimationMixer(root).clipAction(clip(root, take)).play()
         performance = take
         elapsed = -1
       }
-      mixer!.setTime(time)
+      sampleAction(preview!, time)
       root.updateMatrixWorld(true)
       const restart = elapsed < 0 || time < elapsed || time - elapsed > 0.15
       updateHair(root, time, restart, wind * 20)

@@ -49,7 +49,7 @@ it('resets the full measured face and limits incompatible expressions without al
   }
 })
 
-it('replays stabilized head and face capture on a relaxed body in an exported GLB', async () => {
+it.each([2, 4.018])('replays %s seconds of head and face capture on a relaxed body in an exported GLB', async (seconds) => {
   vi.stubGlobal(
     'FileReader',
     class {
@@ -62,7 +62,9 @@ it('replays stabilized head and face capture on a relaxed body in an exported GL
     },
   )
   try {
-    const frames = Array.from({ length: 48 }, (_, i) => ({
+    const frameCount = Math.round(seconds * 24)
+    const fps = frameCount / seconds
+    const frames = Array.from({ length: frameCount }, (_, i) => ({
       yaw: i === 6 ? 1.3 : i >= 20 ? 0.36 : 0,
       pitch: i >= 20 ? 0.15 : 0,
       roll: 0,
@@ -85,11 +87,12 @@ it('replays stabilized head and face capture on a relaxed body in an exported GL
             m.map = null
           }
       })
-      return faceTake(root, frames, 24)
+      return faceTake(root, frames, fps)
     })
     const { scene, animations } = await new GLTFLoader().parseAsync(bytes, '')
     const clip = animations.find((a) => a.name === 'Face capture')!
-    expect(clip.duration).toBe(2)
+    expect(clip.duration).toBe(Math.fround(seconds))
+    for (const track of clip.tracks) expect(track.times.at(-1)).toBe(Math.fround(seconds))
     expect(clip.validate()).toBe(true)
     expect(clip.tracks.map((t) => t.name)).toContain('Hips.position')
     expect(clip.tracks.filter((t) => t.name === 'Head.quaternion')).toHaveLength(1)

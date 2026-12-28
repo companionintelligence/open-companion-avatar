@@ -1,5 +1,6 @@
 import { Euler, Matrix4, Quaternion, type Object3D } from 'three'
 import { faceReader, channels } from './portraitInput'
+import { withPortraitVideo } from './portraitVideo'
 import { faceTake } from '../src/faceTake'
 import { perform } from '../src/performanceClip'
 import type { Take } from '../src/performanceModel'
@@ -20,46 +21,16 @@ export async function capturePerformance(
   status: (s: string) => void,
   signal: AbortSignal,
 ): Promise<FaceRecording> {
-  if (!/video\/(mp4|webm|quicktime)/i.test(file.type) || file.size > 128 * 1024 ** 2)
-    throw Error('Choose a short MP4, WebM or MOV video up to 128 MiB.')
-  const reader = await faceReader()
-  const video = document.createElement('video'),
-    url = URL.createObjectURL(file)
-  video.muted = true
-  video.playsInline = true
-  const canvas = document.createElement('canvas')
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-  function wait(event: string) {
+  return withPortraitVideo(file, signal, async (video, seek) => {
+    const reader = await faceReader()
     signal.throwIfAborted()
-    return new Promise<void>((ok, fail) => {
-      const timer = window.setTimeout(stop, 12000)
-      function done() {
-        clear()
-        ok()
-      }
-      function stop() {
-        clear()
-        fail(Error('Video decoding interrupted. Try a local MP4 or WebM file.'))
-      }
-      function clear() {
-        video.removeEventListener(event, done)
-        video.removeEventListener('error', stop)
-        signal.removeEventListener('abort', stop)
-        window.clearTimeout(timer)
-      }
-      video.addEventListener(event, done)
-      video.addEventListener('error', stop)
-      signal.addEventListener('abort', stop)
-    })
-  }
-  try {
-    const loaded = wait('loadeddata')
-    video.src = url
-    await loaded
-    if (!Number.isFinite(video.duration) || video.duration < 0.5 || video.duration > 12.02)
-      throw Error('Choose 0.5–12 seconds. Start facing the camera.')
-    const fps = 24,
-      total = Math.round(video.duration * fps)
+    // Fit the sample grid to the source clock. Rounding the *duration* to a
+    // whole 24 Hz frame would shorten or extend fractional phone clips.
+    const total = Math.round(video.duration * 24),
+      fps = total / video.duration
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) throw Error('Cannot read the video frame. Close other previews and try again.')
     const scale = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight))
     canvas.width = Math.round(video.videoWidth * scale)
     canvas.height = Math.round(video.videoHeight * scale)
@@ -68,28 +39,25 @@ export async function capturePerformance(
       count = 0
     const samples: Array<Record<string, number>> = []
     for (let i = 0; i < total; i++) {
-      signal.throwIfAborted()
-      if (i) {
-        const seek = wait('seeked')
-        video.currentTime = i / fps
-        await seek
-      }
+      await seek(i / fps)
       if (i % 4 === 0) status('Reading expressions  ·  ' + (i + 1) + ' / ' + total)
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
       const d = reader.detect(canvas)
       if (d.faceLandmarks.length > 1) throw Error('Use a video of just one person.')
       const matrix = d.facialTransformationMatrixes?.[0]?.data
-      if (!matrix || !d.faceBlendshapes?.[0]) continue
+      if (!matrix || !d.faceBlendshapes?.[0]) {
+        // Count missing samples only, including at either end of the clip.
+        if (i - last > fps * 0.5)
+          throw Error('The face was lost for too long. Keep your face in frame.')
+        continue
+      }
       const q = new Quaternion()
         .setFromRotationMatrix(new Matrix4().extractRotation(new Matrix4().fromArray(matrix)))
         .normalize()
       inverse ??= q.clone().invert()
       const a = new Euler().setFromQuaternion(q.multiply(inverse), 'YXZ')
       const values: Record<string, number> = { ...channels(d), pitch: a.x, yaw: a.y, roll: a.z }
-      // Linear interpolation fills brief detector dropouts. Long gaps would
-      // invent a performance and are rejected instead.
-      if (i - last > fps * 0.5)
-        throw Error('The face was lost for too long. Keep your face in frame.')
+      // Interpolate between measured frames and hold at the edges.
       for (let k = last + 1; k < i; k++) {
         const frame: Record<string, number> = {}
         const t = (k - last) / (i - last)
@@ -101,15 +69,10 @@ export async function capturePerformance(
       count++
       last = i
     }
-    if (count < 0.82 * total || total - 1 - last > fps * 0.5)
-      throw Error('Keep one well-lit face visible throughout the clip.')
+    if (count < 0.82 * total) throw Error('Keep one well-lit face visible throughout the clip.')
     while (samples.length < total) samples.push(samples[last])
     return { samples, fps, observed: count }
-  } finally {
-    video.removeAttribute('src')
-    video.load()
-    URL.revokeObjectURL(url)
-  }
+  })
 }
 
 // An authored four-second rig check, independent of the user's photographs.
