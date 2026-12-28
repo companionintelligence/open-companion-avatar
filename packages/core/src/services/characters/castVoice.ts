@@ -45,12 +45,12 @@ export function castVoice(
 ): TTSConfig {
   const { mode, pocketTts } = settings
   if (!character || (mode === 'pocket' ? pocketTts?.voice : settings.voice)) return settings
-  const { kokoro, gender, accent } = character.voice
+  const { kokoro, gender, accent, profile } = character.voice
   if (mode === 'browser')
-    return { ...settings, voice: gender, accent, recordings: scripted ? character.id : undefined }
-  if (mode === 'headtts') return { ...settings, kokoro }
-  if (mode === 'local') return { ...settings, voice: PIPER[gender][accent] }
+    return { ...settings, voice: gender, accent, profile, recordings: scripted ? character.id : undefined }
+  if (mode === 'headtts') return { ...settings, kokoro, profile }
+  if (mode === 'local') return { ...settings, voice: PIPER[gender][accent], profile }
   if (mode === 'pocket' && pocketTts)
-    return { ...settings, pocketTts: { ...pocketTts, voice: POCKET[gender][accent] } }
+    return { ...settings, profile, pocketTts: { ...pocketTts, voice: POCKET[gender][accent] } }
   return settings
 }

@@ -22,6 +22,17 @@ const settle = () => ask(kitchen, 'Thank you!')
 beforeEach(settle)
 
 describe('a question to a host', () => {
+  it.each([
+    ['star-deck', 'Oscar, how did you design this lounge?', 'I drew the whole lounge around this window. A good room is one that makes you look up.'],
+    ['retrofutura', 'June, what do you watch for?', 'When a pattern freezes, that is when I start worrying.'],
+    ['retrofutura', 'What’s humming?', 'That low hum is the cooling system.'],
+    ['retrofutura', 'What do you do on the night shift?', 'Imagine a payroll run.'],
+    ['observatory', 'Iris, what do you do on cloudy nights?', 'When clouds cover the sky, we make our own.'],
+    ['observatory', 'Why are planets steadier?', 'Planets look a little bigger, so they shine more steadily.']
+  ] as const)('%s answers “%s” in character', (id, question, expected) => {
+    expect(ask(sceneFor(id), question)).toContain(expected)
+  })
+
   it('is matched on whole words', () => {
     expect(ask(bay, 'Is that a tape?')).toBe(lineOf(bay, 'tapes'))
     expect(ask(bay, 'Is that a tapestry?')).toBe(bay.guide!.otherwise)

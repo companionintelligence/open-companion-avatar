@@ -28,6 +28,20 @@ export const starDeck: SceneSpec = {
       'The visitor can see the round lounge of a starship with a tall curved window, outside it a black hole in a ring of glowing gas or, after a jump, a planet with rings, a helm with one big lever, a table with a glowing model of the ship, a curved sofa, and a small tree in a planter.',
     topics: [
       {
+        id: 'design',
+        words: [
+          'your design',
+          'your work as an architect',
+          'who designed this',
+          'design this room',
+          'design this lounge',
+          'what makes a good room',
+          'why this window'
+        ],
+        line: 'I drew the whole lounge around this window. A good room is one that makes you look up.',
+        emotion: 'happy'
+      },
+      {
         id: 'edge',
         words: [
           'what is a black hole',
@@ -36,6 +50,7 @@ export const starDeck: SceneSpec = {
           'about black holes',
           'gravity',
           'event horizon',
+          'can light escape',
           'the edge',
           'get out',
           'escape',

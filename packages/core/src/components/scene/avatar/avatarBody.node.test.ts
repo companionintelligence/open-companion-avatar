@@ -273,6 +273,13 @@ describe('looking', () => {
 })
 
 describe('talking', () => {
+  it('lifts Iris’s head with her voice and yields immediately to reduced motion', () => {
+    const line: Partial<Moment> = { guide: 'iris', occasion: 'speaking', voiced: true, left: 4 }
+    live(0.35, line)
+    expect(body.head.x).toBeLessThan(-0.015)
+    live(0.7, { ...line, still: true }, () => expect(body.head.x).toBe(0))
+  })
+
   it('waits for the voice and settles during a long pause even when the turn stays open', () => {
     const line: Partial<Moment> = { occasion: 'speaking', left: 15, voiced: false }
     expect(handling(4, line)).toBeLessThan(0.02)

@@ -21,13 +21,21 @@ export const bay07: SceneSpec = {
     setting: 'The visitor can see six twin-reel tape drives, an amber status panel and two green monitors.',
     topics: [
       {
+        id: 'watch',
+        words: ['what worries you', 'what do you watch for', 'how do you spot a fault', 'what can go wrong'],
+        line: 'Look at the lights. When a pattern freezes, that is when I start worrying.'
+      },
+      {
         id: 'payroll',
-        words: ['payroll', 'pay slip', 'paycheck', 'nightly batch', 'batch job'],
+        words: ['payroll', 'pay slip', 'paycheck', 'nightly batch', 'batch job', 'your night shift', 'do on the night shift'],
         line: 'Imagine a payroll run. I mount the tape with the hours, start the job and watch the terminal for errors.'
       },
       {
         id: 'sound',
-        words: ['noise', 'noisy', 'loud', 'sound', 'hear', 'what are you listening to', 'hum', 'fan', 'fans'],
+        words: [
+          'noise', 'noisy', 'loud', 'sound', 'hear', 'what are you listening to',
+          'hum', 'humming', 'whir', 'whirring', 'higher whir', 'fan', 'fans'
+        ],
         line: 'That low hum is the cooling system. Listen for the higher whir when a tape drive starts to spin.'
       }
     ],

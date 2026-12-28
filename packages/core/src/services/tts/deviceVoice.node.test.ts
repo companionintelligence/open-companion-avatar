@@ -24,6 +24,16 @@ const android = [voice('English United States', 'en_US'), voice('English United 
 const named = (...args: Parameters<typeof deviceVoice>) => deviceVoice(...args)?.name
 
 describe('the voice of the device', () => {
+  it('gives the two British guides different local speakers without selecting a remote voice', () => {
+    const kate = voice('Kate (Premium)', 'en_GB')
+    const libby = voice('Libby', 'en-gb')
+    const local = [kate, voice('Kate', 'en-GB'), libby, ...windows]
+    expect(deviceVoice(local, 'female', 'en-GB')).toBe(kate)
+    expect(deviceVoice(local, 'female', 'en-GB', true)).toBe(libby)
+    expect(deviceVoice([kate, ...mac], 'female', 'en-GB', true)).toBe(kate)
+    expect(deviceVoice(local, kate.name, 'en-GB', true)).toBe(kate)
+  })
+
   it('is the one chosen in the settings, by its address or its name', () => {
     expect(named(mac, 'com.apple.voice.compact.en-GB.Daniel')).toBe('Daniel')
     expect(named(mac, 'Albert')).toBe('Albert')

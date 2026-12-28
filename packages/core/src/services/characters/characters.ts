@@ -20,6 +20,12 @@ export interface CharacterVoice {
   /** For a device's own voices, whose names differ from one system to the next. */
   gender: 'female' | 'male'
   accent: 'en-US' | 'en-GB'
+  /** A recorded line for Settings and a light register cue for device speech only. */
+  profile?: {
+    sample: string
+    pitch: number
+    alternate?: boolean
+  }
 }
 
 /** Clothes a character has, as an avatar of its own. */
@@ -60,7 +66,12 @@ export const CAST: readonly Character[] = [
       direction: 'trace a process one handoff at a time.',
       example: 'The tape holds the numbers. The terminal lets us ask about them.'
     },
-    voice: { kokoro: 'bf_emma', gender: 'female', accent: 'en-GB' }
+    voice: {
+      kokoro: 'bf_emma',
+      gender: 'female',
+      accent: 'en-GB',
+      profile: { sample: 'Listen for the higher whir when a tape drive starts to spin.', pitch: 0.97 }
+    }
   },
   {
     id: 'maya',
@@ -88,7 +99,12 @@ export const CAST: readonly Character[] = [
       direction: 'explain a big idea with a familiar object.',
       example: 'Hold a thumb at arm’s length. Now close one eye, then the other.'
     },
-    voice: { kokoro: 'bf_lily', gender: 'female', accent: 'en-GB' }
+    voice: {
+      kokoro: 'bf_lily',
+      gender: 'female',
+      accent: 'en-GB',
+      profile: { sample: 'A telescope gathers light the way a bucket gathers rain.', pitch: 1.04, alternate: true }
+    }
   },
   {
     id: 'theo',
@@ -176,7 +192,12 @@ export const CAST: readonly Character[] = [
       direction: 'trace a route and flag uncertainty about movement.',
       example: 'Imagine carrying a tray from the kitchen. Where would you pause?'
     },
-    voice: { kokoro: 'am_echo', gender: 'male', accent: 'en-US' },
+    voice: {
+      kokoro: 'am_echo',
+      gender: 'male',
+      accent: 'en-US',
+      profile: { sample: 'A good room is one that makes you look up.', pitch: 0.94 }
+    },
     outfits: [
       { source: AvatarOptions['Rocketbox Male 07'], name: 'Grey blazer' },
       { source: AvatarOptions['Rocketbox Male 07 Navy'], name: 'Navy blazer' }
