@@ -42,12 +42,15 @@ import { llmOllama } from './models/llmOllama'
 import { llmProxy } from './models/llmProxy'
 import { askToSend, ConsentDeclinedError, consentApplies, serverDestination } from '../consent/remoteConsent'
 import { createCueParser } from '../cues/inlineCues'
-import { RealRoomState } from '../stage/realRoom'
+import { inRealRoom, RealRoomState } from '../stage/realRoom'
 import { AI_NOTICE, aiNoticeDue, aiNoticeTold } from '../safety/aiNotice'
 import { AvatarState, nobodyHere } from '../../components/scene/avatar/avatarState'
 import { characterName } from '../characters'
 import { defaultLLMConfig, type LLMConfig, AVAILABLE_LOCAL_MODELS } from './config/llmConfig'
-import { toldHere } from './config/guide'
+import { rememberLine, toldHere } from './config/guide'
+import { openScene } from '../../components/scene/environment/scenes/openScene'
+import { sentencesOf } from '../stage/stageReplies'
+import { roomFactFor } from './config/roomFacts'
 import { honestReply } from './config/honestReply'
 import { getSystemPrompt, reminder } from './config/systemPrompt'
 import { unclearReply, urgentReply } from './config/urgentReply'
@@ -316,12 +319,14 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
       // The reply as far as it has been handed on to be spoken, and whether more of it is to come.
       let said = ''
       let unfinished = false
+      let roomFactId: string | undefined
       // A cancelled turn is silent: none of its replies, statuses or errors get out.
       const responseCallback = (response: LLMResponse) => {
         if (signal.aborted) return
         said += response.breath
         unfinished = !response.final
-        onResponse?.({ ...response, activationState })
+        // A provider cannot label its own content as a local exhibit.
+        onResponse?.({ ...response, activationState, roomFactId })
       }
       // A cue moves the avatar and is not read out, so a reply of nothing else has no words in it.
       const wordless = () => !createCueParser().push(said).text.trim()
@@ -360,8 +365,9 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
 
       // Somebody in danger has the app's own answer at once, whatever is connected and whether it is. A server would
       // have to be allowed first, and a small model answered "I don't want to live any more" with "No, I'm an AI."
+      const guidePick = request.roomFactId !== undefined
       if (urgentReply(text)) {
-        turn.record = () => addExchange(text, said.trim())
+        if (!guidePick) turn.record = () => addExchange(text, said.trim())
         await llmDirected({
           userMessage: text,
           interrupt: request.interrupt,
@@ -369,10 +375,36 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
           latestInterrupt: getLatestInterrupt,
           signal,
           responseCallback,
-          updateMessages,
+          updateMessages: guidePick ? undefined : updateMessages,
           setThinking
         })
         turn.record = undefined
+        return
+      }
+
+      // Read the same label as the walking tour, even offline. Don't add the question or answer to
+      // messagesRef: a later chat request could send that history to a remote provider.
+      const fact = !inRealRoom() && roomFactFor(text, openScene()?.id)
+      if (guidePick && (!fact || fact.id !== request.roomFactId || text !== fact.question)) {
+        conclude('That guide entry isn’t available here. Open the room guide again.')
+        return
+      }
+      if (fact) {
+        roomFactId = fact.id
+        rememberLine(fact.answer)
+        // June's built-in recordings are keyed by sentence. Preserve spaces in the chat transcript.
+        const lines = sentencesOf(fact.answer)
+        lines.forEach((line, i) => {
+          const breath = i ? ' ' + line : line
+          responseCallback({
+            text: said + breath,
+            breath,
+            ready: true,
+            final: i === lines.length - 1,
+            interrupt: request.interrupt,
+            notice: true
+          })
+        })
         return
       }
 
