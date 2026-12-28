@@ -1,6 +1,6 @@
 # Reuse June’s local Kokoro workers
 
-The museum guide can connect to a separate speech process on the same machine. Restarting the guide leaves the pair running. Leave both socket settings unset to use the original in-process worker setup. Use Node 24 and a Unix host with filesystem sockets.
+The museum guide can connect to a separate speech process on the same machine. Restarting the guide leaves the pair running. Leave both socket settings unset to use the original in-process worker setup. Use Node 26 and a Unix host with filesystem sockets.
 
 ## Start before the first visitor
 
