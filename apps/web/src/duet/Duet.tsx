@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ArrowLeftRight, ChevronRight, Play, Square } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  ChevronDown,
+  ChevronRight,
+  Play,
+  Square,
+  RectangleHorizontal,
+  RectangleVertical
+} from 'lucide-react'
 import { characterFor, duetSources, rehearsals } from '@ci-avatar/core/components/duet'
 import { CinemaExport } from '../cinema/CinemaExport'
 import { Stage } from './Stage'
 import { type Cast, type Line, type Part, DuetPlayer, readScript } from './audio'
+import { frameNames, framing, clockLabel, type Frame } from './framing'
 import './duet.css'
 
+const frameIcons = { wide: RectangleHorizontal, square: Square, portrait: RectangleVertical }
 const actors = duetSources.map((source) => characterFor(source)!)
 const sample = JSON.stringify(
   [
@@ -24,6 +35,8 @@ const voice = (name: string) =>
 export function Duet() {
   const [player] = useState(() => new DuetPlayer())
   const [cast, setCast] = useState<Cast>([actors[0], actors[1]])
+  const [frame, setFrame] = useState<Frame>('wide')
+  const [elapsed, setElapsed] = useState(0)
   const [take, setTake] = useState(0)
   const [custom, setCustom] = useState<Line[]>()
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null)
@@ -37,6 +50,7 @@ export function Duet() {
   const [retry, setRetry] = useState(0)
   const active = playing ? cursor : -1
   const ready = visible && prepared && !reading
+  const duration = prepared ? player.duration : 0
   const lines = useMemo<Line[]>(
     () => (take < 0 ? custom! : rehearsals[take].lines.map((text, i) => ({ text, part: (i % 2) as Part }))),
     [custom, take]
@@ -59,6 +73,7 @@ export function Duet() {
   }, [player, stop])
   useEffect(() => {
     const ctrl = new AbortController()
+    setElapsed(0)
     setPrepared(false)
     setProblem('')
     void player.prepare(lines, cast, ctrl.signal).then(
@@ -84,6 +99,7 @@ export function Duet() {
     let frame = 0
     const tick = () => {
       setCursor(player.index)
+      setElapsed(Math.floor(player.elapsed * 10) / 10)
       frame = requestAnimationFrame(tick)
     }
     tick()
@@ -91,9 +107,11 @@ export function Duet() {
   }, [player, playing])
   async function play() {
     if (!ready || playing) return false
+    setElapsed(0)
     setPlaying(true)
     const completed = await player.play()
     setPlaying(false)
+    setElapsed(completed ? player.duration : 0)
     setCursor(-1)
     return completed
   }
@@ -125,13 +143,35 @@ export function Duet() {
           <ArrowLeft size={18} aria-hidden />
           Companion Avatar
         </a>
-        <span>Machine room</span>
+        <span>Bay 07 · Machine room</span>
       </header>
       <div className="duet-body">
-        <section aria-label="Preview and playback">
-          <div className="duet-stage">
-            <Stage cast={cast} player={player} canvas={setCanvas} ready={setVisible} />
-            {!visible && <p role="status">Preparing the room…</p>}
+        <section aria-label="Preview and playback" className="duet-preview">
+          <div className="duet-toolbar">
+            <h1 id="duet-title">Two voices</h1>
+            <fieldset aria-label="Video framing" disabled={playing} className="duet-frames">
+              {frameNames.map((name) => {
+                const Icon = frameIcons[name]
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={frame === name}
+                    aria-label={framing[name].label + ' ' + framing[name].ratio}
+                    onClick={() => setFrame(name)}
+                  >
+                    <Icon size={17} aria-hidden />
+                    {framing[name].ratio}
+                  </button>
+                )
+              })}
+            </fieldset>
+          </div>
+          <div className="duet-monitor">
+            <div className="duet-stage" data-frame={frame}>
+              <Stage frame={frame} cast={cast} player={player} canvas={setCanvas} ready={setVisible} />
+              {!visible && <p role="status">Preparing the room…</p>}
+            </div>
           </div>
           <div className="duet-transport">
             <button type="button" disabled={!ready && !playing} onClick={playing ? stop : play}>
@@ -142,15 +182,19 @@ export function Duet() {
               )}
               {playing ? 'Stop' : 'Play scene'}
             </button>
-            <span aria-live="polite">
-              {active >= 0
-                ? cast[lines[active].part].name + ' · ' + lines[active].text
-                : playing
-                  ? '…'
-                  : take < 0
-                    ? 'Local audio · ' + lines.length + ' lines'
-                    : 'Scripted · 4 lines'}
-            </span>
+            <div className="duet-track">
+              <span aria-live="polite" aria-atomic="true">
+                {active >= 0
+                  ? cast[lines[active].part].name + ' · ' + lines[active].text
+                  : playing
+                    ? '…'
+                    : (take < 0 ? 'Local audio' : 'Scripted') + ' · ' + lines.length + ' lines'}
+              </span>
+              <time>
+                {clockLabel(elapsed)} / {clockLabel(duration)}
+              </time>
+              <progress aria-label="Scene playback" max={duration || 1} value={elapsed} />
+            </div>
           </div>
           {problem && (
             <p role="alert">
@@ -162,37 +206,32 @@ export function Duet() {
           )}
           <CinemaExport canvas={ready ? canvas : null} mix={player.mix} playing={playing} onPlay={play} onStop={stop} />
         </section>
-        <section aria-labelledby="duet-title">
-          <h1 id="duet-title">Two voices</h1>
-          <p>Pair two presenters for a short conversation.</p>
+        <section aria-label="Cast and script" className="duet-script">
           <fieldset disabled={playing || reading}>
-            <label>
-              Script
-              <select aria-label="Script" value={take} onChange={(event) => setTake(Number(event.target.value))}>
-                {rehearsals.map(({ title }, i) => (
-                  <option key={title} value={i}>
-                    {title}
-                  </option>
-                ))}
-                {custom && <option value="-1">My recordings</option>}
-              </select>
-            </label>
             <div className="duet-cast">
               {cast.map((actor, i) => (
                 <label key={i}>
                   {i === 0 ? 'Left' : 'Right'}
-                  <select
-                    aria-label={i === 0 ? 'Left' : 'Right'}
-                    value={actor.id}
-                    onChange={(event) => choose(i as Part, event.target.value)}
-                  >
-                    {actors.map((person) => (
-                      <option key={person.id} value={person.id} disabled={person === cast[1 - i]}>
-                        {person.name}
-                        {take < 0 ? '' : ' · ' + voice(person.voice.kokoro)}
-                      </option>
-                    ))}
-                  </select>
+                  <span className="duet-person">
+                    <img src={'/assets/avatars/portraits-02/' + actor.source.replace(':', '-') + '.webp'} alt="" />
+                    <span aria-hidden="true">
+                      {actor.name}
+                      <small>{take < 0 ? 'Local audio' : voice(actor.voice.kokoro)}</small>
+                    </span>
+                    <ChevronDown size={16} aria-hidden />
+                    <select
+                      aria-label={i === 0 ? 'Left' : 'Right'}
+                      value={actor.id}
+                      onChange={(event) => choose(i as Part, event.target.value)}
+                    >
+                      {actors.map((person) => (
+                        <option key={person.id} value={person.id} disabled={person === cast[1 - i]}>
+                          {person.name}
+                          {take < 0 ? '' : ' · ' + voice(person.voice.kokoro)}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
                 </label>
               ))}
               <button
@@ -206,6 +245,17 @@ export function Duet() {
                 <ArrowLeftRight size={18} aria-hidden />
               </button>
             </div>
+            <label>
+              Script
+              <select aria-label="Script" value={take} onChange={(event) => setTake(Number(event.target.value))}>
+                {rehearsals.map(({ title }, i) => (
+                  <option key={title} value={i}>
+                    {title}
+                  </option>
+                ))}
+                {custom && <option value="-1">My recordings</option>}
+              </select>
+            </label>
           </fieldset>
           <ol aria-label="Conversation">
             {lines.map((line, i) => (

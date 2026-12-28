@@ -1,12 +1,21 @@
+.duet, .duet * {
+  box-sizing: border-box;
+}
 .duet {
+  --line: #294448;
+  --ink: #eaf4ef;
+  --muted: #b3cdcb;
+  --mint: #a4e6cd;
+  --peach: #ffc391;
+  --gutter: clamp(.75rem, 2vw, 2rem);
   width: 100%;
   height: 100%;
   overflow: auto;
   color-scheme: dark;
   background: #081a1e;
-  color: #eaf4ef;
-  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
-    max(1.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  color: var(--ink);
+  padding: max(.5rem, env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right))
+    max(1.5rem, env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
   text-align: left;
   line-height: 1.45;
 }
@@ -15,99 +24,58 @@
   width: min(100%, 1540px);
   margin: auto;
 }
-.duet > header {
+.duet > header,
+.duet-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.9rem;
-  border-bottom: 1px solid #264447;
-  padding-bottom: 0.65rem;
-  margin-bottom: clamp(0.9rem, 2vw, 2rem);
+  gap: .5rem;
+}
+.duet > header {
+  font-size: .9rem;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: .4rem;
+  margin-bottom: var(--gutter);
 }
 .duet > header span {
-  color: #ffc391;
-  font-size: 0.8rem;
+  color: var(--peach);
+  font-size: .8rem;
   font-weight: 600;
+  text-align: right;
 }
 .duet > header a,
 .duet summary,
-.duet-transport button,
-.duet-cast button {
+.duet button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: .5rem;
   min-height: 44px;
   font-weight: 700;
   color: inherit;
   text-decoration: none;
   cursor: pointer;
 }
-.duet :focus-visible {
-  outline: 3px solid #a1f2c8;
+.duet :focus-visible,
+.duet-person:focus-within {
+  outline: 3px solid var(--mint);
   outline-offset: 2px;
 }
 .duet-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(20rem, 28vw, 26rem);
+  grid-template-columns: minmax(0, 1fr) clamp(20rem, 30vw, 26rem);
   align-items: start;
   gap: clamp(1.5rem, 3vw, 3rem);
 }
 .duet-body section {
   min-width: 0;
 }
-.duet-stage {
-  aspect-ratio: 16/9;
-  position: relative;
-  overflow: hidden;
-  background: #133437;
-  border-radius: 0.8rem;
-}
-.duet-stage p {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: #133437;
-  margin: 0;
-}
-.duet-transport {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin: 1rem 0;
-  min-height: 3.6rem;
-}
-.duet-transport span {
-  font-size: 0.9rem;
-  overflow-wrap: anywhere;
-}
-.duet-transport button {
-  background: #a4e6cd;
-  color: #082222;
-  padding: 0.65rem 1rem;
-  flex: none;
-}
-.duet button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.duet button:enabled:hover {
-  border-color: #b0ffdf;
-}
-.duet .cinema-note,
-.duet-body section:nth-child(2) p {
-  color: #b9cfcd;
-}
 .duet h1 {
-  font-size: clamp(1.7rem, 2.8vw, 2.6rem);
+  font-size: clamp(1.3rem, 2.5vw, 2rem);
+  line-height: 1.15;
   font-weight: 600;
-  letter-spacing: -0.04em;
+  letter-spacing: -.04em;
   margin: 0;
-}
-.duet-body section:nth-child(2) p {
-  margin: 0.5rem 0 1rem;
-  font-size: 0.92rem;
 }
 .duet fieldset,
 .duet ol {
@@ -116,67 +84,226 @@
   padding: 0;
   margin: 0;
 }
+.duet-toolbar {
+  margin-bottom: .85rem;
+}
+.duet-frames {
+  display: flex;
+  gap: .25rem;
+  background: #102a2f;
+  border-radius: .65rem;
+}
+.duet-frames button {
+  padding: .45rem .65rem;
+  font-size: .86rem;
+  gap: .35rem;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  color: var(--muted);
+}
+.duet-frames [aria-pressed='true'] {
+  color: var(--mint);
+  background: #1d4446;
+  border-color: #568981;
+}
+.duet-monitor {
+  background: #061316;
+  border-radius: .85rem;
+  overflow: hidden;
+}
+.duet-stage {
+  --height: max(13rem, 100dvh - 19.5rem);
+  --aspect: 16 / 9;
+  --step: 32px;
+  aspect-ratio: var(--aspect);
+  position: relative;
+  margin-inline: auto;
+  width: min(100%, calc(var(--height) * var(--aspect)));
+  background: #133437;
+}
+.duet-stage[data-frame='square'] {
+  --aspect: 1;
+  --step: 4px;
+}
+.duet-stage[data-frame='portrait'] {
+  --aspect: 9 / 16;
+  --step: 18px;
+}
+/* H.264 needs an even number of pixels along both axes at 1x and 2x. */
+@supports (width: round(down, 100%, 32px)) {
+  .duet-stage {
+    width: round(down, min(100%, calc(var(--height) * var(--aspect))), var(--step));
+  }
+}
+.duet-stage p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: #133437;
+  margin: 0;
+}
+.duet-transport {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: .75rem 0;
+}
+.duet-track {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: .3rem .65rem;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+.duet-track time {
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.duet-track progress {
+  width: 100%;
+  height: 5px;
+  grid-column: 1/-1;
+  border: none;
+  border-radius: 6px;
+  background: #294448;
+  accent-color: var(--mint);
+  overflow: hidden;
+}
+.duet-track progress::-webkit-progress-bar { background: #294448; }
+.duet-track progress::-webkit-progress-value { background: var(--mint); }
+.duet-transport button {
+  background: var(--mint);
+  color: #082222;
+  width: 8.4rem;
+  padding: .6rem .75rem;
+  flex: none;
+}
+.duet button:disabled, .duet fieldset:disabled .duet-person {
+  opacity: .65;
+  cursor: default;
+}
+.duet button:enabled:hover, .duet-person:hover {
+  border-color: var(--mint);
+}
+.duet .cinema-note,
+.duet-script p {
+  color: var(--muted);
+}
+.duet-script p {
+  margin: .5rem 0 1rem;
+  font-size: .92rem;
+}
+.duet .cinema-tool video {
+  max-height: 62dvh;
+  background: #061316;
+}
 .duet label {
   display: grid;
-  gap: 0.35rem;
+  gap: .35rem;
   font-weight: 600;
-  font-size: 0.8rem;
+  font-size: .84rem;
   color: #d5e3df;
   min-width: 0;
 }
 .duet select,
 .duet input,
+.duet-person,
 .duet-cast button {
   width: 100%;
   min-width: 0;
   font: inherit;
   background: #123235;
-  color: #edf6f0;
-  border-radius: 0.5rem;
+  color: var(--ink);
+  border-radius: .55rem;
   border: 1px solid #476567;
   min-height: 44px;
-  padding: 0.45rem;
+  padding: .5rem;
 }
 .duet-cast {
   display: grid;
-  grid-template-columns: 1fr 44px 1fr;
+  grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr);
   align-items: end;
-  gap: 0.5rem;
-  margin: 1rem 0;
+  gap: .5rem;
+  margin-bottom: 1rem;
+}
+.duet-person {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.duet-person img {
+  width: 2.4rem;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 50%;
+  background: #0a2125;
+}
+.duet-person > svg {
+  margin-left: auto;
+  flex: none;
+}
+.duet-person > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: .95rem;
+}
+.duet-person small {
+  display: block;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: .78rem;
+}
+.duet-person select {
+  position: absolute;
+  cursor: pointer;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
 }
 .duet-cast button {
+  align-self: end;
+  margin-bottom: .45rem;
   grid-column: 2;
   grid-row: 1;
+  color: var(--mint);
+  background: transparent;
 }
 .duet-cast label:last-of-type {
   grid-column: 3;
 }
 .duet ol {
   list-style: none;
+  margin-top: 1.25rem;
 }
 .duet li {
   display: grid;
-  grid-template-columns: 3.25rem minmax(0, 1fr);
-  border-top: 1px solid #254348;
-  gap: 0.2rem;
-  padding: 0.8rem 0.35rem;
-  font-size: 0.9rem;
+  grid-template-columns: 3.25rem minmax(0,1fr);
+  border-top: 1px solid var(--line);
+  gap: .25rem;
+  padding: .8rem .35rem;
+  font-size: .9rem;
   overflow-wrap: anywhere;
 }
-.duet li b,
-.duet details a {
-  color: #98edce;
+.duet li b, .duet details a {
+  color: var(--mint);
 }
 .duet li[data-part='1'] b {
-  color: #ffc391;
+  color: var(--peach);
 }
 .duet li[aria-current] {
   background: #1d4244;
-  border-radius: 0.35rem;
+  border-radius: .35rem;
 }
 .duet details {
-  font-size: 0.875rem;
-  border-top: 1px solid #254348;
+  font-size: .875rem;
+  border-top: 1px solid var(--line);
 }
 .duet summary::-webkit-details-marker {
   display: none;
@@ -188,30 +315,48 @@
   margin-top: 1rem;
 }
 .duet [role='alert'] {
-  color: #ffc29c;
+  color: var(--peach);
 }
-@media (max-width: 850px) {
-  .duet-body {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1.5rem;
-  }
-  .duet-transport {
-    gap: 0.65rem;
-  }
+@media (max-width: 960px) {
+  .duet-body { gap: 1rem; }
+  .duet-transport { gap: .6rem; }
+  .duet-transport button { width: 7.5rem; font-size: .92rem; white-space: nowrap; padding-inline: .5rem; }
+  .duet-frames button { padding-inline: .5rem; }
+  .duet-person { gap: .35rem; padding: .45rem; }
+  .duet-person img { width: 2.1rem; }
 }
-@media (max-width: 420px) {
-  .duet-transport {
-    flex-wrap: wrap;
-  }
-  .duet > header span {
-    display: none;
-  }
+@media (max-width: 799px) and (orientation: portrait), (max-width: 703px) {
+  .duet-body { grid-template-columns: minmax(0,1fr); }
 }
-
-/* A 32 px step keeps both 16:9 dimensions even for H.264 at 1x and 2x. */
-@supports (width: round(down, 100%, 32px)) {
-  .duet-stage {
-    width: round(down, 100%, 32px);
-    margin-inline: auto;
-  }
+@media (max-width: 768px) and (orientation: landscape) {
+  .duet-body { grid-template-columns: minmax(0,1fr) 18rem; }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  .duet > header { margin-bottom: .3rem; padding: 0; }
+  .duet-toolbar { margin-bottom: .35rem; }
+  .duet-stage { --height: max(7rem, 100dvh - 13.5rem); }
+  .duet-transport { margin-block: .35rem; }
+  .duet-script li { padding-block: .55rem; }
+}
+@media (max-width: 599px) {
+  .duet-body { grid-template-columns: minmax(0,1fr); }
+  .duet > header { margin-bottom: .75rem; }
+  .duet-toolbar { margin-bottom: .6rem; }
+  .duet-frames { gap: 0; }
+  .duet-frames button { gap: .25rem; font-size: .8rem; }
+  .duet-track { font-size: .82rem; }
+  .duet-track time { font-size: .75rem; }
+  .duet-track span { grid-column: 1; }
+  .duet select, .duet .cinema-actions select { font-size: 1rem; }
+}
+@media (max-width: 399px) {
+  .duet-frames button { padding-inline: .45rem; }
+  .duet-track time { grid-column: 1 / -1; }
+}
+@media (max-width: 359px), (min-width: 600px) and (max-width: 719px) and (orientation: landscape) {
+  .duet-frames button svg, .duet-person img { display: none; }
+  .duet-frames button { min-width: 44px; }
+  .duet > header span { font-size: .72rem; }
+  .duet > header a { font-size: .8rem; }
+  .duet .cinema-tool .cinema-actions :is(button, select) { padding-inline: .55rem; }
 }

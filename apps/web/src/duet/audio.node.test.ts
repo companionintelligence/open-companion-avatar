@@ -133,3 +133,21 @@ it('rejects an oversized, unreadable or cancelled take and never replays stale l
   await expect(take).rejects.toThrow()
   expect(await session.play()).toBe(false)
 })
+
+it('counts the speaker pause in scene time and excludes the recorder lead-in', async () => {
+  const { session, clock, prepare } = player()
+  expect(session.duration).toBe(0)
+  await prepare()
+  expect(session.duration).toBeCloseTo(4.24)
+  const done = session.play()
+  await Promise.resolve()
+  expect(session.elapsed).toBe(0)
+  clock.currentTime = 3.2
+  expect(session.elapsed).toBeCloseTo(2.05)
+  expect(session.active).toBeUndefined()
+  clock.currentTime = 30
+  expect(session.elapsed).toBeCloseTo(4.24)
+  session.stop()
+  expect(await done).toBe(false)
+  expect(session.elapsed).toBe(0)
+})
