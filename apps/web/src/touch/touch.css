@@ -1,5 +1,9 @@
-.touch-controls {
+.viewport-container:has(> .touch-controls) {
   --stick-size: clamp(94px, min(27vw, 15dvh), 132px);
+  /* Resolve the common anchor on the parent. Only the subtitle moves when speech begins. */
+  --above-stick: calc(var(--caption-bottom) + var(--stick-size) + 0.875rem);
+}
+.touch-controls {
   --edge: clamp(0.8rem, 3vmin, 2.25rem);
   --bottom: calc(var(--caption-bottom) + 0.375rem);
   position: absolute;
@@ -173,7 +177,7 @@
   }
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  .touch-controls {
+  .viewport-container:has(> .touch-controls) {
     --stick-size: 90px;
   }
   .touch-menu {
@@ -260,7 +264,7 @@
   padding-block: 0.35rem;
   margin-block: -0.35rem;
 }
-.viewport-container:has(.touch-menu, .touch-result) :is(.world-dialogue, .cast-line) {
+.viewport-container:has(.touch-menu, .touch-result) :is(.world-dialogue, .cast-line, .captions) {
   visibility: hidden;
 }
 .viewport-container:has(.touch-menu) .transcript {
@@ -301,8 +305,10 @@
   }
 }
 @media (max-width: 360px) {
-  .touch-controls {
+  .viewport-container:has(> .touch-controls) {
     --stick-size: 86px;
+  }
+  .touch-controls {
     --edge: 0.5rem;
   }
   .touch-buttons {
@@ -328,11 +334,11 @@
   }
 }
 
-/* Keep the guide visible between the tour panel and chat on landscape tablets.
+/* Keep the guide visible between the tour panel and chat in landscape.
  * Tour topics can still be swiped horizontally, including the last exhibit. */
-@media (min-width: 740px) and (orientation: landscape) {
+@media (min-width: 561px) and (orientation: landscape) {
   .viewport-container:has(.touch-controls) .bay-console {
-    max-width: calc(41% - env(safe-area-inset-left) - 1rem);
+    max-width: calc(max(16rem, 41% - 1rem) - env(safe-area-inset-left));
   }
   .viewport-container:has(.touch-controls) .bay-switches {
     flex-wrap: nowrap;
@@ -343,6 +349,14 @@
   .viewport-container:has(.touch-controls) .bay-switches button {
     flex-shrink: 0;
     white-space: nowrap;
+  }
+}
+@media (min-width: 561px) and (max-width: 739px) and (orientation: landscape) {
+  .viewport-container:has(.touch-controls) .bay-camera svg {
+    display: none;
+  }
+  .viewport-container:has(.touch-controls) .bay-framing {
+    padding-left: 0.4rem;
   }
 }
 
@@ -359,4 +373,23 @@
 }
 .touch-result > small {
   margin-top: 0.6rem;
+}
+
+/* A solo guide's spoken lines use the shared caption overlay, separate from cast dialogue. */
+.viewport-container:not([data-keyboard='message'] *, :has(.chat-input:focus, .cast-intro, .cast-open, .cast-history)) {
+  > .touch-controls ~ .captions {
+    --caption-bottom: var(--above-stick);
+  }
+  @media (max-height: 639px) {
+    > .touch-controls ~ .captions {
+      --caption-padding: 0.125rem;
+    }
+  }
+  /* On a phone turned sideways keep the guide's face clear. Manual mode also has Stop and Recenter. */
+  @media (min-width: 561px) and (max-width: 1000px) and (orientation: landscape) {
+    > .touch-controls:not([data-manual]) ~ .captions {
+      --caption-bottom: inherit;
+      --caption-width: min(42rem, 100% - 22rem - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right)));
+    }
+  }
 }

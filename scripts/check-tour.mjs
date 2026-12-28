@@ -38,6 +38,7 @@ try {
   ]) {
     const page = await browser.newPage({
       viewport: { width, height },
+      hasTouch: name !== "desktop",
       serviceWorkers: "block",
     });
     const errors = [],
@@ -112,6 +113,21 @@ try {
       await page.waitForFunction(() =>
         document.body.textContent.includes("magnetic tape"),
       );
+      if (name !== "desktop") {
+        // Check the actual spoken overlay, not the duplicate turn in the transcript.
+        const caption = page.locator(".captions [role=status]");
+        await page.locator(".touch-stick").waitFor();
+        await caption.waitFor();
+        const box = await caption.boundingBox();
+        assert(box && box.y >= 0 && box.y + box.height <= height, "Caption must fit");
+        for (const selector of [".touch-stick", ".touch-buttons", ".chat-input"]) {
+          const other = await page.locator(selector).first().boundingBox();
+          assert(
+            other && (box.y + box.height <= other.y || box.x + box.width <= other.x || other.x + other.width <= box.x),
+            name + " caption overlaps " + selector,
+          );
+        }
+      }
       await button("Green screen").click();
       await page.waitForFunction(() =>
         document.body.textContent.includes("phosphor"),
