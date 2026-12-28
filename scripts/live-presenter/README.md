@@ -117,3 +117,11 @@ pnpm --filter @ci-avatar/web build
 ```
 
 For performance runs report launch to controls, microphone readiness, last visitor audio to first audible answer, and first live image separately. Record which models and network sessions were resident. A WebSocket event alone cannot establish when speech was audible.
+
+### Verifying the June room before the first voice turn
+
+The [room guide](home-guide.mjs) contains public facts and a fictional design decision. The sofa, table, lamp and chair are simulator props. Append the host's existing care instructions to the same public guide for preparation and for each turn. Keep account data, personal records and dialogue out of this preparation.
+
+Create one [gate](guide-gate.mjs) for each signed-in presenter connection. Instantiate [createGuidePreparation](prepare-guide.mjs) with the authorized pool client, configured model and allowed workers. Call `gate.start(prepare)` in parallel with local speech startup. Await `gate.ready(signal)` before forwarding microphone data. On failure, keep the recording local, discard it and let the visitor retry. Call `gate.clear()` when the connection ends. Bind a new gate if the account, guide, model or target changes.
+
+A successful probe validates only the system request. Check every subsequent response's worker, model, request ID and completion independently. The probe can overlap a question when the model is resident. Time spent loading an absent model still counts toward a fully cold launch.
