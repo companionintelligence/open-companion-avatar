@@ -1,8 +1,9 @@
 // Browser-only transport proof. Both peers are created in this page.
 // No SDP, ICE addresses, video or authorization data leave the test harness.
-export async function openLocalLink(source, format, bitrate = 2500000) {
+export async function openLocalLink(source, format, bitrate = 2500000, maxFramerate = 30) {
   if (!['H264', 'VP8', 'JPEG'].includes(format)) throw Error('Unknown format')
   if (!Number.isInteger(bitrate) || bitrate < 100000 || bitrate > 10000000) throw Error('Bad bitrate')
+  if (![30, 60].includes(maxFramerate)) throw Error('Bad frame rate')
   const create = () => new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
   const tx = create()
   const rx = create()
@@ -57,7 +58,7 @@ export async function openLocalLink(source, format, bitrate = 2500000) {
         const sender = tx.addTransceiver(track, {
           direction: 'sendonly',
           streams: [stream],
-          sendEncodings: [{ maxFramerate: 30, maxBitrate: bitrate }],
+          sendEncodings: [{ maxFramerate, maxBitrate: bitrate }],
         })
         sender.setCodecPreferences(choices)
         rx.ontrack = ({ streams, receiver }) => {
@@ -96,19 +97,19 @@ export async function openLocalLink(source, format, bitrate = 2500000) {
 
 // A pixel clock survives chroma subsampling, retransmits, and dropped frames.
 // Both copies must agree, including start & stop sentinels.
-export function stamp(context, index) {
+export function stamp(context, index, left = 0) {
   if (!Number.isInteger(index) || index < 1 || index > 255) throw Error('Invalid sequence')
   for (let bit = 0; bit < 10; bit++) {
     const light = bit === 0 || (bit < 9 && index & (1 << (bit - 1)))
     for (let row = 0; row < 2; row++) {
       context.fillStyle = Boolean(light) !== Boolean(row) ? 'white' : 'black'
-      context.fillRect(bit * 12, row * 12, 12, 12)
+      context.fillRect(left + bit * 12, row * 12, 12, 12)
     }
   }
 }
 
-export function readStamp(context) {
-  const { data } = context.getImageData(0, 0, 120, 24)
+export function readStamp(context, left = 0) {
+  const { data } = context.getImageData(left, 0, 120, 24)
   let word = 0
   for (let bit = 0; bit < 10; bit++) {
     const pos = 4 * (120 * 6 + bit * 12 + 6)
