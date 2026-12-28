@@ -10,6 +10,7 @@ export default defineConfig({
     {
       name: 'day-runtime-assets',
       writeBundle({ dir }) {
+        copyFileSync(resolve('public/story-mic.js'), resolve(dir!, 'story-mic.js'))
         for (const asset of [
           'avatars/rocketbox/Female_Adult_07.hd.glb',
           'animations/rocketbox/rocketbox-anims-female.glb',

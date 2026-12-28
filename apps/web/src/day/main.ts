@@ -20,7 +20,9 @@ const toggle = btn('toggle'),
   start = btn('start'),
   memory = btn('memory')
 const root = document.querySelector('main')!
-const replay = new URLSearchParams(location.search).has('replay')
+const params = new URLSearchParams(location.search)
+const replay = params.has('replay')
+const live = params.get('live') === 'home'
 const path = (d: string) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>'
 const playIcon = path('M6 4L20 12 6 20Z')
 const pauseIcon = path('M8 5V19M16 5V19')
@@ -149,6 +151,31 @@ async function prepare(ctx: AudioContext, turn: Turn, i: number) {
 }
 
 async function init() {
+  if (live) {
+    if (
+      replay ||
+      location.hostname !== '127.0.0.1' ||
+      !document.head.querySelector('meta[name="avatar-live-presenter"][content="enabled"]') ||
+      !document.head.querySelector('meta[name="avatar-recognition"][content="private-worker"]') ||
+      document.head.querySelector('meta[name="avatar-inference"][content="dedicated"]')
+    ) {
+      byId('mode').textContent = 'Offline'
+      byId('detail').textContent = 'Open the private Hub studio for live conversation.'
+      start.hidden = true
+      for (const id of ['next', 'previous', 'stop']) btn(id).disabled = true
+      root.dataset.phase = 'Offline'
+      return
+    }
+    const { connect } = await import('./live')
+    await connect(root, nav, index, (i, previous) => {
+      index = i
+      previousReply = previous
+      root.dataset.chapter = String(i)
+      showCard()
+      if (saved !== null) store(i)
+    })
+    return
+  }
   if (replay) byId('mode').textContent = 'Qwen4 replay  /  Beta-max'
   const ctx = new AudioContext()
   const [draw, clips] = await Promise.all([

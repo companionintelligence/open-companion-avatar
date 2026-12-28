@@ -476,3 +476,116 @@ main[data-chapter='3'] #stage::after {
     display: none;
   }
 }
+
+main.presenter footer {
+  padding: 9px 22px 24px 10px;
+  border-radius: 32px;
+}
+.presenter #buttons button {
+  flex-shrink: 0;
+}
+.presenter #buttons #toggle {
+  gap: 8px;
+  width: auto;
+  min-width: 150px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+.presenter #toggle svg {
+  fill: none;
+  stroke-width: 2;
+}
+.presenter[data-phase='Listening'] #toggle {
+  background-color: #ffdda4;
+}
+#consent {
+  position: absolute;
+  font-size: 11px;
+  bottom: 6px;
+  left: 31px;
+  right: 15px;
+  color: #c2dfd6;
+}
+#xr,
+#drive {
+  padding: 0 14px;
+  color: #d4fff0;
+  font-size: 13px;
+  border-color: #93b9b9;
+  background: #102222c9;
+}
+#drive {
+  margin-top: 18px;
+}
+.presenter nav {
+  flex: 1;
+}
+.presenter[data-xr='immersive'] header,
+.presenter[data-xr='immersive'] footer {
+  z-index: 1000;
+}
+.presenter[data-xr='immersive'] #stage::after,
+.presenter[data-xr='immersive'] #speech,
+.presenter[data-xr='immersive'] #info {
+  display: none;
+}
+.presenter[data-xr='immersive'] #stage {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+}
+@media (max-aspect-ratio: 115/100) {
+  .presenter footer {
+    padding: 8px 14px 30px;
+  }
+  #consent {
+    left: 10px;
+    right: 10px;
+    text-align: center;
+    font-size: 10px;
+    line-height: 1.23;
+  }
+  #speech {
+    bottom: max(17.5%, 151px);
+  }
+  .presenter #drive {
+    padding: 0 10px;
+    font-size: 12px;
+    min-height: 34px;
+    margin: 0;
+  }
+  .presenter #recap {
+    position: static;
+    font-size: 14px;
+    margin-top: 12px;
+    width: 100%;
+    max-height: 5.65em;
+    padding: 8px;
+  }
+  .presenter #recap::before {
+    margin-bottom: 3px;
+  }
+  #xr {
+    font-size: 11px;
+    padding: 0 8px;
+  }
+}
+@media (max-width: 410px) {
+  .presenter header strong:has(~ #xr:not([hidden])) {
+    display: none;
+  }
+}
+@media (max-height: 610px) {
+  #consent {
+    font-size: 9px;
+  }
+  .presenter #drive {
+    margin-top: 5px;
+    min-height: 32px;
+  }
+  .presenter #speech {
+    bottom: max(23%, 100px);
+  }
+}

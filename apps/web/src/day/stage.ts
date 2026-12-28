@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { loadBody, type Line } from '../live/stage.mjs'
 import { performer } from '../live/performance.mjs'
+import { immersiveCard } from './immersive'
 import { lounge, contact } from './room'
 import { clamp, ease, position, total } from './story'
 
@@ -14,6 +15,14 @@ export async function stage(view: HTMLElement) {
   const scene = new T.Scene()
   scene.background = new T.Color(0x374e4f)
   const camera = new T.PerspectiveCamera(36, 1, 0.03, 60)
+  const origin = new T.Group()
+  scene.add(origin)
+  origin.add(camera)
+  const card = immersiveCard()
+  origin.add(card.panel)
+  let tapeClock = 0,
+    lastTick = 0,
+    rolling = true
   const [body, room, studio] = await Promise.all([
     loadBody(scene, 'F07', true),
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/environments/machine-room-02.glb'),
@@ -61,7 +70,7 @@ export async function stage(view: HTMLElement) {
   }
   let w = 0,
     h = 0
-  return (
+  const draw = (
     i: number,
     t: number,
     duration: number,
@@ -70,7 +79,7 @@ export async function stage(view: HTMLElement) {
     clock: number,
     anim: number
   ) => {
-    if (w !== view.clientWidth || h !== view.clientHeight) {
+    if (!renderer.xr.isPresenting && (w !== view.clientWidth || h !== view.clientHeight)) {
       w = view.clientWidth
       h = view.clientHeight
       renderer.setSize(w, h, false)
@@ -93,8 +102,10 @@ export async function stage(view: HTMLElement) {
     const gesture = i === 2 ? ease((t - 0.53) / 0.85) * (1 - ease((t - 3.1) / 0.8)) : 0
     trail.visible = walk && !reduced
     if (trail.visible) trail.children.forEach((dot, j) => (dot.visible = j >= stride * (trail.children.length - 1)))
+    if (rolling) tapeClock += Math.max(0, anim - lastTick)
+    lastTick = anim
     for (const [j, reel] of reels.entries())
-      reel.rotation.z = reduced ? 0 : anim * (3 + (j % 3) / 2) + Math.sin(anim * 1.7)
+      reel.rotation.z = reduced ? 0 : tapeClock * (3 + (j % 3) / 2) + Math.sin(tapeClock * 1.7)
     model.position.set(x, 0, z)
     model.rotation.y = weight * Math.atan2(xb - xa, zb - za) + gesture * 0.56
     model.updateMatrixWorld(true)
@@ -114,15 +125,41 @@ export async function stage(view: HTMLElement) {
       point('L_UpperArm', 'L_Forearm', new T.Vector3(x + 0.78, 1.04, z - 0.19), gesture)
       point('L_Forearm', 'L_Hand', new T.Vector3(0.535, 1.29, -4.4), gesture * 0.93)
     }
+    card.panel.visible = renderer.xr.isPresenting
+    if (renderer.xr.isPresenting) {
+      origin.position.set(0, 0, bay ? -1.35 : 2.76)
+      const side = walk ? -1 : 1
+      card.panel.position.set(side * 0.83, walk ? 2.06 : 1.47, -2.05)
+      card.panel.rotation.y = -side * 0.31
+      renderer.render(scene, camera)
+      return
+    }
+    origin.position.set(0, 0, 0)
     const progress = reduced ? 0.5 : ease(t / duration)
     const full = walk ? 1 - ease((t - 5.25) / 2.4) : 0
     const pan = i === 2 ? 1 - ease((t - 3.65) / 2.7) : 0
-    const range = i === 0 ? 1.91 - 0.3 * progress : i === 3 ? 1.63 - 0.09 * progress : 1.88 + full * 2.18 + pan * 1.03
-    const center = 1.42 - 0.57 * full - 0.18 * pan
-    const offset = narrow ? 0.03 : Math.min(1.28, range * camera.aspect * 0.118)
+    // Leave room for June’s full stride and pointing hand above the
+    // portrait captions. Widen only the two action shots.
+    const portrait = clamp((1 - camera.aspect) * 2)
+    const range =
+      i === 0
+        ? 1.91 - 0.3 * progress
+        : i === 3
+          ? 1.63 - 0.09 * progress
+          : 1.88 + full * (2.18 + portrait * 1.62) + pan * (1.03 + portrait * 1.06)
+    const center = 1.42 - (0.57 + portrait * 0.22) * full - 0.18 * pan
+    const offset = narrow ? 0.03 + pan * portrait * 0.15 : Math.min(1.28, range * camera.aspect * 0.118)
     camera.position.set(x + 0.12 + pan * 0.38, 1.53 + full * 0.22 + pan * 0.09, z + range)
     camera.lookAt(x + offset + pan * 0.09, center + (narrow ? 0.09 : 0), z)
     camera.updateProjectionMatrix()
     renderer.render(scene, camera)
   }
+
+  return Object.assign(draw, {
+    renderer,
+    repaint: card.repaint,
+    setDrive(playing: boolean) {
+      rolling = playing
+    }
+  })
 }
