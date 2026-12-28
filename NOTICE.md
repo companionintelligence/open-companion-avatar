@@ -5,6 +5,17 @@ upstream projects legally require us to reproduce. It is not a full dependency
 list — see [THIRD_PARTY.md](THIRD_PARTY.md) for that, and [CREDITS.md](CREDITS.md)
 for acknowledgements.
 
+## Offline WebXR input models
+
+The [web input pack](apps/web/public/xr-input/) includes unmodified profiles
+and models from [@webxr-input-profiles/assets 1.0.20](https://www.npmjs.com/package/@webxr-input-profiles/assets/v/1.0.20),
+copyright (c) 2019 Amazon. The [MIT license](apps/web/public/xr-input/LICENSE.md)
+is distributed with the models. The pack includes generic hands and trigger,
+Meta Quest Touch Plus, PICO 4, 4 Ultra, G2, Neo2 and Neo3. The profile index
+is filtered to those entries. Other controllers use a generic trigger model.
+The [import script](scripts/pack-xr-input.mjs) pins the npm archive SHA-512
+and extracts only this subset.
+
 ## Live cast hand gestures
 
 [Handcraft](https://github.com/kevintngo/handcraft/tree/af2c578e6489afe88bf5dcc092a5da5cac11be68)
