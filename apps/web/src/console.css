@@ -191,6 +191,14 @@
   }
 }
 
+@media (max-width: 389px) and (orientation: portrait) {
+  /* Open chat leaves only a 2.75rem arrow. Let the camera selector share its
+     row so the cast button below the console stays above a returning guide. */
+  .viewport-container:has(.chat-panel[data-open='true'][data-docked]) .bay-console:not(.museum-console) .bay-label {
+    margin-right: 3.25rem;
+  }
+}
+
 /* The four galleries share a room switcher and a close-up viewer. */
 .museum-rooms,
 .museum-exhibit select {

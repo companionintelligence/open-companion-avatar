@@ -51,3 +51,32 @@ it('is what is left beside a chat at the right, and never nothing', () => {
   document.body.children[1].remove()
   expect(uncovered(picture).right).toBe(0.2)
 })
+
+it('uses the gap between the phone console and an open dock only for the guide room', () => {
+  const picture = box(0, 30, 390, 800)
+  box(8, 38, 374, 132, { class: 'bay-console' })
+  const dock = box(0, 462, 390, 250, { ...chat, 'data-docked': true })
+  expect(uncovered(picture).guideY).toBeUndefined()
+  expect(uncovered(picture, true).guideY).toBeCloseTo((140 + 432) / 1600)
+  dock.setAttribute('data-open', 'false')
+  expect(uncovered(picture, true).guideY).toBeUndefined()
+})
+
+it('does not aim into a covered gap on a short phone or above a side panel', () => {
+  const picture = box(0, 0, 320, 410)
+  box(0, 0, 320, 170, { class: 'bay-console' })
+  box(0, 154, 320, 160, { ...chat, 'data-docked': true })
+  expect(uncovered(picture, true).guideY).toBeUndefined()
+  expect(uncovered(box(0, 0, 912, 410), true).guideY).toBeUndefined()
+})
+
+it('reserves the Live cast button below a wrapped console when a guide steps to the side', () => {
+  const picture = box(0, 0, 320, 568)
+  box(8, 8, 304, 160, { class: 'bay-console' })
+  box(0, 301, 320, 135, { ...chat, 'data-docked': true })
+  const invite = box(202, 176, 108, 44, { class: 'cast-pill' })
+  expect(uncovered(picture, true).guideY).toBeCloseTo((220 + 301) / 1136)
+  expect(uncovered(picture).guideY).toBeUndefined()
+  invite.remove()
+  expect(uncovered(picture, true).guideY).toBeCloseTo((168 + 301) / 1136)
+})
