@@ -1,5 +1,6 @@
 import { portalAccountSession } from '../account/portalAccountSession'
 import { defaultHttpTransport } from '../account/httpTransport'
+import { analyzeAlignment, type Alignment } from './visitAlignment'
 import { appsUrl, parseMemoryLookup } from './memoryLookup'
 
 export interface Observation {
@@ -321,7 +322,35 @@ export const uploadNotice =
 export const roomLabel = (visit: Pick<Visit, 'roomName'>) =>
   isUploadTime(visit) ? visit.roomName.slice(0, -uploadMarker.length) : visit.roomName
 
-export function changeText(change: Change, neutral = false): string {
+// Render the local analysis alongside the original, validated v1 verdict.
+// An automatically fitted frame can never upgrade a verdict to "moved".
+function distanceText(metres: number) {
+  if (metres < 0.0005) return metres === 0 ? '0 cm' : 'less than 0.1 cm'
+  return metres < 1 ? (metres * 100).toFixed(1) + ' cm' : metres.toFixed(2) + ' m'
+}
+
+export function alignmentSummary(alignment: Alignment) {
+  switch (alignment.mode) {
+    case 'shared':
+      return 'Both visits use the same room coordinates.'
+    case 'automatic':
+      return (
+        'I aligned the scans using ' +
+        alignment.inliers +
+        ' of ' +
+        alignment.matched +
+        ' matched landmarks. Their root mean square error was ' +
+        distanceText(alignment.rmsM!) +
+        '. This assumes those landmarks stayed fixed.'
+      )
+    case 'insufficient':
+      return 'I need at least four well-spaced matching landmarks to align these scans.'
+    case 'ambiguous':
+      return 'The landmarks don’t agree on a reliable alignment. I can’t compare positions.'
+  }
+}
+
+export function changeText(change: Change, neutral = false, alignment?: Alignment): string {
   if (neutral && (change.status === 'only_before' || change.status === 'only_after')) {
     return (
       change.label +
@@ -334,36 +363,73 @@ export function changeText(change: Change, neutral = false): string {
     case 'moved':
       return change.label + ' moved ' + change.distanceM!.toFixed(2) + ' m between sightings.'
     case 'within_error':
-      return change.label + ' · No movement beyond the measurement threshold.'
+      return (
+        change.label +
+        ' · Recorded positions differ by ' +
+        distanceText(change.distanceM!) +
+        '. No movement beyond the measurement threshold.'
+      )
     case 'only_before':
       return change.label + ' · Only seen on the earlier visit. It may have been missed later.'
     case 'only_after':
       return change.label + ' · Only seen on the later visit. It may have been missed earlier.'
-    case 'unverified':
-      return change.label + ' · The match or placement could not be verified.'
+    case 'unverified': {
+      const point = alignment?.points.find((p) => p.objectId === change.objectId)
+      if (point?.distanceM == null) return change.label + ' · The match or placement could not be verified.'
+      const gap = distanceText(point.distanceM)
+      if (point.status === 'estimated')
+        return (
+          change.label +
+          ' · Possible movement of ' +
+          gap +
+          ' after automatic alignment. Check both sightings to confirm.'
+        )
+      const positions = alignment?.mode === 'automatic' ? 'After automatic alignment, positions' : 'Recorded positions'
+      return (
+        change.label +
+        ' · ' +
+        positions +
+        ' differ by ' +
+        gap +
+        '. ' +
+        (point.uncertaintyM === null ? 'Measurement accuracy is unknown. ' : '') +
+        'I can’t confirm movement.'
+      )
+    }
   }
 }
 
-export function describeComparison(result: Comparison): string {
+export function describeComparison(
+  result: Comparison,
+  alignment = analyzeAlignment(result.before, result.after)
+): string {
   const { before, changes } = result
+  const byId = new Map(changes.map((c) => [c.objectId, c]))
+  const points = alignment.points.filter((p) => byId.has(p.objectId) && p.distanceM !== null)
   const moved = changes.filter((c) => c.status === 'moved')
-  const summary = moved.length
-    ? moved
-        .slice(0, 3)
-        .map((c) => changeText(c))
-        .join(' ')
-    : 'I can’t confirm any movement between these visits.'
-  return (
-    'I compared two visits to ' +
-    roomLabel(before) +
-    '. ' +
-    (usesUploadTimes(result) ? uploadNotice + ' ' : '') +
-    summary +
-    (moved.length > 3 ? ' See the list for ' + (moved.length - 3) + ' more.' : '') +
-    (changes.some((c) => c.status === 'unverified' || c.status.startsWith('only_'))
-      ? ' Some sightings cannot be compared.'
-      : '')
-  )
+  const estimates = points.filter((p) => p.status === 'estimated')
+  const review = (estimates.length ? estimates : points)
+    .sort((a, b) => b.distanceM! - a.distanceM!)
+    .slice(0, 3)
+    .map((p) => byId.get(p.objectId)!.label + ' ' + distanceText(p.distanceM!))
+    .join(', ')
+  const summary = ['I compared two visits to ' + roomLabel(before) + '.']
+  if (usesUploadTimes(result)) summary.push(uploadNotice)
+  if (moved.length) {
+    summary.push(...moved.slice(0, 3).map((c) => changeText(c)))
+    if (moved.length > 3) summary.push('See the list for ' + (moved.length - 3) + ' more.')
+  } else {
+    summary.push('I can’t confirm any movement between these visits.')
+    if (changes.length) summary.push(alignmentSummary(alignment))
+    if (review) {
+      summary.push(
+        (estimates.length ? 'Possible movement to check — ' : 'Recorded position differences — ') + review + '.'
+      )
+      if (points.some((p) => p.uncertaintyM === null)) summary.push('Some measurements have unknown accuracy.')
+    }
+  }
+  if (points.length < changes.length) summary.push('Some sightings cannot be compared.')
+  return summary.join(' ')
 }
 
 export function exploreLink(app: 'Compass' | 'Atlas', { before, after }: Comparison): string {

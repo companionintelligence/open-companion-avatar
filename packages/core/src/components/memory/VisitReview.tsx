@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Mic, Box, ExternalLink, Volume2 } from 'lucide-react'
 import { useConversationOwner } from '../../services/account/useConversationOwner'
 import { portalAccountSession } from '../../services/account/portalAccountSession'
@@ -21,6 +21,7 @@ import {
   type SpatialReader,
   type Comparison
 } from '../../services/memory/spatialVisits'
+import { analyzeAlignment, type AlignedPoint } from '../../services/memory/visitAlignment'
 import { answerVisitQuestion } from '../../services/memory/visitQuestions'
 import { receiveSelection, reviewOrigin, type VisitSelection } from '../../services/memory/visitSelection'
 import { listenLocally, localQuestionSupported } from '../../services/memory/localQuestion'
@@ -38,10 +39,17 @@ function choosePair(visits: VisitSummary[]) {
   return { first: before?.visitId ?? '', last: after?.visitId ?? visits[0]?.visitId ?? '' }
 }
 
-function Sightings({ visits, objectId }: { visits: Visit[]; objectId: string }) {
+function Sightings({ visits, objectId, fit }: { visits: Visit[]; objectId: string; fit?: AlignedPoint }) {
   return (
     <details>
       <summary>See evidence</summary>
+      {fit?.b && (
+        <p>
+          Estimated positions in record A’s coordinates, in metres
+          <br />A · {fit.a.map((n) => n.toFixed(2)).join(', ')}
+          <br />B · {fit.b.map((n) => n.toFixed(2)).join(', ')}
+        </p>
+      )}
       {visits.map((v, index) => {
         const o = v.objects.find((item) => item.objectId === objectId)
         return (
@@ -95,6 +103,8 @@ function ReviewSession({
   const [cursor, setCursor] = useState<string | null>(null)
   const [pair, setPair] = useState({ first: '', last: '' })
   const [answer, setAnswer] = useState<Comparison | null>(selection?.pair ?? null)
+  // Fit once per authorized pair. A selected object narrows the answer, never the landmarks used for alignment.
+  const alignment = useMemo(() => (answer ? analyzeAlignment(answer.before, answer.after) : undefined), [answer])
   const focus = selection?.focus
   const openingQuestion = focus ? 'Did the ' + focus.label + ' move?' : ''
   const [asked, setAsked] = useState(openingQuestion)
@@ -116,7 +126,7 @@ function ReviewSession({
       focus && prompt === openingQuestion
         ? { ...pair, changes: pair.changes.filter((c) => c.objectId === focus.objectId) }
         : pair
-    return answerVisitQuestion(subject, prompt)
+    return answerVisitQuestion(subject, prompt, alignment)
   }
   const reply = answer && (generated?.pair === answer ? generated : localReply(answer, asked))
   const [busy, setBusy] = useState(false)
@@ -331,7 +341,8 @@ function ReviewSession({
       const result = await connection.compare(before, after)
       if (owner.signal.aborted) return
       let spoken = answerVisitQuestion(result, prompt).text
-      if (useAI && !usesUploadTimes(result)) {
+      // Memory v1 cannot validate an automatic fit or a distance with missing accuracy.
+      if (useAI && !usesUploadTimes(result) && result.changes.every((change) => change.status !== 'unverified')) {
         const response = await connection.ask(result, prompt || 'What moved between these two visits?')
         if (owner.signal.aborted) return
         if (response) {
@@ -625,8 +636,10 @@ function ReviewSession({
                     'Answers use only the two visits in this file.'
                   ) : (
                     <>
-                      {useAI ? 'Questions go to this Memory and its configured model. ' : 'Questions stay here. '}Memory
-                      checks the two source visits again for every answer.
+                      {useAI
+                        ? 'Questions may go to this Memory and its configured model. Unverified comparisons stay local. '
+                        : 'Questions stay here. '}
+                      Memory checks the two source visits again for every answer.
                     </>
                   )}
                 </p>
@@ -674,8 +687,16 @@ function ReviewSession({
             .filter((change) => !reply?.sources.length || reply.sources.includes(change.objectId))
             .map((change) => (
               <article key={change.objectId}>
-                <strong>{changeText(change, uploads)}</strong>
-                <Sightings visits={[answer.before, answer.after]} objectId={change.objectId} />
+                <strong>{changeText(change, uploads, alignment)}</strong>
+                <Sightings
+                  visits={[answer.before, answer.after]}
+                  objectId={change.objectId}
+                  fit={
+                    alignment?.mode === 'automatic'
+                      ? alignment.points.find((p) => p.objectId === change.objectId)
+                      : undefined
+                  }
+                />
               </article>
             ))}
         </>

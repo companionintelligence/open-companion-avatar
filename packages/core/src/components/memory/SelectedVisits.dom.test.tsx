@@ -293,3 +293,32 @@ it.each([
   send(offer)
   closed()
 })
+
+it('keeps the selected landmark’s own difference in the local answer and speech without inferring capture order', async () => {
+  const speak = vi.fn()
+  vi.stubGlobal('speechSynthesis', { speak, cancel: vi.fn(), getVoices: () => [{ localService: true, lang: 'en-US' }] })
+  vi.stubGlobal(
+    'SpeechSynthesisUtterance',
+    class {
+      constructor(public text: string) {}
+    }
+  )
+  const { send, closed } = await start()
+  const visits = [a, b].map((v, i) => ({
+    ...v,
+    objects: [
+      { ...item, positionM: [i, 1, 2] },
+      { ...item, objectId: '9'.repeat(32), positionM: [7 + i * 0.073, 2, 3] }
+    ]
+  }))
+  send({ ...open, pair: { ...open.pair, visits }, selection: { objectId: '9'.repeat(32), record: 'a' } })
+  const reply = screen.getByText(/Record A was uploaded/).textContent
+  expect(reply).toContain('7.3 cm')
+  expect(reply).toContain('Measurement accuracy is unknown')
+  expect(reply).not.toMatch(/moved|earlier|later|1.00 m/)
+  expect(screen.getAllByText('See evidence')).toHaveLength(1)
+  fireEvent.click(screen.getByText(/Read aloud/))
+  expect(speak.mock.calls[0][0].text).toBe(reply)
+  send('companion.review.close.v1')
+  closed()
+})
