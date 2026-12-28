@@ -1,0 +1,33 @@
+{
+  "name": "@ci-avatar/creator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fabric": "./src/fabric.ts",
+    "./portraitLight": "./src/portraitLight.ts",
+    "./acting": "./src/acting.ts",
+    "./motion": "./src/motion.ts",
+    "./vrm": "./src/vrm.ts",
+    "./recipes": "./src/recipes.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node demo/build.mjs",
+    "test": "vitest run src",
+    "demo": "node demo/build.mjs"
+  },
+  "peerDependencies": {
+    "three": "^0.182.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.1.0",
+    "three": "^0.182.0",
+    "@types/three": "^0.182.0",
+    "esbuild": "0.25.12",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.12",
+    "playwright": "^1.58.1"
+  }
+}

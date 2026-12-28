@@ -1,0 +1,154 @@
+import { cuts, ensembles } from '../src/index'
+import { kinds, lights, poses, templates } from './labData'
+export const panels = ['profile', 'face', 'assets', 'cards', 'motion'] as const
+export function markup(zh: boolean) {
+  const t = (en: string, cn: string) => (zh ? cn : en)
+  const label = (id: string, text: string) => '<label for="lab-' + id + '">' + text + '</label>'
+  const button = (id: string, text: string, primary = false) =>
+    '<button id="lab-' + id + '"' + (primary ? ' class="strong"' : '') + '>' + text + '</button>'
+  const options = (choices: readonly string[], labels?: readonly string[]) =>
+    choices
+      .map(
+        (v, i) =>
+          '<option value="' +
+          v +
+          '">' +
+          (labels?.[i] ?? v[0].toUpperCase() + v.slice(1)) +
+          '</option>',
+      )
+      .join('')
+  const select = (
+    id: string,
+    text: string,
+    choices: readonly string[],
+    labels?: readonly string[],
+  ) =>
+    '<div>' +
+    label(id, text) +
+    '<select id="lab-' +
+    id +
+    '">' +
+    options(choices, labels) +
+    '</select></div>'
+  const color = (id: string, text: string) =>
+    '<label>' + text + '<input type="color" id="lab-' + id + '"></label>'
+  const title = t('Character lab', '角色工坊')
+  const tabs = zh
+    ? ['角色', '面部', '素材', '出图', '动作']
+    : ['Profile', 'Face', 'Assets', 'Cards', 'Motion']
+  const kindsText = zh ? ['发型', '服装', '鞋子', '姿势'] : undefined
+  return `<div class="labTop">
+ <h2 id="lab-title">${title}</h2><span class="labBadge">${t('On device', '本地运行')}</span>
+ ${button('lang', t('中文', 'EN'))}${button('apply', t('Apply design', '应用外观'), true)}
+ <button id="lab-exit" aria-label="${t('Close', '关闭')}">×</button></div>
+ <div class="labLeft">
+ <div class="labTabs">${panels.map((id, i) => button(id, tabs[i])).join('')}</div>
+ <fieldset id="lab-fields">
+ <div id="lab-profile-panel">
+ ${label('name', t('Character name', '角色名字'))}<input maxlength="54" id="lab-name">
+ <div class="labRow">${button('save', t('Save locally', '保存到本地'), true)}${button('copy', t('Save a copy', '另存为'))}</div>
+ ${label('bio', t('Profile', '角色介绍'))}<textarea id="lab-bio" rows="2" maxlength="480" placeholder="${t('A few details for your character sheet', '角色设定说明')}"></textarea>
+ ${label('tags', t('Search tags', '搜索标签'))}<input maxlength="132" id="lab-tags">
+ <div class="labRow">${button('fill', t('Suggest profile', '推荐介绍'))}${button('refs', t('+ Photos', '添加照片'))}</div>
+ <input id="lab-images" hidden type="file" accept="image/jpeg,image/png,image/webp" multiple>
+ <div id="lab-strip"></div>
+ <p>${t('Add or paste up to six photos of one person. Pick the first for arm pose. Match estimates colors and the nearest styles.', '添加或粘贴同一人的六张以内照片。点击设为手臂姿势参考。自动匹配相近的颜色和造型。')}</p>
+ <div class="labRow">${button('match', t('Match references', '匹配参考图'))}${button('fromPhotos', t('Fit face', '拟合面部'))}</div>
+ ${button('head', t('Inspect SnapHead GLB', '查看 SnapHead GLB'))}
+ <input type="file" id="lab-glb" hidden accept=".glb">
+ <p>${t('SnapHead opens as a temporary textured and clay study. Your rig stays intact.', '临时查看带纹理和素模的多角度头像，保留原有骨骼。')}</p>
+ </div>
+ <div id="lab-face-panel">
+ <b id="lab-fitted"></b>
+ <p>${t('Choose 1–6 photos of the same person. Include a front view and turn about 35° each way. Relax your face and remove glasses.', '选择同一人的 1–6 张照片。请包括正面及左右约 35 度视图，保持自然表情并摘下眼镜。')}</p>
+ <div class="labRow">${button('fit', t('Fit from photos', '导入照片拟合'), true)}${button('fitRefs', t('Use profile photos', '使用角色参考照'))}</div>
+ <input id="lab-portraits" hidden type="file" multiple accept="image/jpeg,image/png,image/webp">
+ <div id="lab-evidence"></div>
+ <div class="labRow">${select('surface', t('Inspect surface', '查看表面'), ['skin', 'clay', 'coverage'], zh ? ['皮肤', '素模', '照片贡献'] : ['Skin', 'Clay', 'Photo coverage'])}</div>
+ <p id="lab-legend" hidden>${t('Teal shows where photos contribute to the skin. Gray uses the base texture.', '青绿色表示照片贡献区域，灰色使用基础贴图。')}</p>
+ ${button('clearFit', t('Remove photo fit', '移除拟合'))}
+ <p>${t('Processing stays on device. Saved designs include face shape and skin detail. Only Profile saves the original references.', '全部在本地处理。保存的设计包含脸型和皮肤细节。仅角色页面保存参考图。')}</p>
+ <hr><b>${t('Facial performance', '面部表演')}</b>
+ <p>${t('Start facing forward in a 0.5–12 s clip. Capture tracks eyes, brows, lips, jaw and head turns. Audio stays out of the export.', '选择 0.5–12 秒的正面起始视频。追踪眼眉、嘴唇、下颌和头部转动，导出不含音频。')}</p>
+ <div class="labRow">${button('capture', t('Track video', '追踪视频'), true)}${button('faceTest', t('Try expressions', '测试表情'))}</div>
+ <input id="lab-movie" hidden type="file" accept="video/mp4,video/webm,video/quicktime">
+ <p id="lab-recorded"></p>
+ <div class="labRow">${button('faceGlb', t('Animated GLB', '动画 GLB'))}${button('faceLive', t('Live HTML', '实时 HTML'))}</div>
+ <p>${t('Export your take here before closing. Apply design transfers appearance only.', '关闭前请在此导出表演。应用外观仅传递造型。')}</p>
+ ${label('breeze', t('Hair and cloth wind', '头发和衣物风力'))}<input id="lab-breeze" type="range" min="0" max="1" step=".05" value=".2">
+ <details id="lab-manual"><summary>${t('Pose the face', '调整面部')}</summary>
+ <div class="labGrid">${[
+   ['blink', t('Blink', '眨眼')],
+   ['smile', t('Smile', '微笑')],
+   ['jaw', t('Jaw', '下颌')],
+   ['brows', t('Brows', '眉毛')],
+   ['gaze', t('Gaze', '视线')],
+   ['pucker', t('Pucker', '噘嘴')],
+ ]
+   .map(
+     ([id, text]) =>
+       '<div>' +
+       label(id, text) +
+       '<input type="range" min="' +
+       (id === 'gaze' ? -1 : 0) +
+       '" max="1" step=".01" value="0" id="lab-' +
+       id +
+       '"></div>',
+   )
+   .join('')}</div>
+ ${button('still', t('Reset pose', '重置表情'))}${button('resume', t('Replay take', '重播'))}
+ </details>
+ </div>
+ <div id="lab-assets-panel">
+ <div class="labGrid">
+ ${select('cut', t('Hairstyle', '发型'), cuts, zh ? ['短发', '侧分', '卷发', '波波头', '波浪', '发髻', '无'] : undefined)}
+ ${select('look', t('Wardrobe', '服装'), Object.keys(ensembles), zh ? ['牛仔', '细条纹', '夹克', '西装', '短袖', '衬衫与半裙'] : Object.values(ensembles))}
+ ${select('foot', t('Footwear', '鞋子'), ['casual', 'dress'], zh ? ['休闲', '正装'] : undefined)}
+ ${select('expression', t('Expression', '表情'), ['neutral', 'smile', 'surprise'], zh ? ['自然', '微笑', '惊讶'] : undefined)}
+ </div>
+ <div class="labColors">${color('hairColor', t('Hair', '头发'))}${color('top', t('Outfit tint', '服装色调'))}${color('shoes', t('Shoes', '鞋子'))}</div>
+ ${select('pose', t('Pose', '姿势'), poses, zh ? ['站立', '行走', '挥手', '参考手臂'] : undefined)}
+ <hr>
+ ${select('kind', t('Isolate a reusable asset', '单独保存素材'), kinds, kindsText)}
+ <div class="labRow">${button('saveItem', t('Save asset', '保存素材'), true)}${button('assetPng', t('Asset PNG', '素材 PNG'))}</div>
+ <p>${t('Choose a saved asset below to wear it. Outfits include footwear. Apply shoes last to override.', '选择下方素材试穿。服装包含鞋子，最后可单独换鞋。')}</p>
+ </div>
+ <div id="lab-cards-panel">
+ ${select('layout', t('Layout', '排版'), templates, zh ? ['经典 4:3', '影棚 3:2', '白底三视图 16:9', '服装参考 3:2', '场景 3:4'] : ['Classic study   ·   4∶3', 'Studio panels   ·   3∶2', 'White lineup   ·   16∶9', 'Outfit reference   ·   3∶2', 'Scene portrait   ·   3∶4'])}
+ <div class="labGrid">${select('background', t('Backdrop', '背景'), lights, zh ? ['纸白', '蓝灰', '夕阳', '夜色'] : undefined)}
+ ${select('stance', t('Pose', '姿势'), poses, zh ? ['站立', '行走', '挥手', '参考手臂'] : undefined)}</div>
+ ${label('notes', t('Scene notes', '场景说明'))}<textarea maxlength="420" rows="2" id="lab-notes"></textarea>
+ <p>${t('Backdrop keywords include warm, cool, night and white. The following views use your actual 3D model.', '支持暖、蓝、夜、白等背景关键词。所有视角均使用当前三维模型。')}</p>
+ <div class="labRow">${button('proof', t('Preview sheet', '预览'))}${button('png', t('Export PNG', '导出 PNG'), true)}</div>
+ ${button('print', t('Save to gallery', '保存到图库'))}
+ </div>
+ <div id="lab-motion-panel">
+ ${label('prompt', t('Direct a performance', '英文动作描述'))}<textarea rows="4" maxlength="240" id="lab-prompt"></textarea>
+ <p>${t('Use English. Separate up to four actions with “then”. Add timing such as “for 2 seconds”.', '用英文 then 连接最多四个动作。可加 for 2 seconds 指定时长。')}</p>
+ <div class="labGrid"><div>${label('seconds', t('Seconds', '秒'))}<input id="lab-seconds" type="number" min="2" max="10" value="5"></div>
+ <div>${label('seed', t('Seed', '种子'))}<input id="lab-seed" type="number" min="0" max="2147483647" value="42"></div></div>
+ <div class="labRow">${button('generate', t('Generate locally', '本地生成'), true)}${button('again', t('Vary seed', '更换种子'))}</div>
+ <p id="lab-take"></p>
+ ${label('wind', t('Preview wind', '预览风力'))}<input id="lab-wind" type="range" min="0" max="1" step=".05" value=".2">
+ <div class="labRow">${button('bake', t('Animated GLB', '动画 GLB'))}${button('live', t('Live HTML', '实时 HTML'))}</div>
+ <p>${t('GLB bakes cloth for the included clips. The offline HTML runs the cloth solver as you play. Apply design transfers appearance only.', 'GLB 烘焙已有动画的衣物运动。离线 HTML 支持实时布料模拟。应用外观仅传递造型。')}</p>
+ </div>
+ <div id="lab-collection"><hr><b id="lab-library"></b>
+ <input id="lab-query" type="search" aria-label="${t('Search library', '搜索')}" placeholder="${t('Search names, looks and tags', '搜索名字、造型或标签')}">
+ <div id="lab-items"></div>
+ <details><summary>${t('Library files', '素材库文件')}</summary>
+ <p>${t('Backups include saved reference photos. Store privately. Imports add copies.', '备份包含已保存的参考照片，请妥善保管。导入的内容将存为副本。')}</p>
+ <div class="labRow">${button('backup', t('Backup JSON', '备份 JSON'))}${button('import', t('Merge JSON', '合并 JSON'))}</div>
+ <input id="lab-json" hidden type="file" accept=".json"></details></div>
+ </fieldset></div>
+ <div class="labRight"><div id="lab-stage"><canvas id="lab-canvas" width="800" height="920" tabindex="0" aria-label="${t('Drag or use arrow keys to orbit', '拖动或用方向键旋转')}"></canvas></div>
+ <div class="labBottom"><div id="lab-status" role="status"></div>
+ <div class="labBar">
+ ${button('model', t('Back to 3D', '返回三维'))}
+ ${button('focus', t('Full body', '全身'))}
+ ${button('spin', t('Orbit', '旋转'))}
+ <select id="lab-speed" aria-label="${t('Speed', '速度')}"><option value="1">1×</option><option value=".5">½×</option><option value=".25">¼×</option></select>
+ <input id="lab-zoom" aria-label="${t('Zoom', '缩放')}" type="range" min=".78" max="1.85" value="1" step=".01">
+ ${button('play', t('Play', '播放'))}<input id="lab-time" aria-label="${t('Time', '时间')}" type="range" min="0" value="0" step=".01">
+ </div></div></div>`
+}

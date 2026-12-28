@@ -19,9 +19,11 @@
   "dependencies": {
     "@capacitor/browser": "^8.0.0",
     "@capacitor/core": "^8.0.0",
+    "@ci-avatar/creator": "workspace:*",
     "@ci-avatar/engine": "workspace:*",
     "@diffusionstudio/vits-web": "1.0.3",
     "@hexafield/simple-store": "^1.0.1",
+    "@mediapipe/tasks-vision": "0.10.17",
     "@mlc-ai/web-llm": "^0.2.79",
     "@pixiv/three-vrm": "^3.5.4",
     "@pixiv/three-vrm-animation": "^3.5.4",

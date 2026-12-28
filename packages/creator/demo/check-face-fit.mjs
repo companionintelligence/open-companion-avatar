@@ -1,0 +1,89 @@
+// Compare one, three and five training views with extra held-out views.
+// Input photographs remain local. The default output contains numbers only.
+import { chromium } from 'playwright'
+import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import process from 'node:process'
+import { visionFiles } from './vision.mjs'
+import { writeFile } from 'node:fs/promises'
+import { Buffer } from 'node:buffer'
+const dir = fileURLToPath(new URL('.', import.meta.url))
+const app = await build({
+  stdin: {
+    resolveDir: dir,
+    contents: `
+import {fitPortrait,evaluateHoldout} from './portraitInput'
+import {people,isRecipe} from '../src/index'
+import {labScene} from './labScene'
+import {sample} from './labData'
+window.test=async(shot,name)=>{
+ const files=Array.from(document.getElementById('images').files)
+ const start=people.find(x=>x.name===name).recipe
+ const scene=shot?labScene():null
+ const results=[]
+ const sizes=files.length>=6?[1,3,5]:[Math.min(5,files.length)]
+ const targets=files.slice(sizes.at(-1))
+ for(const n of sizes){
+  const {recipe,evidence}=await fitPortrait(start,files.slice(0,n),()=>{})
+  if(!isRecipe(recipe))throw Error('Fitted recipe rejected')
+  const holdouts=[]
+  for(const file of targets)holdouts.push(await evaluateHoldout(start,recipe,file))
+  results.push({n,evidence,holdouts,bytes:JSON.stringify(recipe).length,views:recipe.portrait.identity.views})
+  if(scene&&n===sizes.at(-1)){
+    const c=sample(recipe)
+    await scene.use(c)
+    const canvas=document.createElement('canvas')
+    canvas.width=1380;canvas.height=540
+    const ctx=canvas.getContext('2d')
+    for(let k=0;k<3;k++){
+      const shot=document.createElement('canvas')
+      shot.width=460;shot.height=540
+      scene.pose(c,'head');scene.draw(shot,c,[-38,0,45][k],1.32,true)
+      ctx.drawImage(shot,k*460,0)
+    }
+    window.preview=canvas.toDataURL('image/png').split(',')[1]
+  }
+ }
+ scene?.dispose()
+ return results
+}
+`,
+  },
+  platform: 'browser',
+  write: false,
+  minify: true,
+  bundle: true,
+})
+const files = process.argv.slice(2)
+if (!files.length)
+  throw Error('Pass a front photo, four additional portraits and one or more withheld photos.')
+const browser = await chromium.launch({
+  args: [
+    '--enable-unsafe-swiftshader',
+    '--disable-dev-shm-usage',
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+  ],
+})
+try {
+  const p = await browser.newPage({ offline: true })
+  p.on('pageerror', (e) => console.error(e.message))
+  p.on('console', (m) => {
+    if (m.type() === 'error') console.error(m.text().slice(0, 140))
+  })
+  await p.setContent((await visionFiles()) + '<input id="images" type="file" multiple>')
+  await p.addScriptTag({ content: app.outputFiles[0].text })
+  await p.setInputFiles('#images', files)
+  const report = await p.evaluate(
+    ([shot, name]) => window.test(shot, name),
+    [!!process.env.FIT_PREVIEW, process.env.FIT_PERSON ?? 'Leila'],
+  )
+  console.log(JSON.stringify(report, null, 2))
+  if (process.env.FIT_PREVIEW)
+    await writeFile(
+      process.env.FIT_PREVIEW,
+      Buffer.from(await p.evaluate(() => window.preview), 'base64'),
+    )
+} finally {
+  await browser.close()
+}

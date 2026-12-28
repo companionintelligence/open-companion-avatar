@@ -39,6 +39,8 @@ pnpm dev:web          # http://localhost:5173
 
 No model, headset or microphone is needed for the rooms and their guided tours. [Build targets](#build-targets) has the production build and the apps, [Test with a backend](#test-with-a-backend) connects a model, and [Docker / CI Hub](#docker--ci-hub) runs it in containers.
 
+**Testing Avatar Workshop on macOS?** Follow the [Mac quick start with synthetic photos and a video](tests/data/portrait-fixtures/README.md). It covers both the offline editor and the full Studio. [Browser test](tests/scenarios/face-fit.spec.ts)
+
 ## Version 1.3
 
 **Version 1.3** adds rooms to walk around in and people to meet there. June is still on the night shift in Bay 07. Maya has a kitchen, Theo a bicycle workshop, Iris an observatory and Felix a record shop, and each of them shows you round with [recorded lines](packages/core/src/services/tts/recordings.node.test.ts). Tap the floor, or write “come closer” or “sit down”, and the avatar does it ([a whole visit, in a browser](tests/scenarios/visit.spec.ts)). The message box says that the avatar is not a person ([check](tests/scenarios/safety.spec.ts)). Open-ended chat uses a separately configured service.
@@ -58,6 +60,10 @@ Where configured, **Settings → Share error codes** lets you opt in to sending 
 [Rehearse June candidate](.github/workflows/june-candidate.yml) runs the browser and packaging checks without distribution credentials. [Testing](docs/TESTING-PIPELINE.md) describes what is checked in Node, in a browser and in an emulated headset. None of it replaces a pass on a physical device.
 
 ## Scenes and the gallery
+
+**[Avatar Workshop](packages/creator/README.md)** is an MIT-licensed 3D character generator and offline editor. In **Gallery → People → Create avatar**, start with [nine fitted humans](tests/scenarios/real-humans.spec.ts). Choose a head, groom and outfit, then try [walking and facial animation](packages/creator/src/realMotion.test.ts). See the [visual and animation review](docs/REALISTIC-HUMANS.md) for limits and comparison checks. Under **Families & photo**, open [Photo](packages/creator/CAPTURE.md) to reconstruct a textured human from local images or a turn video. Try [local voice animation](packages/creator/demo/check-voice.mjs), interchangeable outfits and [live or recorded cloth](packages/creator/FABRIC.md). **Originals** offers [12 editable looks](packages/creator/src/originals.test.ts) alongside eleven base families. Change faces, hair, makeup and accessories. Combine [community packs](packages/creator/PACKS.md) on a biped and export [live or baked motion](packages/creator/PHYSICS.md). Standing stylized bipeds also support VRM. To build the independent editor, run `pnpm --filter @ci-avatar/creator build` and open `packages/creator/dist/index.html`. [Creator review](docs/AVATAR-CREATOR-REVIEW.md) · [Studio scenario](tests/scenarios/workshop.spec.ts) · [Offline check](packages/creator/demo/check.mjs)
+
+Open **Gallery → People → Create avatar** to [make a personal avatar](docs/AVATAR-STUDIO.md) from photos, a short video or by hand. **Profile → Create 360° scan** builds a new rig from ordered full-body views. Save the scan as a GLB or save an editable photo fit in **My avatars**. Generate motion locally and try new animations with live cloth in Studio or [Blender](docs/AVATAR-STUDIO.md#native-blender-cloth) ([browser scenarios](tests/scenarios/avatar-studio.spec.ts), [Blender test](scripts/test-blender-cloth.py)).
 
 [Visit the computer museum](https://opencompanion.org/?env=museum) with June. Follow a time card through a 1960s payroll run, compare a 1970s supercomputer with a hobby kit, start an Amiga graphics demo in the 1980s, then trace the web back to CERN in the 1990s. Choose **Exhibits** for a closer look. The [museum guide](docs/MUSEUM.md) has questions, sources and commands for each room.
 
@@ -578,7 +584,7 @@ The services behind this, and what each platform draws, are in [docs/architectur
 
 ## License
 
-This repository is public. Companion Avatar is free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0). The full text is in [`LICENSE`](LICENSE); common questions are answered in the [License FAQ](docs/License-FAQ.md), or email support@companionintelligence.com.
+The separate [Avatar Workshop package](packages/creator/LICENSE) has its own MIT license. Companion Avatar is free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0). The full text is in [`LICENSE`](LICENSE); common questions are answered in the [License FAQ](docs/License-FAQ.md), or email support@companionintelligence.com.
 
 The Companion avatars, the rooms and the recorded voices are our own, under the same license. The other bundled avatars, the animations and the props have their own terms, most of them from third parties; [NOTICE.md](NOTICE.md) credits each one. On 2026-11-14 the owner stated that Companion Intelligence has permission to redistribute them, and the desktop and Android apps ship them. That permission is Companion Intelligence's; it does not extend to reusing the files elsewhere.
 

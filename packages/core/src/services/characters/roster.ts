@@ -3,6 +3,7 @@ import { CC0_AVATAR_SOURCES } from '../../components/scene/avatar/cc0Avatars'
 import { ORB_AVATAR_OPTIONS, orbDesignFor } from '../../components/scene/avatar/orb/orbCatalog'
 import { CAST, characterFor, characterName } from './characters'
 import { libraryShelves } from './rocketboxCast'
+import { isStudio, savedAvatar } from '../../components/studio/library'
 
 /** An avatar to choose, as a list shows it. */
 export interface Choice {
@@ -70,6 +71,7 @@ const revision = (source: string) => (source === 'orb:companion' || source === '
  * year, so a new set needs a new folder.
  */
 export const portraitOf = (source: string): string | undefined =>
+  isStudio(source) ? savedAvatar(source)?.portrait :
   characterName(source) && !source.startsWith('https:')
     ? `/assets/avatars/portraits-02/${source.replace(/^.*\/|\.(glb|vrm)$/g, '').replace(':', '-')}${revision(source)}.webp`
     : undefined

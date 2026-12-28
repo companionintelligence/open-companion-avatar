@@ -71,6 +71,7 @@ import { CAST, characterFor, characterName } from '../../services/characters'
 import { getActiveFacialRig } from '../../services/face/faceCompositorRegistry'
 import { AccountSettings } from './AccountSettings'
 import { AvatarPicker } from './AvatarPicker'
+import { latestModel } from '../studio/library'
 import { ErrorSharing } from './ErrorSharing'
 import { VisitReview } from '../memory'
 import { MemoryHistorySection } from './MemoryHistorySection'
@@ -333,7 +334,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
       const { selectedModel, failedModel } = was.avatar
       restoreLocalRoom(was.room)
       localHeads.set(was.heads)
-      AvatarState.set((now) => ({ ...now, selectedModel, failedModel }))
+      AvatarState.set((now) => ({ ...now, selectedModel: latestModel(selectedModel, AvatarOptions.Greg), failedModel }))
       PersonalitySettingsState.set(was.personality)
       TTSSettingsState.set(was.voice)
       // The microphone is not a setting. It may have gone off meanwhile, and stays off.

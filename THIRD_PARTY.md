@@ -5,12 +5,12 @@ Every direct dependency declared in this repository's manifests — both
 each group. Transitive dependencies are not listed; resolve them with your
 package manager's own `licenses` command.
 
-**81 direct dependencies** across 12 licence groups.
+**82 direct dependencies** across 12 licence groups.
 
 | Licence | Count |
 | --- | ---: |
 | MIT | 57 |
-| Apache-2.0 | 7 |
+| Apache-2.0 | 8 |
 | BSD-3-Clause | 4 |
 | ISC | 3 |
 | Apache-2.0 (full text in package metadata) | 1 |
@@ -85,12 +85,13 @@ package manager's own `licenses` command.
 ## Apache-2.0
 
 1. [`@huggingface/transformers`](https://github.com/huggingface/transformers.js#readme) `4.3.0` — runtime
-2. [`@mlc-ai/web-llm`](https://github.com/mlc-ai/web-llm) `0.2.85` — runtime
-3. [`opencv-python`](https://github.com/opencv/opencv-python) `5.0.0.93` — runtime — pypi
-4. [`python-multipart`](https://github.com/Kludex/python-multipart) `0.0.32` — runtime — pypi
-5. [`@playwright/test`](https://playwright.dev) `1.63.0` — dev
-6. [`playwright`](https://playwright.dev) `1.63.0` — dev
-7. [`typescript`](https://www.typescriptlang.org/) `7.0.2` — dev
+2. [`@mediapipe/tasks-vision`](https://github.com/google-ai-edge/mediapipe) `0.10.17` — runtime
+3. [`@mlc-ai/web-llm`](https://github.com/mlc-ai/web-llm) `0.2.85` — runtime
+4. [`opencv-python`](https://github.com/opencv/opencv-python) `5.0.0.93` — runtime — pypi
+5. [`python-multipart`](https://github.com/Kludex/python-multipart) `0.0.32` — runtime — pypi
+6. [`@playwright/test`](https://playwright.dev) `1.63.0` — dev
+7. [`playwright`](https://playwright.dev) `1.63.0` — dev
+8. [`typescript`](https://www.typescriptlang.org/) `7.0.2` — dev
 
 ## BSD-3-Clause
 

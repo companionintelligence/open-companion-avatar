@@ -1,0 +1,150 @@
+// Run after build with an output directory, an expression video and 2–6 local portraits.
+import { chromium } from 'playwright'
+import process from 'node:process'
+import assert from 'node:assert/strict'
+import { readFile, mkdir } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
+import { resolve } from 'node:path'
+const out = resolve(process.argv[2] ?? 'dist/proof')
+await mkdir(out + '/Preview', { recursive: true })
+const browser = await chromium.launch({
+  args: [
+    '--enable-unsafe-swiftshader',
+    '--disable-dev-shm-usage',
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+  ],
+})
+const page = await browser.newPage({
+  viewport: { width: 1360, height: 900 },
+  offline: true,
+  reducedMotion: 'reduce',
+})
+const errors = []
+page.on('pageerror', (e) => {
+  errors.push(e.message)
+  console.error(e)
+})
+page.on('console', (m) => {
+  if (m.type() === 'error' && !m.text().includes('XNNPACK')) {
+    errors.push(m.text())
+    console.error(m.text().slice(0, 340))
+  }
+})
+page.on('request', (r) => {
+  if (/^https?:/.test(r.url())) errors.push(r.url())
+})
+page.setDefaultTimeout(90000)
+const find = (id) => page.locator('#lab-' + id)
+async function ready() {
+  await page.waitForFunction(() => document.querySelector('#lab-fields')?.disabled === false)
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+  )
+}
+async function click(id) {
+  await find(id).click()
+  await ready()
+}
+async function save(control, name) {
+  const [file] = await Promise.all([page.waitForEvent('download'), find(control).click()])
+  await file.saveAs(out + '/' + name)
+  await file.delete()
+  console.log(name)
+  await ready()
+}
+try {
+  await page.goto(new URL('../dist/index.html', import.meta.url).href)
+  const photos = process.argv.slice(4)
+  assert(photos.length >= 2 && photos.length <= 6)
+  await page.getByText('Mei', { exact: true }).first().click()
+  await page.locator('#face-start').click()
+  await ready()
+  await find('portraits').setInputFiles(photos)
+  await ready()
+  console.log(await find('status').innerText(), await find('evidence').innerText())
+  assert.match(await find('fitted').innerText(), /[2-6] views/)
+  const views = await find('fitted').innerText()
+  await page.screenshot({ path: out + '/Preview/Fit.png' })
+  for (const mode of ['coverage', 'clay', 'skin']) {
+    await find('surface').selectOption(mode)
+    await ready()
+    assert.equal(await find('legend').isVisible(), mode === 'coverage')
+    if (mode !== 'skin') await page.screenshot({ path: out + '/Preview/' + mode + '.png' })
+  }
+  await click('profile')
+  await click('save')
+  assert.equal(await page.locator('#lab-items .labTile').count(), 1)
+  await click('face')
+  await click('clearFit')
+  assert.equal(await find('fitted').innerText(), 'Personalize this face')
+  await click('profile')
+  await page.locator('#lab-items .labTile').first().click()
+  await ready()
+  await click('face')
+  assert.equal(await find('fitted').innerText(), views)
+  await find('manual').locator('summary').click()
+  await find('smile').fill('0.84')
+  await ready()
+  await click('still')
+  await find('manual').locator('summary').click()
+  await click('faceTest')
+  assert.match(await find('recorded').innerText(), /Expression check/)
+  await click('play')
+  await find('movie').setInputFiles(process.argv[3])
+  await ready()
+  console.log(await find('recorded').innerText(), await find('status').innerText())
+  assert.match(await find('recorded').innerText(), /frames tracked/)
+  await click('play')
+  await find('time').fill('1.2')
+  await ready()
+  await find('faceGlb').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: out + '/Preview/Acting.png' })
+  await save('faceGlb', 'Animated-face.glb')
+  await save('faceLive', 'Live-face.html')
+  const glb = await readFile(out + '/Animated-face.glb')
+  const doc = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString())
+  const clip = doc.animations.find((a) => a.name === 'Face capture')
+  assert(clip)
+  const tracks = clip.channels.map((c) => [doc.nodes[c.target.node].name, c.target.path])
+  const animated = tracks.filter((t) => t[1] === 'weights').map((t) => t[0])
+  console.log(animated, tracks.filter((t) => t[1] === 'rotation').length)
+  assert(animated.includes('Expression') && animated.includes('Wardrobe'))
+  assert(tracks.some((t) => t[0] === 'Head' && t[1] === 'rotation'))
+  // GLBs retain an editable recipe, including a single derived UV patch.
+  // Verify that neither source images nor a clip are carried into the file.
+  const meta = JSON.stringify(doc)
+  assert.equal(meta.match(/data:image/g)?.length, 1)
+  assert(meta.includes('"skin":{"patch":"data:image/'))
+  assert(!meta.includes('data:video'))
+  for (const input of [...photos, process.argv[3]])
+    assert.equal(glb.indexOf(await readFile(input)), -1)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await ready()
+  await page.screenshot({ path: out + '/Preview/Phone.png' })
+  for (const locator of ['#characterLab', '#lab-fields', '.labTabs', '.labBar']) {
+    assert(
+      await page.locator(locator).evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      locator,
+    )
+  }
+  await click('apply')
+  await page.setViewportSize({ width: 1360, height: 900 })
+  await page.goto(pathToFileURL(out + '/Live-face.html').href)
+  await page.waitForFunction(() =>
+    document.querySelector('#motion')?.selectedOptions[0]?.textContent.includes('Face capture'),
+  )
+  await page.screenshot({ path: out + '/Preview/Live.png' })
+  assert.deepEqual(errors, [])
+  console.log('Passed offline')
+} catch (error) {
+  console.error(
+    await find('status')
+      .textContent({ timeout: 400 })
+      .catch(() => null),
+  )
+  await page.screenshot({ path: out + '/Preview/Failure.png' })
+  throw error
+} finally {
+  await browser.close()
+}

@@ -2,6 +2,7 @@ import { AvatarOptions } from '../../components/scene/avatar/AvatarOptions'
 import { CC0_AVATAR_SOURCES } from '../../components/scene/avatar/cc0Avatars'
 import { ORB_AVATAR_OPTIONS } from '../../components/scene/avatar/orb/orbCatalog'
 import { libraryCharacters } from './rocketboxCast'
+import { savedAvatar } from '../../components/studio/library'
 
 /**
  * The people the avatars play: a name to answer to, a job, and a voice. An avatar with no entry here still walks
@@ -301,8 +302,8 @@ const names = new Map(
 
 /** Who an avatar plays, in any of their clothes, if they are one of the cast. */
 export const characterFor = (source: string | null | undefined): Character | undefined =>
-  source ? bySource.get(source) : undefined
+  source ? bySource.get(source) ?? savedAvatar(source)?.character : undefined
 
 /** What an avatar answers to: "June, follow me". A model loaded from an address has no name to call. */
 export const characterName = (source: string | null | undefined): string | undefined =>
-  source ? (bySource.get(source)?.name ?? names.get(source)) : undefined
+  source ? (characterFor(source)?.name ?? names.get(source)) : undefined

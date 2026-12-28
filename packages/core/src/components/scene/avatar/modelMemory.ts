@@ -13,7 +13,7 @@ const entryOf = (source: string) => {
   return entry
 }
 
-const free = (model: THREE.Object3D) => {
+export const freeModel = (model: THREE.Object3D) => {
   const textures = new Set<THREE.Texture>()
   model.traverse((child) => {
     for (const texture of [(child as THREE.Mesh).material ?? []].flat().flatMap(texturesOf)) textures.add(texture)
@@ -43,7 +43,7 @@ export const holdModel = (source: string, forget: () => void) => {
       if (entry.avatars > 0 || chosen.get(source) !== entry) return
       chosen.delete(source)
       forget()
-      if (entry.model) free(entry.model)
+      if (entry.model) freeModel(entry.model)
     })
   }
 }
