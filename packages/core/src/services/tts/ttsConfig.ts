@@ -1,3 +1,4 @@
+import type { CharacterVoice } from '../characters/characters'
 import { DEFAULT_VITS_VOICE } from './vitsVoice'
 
 export interface WhisperConfig {
@@ -37,6 +38,8 @@ export interface TTSConfig {
     voice: string
     /** With "female" or "male" for a voice, the way of speaking to look for among a device's voices. See castVoice(). */
     accent?: string
+    /** Set only while a cast member's automatic voice is selected. */
+    profile?: CharacterVoice['profile']
     /** The character's own Kokoro voice, for a HeadTTS server that is sent no other. See castVoice(). */
     kokoro?: string
     speed: number

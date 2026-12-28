@@ -521,6 +521,27 @@ describe('the voice of the device', () => {
 })
 
 describe('trying a voice', () => {
+  it.each([
+    ['oscar', '/assets/voices/oscar/2c1a6ccd.mp3'],
+    ['june', '/assets/environments/bay07/june-05.mp3'],
+    ['iris', '/assets/voices/iris/d3a7d512.mp3']
+  ])('plays the recorded Settings sample for %s through the normal speech queue', async (id, url) => {
+    const { CAST, sceneVoice } = await import('../characters')
+    const { defaultTTSConfig } = await import('./ttsConfig')
+    const { hearVoice } = await import('./hearVoice')
+    const host = CAST.find((character) => character.id === id)!.source
+    const config = sceneVoice({ ...defaultTTSConfig, mode: 'browser', voice: '' }, host, host, true)
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      mockFetchResponse(undefined, { headers: { 'Content-Type': 'audio/mpeg' } })
+    )
+    renderHook(() => useTTSService({ config }))
+    await act(async () => {
+      expect(await hearVoice()).toBe(true)
+    })
+    expect(vi.mocked(globalThis.fetch).mock.calls.map(([file]) => file)).toEqual([url])
+    expect(MockAudioContext.startedSources).toHaveLength(1)
+  })
+
   const words = () =>
     vi.mocked(globalThis.fetch).mock.calls.map(([, init]) => JSON.parse(String(init?.body)).text as string)
 
@@ -837,6 +858,22 @@ describe('the voice each engine is asked for', () => {
     expect(said[0].lang).toBe('en-GB')
     expect(said[0].voice).toBeUndefined()
   })
+
+  it.each([['june', 0.97], ['iris', 1.04], ['oscar', 0.94]] as const)(
+    'keeps %s distinct even on a one-voice device, respecting custom speed and pitch',
+    async (id, pitch) => {
+      const { CAST, castVoice } = await import('../characters')
+      const { defaultTTSConfig } = await import('./ttsConfig')
+      const guide = CAST.find((character) => character.id === id)
+      const config = castVoice({ ...defaultTTSConfig, mode: 'browser', voice: '', speed: 1.1 }, guide, false)
+      const said = deviceWith([{ name: 'English', lang: 'en-US', localService: true }])
+      await speakOnce(config)
+      expect(said[0]).toMatchObject({ pitch, rate: 1.1 })
+      cleanup()
+      await speakOnce({ ...config, pitch: 1.2 })
+      expect(said[1]).toMatchObject({ pitch: 1.2, rate: 1.1 })
+    }
+  )
 
   /** Each request to the BFF, in order: its path and its JSON body. */
   const sentToBff = () =>

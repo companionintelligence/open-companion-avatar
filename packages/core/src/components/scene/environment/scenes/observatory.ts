@@ -27,8 +27,17 @@ export const observatory: SceneSpec = {
       'The visitor can see a round observatory at night under an open dome, with a green and brass telescope, a clockwork model of the planets, a globe of the Moon, a pierced brass lantern, bookshelves, a desk with a star chart, and a cat on the sill looking out at the Milky Way.',
     topics: [
       {
+        id: 'clouds',
+        words: ['cloudy nights', 'cloudy tonight', 'what if it is cloudy', 'when it rains'],
+        line: 'This lantern is for cloudy nights. When clouds cover the sky, we make our own.',
+        emotion: 'happy'
+      },
+      {
         id: 'twinkle',
-        words: ['twinkle', 'twinkles', 'twinkling', 'flicker', 'flickering', 'shimmer'],
+        words: [
+          'twinkle', 'twinkles', 'twinkling', 'flicker', 'flickering', 'shimmer', 'shimmering',
+          'stars blink', 'why do planets shine', 'why are planets steadier'
+        ],
         line: 'A star is only a pinprick of light, and moving air keeps nudging it. Planets look a little bigger, so they shine more steadily.'
       },
       {

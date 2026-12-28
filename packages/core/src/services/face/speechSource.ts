@@ -190,13 +190,15 @@ export function selectSpeechSource(input: SpeechSourceInput): SpeechSourceResult
 
   // Tier A/B/C: real timings from the engine that made the sound. Preferred over
   // anything inferred, and the only source that can place a bilabial closure.
+  // A measured pause outranks a neighbouring shape's ramp, any residual
+  // acoustic energy and the older word-timed sequence.
+  if (scheduled?.loaded && scheduled.source.silentAt(scheduled.playbackSeconds)) {
+    return { kind: 'none', contributions: {}, claimsMouth: false }
+  }
   if (scheduled?.loaded && isSpeaking) {
     const contributions = scheduled.source.weightsAt(scheduled.playbackSeconds)
     if (Object.keys(contributions).length > 0) {
       return { kind: 'scheduled', contributions, claimsMouth: true }
-    }
-    if (scheduled.source.silentAt(scheduled.playbackSeconds)) {
-      return { kind: 'none', contributions: {}, claimsMouth: false }
     }
   }
 

@@ -3,6 +3,7 @@ import { Mic, Box, ExternalLink, Volume2 } from 'lucide-react'
 import { useConversationOwner } from '../../services/account/useConversationOwner'
 import { portalAccountSession } from '../../services/account/portalAccountSession'
 import { CAST, characterFor, characterName, portraitOf } from '../../services/characters'
+import { deviceVoice } from '../../services/tts/deviceVoice'
 import {
   changeText,
   earlier,
@@ -278,8 +279,11 @@ function ReviewSession({
   }
   function speak(text: string) {
     const synth = window.speechSynthesis
-    const voices = synth?.getVoices().filter((v) => v.localService && /^en(?:[-_]|$)/i.test(v.lang))
-    const voice = voices?.find((v) => v.lang === characterFor(avatar)?.voice.accent) ?? voices?.[0]
+    // Filter before ranking. Never offer the device a network voice for a private visit.
+    const voices = synth?.getVoices().filter((v) => v.localService && /^en(?:[-_]|$)/i.test(v.lang)) ?? []
+    const cast = characterFor(avatar)?.voice
+    const preferred = cast && deviceVoice(voices, cast.gender, cast.accent, cast.profile?.alternate)
+    const voice = preferred ?? voices.find((v) => v.lang.replace('_', '-') === cast?.accent) ?? voices[0]
     if (!voice || !window.SpeechSynthesisUtterance) {
       setError('This device has no local English voice. You can read the comparison below.')
       return
@@ -287,6 +291,7 @@ function ReviewSession({
     const line = new SpeechSynthesisUtterance(text)
     line.voice = voice
     line.lang = voice.lang
+    line.pitch = cast?.profile?.pitch ?? 1
     line.onend = line.onerror = () => {
       if (utterance.current === line) {
         utterance.current = null
