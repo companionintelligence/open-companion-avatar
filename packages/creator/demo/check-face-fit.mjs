@@ -1,4 +1,5 @@
 // Compare one, three and five training views with extra held-out views.
+// With FIT_TURN, fit that video and hold out every supplied photo.
 // Input photographs remain local. The default output contains numbers only.
 import { chromium } from 'playwright'
 import { build } from 'esbuild'
@@ -13,6 +14,7 @@ const app = await build({
     resolveDir: dir,
     contents: `
 import {fitPortrait,evaluateHoldout} from './portraitInput'
+import {fitTurn} from './videoFit'
 import {people,isRecipe} from '../src/index'
 import {labScene} from './labScene'
 import {sample} from './labData'
@@ -21,10 +23,13 @@ window.test=async(shot,name)=>{
  const start=people.find(x=>x.name===name).recipe
  const scene=shot?labScene():null
  const results=[]
- const sizes=files.length>=6?[1,3,5]:[Math.min(5,files.length)]
+ const video=document.getElementById('turn').files[0]
+ const sizes=video?[0]:files.length>=6?[1,3,5]:[Math.min(5,files.length)]
  const targets=files.slice(sizes.at(-1))
  for(const n of sizes){
-  const {recipe,evidence}=await fitPortrait(start,files.slice(0,n),()=>{})
+  const {recipe,evidence}=video
+    ? await fitTurn(start,video,()=>{},new AbortController().signal)
+    : await fitPortrait(start,files.slice(0,n),()=>{})
   if(!isRecipe(recipe))throw Error('Fitted recipe rejected')
   const holdouts=[]
   for(const file of targets)holdouts.push(await evaluateHoldout(start,recipe,file))
@@ -71,8 +76,9 @@ try {
   p.on('console', (m) => {
     if (m.type() === 'error') console.error(m.text().slice(0, 140))
   })
-  await p.setContent((await visionFiles()) + '<input id="images" type="file" multiple>')
+  await p.setContent((await visionFiles()) + '<input id="turn" type="file"><input id="images" type="file" multiple>')
   await p.addScriptTag({ content: app.outputFiles[0].text })
+  if (process.env.FIT_TURN) await p.setInputFiles('#turn', process.env.FIT_TURN)
   await p.setInputFiles('#images', files)
   const report = await p.evaluate(
     ([shot, name]) => window.test(shot, name),

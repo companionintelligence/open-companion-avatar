@@ -28,7 +28,7 @@ The old stylized faces shared simple proportions, and a small set of rigid piece
 
 ## Multi-photo faces
 
-**Fit face from photos** opens a local landmark fit with separate views of the skin, clay model and photo coverage. Use **Track video** to export a facial take. The [workflow and measurements](../packages/creator/PHOTO-FACES.md), [offline browser scenario](../packages/creator/demo/check-face-lab.mjs) and [host integration test](../tests/scenarios/face-fit.spec.ts) cover the fit, editing and exports.
+**Fit face from photos or video** opens a local landmark fit with separate views of the skin, clay model and photo coverage. Use **Track video** to export a facial take. The [workflow and measurements](../packages/creator/PHOTO-FACES.md), [offline browser scenario](../packages/creator/demo/check-face-lab.mjs) and [host integration test](../tests/scenarios/face-fit.spec.ts) cover the fit, editing and exports.
 
 ## Hair simulation and export
 

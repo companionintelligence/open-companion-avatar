@@ -128,7 +128,7 @@ export function WorkshopPicker({
       )}
       {current?.portrait && (
         <button type="button" className="studio-hear" onClick={() => show('face')}>
-          Fit face from photos
+          Fit face from photos or video
         </button>
       )}
       <p>Choose a starting look. Edit the face, hair and outfit, or create from local photos.</p>

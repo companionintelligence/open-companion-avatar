@@ -32,6 +32,7 @@ export function markup(zh: boolean) {
     '</select></div>'
   const color = (id: string, text: string) =>
     '<label>' + text + '<input type="color" id="lab-' + id + '"></label>'
+  const videoTypes = 'video/mp4,video/webm,video/quicktime,.mp4,.mov,.webm'
   const title = t('Character lab', '角色工坊')
   const tabs = zh
     ? ['角色', '面部', '素材', '出图', '动作']
@@ -60,18 +61,20 @@ export function markup(zh: boolean) {
  </div>
  <div id="lab-face-panel">
  <b id="lab-fitted"></b>
- <p>${t('Choose 1–6 photos of the same person. Include a front view and turn about 35° each way. Relax your face and remove glasses.', '选择同一人的 1–6 张照片。请包括正面及左右约 35 度视图，保持自然表情并摘下眼镜。')}</p>
- <div class="labRow">${button('fit', t('Fit from photos', '导入照片拟合'), true)}${button('fitRefs', t('Use profile photos', '使用角色参考照'))}</div>
- <input id="lab-portraits" hidden type="file" multiple accept="image/jpeg,image/png,image/webp">
+ <p>${t('Use 1–6 photos or a 0.5–12 s video. Face forward, then turn slowly about 35° each way. Keep your expression relaxed and remove glasses.', '选择 1–6 张照片或一段 0.5–12 秒的视频。正对镜头，然后向左右各缓慢转头约 35 度。放松表情，摘下眼镜。')}</p>
+ <div class="labRow">${button('fit', t('Fit from photos', '导入照片拟合'), true)}${button('fitTurn', t('Fit from video', '导入视频拟合'), true)}</div>
+ <input id="lab-portraits" hidden type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,.jpg,.jpeg,.png,.webp">
+ <input id="lab-turn" hidden type="file" accept="${videoTypes}">
+ ${button('fitRefs', t('Use profile photos', '使用角色参考照'))}
  <div id="lab-evidence"></div>
  <div class="labRow">${select('surface', t('Inspect surface', '查看表面'), ['skin', 'clay', 'coverage'], zh ? ['皮肤', '素模', '照片贡献'] : ['Skin', 'Clay', 'Photo coverage'])}</div>
  <p id="lab-legend" hidden>${t('Teal shows where photos contribute to the skin. Gray uses the base texture.', '青绿色表示照片贡献区域，灰色使用基础贴图。')}</p>
- ${button('clearFit', t('Remove photo fit', '移除拟合'))}
+ <div class="labRow">${button('undoFit', t('Undo refit', '撤销重新拟合'))}${button('clearFit', t('Remove photo fit', '移除拟合'))}</div>
  <p>${t('Processing stays on device. Saved designs include face shape and skin detail. Only Profile saves the original references.', '全部在本地处理。保存的设计包含脸型和皮肤细节。仅角色页面保存参考图。')}</p>
  <hr><b>${t('Facial performance', '面部表演')}</b>
  <p>${t('Start facing forward in a 0.5–12 s clip. Capture tracks eyes, brows, lips, jaw and head turns. Audio stays out of the export.', '选择 0.5–12 秒的正面起始视频。追踪眼眉、嘴唇、下颌和头部转动，导出不含音频。')}</p>
  <div class="labRow">${button('capture', t('Track video', '追踪视频'), true)}${button('faceTest', t('Try expressions', '测试表情'))}</div>
- <input id="lab-movie" hidden type="file" accept="video/mp4,video/webm,video/quicktime">
+ <input id="lab-movie" hidden type="file" accept="${videoTypes}">
  <p id="lab-recorded"></p>
  <div class="labRow">${button('faceGlb', t('Animated GLB', '动画 GLB'))}${button('faceLive', t('Live HTML', '实时 HTML'))}</div>
  <p>${t('Export your take here before closing. Apply design transfers appearance only.', '关闭前请在此导出表演。应用外观仅传递造型。')}</p>
@@ -142,7 +145,7 @@ export function markup(zh: boolean) {
  <input id="lab-json" hidden type="file" accept=".json"></details></div>
  </fieldset></div>
  <div class="labRight"><div id="lab-stage"><canvas id="lab-canvas" width="800" height="920" tabindex="0" aria-label="${t('Drag or use arrow keys to orbit', '拖动或用方向键旋转')}"></canvas></div>
- <div class="labBottom"><div id="lab-status" role="status"></div>
+ <div class="labBottom"><div class="labProgress"><div id="lab-status" role="status"></div><button id="lab-cancel" hidden>${t('Cancel', '取消')}</button></div>
  <div class="labBar">
  ${button('model', t('Back to 3D', '返回三维'))}
  ${button('focus', t('Full body', '全身'))}

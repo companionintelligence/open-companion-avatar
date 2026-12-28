@@ -80,7 +80,7 @@ Open **Create avatar → Humans → Character lab → Profile → Inspect SnapHe
 
 ## From a reference to an animated face
 
-**Create avatar → Humans → Fit face from photos** starts a separate local fit. The [Studio test](../tests/scenarios/face-fit.spec.ts) checks duplicate rejection, transfer, restyling and GLB export. The [standalone path](../packages/creator/demo/check-face-lab.mjs) covers multi-view fitting, skin contribution and clay previews, tracking a short video and exporting the take. The original SnapHead GLB inspector remains separate.
+**Create avatar → Humans → Fit face from photos or video** starts a separate local fit. The [Studio test](../tests/scenarios/face-fit.spec.ts) checks duplicate rejection, transfer, restyling and GLB export. The [standalone path](../packages/creator/demo/check-face-lab.mjs) covers multi-view fitting, skin contribution and clay previews, tracking a short video and exporting the take. The original SnapHead GLB inspector remains separate.
 
 The [photo guide and measurements](../packages/creator/PHOTO-FACES.md) report errors for every held-out landmark, including difficult points. Three usable inputs improved both held-out angles for one photographed subject. Two extreme views were rejected. [Fitting regressions](../packages/creator/src/portraitSolve.test.ts) cover order, masked landmarks and view filtering. [Attachment checks](../packages/creator/src/realFaceHair.test.ts) and the [neck seam regression](../packages/creator/src/realSurface.test.ts) exercise the animated geometry.
 

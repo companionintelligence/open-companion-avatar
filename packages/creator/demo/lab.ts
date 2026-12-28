@@ -6,7 +6,8 @@ import {
   duration,
   type FaceRecording,
 } from './recordFace'
-import { fitPortrait, fromReference } from './portraitInput'
+import { fitPortrait, fromReference, type Evidence } from './portraitInput'
+import { fitTurn } from './videoFit'
 import type { Take } from '../src/performanceModel'
 import {
   storage,
@@ -65,11 +66,12 @@ export function launchLab(
   let c = resume?.character ?? sample(structuredClone(recipe)),
     id = resume?.id
   let library: Library = { version: 1, items: [] }
-  const controller = new AbortController()
+  let controller: AbortController | undefined
   let recording: FaceRecording | undefined,
     manual = false
-  let evidence: Awaited<ReturnType<typeof fitPortrait>>['evidence'] = []
+  let evidence: (Evidence & { second?: number })[] = []
   let beforeFit: Recipe | undefined
+  let previousFit: { recipe: Recipe; evidence: typeof evidence } | undefined
   const current = () =>
     panel === 'motion' ? take : panel === 'face' && !manual ? recording : undefined
   let panel: Panel = startFace ? 'face' : 'profile',
@@ -96,15 +98,56 @@ export function launchLab(
       .trim()
       .replace(/[^\p{L}\p{N} _-]+/gu, '')
       .slice(0, 48) || 'Character'
+  function reportViews() {
+    const group = get('evidence')
+    group.replaceChildren()
+    if (!evidence.length) return
+    const views = document.createElement('div')
+    views.className = 'labAngles'
+    const guide = document.createElement('p')
+    group.append(views, guide)
+    const angles: number[] = []
+    for (const e of evidence) {
+      const name =
+        e.second === undefined ? t('Photo ', '照片 ') + (e.index + 1) : e.second.toFixed(2) + ' s'
+      if (e.reason || e.angle === undefined) {
+        const skip = document.createElement('div')
+        skip.textContent = name + ' · ' + e.reason
+        group.append(skip)
+        continue
+      }
+      const angle = e.angle
+      angles.push(angle)
+      const turn = document.createElement('button')
+      turn.type = 'button'
+      turn.textContent = name + ' · ' + Math.round(angle) + '°'
+      turn.title = e.count.toLocaleString() + t(' skin samples', ' 皮肤采样')
+      turn.onclick = () => {
+        spin = playing = false
+        face = true
+        c.shot.angle = angle
+        model()
+        message(turn.textContent + ' · ' + turn.title)
+      }
+      views.append(turn)
+    }
+    guide.textContent = t('Select a view to inspect its angle.', '选择一个视角查看。')
+    if (!angles.some((a) => a < -25) || !angles.some((a) => a > 25))
+      guide.textContent += t(
+        ' For more side detail, turn about 35° each way.',
+        ' 若要增加侧面细节，请向左右各转头约 35 度。',
+      )
+  }
   function controls() {
     const selected = current()
     const preview = !!selected && !sheet
     const fit = c.recipe.portrait?.identity
     get('clearFit').hidden = !fit
+    get('undoFit').hidden = !previousFit
     get<HTMLSelectElement>('surface').options[2].disabled = !fit
     if (!fit && field('surface').value === 'coverage') field('surface').value = 'skin'
     get('legend').hidden = field('surface').value !== 'coverage'
-    get('fitRefs').disabled = !c.refs.length
+    get('fitRefs').hidden = !c.refs.length
     get('fitted').textContent = fit
       ? t('Face fitted  ·  ', '面部已拟合  ·  ') +
         fit.views +
@@ -122,20 +165,6 @@ export function launchLab(
         duration(recording).toFixed(2) +
         ' s'
       : ''
-    get('evidence').replaceChildren(
-      ...evidence.map((e) => {
-        const row = document.createElement('div')
-        row.textContent =
-          String(e.index + 1) +
-          '   ·   ' +
-          (e.reason ||
-            Math.round(e.angle!) +
-              '°   ·   ' +
-              e.count.toLocaleString() +
-              t(' skin samples', ' 皮肤采样'))
-        return row
-      }),
-    )
     for (const name of ['play', 'time']) get(name).hidden = !preview
     for (const name of ['spin', 'focus', 'speed', 'zoom']) get(name).hidden = sheet
     get('model').hidden = !sheet
@@ -318,7 +347,7 @@ export function launchLab(
             void run(async () => {
               c = useItem(c, item)
               if (item.kind === 'character' || item.kind === 'print') {
-                beforeFit = undefined
+                beforeFit = previousFit = undefined
                 evidence = []
                 recording = undefined
               }
@@ -371,6 +400,7 @@ export function launchLab(
       get<HTMLSelectElement>(key).options[3].disabled = !c.shot.arms.length
     strip()
     list()
+    reportViews()
     controls()
   }
   function show(next: Panel) {
@@ -520,12 +550,35 @@ export function launchLab(
       eyeLookOutLeft: Math.max(0, gaze),
     }
   }
-  function fitFiles(files: File[]) {
-    if (!files.length) return
+  async function processMedia<T>(work: (signal: AbortSignal) => Promise<T>) {
+    controller = new AbortController()
+    const { signal } = controller
+    get('cancel').hidden = false
+    try {
+      const result = await work(signal)
+      signal.throwIfAborted()
+      return result
+    } catch (error) {
+      if (signal.aborted)
+        throw Error(t('Cancelled. Your design is unchanged.', '已取消，外观保持不变。'))
+      throw error
+    } finally {
+      get('cancel').hidden = true
+      controller = undefined
+    }
+  }
+  function fitFiles(input: File[] | File) {
+    if (Array.isArray(input) && !input.length) return
     void run(async () => {
-      const result = await fitPortrait(c.recipe, files, message, controller.signal)
+      const result = await processMedia((signal) =>
+        Array.isArray(input)
+          ? fitPortrait(c.recipe, input, message, signal)
+          : fitTurn(c.recipe, input, message, signal),
+      )
       if (!dialog.open) return
-      if (!c.recipe.portrait?.identity) beforeFit = c.recipe
+      // Keep the last derived appearance for undo, without the source media.
+      if (c.recipe.portrait?.identity) previousFit = { recipe: c.recipe, evidence }
+      else beforeFit = c.recipe
       c.recipe = result.recipe
       field('surface').value = 'skin'
       evidence = result.evidence
@@ -599,7 +652,14 @@ export function launchLab(
         })
     }
     get('fromPhotos').onclick = () => show('face')
+    get('cancel').onclick = () => controller?.abort()
     get('fit').onclick = () => field('portraits').click()
+    get('fitTurn').onclick = () => field('turn').click()
+    field('turn').onchange = () => {
+      const file = field('turn').files?.[0]
+      field('turn').value = ''
+      if (file) fitFiles(file)
+    }
     field('surface').onchange = model
     get('fitRefs').onclick = () => fitFiles(c.refs.map(fromReference))
     field('portraits').onchange = () => {
@@ -607,10 +667,13 @@ export function launchLab(
       field('portraits').value = ''
       fitFiles(files)
     }
-    get('clearFit').onclick = () =>
+    function restoreFit(undo: boolean) {
       void run(async () => {
-        delete c.recipe.portrait!.identity
-        if (beforeFit)
+        const prior = undo ? previousFit?.recipe : beforeFit
+        const identity = prior?.portrait?.identity
+        if (identity) c.recipe.portrait!.identity = identity
+        else delete c.recipe.portrait!.identity
+        if (prior)
           for (const k of [
             'iris',
             'glasses',
@@ -622,12 +685,16 @@ export function launchLab(
             'eyeliner',
             'facialHair',
           ] as const) {
-            if (k in beforeFit) Object.assign(c.recipe, { [k]: beforeFit[k] })
+            if (k in prior) Object.assign(c.recipe, { [k]: prior[k] })
           }
-        beforeFit = undefined
-        evidence = []
+        evidence = undo && previousFit ? previousFit.evidence : []
+        previousFit = undefined
+        if (!undo) beforeFit = undefined
         await update()
       })
+    }
+    get('clearFit').onclick = () => restoreFit(false)
+    get('undoFit').onclick = () => restoreFit(true)
     const sliders = ['blink', 'smile', 'brows', 'gaze', 'jaw', 'pucker']
     function previewPose() {
       manual = true
@@ -650,8 +717,8 @@ export function launchLab(
       field('movie').value = ''
       if (file)
         void run(async () => {
-          const t = await capturePerformance(file, message, controller.signal)
-          if (dialog.open) replay(t)
+          const take = await processMedia((signal) => capturePerformance(file, message, signal))
+          if (dialog.open) replay(take)
         })
     }
     get('faceGlb').onclick = () => exportTake(false)
@@ -861,7 +928,7 @@ export function launchLab(
   const observer = new ResizeObserver(refresh)
   dialog.onclose = () => {
     draft = { character: c, id }
-    controller.abort()
+    controller?.abort()
     worker?.terminate()
     observer.disconnect()
     cancelAnimationFrame(frame)

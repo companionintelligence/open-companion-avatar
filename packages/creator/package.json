@@ -16,6 +16,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node demo/build.mjs",
     "test": "vitest run src",
+    "check:face": "pnpm build && node demo/check-face-lab.mjs",
     "demo": "node demo/build.mjs"
   },
   "peerDependencies": {

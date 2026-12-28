@@ -3,9 +3,18 @@ import { chromium } from 'playwright'
 import process from 'node:process'
 import assert from 'node:assert/strict'
 import { readFile, mkdir } from 'node:fs/promises'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
-const out = resolve(process.argv[2] ?? 'dist/proof')
+// No arguments runs the bundled, fictional fixture on every platform.
+const fixture = fileURLToPath(new URL('../../../tests/data/portrait-fixtures/', import.meta.url))
+const bundled = process.argv.length === 2
+const out = resolve(process.argv[2] ?? fileURLToPath(new URL('../dist/proof', import.meta.url)))
+const movie = bundled ? resolve(fixture, 'acting.webm') : process.argv[3]
+const turn = bundled ? movie : process.env.FIT_TURN
+const photos = bundled
+  ? Array.from({ length: 6 }, (_, i) => resolve(fixture, 'view' + i + '.jpg'))
+  : process.argv.slice(4)
+assert(photos.length >= 2 && photos.length <= 6)
 await mkdir(out + '/Preview', { recursive: true })
 const browser = await chromium.launch({
   args: [
@@ -55,11 +64,24 @@ async function save(control, name) {
 }
 try {
   await page.goto(new URL('../dist/index.html', import.meta.url).href)
-  const photos = process.argv.slice(4)
-  assert(photos.length >= 2 && photos.length <= 6)
   await page.getByText('Mei', { exact: true }).first().click()
   await page.locator('#face-start').click()
   await ready()
+  let selectedViews
+  if (turn) {
+    await find('turn').setInputFiles(turn)
+    await ready()
+    console.log(await find('status').innerText(), await find('evidence').innerText())
+    await page.screenshot({ path: out + '/Preview/Turn.png' })
+    assert.match(await find('fitted').innerText(), /[2-6] views/)
+    const angles = find('evidence').getByRole('button')
+    assert.match(await angles.first().innerText(), / s · -?\d+°/)
+    await angles.last().click()
+    await ready()
+    assert.match(await find('status').innerText(), /skin samples/)
+    assert.equal(await find('recorded').innerText(), '')
+    selectedViews = await angles.allTextContents()
+  }
   await find('portraits').setInputFiles(photos)
   await ready()
   console.log(await find('status').innerText(), await find('evidence').innerText())
@@ -76,6 +98,11 @@ try {
   await click('save')
   assert.equal(await page.locator('#lab-items .labTile').count(), 1)
   await click('face')
+  if (turn) {
+    await click('undoFit')
+    assert.deepEqual(await find('evidence').getByRole('button').allTextContents(), selectedViews)
+    assert.equal(await find('undoFit').isVisible(), false)
+  }
   await click('clearFit')
   assert.equal(await find('fitted').innerText(), 'Personalize this face')
   await click('profile')
@@ -91,7 +118,7 @@ try {
   await click('faceTest')
   assert.match(await find('recorded').innerText(), /Expression check/)
   await click('play')
-  await find('movie').setInputFiles(process.argv[3])
+  await find('movie').setInputFiles(movie)
   await ready()
   console.log(await find('recorded').innerText(), await find('status').innerText())
   assert.match(await find('recorded').innerText(), /frames tracked/)
@@ -117,7 +144,7 @@ try {
   assert.equal(meta.match(/data:image/g)?.length, 1)
   assert(meta.includes('"skin":{"patch":"data:image/'))
   assert(!meta.includes('data:video'))
-  for (const input of [...photos, process.argv[3]])
+  for (const input of new Set([...photos, movie, ...(turn ? [turn] : [])]))
     assert.equal(glb.indexOf(await readFile(input)), -1)
   await page.setViewportSize({ width: 375, height: 812 })
   await ready()

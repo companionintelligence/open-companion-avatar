@@ -24,7 +24,7 @@ These editing and export choices apply to stylized characters. In the [photo wor
 
 ## Character lab
 
-Open **Fit face from photos** for a shared multi-view fit, skin and clay inspection, video tracking, and an animated export. See the [photo face guide and validation results](PHOTO-FACES.md) and [offline end-to-end test](demo/check-face-lab.mjs).
+Open **Fit face from photos or video** for a shared multi-view fit, skin and clay inspection, video tracking, and an animated export. See the [photo face guide and validation results](PHOTO-FACES.md) and [offline end-to-end test](demo/check-face-lab.mjs).
 
 Choose a fitted human and open **Character lab**. Use **Profile** for photos, local characters and a static SnapHead reference. Assemble a look in **Assets**, export a sheet in **Cards**, or try “Walk forward then wave with the right hand and smile” in **Motion**. [Guide and comparison with SleepyZone](CHARACTER-LAB.md) · [Offline browser test](demo/check-lab.mjs)
 
