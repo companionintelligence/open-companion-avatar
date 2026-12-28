@@ -1,4 +1,5 @@
-import { Flag } from 'lucide-react'
+import { BookOpen, Flag } from 'lucide-react'
+import { roomFactById } from '../../services/llm/config/roomFacts'
 
 interface ChatBubbleProps {
   /** The avatar that is there now, for a reply that does not say whose it is. */
@@ -10,6 +11,7 @@ interface ChatBubbleProps {
     by?: string
     reported?: boolean
     notice?: boolean
+    roomFactId?: string
   }
   /** Given, a reply offers a Report button. The person's own messages and the app's notices never do. */
   onReport?: () => void
@@ -17,6 +19,7 @@ interface ChatBubbleProps {
 
 export const ChatBubble = ({ message, onReport, characterName = 'Avatar' }: ChatBubbleProps) => {
   const canReport = !message.isUser && !message.reported && !message.notice && Boolean(onReport)
+  const fact = !message.isUser && message.notice && !message.reported ? roomFactById(message.roomFactId) : undefined
   const speaker = message.isUser ? 'You' : (message.by ?? characterName)
 
   return (
@@ -30,6 +33,9 @@ export const ChatBubble = ({ message, onReport, characterName = 'Avatar' }: Chat
           <div data-chat-hidden>You reported this reply, so it is hidden.</div>
         ) : (
           <div data-chat-text>{message.text}</div>
+        )}
+        {fact && message.text.trim() === fact.answer && (
+          <small data-room-source><BookOpen size={13} aria-hidden />{fact.source}</small>
         )}
         {canReport && (
           <button type="button" onClick={onReport} aria-label="Report this reply">

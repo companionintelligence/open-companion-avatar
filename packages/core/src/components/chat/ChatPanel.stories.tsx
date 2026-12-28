@@ -116,3 +116,20 @@ export const CollapsesOnToggle: Story = {
     await expect(await tabThrough()).not.toContain(log)
   }
 }
+
+/** The exhibit guide on a phone leaves the avatar's face above it and a whole question on screen. */
+export const PhoneGuide: Story = {
+  args: { messages: [], roomGuide: { sceneId: 'datacenter-1970s', ask: () => {} }, characterName: 'John' },
+  globals: { viewport: { value: 'mobile2' } },
+  decorators: wholePage,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const list = canvas.getByRole('region', { name: 'Room guide' })
+    const first = within(list).getByRole('button', { name: 'What do the tape drives do?' })
+    await expect(list.getBoundingClientRect().top).toBeGreaterThan(window.innerHeight * 0.35)
+    await expect(first.getBoundingClientRect().bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom)
+    await userEvent.click(first)
+    await expect(canvas.getByRole('button', { name: 'Room guide' })).toHaveFocus()
+    await expect(canvas.getByRole('region', { name: 'Chat log' })).toBeVisible()
+  }
+}

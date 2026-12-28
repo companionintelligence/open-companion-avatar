@@ -67,6 +67,8 @@ Where configured, **Settings → Share error codes** lets you opt in to sending 
 
 Most scenes have a host. The machine room has computers from 1956 to 1982, and the studio is a plain backdrop with room to walk. Ask the avatar to walk with you, show you round, sit down or give you a high five. [docs/SCENES.md](docs/SCENES.md) lists the scenes and what you can say in them. A [test](packages/core/src/services/stage/scenesDoc.node.test.ts) compares that list with the code.
 
+**Ask about the room.** In this build, open `/?portrait=john` for the machine room or `/?env=retrofutura` for Bay 07. Open **Chat**, choose a question in **Room guide** and look for the exhibit name below the answer. Once the room has loaded, the [guide works offline](tests/room-guide.spec.ts). Return to **Room guide** for another topic. The [guide tests](packages/core/src/services/llm/roomFacts.dom.test.ts) check that these exchanges stay out of model history. Your speech settings still apply if you enable a separate voice service.
+
 **Neural portraits and scenes.** Open the [Gaussian workshop](https://opencompanion.org/?env=gaussian-workshop).
 Open [Two voices](https://opencompanion.org/?duet=1) from **Gallery → People** to cast two presenters, play a conversation and export the scene with both voices. You can also [load your own script and audio](docs/DUET.md) in the browser.
 

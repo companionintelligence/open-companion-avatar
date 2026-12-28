@@ -189,12 +189,12 @@ export interface AgentService {
 
     // Chat actions
     addMessage: (text: string, isUser: boolean) => void
-    streamMessage: (fragment: string, finished: boolean, notice?: boolean) => void
+    streamMessage: (fragment: string, finished: boolean, notice?: boolean, roomFactId?: string) => void
     clearAllMessages: () => void
     getMessagebyId: (id: ConversationId) => ConversationMessage
 
     // Convenience actions  
-    submitMessage: (message: string, source?: 'voice') => void
+    submitMessage: (message: string, source?: 'voice', roomFactId?: string) => void
     toggleMicrophone: (isRecording: boolean) => void
     triggerBargein: () => void
   }
@@ -539,7 +539,8 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
         }
       }
 
-      conversation.actions.streamMessage(breath, response.final, response.notice)
+      if (response.roomFactId) conversation.actions.streamMessage(breath, response.final, response.notice, response.roomFactId)
+      else conversation.actions.streamMessage(breath, response.final, response.notice)
       reply.streaming = !response.final
       if (response.final && heldLineRef.current) {
         sayLine(heldLineRef.current)
@@ -634,7 +635,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
    * transcription leaves the others pending: they were spoken after it. It has also been looked at already, when it
    * came in (transcribeUtterance).
    */
-  const startTurn = (text: string, transcript = false) => {
+  const startTurn = (text: string, transcript = false, roomFactId?: string) => {
     if (!transcript) {
       dropTranscripts()
       offerCrisisHelp(text)
@@ -644,10 +645,11 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     // sentence is conversation.
     const name = characterName(avatar)
     const danger = dangersIn(text).length > 0
-    const offered = takenUp(text, name)
-    const heard = takeOrders((!callbacks.castHere?.() && offered) || text, name, danger)
-    if (callbacks.onCastTurn?.(text, heard, danger) && !danger) return
-    if (!danger && !heard && callbacks.onStoryTurn?.(text)) return
+    // A guide selection must stay local, even if a cast or another scene started during the tap.
+    const guided = roomFactId !== undefined
+    const heard = guided ? undefined : takeOrders((!callbacks.castHere?.() && takenUp(text, name)) || text, name, danger)
+    if (!guided && callbacks.onCastTurn?.(text, heard, danger) && !danger) return
+    if (!guided && !danger && !heard && callbacks.onStoryTurn?.(text)) return
     conversation.actions.addMessage(text, true)
     // "I cut myself, please stop" stops the avatar, and is answered all the same (llmService.ts).
     if (heard && !heard.question && !danger) {
@@ -659,6 +661,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     }
     llmService.actions.processUserInput({
       text: (!danger && heard?.question) || text,
+      ...(guided && { roomFactId }),
       human: true,
       final: true,
       bargein: appConfig.bargeInEnabled,
@@ -866,7 +869,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   // Recorded lines use Web Audio even in browser speech mode. On iOS
   // the tap may have expired by the time the model and audio fetch complete.
   const playsBuffer = ttsConfig.mode !== 'browser' || Boolean(ttsConfig.recordings)
-  const submitMessage = useCallback((message: string, source?: 'voice') => {
+  const submitMessage = useCallback((message: string, source?: 'voice', roomFactId?: string) => {
     if (!message.trim()) return
     // Synchronous with the button or key event. Never block the text reply
     // waiting for an unavailable output device, and never start a microphone.
@@ -874,7 +877,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     // Tap-to-talk starts the clock when the user releases the microphone.
     if (source === 'voice') markLatency('stt-final')
     else beginTurn()
-    turnsRef.current.startTurn(message.trim())
+    turnsRef.current.startTurn(message.trim(), false, roomFactId)
   }, [playsBuffer])
 
   const processUserInput = useCallback(
@@ -1006,6 +1009,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       conversation.actions.addMessage,
       conversation.actions.streamMessage,
       conversation.actions.clearAllMessages,
+      conversation.actions.getMessagebyId,
       submitMessage,
       toggleMicrophone,
       triggerBargein
