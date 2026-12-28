@@ -20,8 +20,12 @@ export function uncovered(picture: Element, guideRoom = false) {
   const dock = guideRoom && page.height > page.width
     ? box('.chat-panel[data-open="true"][data-docked]')
     : undefined
+  // A guide can walk to either edge of the room. Reserve the cast button
+  // below the console before they move so the shot never jumps sideways.
+  const invite = dock && box('.cast-pill')
+  const guideTop = dock && invite && invite.bottom < dock.top ? Math.max(lowest, invite.bottom) : lowest
   const guideY = dock && across(dock) && dock.top > lowest && dock.top < page.bottom
-    ? ((lowest + dock.top) / 2 - page.top) / page.height
+    ? ((guideTop + dock.top) / 2 - page.top) / page.height
     : undefined
   return {
     guideY,
