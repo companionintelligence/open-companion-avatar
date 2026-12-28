@@ -2,16 +2,34 @@
 
 The [browser walkthrough test](../apps/web/qa/day.mjs) covers a standalone WebGL tour. It starts at home, walks past a table, enters Bay 07 and switches to a phone layout. The last completed Bay 07 answer stays in memory for the final card. This is a layout change in one browser. No data moves between devices.
 
-## Run the scripted tour
+## Local release rehearsal
 
-From the repository root, with workspace dependencies installed, run
+With workspace dependencies and Playwright Chromium installed, run this from the repository root.
 
 ```sh
-pnpm --dir apps/web exec vite build --config vite.day.config.ts --outDir /tmp/avatar-day
-python3 -m http.server 56173 --bind 127.0.0.1 --directory /tmp/avatar-day
+pnpm release:check:home
 ```
 
-Use a fresh output directory. Open [the tour](http://127.0.0.1:56173/day.html) and choose **Start the day**. Use the square control to interrupt and rewind the current chapter. **Save place** opts into a chapter bookmark on this browser origin. **Clear saved chapter** deletes it. Stop the server with Control-C.
+The check runs the scene and presenter tests with one worker, exercises the private host protocol, builds the standalone experience, then opens one browser at a time for the scripted tour and a simulated conversation. It exits with a nonzero status if a step fails. It uses no API key, online inference, paid workflow, physical microphone or deployment.
+
+The [rehearsal runner](../apps/web/qa/home-check.mjs) uses a new private temporary directory each time. It verifies the asset list and checks the output for credentials before opening a loopback port. The only audio assets served are the four stock tour clips. The live-mode fixture uses synthetic audio and a mock socket. The runner skips existing builds and local replay directories, closes the servers and removes the test build on completion or test failure.
+
+| Command from the repository root | Purpose |
+| --- | --- |
+| `pnpm release:check:home` | Run the full local June rehearsal. |
+| `pnpm --filter @ci-avatar/web test:home` | Build and run the two browser checks only. |
+| `pnpm --filter @ci-avatar/web build:home` | Keep a verified standalone build and print its directory for manual testing. |
+
+## Run the scripted tour
+
+Run the build-only command above. Substitute its printed directory for the path below.
+
+```sh
+DAY_DIR="/path/to/new/june-home-directory"
+python3 -m http.server 56173 --bind 127.0.0.1 --directory "$DAY_DIR"
+```
+
+Open [the tour](http://127.0.0.1:56173/day.html) and choose **Start the day**. Use the square control to interrupt and rewind the current chapter. **Save place** opts into a chapter bookmark on this browser origin. **Clear saved chapter** deletes it. Stop the server with Control-C. Keep personal replay files outside this directory.
 
 ## Talk to June through the private Hub
 
@@ -41,14 +59,14 @@ These cues use exact recognized commands. Model-generated text never actuates a 
 
 **Enter XR** appears on hosts with immersive VR support. Allow the browser to enter a floor-relative session. The title and captions are rendered in the room. Select once to ask, again to send, or during a response to interrupt. Squeeze discards a question or pauses and resumes an answer. The headset’s exit control returns to the window. For simulator testing, start a WebXR runtime with a floor-level reference space before loading the private host, set the simulated eyes around 1.6 m above the floor and verify both eyes receive distinct poses. Use a second portrait browser run for mobile. These views do not certify native mobile or headset operation.
 
-## Verify
+## Run individual checks
 
-Run these commands in another terminal while the loopback server is active and Playwright Chromium is installed.
+Set `DAY_DIR` to the same build directory in another terminal while the loopback server is active.
 
 ```sh
 pnpm exec vitest run apps/web/src/day
 pnpm --dir apps/web exec node qa/day.mjs 56173
-pnpm --dir apps/web exec node qa/day-live.mjs /tmp/avatar-day
+pnpm --dir apps/web exec node qa/day-live.mjs "$DAY_DIR"
 ```
 
 - [Story tests](../apps/web/src/day/story.node.test.ts) check a 30 cm radius along the authored path, silent audio gaps, caption progress, bookmark validation and local replay file restrictions. The four simulated Scan labels have hand-placed geometry. This example does not measure a room or replan around new objects.
