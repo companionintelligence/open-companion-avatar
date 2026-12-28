@@ -89,7 +89,7 @@ function validVisit(v: unknown): v is Visit {
         (o.positionM === null ||
           (Array.isArray(o.positionM) &&
             o.positionM.length === 3 &&
-            o.positionM.every((n) => typeof n === 'number' && Math.abs(n) <= 1e6))) &&
+            [...o.positionM].every((n) => typeof n === 'number' && Math.abs(n) <= 1e6))) &&
         (o.accuracyM === null || accuracy(o.accuracyM)) &&
         (o.evidenceId === null || id(o.evidenceId))
     ) &&
@@ -223,7 +223,7 @@ const only = (value: object, fields: string[]) =>
   Object.keys(value).length === fields.length && fields.every((key) => Object.hasOwn(value, key))
 
 // Match Memory's strict export schema. Discard map coordinates before retaining any file data.
-function fileVisit(value: unknown): Visit {
+function fileVisit(value: unknown, selection: boolean): Visit {
   if (
     !validVisit(value) ||
     !only(value, [
@@ -258,6 +258,11 @@ function fileVisit(value: unknown): Visit {
       throw invalid()
     const { earth, ...sighting } = o
     if (
+      selection &&
+      (earth !== null || o.evidenceId !== null || (o.positionM && Object.keys(o.positionM).length !== 3))
+    )
+      throw invalid()
+    if (
       earth !== null &&
       !(
         record(earth) &&
@@ -273,22 +278,36 @@ function fileVisit(value: unknown): Visit {
       throw invalid()
     return sighting
   })
+  if (Object.keys(value.objects).length !== objects.length) throw invalid()
   return { ...value, objects }
 }
 
 export async function readVisitFile(file: File): Promise<Comparison> {
   if (!file.size || file.size > 1024 * 1024) throw invalid()
-  const raw: unknown = JSON.parse(await file.text())
+  return parsePair(JSON.parse(await file.text()), false)
+}
+
+/** Only the two redacted records are accepted on a temporary review port. */
+export function parseVisitSelection(raw: unknown): Comparison {
+  // MessagePort also supports sparse arrays and extra properties on arrays.
+  // Validate structure and all array bounds before measuring serialized size.
+  const result = parsePair(raw, true)
+  if (new Blob([JSON.stringify(raw)]).size > 1024 * 1024) throw invalid()
+  return result
+}
+
+function parsePair(raw: unknown, selection: boolean): Comparison {
   if (
     !record(raw) ||
     !only(raw, ['schema', 'visits']) ||
     raw.schema !== 'companion.visits.v1' ||
     !Array.isArray(raw.visits) ||
-    raw.visits.length !== 2
+    raw.visits.length !== 2 ||
+    Object.keys(raw.visits).length !== 2
   )
     throw invalid()
-  const before = fileVisit(raw.visits[0])
-  const after = fileVisit(raw.visits[1])
+  const before = fileVisit(raw.visits[0], selection)
+  const after = fileVisit(raw.visits[1], selection)
   if (!earlier(before, after)) throw invalid()
   return { before, after, changes: measuredChanges(before, after) }
 }
