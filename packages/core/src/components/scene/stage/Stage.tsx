@@ -40,6 +40,7 @@ import { fitConversation, type Onlooker, type Place } from './onlooker'
 import { FootShadow, GoalMark, SelectionMark, StudioFloor } from './StageMarks'
 import { AvatarTouch, CastTouch, StageTouch } from './StageTouch'
 import type { TouchDrive, TouchRole } from './touchDrive'
+import { GuideLens } from './guideLens'
 import { uncovered } from './uncovered'
 import { useArrowKeys } from './useArrowKeys'
 
@@ -67,6 +68,7 @@ interface StageProps {
   life: number
   inXR: boolean
   portrait: boolean
+  guideRoom?: boolean
   /** An ensemble needs the whole scene visible until the visitor directs the avatar. */
   watchingStory?: boolean
   liveCast?: import('../environment/live/performance').Performance
@@ -110,6 +112,7 @@ export function Stage({
   life,
   inXR,
   portrait,
+  guideRoom,
   watchingStory,
   liveCast,
   touch: pad,
@@ -186,6 +189,7 @@ export function Stage({
   const placed = scene.room || inXR
   const away = wide[portrait ? 'portrait' : 'landscape']
   const picture = useThree((state) => state.gl.domElement)
+  const viewport = useThree((state) => state.size)
   /** How far back from there the camera can go. */
   const room = useCallback(
     (from: Place, way: Point) => retreat(world.current, from, { ...way, y: 0 }, longest),
@@ -229,6 +233,8 @@ export function Stage({
 
   const order = useRef<Action | 'steer'>(undefined)
   const heading = useRef(Math.PI)
+  const lens = useMemo(() => new GuideLens(), [])
+  useLayoutEffect(() => () => lens.clear(), [lens, guideRoom, scene.id])
   const scratch = useRef({
     stage: new Matrix4(),
     eye: new Vector3(),
@@ -241,12 +247,16 @@ export function Stage({
     pair: false,
     retryAt: 0,
     back: new Vector3(),
-    free: { top: 1, right: 1 },
+    free: { top: 1, right: 1, guideY: undefined } as ReturnType<typeof uncovered>,
     far: farthest,
     over: farthest,
     glanced: 0
   }).current
 
+  // Re-read the dock before rendering the first frame after rotation or a change of shot.
+  useLayoutEffect(() => {
+    if (guideRoom) scratch.glanced = Infinity
+  }, [guideRoom, viewport, scene.id, scratch])
   const listeningTurn = useRef(0)
   // Before the camera controls and the avatar's own layers, which all start from where this puts them.
   useFrame(({ camera }, dt) => {
@@ -368,6 +378,7 @@ export function Stage({
     const detail = (!manual && !director.steering && liveCast?.exchange?.view?.(aspect, fov)) || display || (inspecting && detailView(scene, inspecting, aspect, fov))
       || (!manual && !director.steering && liveCast?.visitorView?.(aspect, fov))
     if (detail) {
+      lens.clear()
       if (!closeView.active) {
         closeView.savedEye.copy(camera.position)
         closeView.savedTarget.copy(view.target)
@@ -393,7 +404,11 @@ export function Stage({
     const glance = (scratch.glanced += dt) > glances
     if (glance) {
       scratch.glanced = 0
-      scratch.free = uncovered(picture)
+      scratch.free = uncovered(picture, guideRoom)
+    }
+    if (guideRoom) {
+      lens.frame(camera as PerspectiveCamera, scratch.shown.set(now.x, head, now.z),
+        scratch.free.guideY, dt, !!less, onlooker.taken || !!manual)
     }
     const { showing, posture } = director
     const doing = manual ? undefined : director.steering ? 'steer' : current

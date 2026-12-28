@@ -357,6 +357,7 @@ const SceneContent = ({
             life={life}
             inXR={inXR}
             portrait={isPortrait}
+            guideRoom={!!scene.guide && isPortrait && !inXR && !sceneConfig.liveCast && (sceneConfig.bayFraming ?? 'room') === 'room'}
             watchingStory={watchingStory}
             liveCast={sceneConfig.liveCast}
             touch={sceneConfig.touch}
