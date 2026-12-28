@@ -55,7 +55,14 @@ it('allows only a single exact HTTPS or local development origin', () => {
   expect(reviewOrigin(route(origin) + '&from=https://a')).toBeNull()
 })
 
-async function start() {
+function advance(ms: number) {
+  act(() => {
+    vi.advanceTimersByTime(ms)
+  })
+}
+
+async function mountReview() {
+  vi.useFakeTimers()
   const network = vi.fn()
   const parent = vi.fn()
   const close = vi.fn()
@@ -79,6 +86,12 @@ async function start() {
       </StrictMode>
     )
   })
+  return { parent, network, port1, port2, postMessage, close }
+}
+
+async function start() {
+  const { parent, network, port1, port2, postMessage, close } = await mountReview()
+  advance(450)
   expect(parent).toHaveBeenCalledExactlyOnceWith('companion.review.ready.v1', origin, [port2])
   expect(window.opener).toBeNull()
   expect(location.href).not.toContain('memory.example')
@@ -94,6 +107,66 @@ async function start() {
   }
   return { send, closed }
 }
+
+it('requests visits once after 450 uninterrupted visible milliseconds, even after a tab switch during startup', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  const { parent, port2 } = await mountReview()
+  function setHidden(value: boolean) {
+    hidden.mockReturnValue(value)
+    fireEvent(document, new Event('visibilitychange'))
+  }
+  advance(1000)
+  expect(parent).not.toHaveBeenCalled()
+  setHidden(false)
+  advance(449)
+  setHidden(true)
+  advance(1000)
+  setHidden(false)
+  advance(449)
+  expect(parent).not.toHaveBeenCalled()
+  advance(1)
+  expect(parent).toHaveBeenCalledExactlyOnceWith('companion.review.ready.v1', origin, [port2])
+  expect(window.opener).toBeNull()
+  setHidden(true)
+  setHidden(false)
+  advance(1000)
+  expect(parent).toHaveBeenCalledOnce()
+})
+
+it('preserves the original deadline if the popup becomes visible just before expiry', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  const { parent } = await mountReview()
+  advance(89_800)
+  hidden.mockReturnValue(false)
+  fireEvent(document, new Event('visibilitychange'))
+  advance(200)
+  expect(screen.getByText(/This review has ended/)).toBeTruthy()
+  advance(1000)
+  expect(parent).not.toHaveBeenCalled()
+})
+
+it.each(['dismiss', 'account'])('does not request visits after %s during startup', async (reason) => {
+  const { parent } = await mountReview()
+  advance(200)
+  if (reason === 'dismiss') fireEvent.click(screen.getByText('End review'))
+  else {
+    const snapshot = portalAccountSession.getSnapshot()
+    vi.spyOn(portalAccountSession, 'getSnapshot').mockReturnValue({ ...snapshot, status: 'signedIn' })
+    act(() => {
+      portalAccountSession.signOut()
+    })
+  }
+  advance(1000)
+  expect(parent).not.toHaveBeenCalled()
+})
+
+it('rejects a grant received while hidden', async () => {
+  const { send, closed } = await start()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  fireEvent(document, new Event('visibilitychange'))
+  send(open)
+  closed()
+})
 
 it('compares the two records locally with Oscar, keeps upload times neutral and closes speech on withdrawal', async () => {
   const cancel = vi.fn()
@@ -124,7 +197,6 @@ it('compares the two records locally with Oscar, keeps upload times neutral and 
 })
 
 it('expires the initial wait and rejects late offers', async () => {
-  vi.useFakeTimers()
   const { send, closed } = await start()
   act(() => {
     vi.advanceTimersByTime(90_000)
@@ -151,7 +223,6 @@ it('keeps the selected object and record when two landmarks share a name', async
 })
 
 it('renews only an active pair and checks wall time on resume even if timers were suspended', async () => {
-  vi.useFakeTimers()
   const { send, closed } = await start()
   send(open)
   act(() => {
@@ -171,7 +242,6 @@ it('renews only an active pair and checks wall time on resume even if timers wer
 it.each(['timeout', 'disconnect', 'hidden', 'pagehide', 'hashchange', 'account', 'repeat', 'unknown'])(
   'ends the selection permanently on %s',
   async (reason) => {
-    vi.useFakeTimers()
     const { send, closed } = await start()
     send(open)
     if (reason === 'timeout')

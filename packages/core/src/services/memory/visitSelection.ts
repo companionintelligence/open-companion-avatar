@@ -45,6 +45,7 @@ function selectedPoint(pair: Comparison, value: unknown): VisitSelection['focus'
 export function receiveSelection(source: string, show: (selection: VisitSelection) => void, ended: () => void) {
   let port: MessagePort | undefined
   let timer: number | undefined
+  let readyTimer: number | undefined
   let deadline = Date.now() + 90_000
   let active = true
   let open = false
@@ -55,6 +56,7 @@ export function receiveSelection(source: string, show: (selection: VisitSelectio
     if (!active) return
     active = false
     events.abort()
+    window.clearTimeout(readyTimer)
     window.clearTimeout(timer)
     if (port) {
       port.onmessage = port.onmessageerror = null
@@ -101,15 +103,19 @@ export function receiveSelection(source: string, show: (selection: VisitSelectio
   window.addEventListener('hashchange', close, { signal })
   window.addEventListener('pageshow', current, { signal })
   window.addEventListener('focus', current, { signal })
-  document.addEventListener('visibilitychange', current, { signal })
+  document.addEventListener('visibilitychange', waitForForeground, { signal })
   timer = window.setTimeout(close, 90_000)
 
-  // React may mount and immediately tear down a test instance in Strict Mode.
-  queueMicrotask(() => {
-    if (!active) return
+  // Mobile browsers can briefly hide a new tab. Wait before requesting private
+  // data, without extending the initial deadline or delaying an active close.
+  function waitForForeground() {
+    window.clearTimeout(readyTimer)
+    if (current() && !port && !document.hidden) readyTimer = window.setTimeout(ready, 450)
+  }
+  function ready() {
+    if (!current() || port || document.hidden) return
     const opener = window.opener
-    if (!opener || opener.closed || window.top !== window || source !== reviewOrigin(location.hash) || !current())
-      return close()
+    if (!opener || opener.closed || window.top !== window || source !== reviewOrigin(location.hash)) return close()
     try {
       history.replaceState(null, '', location.pathname + location.search + '#spatial-review')
       const { port1, port2 } = new MessageChannel()
@@ -121,6 +127,7 @@ export function receiveSelection(source: string, show: (selection: VisitSelectio
     } catch {
       close()
     }
-  })
+  }
+  waitForForeground()
   return { close, stop }
 }
