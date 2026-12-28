@@ -13,6 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import fit_john as fit
+import photo_detail as detail
 from fit_john import cv2, np
 
 MODEL = "67f139025896bd1cf111b8f4f23d1757bb707603c593e975bb3d500a347ec993"
@@ -166,11 +167,12 @@ def inputs(folder, consent, internal=False):
     return frames
 
 
-def train(views):
+def train(views, details=False):
     """Quantized RGB, bounded Adam. Only the supervised foreground contributes."""
     require(
         views and all(row[0] == "train" for row in views), "Holdout in training set"
     )
+    areas = [detail.regions(cam, mask) for _, cam, _, mask in views] if details else []
     start = fit.initial[:, :3]
     p = start.copy()
     m, v = np.zeros_like(p), np.zeros_like(p)
@@ -184,7 +186,10 @@ def train(views):
         output = fit.render(cam, packed)[0]
         # The native loss is 1/2 L2. Stop-gradient target gives exact masked
         # Huber derivative while ignoring occluders and all unlabeled pixels.
-        effective = output + mask * np.clip(target - output, -0.04, 0.04)
+        if details:
+            effective = output + detail.residual(target, output, mask, areas[i])
+        else:
+            effective = output + mask * np.clip(target - output, -0.04, 0.04)
         grad = fit.render(cam, packed, np.ascontiguousarray(effective, "f"))[1][:, :3]
         grad += 0.003 * (p - start)
         require(np.isfinite(grad).all(), "Unstable gradient")
@@ -198,7 +203,7 @@ def train(views):
     return candidate.tobytes()
 
 
-def evaluate(frames, candidate, out, synthetic):
+def evaluate(frames, candidate, out, synthetic, details=False):
     prior = np.frombuffer(fit.baseline, "u1").reshape(-1, 32)
     fitted = np.frombuffer(candidate, "u1").reshape(-1, 32)
     require(
@@ -214,8 +219,14 @@ def evaluate(frames, candidate, out, synthetic):
     results = []
     for split, cam, target, mask in frames:
         row = {"split": split}
+        areas = detail.regions(cam, mask) if details else {}
         for label, model in (("prior", fit.initial), ("candidate", trained)):
             rgb = fit.render(cam, model)[0]
+            if details:
+                row[label + "Detail"] = {
+                    name: detail.measure(rgb, target, weight)
+                    for name, weight in areas.items()
+                }
             delta = fit.pixels(rgb).astype(float) - fit.pixels(target)
             mse = np.sum(mask * delta**2) / (3 * mask.sum())
             row[label + "Psnr"] = float(10 * np.log10(255**2 / max(mse, 1e-12)))
@@ -233,13 +244,16 @@ def evaluate(frames, candidate, out, synthetic):
     summary = {
         key: float(np.mean([row[key] for row in hold]))
         for key in hold[0]
-        if key != "split"
+        if key != "split" and not key.endswith("Detail")
     }
     passed = (
         summary["candidatePsnr"] > summary["priorPsnr"] + 0.1
         and summary["candidateMae"] < summary["priorMae"]
         and all(row["candidatePsnr"] >= row["priorPsnr"] - 0.05 for row in hold)
     )
+    if details:
+        summary["features"], detail_ok = detail.review(hold)
+        passed = passed and detail_ok
     report = {
         "source": "synthetic" if synthetic else "photo",
         "model": MODEL,
@@ -326,6 +340,10 @@ def main():
         action="store_true",
         help="Confirm rights and informed permission for this subject and training use",
     )
+    parser.add_argument(
+        "--details", action="store_true",
+        help="Fit local contrast and gate export on held-out eye and lip errors",
+    )
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     if not __debug__ or (args.captures and not args.confirm_consent):
@@ -345,8 +363,8 @@ def main():
             folder.mkdir()
             synthetic_fixture(folder)
         frames = inputs(folder, args.confirm_consent, args.synthetic)
-        candidate = train([row for row in frames if row[0] == "train"])
-        report = evaluate(frames, candidate, out, args.synthetic)
+        candidate = train([row for row in frames if row[0] == "train"], args.details)
+        report = evaluate(frames, candidate, out, args.synthetic, args.details)
         print(json.dumps(report["holdout"]))
         if not report["accepted"]:
             raise SystemExit("Candidate rejected. See scores.json")

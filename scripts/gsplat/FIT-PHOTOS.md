@@ -58,3 +58,19 @@ python3 -IB scripts/gsplat/fit_photos.py --captures /private/calibrated-photos \
 ```
 
 The trainer checks both hashes before loading the bundled rig. It minimizes masked Huber loss with Adam, a prior on the initial colors, straight-through 8-bit quantization and a 23-level maximum channel shift. The optimizer receives training views only. The export gate tests the serialized candidate once. Mean holdout PSNR must improve by over 0.1 dB, mean absolute error must decrease and each holdout must stay within 0.05 dB of its starting score or improve. A rejected fit exits with failure and writes scores only in photo mode. Accepted runs also write a private `john.splat` and byte-identical `john.face`. Review motion, seam color and consent scope before considering deployment. The script never replaces the app’s installed pair.
+
+## Hold-out checks for eyes and lips
+
+Run the same command with `--details` to add a local contrast loss and require independent improvements around the eyes and lips before exporting. The default command remains RGB only. Choose separate private output folders to compare the two modes.
+
+The projection uses each posed splat’s relative movement during a blink, gaze shift, lip press, funnel, pucker or stretch. A visibility render of these weights follows pose, camera and foreground occlusion. These regions are approximations derived from the John rig. They do not depend on a landmark service. An adjacent pair contributes to the edge loss only to the extent that **both pixels** are visible, supervised and within the same feature region. The bounded RGB optimizer, geometry, alpha and expression rig stay unchanged.
+
+The output `scores.json` reports held-out RGB and neighbor-difference mean absolute errors in 8-bit levels for each feature. Acceptance requires improvement in all four average errors, no increase above 0.05 levels on an individual holdout, and the usual full-face thresholds. A crop with inadequate eye or lip support stops the run. Review registration and masks before using this option on real inputs.
+
+For a controlled check, run the following from the repository root.
+
+```sh
+python3 -IB scripts/gsplat/fit_photos.py --synthetic --details --out "$HOME/john-detail-check"
+```
+
+The synthetic check can detect local contrast regressions when overall color error looks good. It does not test a new identity, anatomical detail or realism. Separate calibrated photos of the same source subject and training permission are needed for photographic evaluation. June needs her own calibrated rig and corresponding permissions.
