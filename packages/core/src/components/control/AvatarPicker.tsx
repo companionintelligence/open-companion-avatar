@@ -119,6 +119,12 @@ export function AvatarPicker({ current, host, onChoose }: AvatarPickerProps) {
           <strong>{shown?.name ?? 'Your own model'}</strong>
           <small>{shown ? shown.note : current}</small>
           {character && <p>{`${character.about[0].toUpperCase()}${character.about.slice(1)}.`}</p>}
+          {character?.dialogue && (
+            <p>
+              <span className="visually-hidden">Example reply from {character.name}. </span>
+              <q>{character.dialogue.example}</q>
+            </p>
+          )}
           {character?.outfits && (
             <Cards title="Clothes" avatars={character.outfits} chosen={current} onChoose={onChoose} />
           )}

@@ -22,6 +22,25 @@ describe('the cast', () => {
     }
   })
 
+  it('gives each principal and neural presenter a distinct, short written example', () => {
+    const featured = ROSTER.filter(({ title }) => title === 'People' || title === 'Neural heads').flatMap(
+      ({ avatars }) => avatars
+    )
+    const lines = new Set<string>()
+    const directions = new Set<string>()
+    expect(featured.length).toBeGreaterThan(0)
+    for (const { source, name } of featured) {
+      const dialogue = characterFor(source)?.dialogue
+      expect(dialogue, name).toBeDefined()
+      expect(dialogue!.example.length, name).toBeLessThanOrEqual(80)
+      expect(dialogue!.example, name).toMatch(/[.?!]$/)
+      lines.add(dialogue!.example)
+      directions.add(dialogue!.direction)
+    }
+    expect(lines.size).toBe(featured.length)
+    expect(directions.size).toBe(featured.length)
+  })
+
   it('stay who they are in other clothes', () => {
     const changing = CAST.filter(({ outfits }) => outfits)
     expect(changing.length).toBeGreaterThan(0)

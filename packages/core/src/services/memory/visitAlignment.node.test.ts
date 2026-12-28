@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeAlignment } from './visitAlignment'
 import { parseVisitSelection, parseComparison } from './spatialVisits'
-import { answerVisitQuestion } from './visitQuestions'
+import { answerVisitQuestion, visitPrompts } from './visitQuestions'
 
 type Vec = [number, number, number]
 const id = (n: number) => n.toString(16).padStart(32, '0')
@@ -126,5 +126,87 @@ describe('local alignment and Oscar’s evidence', () => {
     expect(response.text).not.toContain('75.0')
     expect(analyzeAlignment(a, { ...b, roomId: id(14) }).points).toEqual([])
     expect(analyzeAlignment(a, { ...b, objects: [...b.objects, b.objects[1]] }).points).toEqual([])
+  })
+})
+
+describe('local tour follow-ups', () => {
+  it('ranks only allowed positions, explains uncertainty and keeps upload order unknown', () => {
+    const a = record(
+      false,
+      [
+        [0, 0, 0],
+        [1, 1, 1]
+      ],
+      null,
+      true
+    )
+    const b = record(
+      true,
+      [
+        [0.09, 0, 0],
+        [1.03, 1, 1]
+      ],
+      null,
+      true
+    )
+    a.roomName = b.roomName = 'Studio · upload times'
+    for (const v of [a, b]) v.objects[0].label = 'Refrigerator · door'
+    const result = pair(a, b)
+    for (const prompt of ['What moved most?', visitPrompts[0].question]) {
+      const reply = answerVisitQuestion(result, prompt)
+      expect(reply.sources).toEqual([id(7)])
+      expect(reply.text).toMatch(/Refrigerator.*9.0 cm.*unknown.*in what order/)
+      expect(reply.text).not.toContain('Mark 1')
+    }
+    expect(answerVisitQuestion(result, 'Did my fridge move?').sources).toEqual([id(7)])
+    expect(answerVisitQuestion(result, visitPrompts[1].question).text).toMatch(
+      /below 15 cm.*accuracy.*in what order/
+    )
+    expect(answerVisitQuestion(result, visitPrompts[2].question).text).toMatch(
+      /same room coordinates.*accuracy.*in what order/
+    )
+    const scoped = answerVisitQuestion({ ...result, changes: result.changes.slice(1) }, 'Biggest gap')
+    expect(scoped.sources).toEqual([id(8)])
+    expect(scoped.text).not.toContain('Refrigerator')
+  })
+  it('preserves ties, excludes unconfirmed observations and avoids inventing movement', () => {
+    const a = record(
+      false,
+      [
+        [0, 0, 0],
+        [1, 1, 1],
+        [3, 5, 1]
+      ],
+      0.01,
+      true
+    )
+    const b = record(
+      true,
+      [
+        [0.5, 0, 0],
+        [1.5, 1, 1],
+        [8, 5, 1]
+      ],
+      0.01,
+      true
+    )
+    b.objects[2].confirmed = false
+    const result = pair(a, b)
+    const response = answerVisitQuestion(result, 'Which object moved the most?')
+    expect(response.sources).toEqual([id(7), id(8)])
+    expect(response.text).toContain('Drill, Mark 1')
+    expect(response.text).not.toContain('Mark 2')
+    expect(answerVisitQuestion(result, 'Which point changed most?').text).toContain('50.0 cm')
+  })
+  it('withholds a raw distance without registration and keeps an automatic fit provisional', () => {
+    const sparse = pair(record(false, targets.slice(0, 2)), record(true, moved.slice(0, 2)))
+    expect(answerVisitQuestion(sparse, 'Largest gap').text).toContain('well-spaced')
+    expect(answerVisitQuestion(sparse, 'How should I scan this room next time?').text).toContain(
+      'four fixed points'
+    )
+    const registered = pair(record(false, targets), record(true, moved))
+    expect(answerVisitQuestion(registered, 'How sure are you?').text).toMatch(/6 of 7.*clues/)
+    expect(answerVisitQuestion(registered, 'Largest gap').text).toMatch(/75.0 cm.*estimated/)
+    expect(answerVisitQuestion(registered, 'Largest gap and my private messages').sources).toEqual([])
   })
 })

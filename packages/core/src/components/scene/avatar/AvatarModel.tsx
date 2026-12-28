@@ -951,7 +951,11 @@ const AvatarModelComponent = ({
       const more = (liveTtsService?.state.audioQueue ?? 0) > 1 ? 4 : 0
       turns = body.update(delta, {
         occasion: talking ? 'speaking' : conversationStatus === 'loading' ? 'idle' : conversationStatus,
-        left: speechInfo?.text ? speechInfo.duration - spokenElapsed + more : isSpeaking ? 4 : 0,
+        // Between buffered lines the analyser disconnects but the playback clock stays.
+        // A stop clears that clock. Device synthesis has text and no analyser.
+        voiced: audioState?.isSpeaking ?? (speechInfo?.audioContext && !currentText ? false : undefined),
+        // A live voice has no duration. Let its gesture continue across word gaps.
+        left: speechInfo?.text ? speechInfo.duration - spokenElapsed + more : audioState ? 4 : 0,
         sad: emoteService?.state.emote.currentEmotion === 'sad',
         manner,
         busyHands: Boolean(playing && playing.category !== 'idle'),

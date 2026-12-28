@@ -322,3 +322,30 @@ it('keeps the selected landmark’s own difference in the local answer and speec
   send('companion.review.close.v1')
   closed()
 })
+
+it('answers follow-ups inside the grant, stops local playback and clears on close', async () => {
+  const { send, closed } = await start()
+  const cancel = vi.fn()
+  const speak = vi.fn()
+  vi.stubGlobal('speechSynthesis', {
+    cancel,
+    speak,
+    getVoices: () => [{ localService: true, lang: 'en-US' }]
+  })
+  vi.stubGlobal('SpeechSynthesisUtterance', class {})
+  send(open)
+  fireEvent.click(screen.getByText('Largest gap'))
+  expect(screen.getByText(/The largest recorded gap/)).toBeTruthy()
+  fireEvent.click(screen.getByText(/Read aloud/))
+  expect(speak).toHaveBeenCalledOnce()
+  expect(screen.getByText('Reading aloud')).toBeTruthy()
+  fireEvent.click(screen.getByText('How sure?'))
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(screen.getByText(/Every comparable gap/)).toBeTruthy()
+  fireEvent.click(screen.getByText('Next scan'))
+  expect(screen.getByText(/same room coordinates again/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Next scan' }).getAttribute('aria-pressed')).toBe('true')
+  send('companion.review.close.v1')
+  expect(screen.queryByText('Next scan')).toBeNull()
+  closed()
+})
