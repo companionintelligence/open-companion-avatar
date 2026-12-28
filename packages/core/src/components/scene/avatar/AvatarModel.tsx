@@ -265,6 +265,7 @@ const AvatarModelComponent = ({
   selfShadows = true,
   staged = false,
   quietEntrance = false,
+  drawnDetail,
   pixelsPerMetre
 }: AvatarModelProps) => {
   const { camera: viewerCamera, gl: renderer, scene, internal } = useThree()
@@ -1036,6 +1037,7 @@ const AvatarModelComponent = ({
       <>
         {avatar}
         <NeuralBody
+          detail={drawnDetail}
           attention={staged ? body : undefined}
           scene={avatarScene}
           source={source}

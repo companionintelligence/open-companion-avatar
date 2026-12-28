@@ -13,6 +13,7 @@ import {
   ShaderMaterial,
   Vector4
 } from 'three'
+import { preparePortrait } from './portraitData'
 import type { Splats } from './gaussian'
 import { depthOrder, writeWeights, type Expression } from './depthOrder'
 
@@ -160,60 +161,14 @@ function createCloud(data: Splats, deltas?: Float32Array, mouthStart?: number) {
   }
 }
 
-/** Single-view capture leaves a hole behind the teeth once the jaw opens. Fit a
- * dark inner surface behind the lips, anchored to the press (or legacy smile) field.
- * Its depth hides the back of the neck while leaving nearer teeth and lips visible. */
-function mouthInterior(data: Splats, deltas?: Float32Array) {
-  const { count, centers } = data
-  if (!deltas) return null
-  const span = 3 * count
-  const field = deltas.length === 12 * span ? 3 : 2
-  let x = 0,
-    y = 0,
-    z = 0,
-    total = 0
-  for (let k = 0; k < span; k += 3) {
-    const i = field * span + k
-    const weight = deltas[i] ** 2 + deltas[i + 1] ** 2 + deltas[i + 2] ** 2
-    x += weight * centers[k]
-    y += weight * centers[k + 1]
-    z += weight * centers[k + 2]
-    total += weight
-  }
-  if (!total) return null
-  const added = 25
-  const size = count + added
-  const positions = new Float32Array(size * 3)
-  positions.set(centers)
-  const scales = new Float32Array(size * 3)
-  scales.set(data.scales)
-  const rotations = new Float32Array(size * 4)
-  rotations.set(data.rotations)
-  const colors = new Uint8Array(size * 4)
-  colors.set(data.colors)
-  const channels = deltas.length / span
-  const motion = new Float32Array(size * 3 * channels)
-  for (let i = 0; i < channels; i++) {
-    motion.set(deltas.subarray(i * span, (i + 1) * span), i * size * 3)
-  }
-  for (let i = 0; i < added; i++) {
-    const k = count + i
-    const row = Math.floor(i / 5)
-    positions.set([x / total + ((i % 5) - 2) * 0.006, y / total + (row - 2) * 0.004, z / total - 0.023], k * 3)
-    colors.set(row <= 1 ? [99, 39, 53, 255] : [47, 14, 20, 255], k * 4)
-    rotations[k * 4 + 3] = 1
-    scales.set([0.005, 0.0045, 0.002], k * 3)
-    motion[k * 3 + 1] = -0.019
-  }
-  return createCloud({ count: size, centers: positions, scales, rotations, colors }, motion, count)
-}
-
 /** WebGL2 only. Disposing a local file frees all its textures without a URL, worker or loader cache. */
-export function GaussianCloud({ data, face }: { data: Splats; face?: Expression }) {
-  const cloud = useMemo(
-    () => mouthInterior(data, face?.deltas) ?? createCloud(data, face?.deltas),
-    [data, face?.deltas]
-  )
+export function GaussianCloud({ data, face, compact }: { data: Splats; face?: Expression; compact?: boolean }) {
+  const cloud = useMemo(() => {
+    const portrait = preparePortrait(data, face?.deltas, compact)
+    return portrait
+      ? createCloud(portrait.data, portrait.motion, portrait.mouthStart)
+      : createCloud(data, face?.deltas)
+  }, [data, face?.deltas, compact])
   useFrame(({ camera }) => cloud.update(camera.matrixWorldInverse, face))
   useEffect(() => () => cloud.dispose(), [cloud])
   return <primitive object={cloud.mesh} renderOrder={face ? 10 : -1} dispose={null} />
