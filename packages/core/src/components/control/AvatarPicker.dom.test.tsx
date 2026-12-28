@@ -69,14 +69,16 @@ describe('AvatarPicker', () => {
   it('shows who is on screen, and puts somebody else there', async () => {
     const onChoose = show(person('ruby').source)
     expect(
-      screen.getByText('A travel photographer who packs light and talks to everyone she meets.')
+      screen.getByText('A travel photographer with an eye for the edges of a frame.')
     ).toBeVisible()
+    expect(screen.getByText('Try a lower angle. A puddle can fit the whole skyline.')).toBeVisible()
     expect(chosen()).toEqual(['Ruby Travel photographer'])
 
     await userEvent.click(screen.getByRole('radio', { name: /^Violet Orb/ }))
     expect(onChoose).toHaveBeenCalledWith('orb:violet')
     expect(chosen()).toEqual(['Violet Orb '])
     expect(screen.queryByText(/^A travel photographer/)).toBeNull()
+    expect(screen.queryByText(/Try a lower angle/)).toBeNull()
   })
 
   it('opens the section of the one on screen, and no choice opens or shuts a section', async () => {
@@ -94,9 +96,12 @@ describe('AvatarPicker', () => {
     await userEvent.click(group('Clothes').getByRole('radio', { name: 'Rust shirt' }))
     expect(onChoose).toHaveBeenLastCalledWith(AvatarOptions['Rocketbox Female 01 Rust'])
     expect(chosen()).toEqual(['Rust shirt ', 'Maya Kitchen companion'])
+    expect(screen.getByText(/No basil/)).toBeVisible()
 
     await userEvent.click(screen.getByRole('radio', { name: /^June/ }))
     expect(screen.queryByRole('radiogroup', { name: 'Clothes' })).toBeNull()
+    expect(screen.queryByText(/No basil/)).toBeNull()
+    expect(screen.getByText(/The tape holds the numbers/)).toBeVisible()
   })
 
   it('is a set of radio buttons to the keyboard, one for each section', async () => {

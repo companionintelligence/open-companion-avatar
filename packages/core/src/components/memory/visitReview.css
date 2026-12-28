@@ -34,17 +34,112 @@
   padding: 0.75rem 0;
 }
 .visit-speaker {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.85rem;
-  border-radius: var(--radius-md);
+  display: grid;
+  gap: 0.8rem;
+  border-radius: calc(var(--radius-md) + 6px);
   background: var(--muted);
-  padding: 1rem;
+  border: 1px solid var(--border);
+  padding: clamp(0.8rem, 3vw, 1.3rem);
 }
-.visit-speaker img {
+.visit-guide {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.visit-guide img {
   flex: none;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 50%;
   object-fit: cover;
-  border-radius: var(--radius-md);
+  object-position: 50% 27%;
+  background: var(--background);
+  box-shadow:
+    0 0 0 3px var(--muted),
+    0 0 0 4px var(--primary);
+}
+.visit-guide-prompt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.visit-guide strong {
+  font-size: 1.22rem;
+  letter-spacing: -0.025em;
+}
+.visit-voice-mode {
+  color: var(--muted-foreground);
+  font-size: 0.84rem;
+}
+.visit-speaker > p {
+  font-size: 1rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.visit-review .visit-read {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  width: fit-content;
+  font-weight: 600;
+  color: var(--card-foreground);
+  font-size: 0.91rem;
+}
+.visit-followups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+}
+.visit-review .visit-followups button {
+  flex: 1 1 auto;
+  width: auto;
+  font-size: 0.87rem;
+  padding: 0.48rem 0.5rem;
+  border-radius: 1.6rem;
+}
+.visit-followups button[aria-pressed='true'] {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.visit-speaker button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.visit-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 1.3rem;
+}
+.visit-wave i {
+  height: 1rem;
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.visit-wave i:nth-child(1),
+.visit-wave i:nth-child(5) {
+  height: 0.4rem;
+  animation-delay: -0.35s;
+}
+.visit-wave i:nth-child(2),
+.visit-wave i:nth-child(4) {
+  height: 0.7rem;
+  animation-delay: -0.15s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .visit-wave i {
+    animation-name: visit-level;
+    animation-direction: alternate;
+    animation-duration: 0.45s;
+    animation-iteration-count: infinite;
+    animation-timing-function: ease-in-out;
+  }
+}
+@keyframes visit-level {
+  to {
+    transform: scaleY(0.3);
+  }
 }
 .visit-review p {
   margin: 0;

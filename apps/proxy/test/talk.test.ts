@@ -161,6 +161,9 @@ describe('POST /api/talk/token while talk is on', () => {
       startMood: { emotion: 'neutral', strength: 0 },
       maxSeconds: 180
     })
+    expect(metadata.greeting).toContain('AI companion')
+    expect(metadata.greeting).not.toContain('[')
+    expect(metadata.greeting).not.toContain(']')
     expect(Object.keys(metadata.moodTags)).toEqual(expect.arrayContaining(['happy', 'sad', 'pain']))
     for (const tags of Object.values(metadata.moodTags)) expect(tags).toHaveLength(3)
   })
@@ -172,6 +175,8 @@ describe('POST /api/talk/token while talk is on', () => {
     const { instructions } = JSON.parse(dispatch.metadata) as { instructions: string }
 
     expect(instructions).toContain('AI companion')
+    expect(instructions).toContain('Never invent shared memories')
+    expect(instructions).toContain('Ask one brief question only when the answer would help.')
     expect(instructions).toContain('family-friendly')
     expect(instructions).toContain('personal details')
     expect(instructions).toContain('medical, legal or financial advice')

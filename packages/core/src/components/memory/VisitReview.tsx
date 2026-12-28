@@ -22,7 +22,7 @@ import {
   type Comparison
 } from '../../services/memory/spatialVisits'
 import { analyzeAlignment, type AlignedPoint } from '../../services/memory/visitAlignment'
-import { answerVisitQuestion } from '../../services/memory/visitQuestions'
+import { answerVisitQuestion, visitPrompts } from '../../services/memory/visitQuestions'
 import { receiveSelection, reviewOrigin, type VisitSelection } from '../../services/memory/visitSelection'
 import { listenLocally, localQuestionSupported } from '../../services/memory/localQuestion'
 import { AccountSettings } from '../control/AccountSettings'
@@ -295,7 +295,13 @@ function ReviewSession({
     }
     utterance.current = line
     setSpeaking(true)
-    synth.speak(line)
+    try {
+      synth.speak(line)
+    } catch {
+      utterance.current = null
+      setSpeaking(false)
+      setError('Read aloud is unavailable. The comparison is still here.')
+    }
   }
   async function askByVoice() {
     if (busy || !before || !after || (selection && !selection.current())) return
@@ -369,13 +375,66 @@ function ReviewSession({
         </p>
       )}
       <div className="visit-speaker" ref={response}>
-        {portrait && <img src={portrait} alt="" width={58} height={72} />}
-        <div>
-          <strong>{name}</strong>
-          <p aria-live="polite">
-            {reply ? reply.text : 'Choose two scans of the same room. I’ll compare the recorded positions.'}
-          </p>
+        <div className="visit-guide">
+          {portrait && <img src={portrait} alt="" width={76} height={92} />}
+          <div className="visit-guide-prompt">
+            <strong>{name}</strong>
+            {answer && (
+              <span className="visit-voice-mode">
+                {listening
+                  ? 'Listening'
+                  : speaking
+                    ? 'Reading aloud'
+                    : generated?.pair === answer
+                      ? 'Memory AI'
+                      : 'Local comparison'}
+              </span>
+            )}
+          </div>
         </div>
+        <p aria-live="polite" aria-atomic="true">
+          {reply
+            ? reply.text
+            : 'Choose two scans of the same room. I’ll check what changed and show you the evidence.'}
+        </p>
+        {answer && (
+          <>
+            <button
+              className="visit-read"
+              type="button"
+              onClick={() => (speaking ? stop() : void compare(true, asked))}
+            >
+              {speaking ? (
+                <span className="visit-wave" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              ) : (
+                <Volume2 size={17} aria-hidden />
+              )}
+              {speaking ? 'Stop reading' : 'Read aloud on this device'}
+            </button>
+            {!useAI && (
+              <div role="group" aria-label={'Ask ' + name + ' about both visits'} className="visit-followups">
+                {visitPrompts.map(({ short, question: prompt }) => (
+                  <button
+                    key={short}
+                    type="button"
+                    title={prompt}
+                    aria-pressed={asked === prompt}
+                    disabled={busy || listening}
+                    onClick={() => void compare(false, prompt)}
+                  >
+                    {short}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </div>
       {fileMode && !selection && (
         <>
@@ -521,7 +580,7 @@ function ReviewSession({
               </select>
             </label>
           )}
-          {uploads && <p>{uploadNotice}</p>}
+          {uploads && !reply?.text.includes(uploadNotice) && <p>{uploadNotice}</p>}
           {answer && (fileMode || uploads) && (
             <p>
               <strong>
@@ -594,7 +653,7 @@ function ReviewSession({
                   Ask about these visits
                   <input
                     type="text"
-                    placeholder={uploads ? 'Which record shows the drill?' : 'When was the drill last seen?'}
+                    placeholder={uploads ? 'Which point changed most?' : 'What changed between visits?'}
                     maxLength={220}
                     autoComplete="off"
                     autoCorrect="off"
@@ -658,10 +717,6 @@ function ReviewSession({
       {error && <div role="alert">{error}</div>}
       {answer && (
         <>
-          <button type="button" onClick={() => (speaking ? stop() : void compare(true, asked))}>
-            <Volume2 size={17} aria-hidden />
-            {speaking ? 'Stop reading' : 'Read aloud on this device'}
-          </button>
           {!fileMode && (
             <>
               <div className="visit-links">

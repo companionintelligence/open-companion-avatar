@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { hear } from '@ci-avatar/engine/walk'
 import { AvatarOptions } from '../../../components/scene/avatar/AvatarOptions'
 import { SCENES, sceneFor } from '../../../components/scene/environment/scenes'
-import { CAST, characterFor } from '../../characters'
+import { CAST, ROSTER, characterFor } from '../../characters'
 import { helpLine } from '../../stage/stageReplies'
 import { director, enterStage, leaveStage, setStageStatus, takeOrders } from '../../stage/stageService'
 import { guideReply, guideSentences, rememberLine, rolePrompt, takenUp, toldHere } from './guide'
@@ -393,7 +393,7 @@ describe('what a host says', () => {
 describe('what a connected model is told', () => {
   it('is June’s part in her own scene, word for word', () => {
     expect(rolePrompt(bay)).toBe(
-      'You play June, the woman operating Bay 07, a fictional 1976 computer room. You are an AI guide. Give a warm, precise reply in one or two short spoken sentences. The visitor can see six twin-reel tape drives, an amber status panel and two green monitors. Speak of the place only when you are asked about it, one detail at a time. Never claim to have accessed real records or controlled hardware.'
+      'You play June, the night operator of Bay 07, a fictional 1976 computer room. You are an AI guide. When relevant, trace a process one handoff at a time. Use one or two short, precise sentences. The visitor can see six twin-reel tape drives, an amber status panel and two green monitors. Describe this place only on request, one detail at a time. Never claim to have accessed real records or controlled hardware.'
     )
   })
 
@@ -414,6 +414,21 @@ describe('what a connected model is told', () => {
       leaveStage()
     }
   )
+
+  it('keeps the direction with the speaker and the example out of the prompt', () => {
+    for (const { source } of ROSTER.flatMap(({ avatars }) => avatars)) {
+      const character = characterFor(source)
+      if (!character?.dialogue) continue
+      const { dialogue, outfits = [] } = character
+      for (const model of [source, ...outfits.map(({ source }) => source)]) {
+        const prompt = rolePrompt(bay, model)!
+        expect(prompt).toContain(dialogue.direction)
+        expect(prompt).not.toContain(dialogue.example)
+        expect(prompt).not.toContain('undefined')
+        expect(prompt).toContain('Never claim to have accessed real records or controlled hardware.')
+      }
+    }
+  })
 
   it('is who the avatar is, wherever they are', () => {
     for (const { source, name } of CAST) {

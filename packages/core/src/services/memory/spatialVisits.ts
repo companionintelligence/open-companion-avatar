@@ -318,13 +318,13 @@ const uploadMarker = ' · upload times'
 export const isUploadTime = (visit: Pick<Visit, 'roomName'>) => visit.roomName.endsWith(uploadMarker)
 export const usesUploadTimes = ({ before, after }: Comparison) => isUploadTime(before) || isUploadTime(after)
 export const uploadNotice =
-  'Upload times show when files arrived. They cannot tell us when or in what order the scans were taken.'
+  'Upload times can’t tell us when or in what order the scans were taken.'
 export const roomLabel = (visit: Pick<Visit, 'roomName'>) =>
   isUploadTime(visit) ? visit.roomName.slice(0, -uploadMarker.length) : visit.roomName
 
 // Render the local analysis alongside the original, validated v1 verdict.
 // An automatically fitted frame can never upgrade a verdict to "moved".
-function distanceText(metres: number) {
+export function distanceText(metres: number) {
   if (metres < 0.0005) return metres === 0 ? '0 cm' : 'less than 0.1 cm'
   return metres < 1 ? (metres * 100).toFixed(1) + ' cm' : metres.toFixed(2) + ' m'
 }
