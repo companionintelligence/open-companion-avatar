@@ -55,7 +55,9 @@ ENV VITE_LLM_PROVIDER=${VITE_LLM_PROVIDER} \
 # node_modules pnpm just installed above. Both the lockfile drift and the
 # packages/core Scene3D.tsx type errors that previously forced workarounds
 # here are fixed, so the typecheck gate is back in the container build.
-RUN deno task --cwd apps/web build
+# Local builds can inherit a private checkout's 0600 modes. Only the
+# published static tree needs to be readable by nginx's unprivileged worker.
+RUN deno task --cwd apps/web build && chmod -R a+rX /app/apps/web/dist
 
 # ---- runtime stage ----
 FROM nginx:1.27-alpine

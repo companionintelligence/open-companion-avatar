@@ -4,14 +4,14 @@ import { FileLoader, Group, MathUtils, Vector3 } from 'three'
 import { GaussianCloud } from '../../../splats/GaussianCloud'
 import { localHeads, readExpressions } from '../../../splats/localHeads'
 import { decodeSplats, type Splats } from '../../../splats/gaussian'
-import { headFiles } from './headFiles'
+import { headRequests } from './headFiles'
 import type { OrbBodyProps } from '../orbUniforms'
 import { useNeuralFace } from './useNeuralFace'
 import { MarkMotion } from './markShape'
 
 /** The converter exports metres, +Z towards the visitor, with eyes at 1.67 m. */
 export default function NeuralHead({ uniforms, source, mounted }: OrbBodyProps) {
-  const files = source && headFiles.get(source)
+  const files = source && headRequests.get(source)
   if (files) return <BundledHead files={files} uniforms={uniforms} mounted={mounted} />
   const head = localHeads.get().find((item) => item.source === source)
   if (!head) throw new Error('Choose the local portrait again.')
