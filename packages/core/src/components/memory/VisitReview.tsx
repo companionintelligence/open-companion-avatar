@@ -22,6 +22,7 @@ import {
   type Comparison
 } from '../../services/memory/spatialVisits'
 import { answerVisitQuestion } from '../../services/memory/visitQuestions'
+import { receiveSelection, reviewOrigin, type VisitSelection } from '../../services/memory/visitSelection'
 import { listenLocally, localQuestionSupported } from '../../services/memory/localQuestion'
 import { AccountSettings } from '../control/AccountSettings'
 import { AvatarState } from '../scene/avatar/avatarState'
@@ -80,32 +81,44 @@ function ReviewSession({
   avatar,
   signedIn,
   allowMic,
-  fileMode = false
+  fileMode = false,
+  selection
 }: {
   avatar: string
   signedIn: boolean
   allowMic: boolean
   fileMode?: boolean
+  selection?: VisitSelection
 }) {
   const [connection, setConnection] = useState<SpatialReader | null>(null)
   const [visits, setVisits] = useState<VisitSummary[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [pair, setPair] = useState({ first: '', last: '' })
-  const [answer, setAnswer] = useState<Comparison | null>(null)
-  const [asked, setAsked] = useState('')
+  const [answer, setAnswer] = useState<Comparison | null>(selection?.pair ?? null)
+  const focus = selection?.focus
+  const openingQuestion = focus ? 'Did the ' + focus.label + ' move?' : ''
+  const [asked, setAsked] = useState(openingQuestion)
   const response = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // A mobile keyboard can leave the answer above the visible area.
     if (answer) response.current?.scrollIntoView?.({ block: 'nearest' })
   }, [answer, asked])
-  const [question, setQuestion] = useState('')
+  const [question, setQuestion] = useState(openingQuestion)
   const [listening, setListening] = useState(false)
   const microphone = useRef<AbortController | null>(null)
   const [approval, setApproval] = useState<{ reader: SpatialReader; before: VisitSummary; after: VisitSummary } | null>(
     null
   )
   const [generated, setGenerated] = useState<{ pair: Comparison; text: string; sources: string[] } | null>(null)
-  const reply = answer && (generated?.pair === answer ? generated : answerVisitQuestion(answer, asked))
+  function localReply(pair: Comparison, prompt: string) {
+    // A Memory selection identifies one observation even if two objects have the same name.
+    const subject =
+      focus && prompt === openingQuestion
+        ? { ...pair, changes: pair.changes.filter((c) => c.objectId === focus.objectId) }
+        : pair
+    return answerVisitQuestion(subject, prompt)
+  }
+  const reply = answer && (generated?.pair === answer ? generated : localReply(answer, asked))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [speaking, setSpeaking] = useState(false)
@@ -179,10 +192,10 @@ function ReviewSession({
   }, [clear])
   const hasReview = !!connection || (fileMode && !!answer)
   useEffect(() => {
-    if (!hasReview) return
+    if (!hasReview || selection) return
     const timeout = window.setTimeout(clear, 5 * 60 * 1000)
     return () => window.clearTimeout(timeout)
-  }, [hasReview, clear])
+  }, [hasReview, clear, selection])
 
   async function loadFile(file: File) {
     clear()
@@ -275,7 +288,7 @@ function ReviewSession({
     synth.speak(line)
   }
   async function askByVoice() {
-    if (busy || !before || !after) return
+    if (busy || !before || !after || (selection && !selection.current())) return
     stop()
     setError('')
     const owner = new AbortController()
@@ -299,16 +312,16 @@ function ReviewSession({
 
   async function compare(readAloud: boolean, prompt = '') {
     const owner = session.current
-    if (!before || !after || !owner || busy) return
+    if (!before || !after || busy || (selection ? !selection.current() : !owner)) return
     if (fileMode && answer) {
       stop()
       setError('')
       setAsked(prompt)
       setQuestion(prompt)
-      if (readAloud) speak(answerVisitQuestion(answer, prompt).text)
+      if (readAloud) speak(localReply(answer, prompt).text)
       return
     }
-    if (!connection) return
+    if (!connection || !owner) return
     setError('')
     setBusy(true)
     setAnswer(null)
@@ -339,6 +352,11 @@ function ReviewSession({
 
   return (
     <div className="visit-review">
+      {focus && (
+        <p>
+          Selected in Memory · Record {focus.record.toUpperCase()} · {focus.label}
+        </p>
+      )}
       <div className="visit-speaker" ref={response}>
         {portrait && <img src={portrait} alt="" width={58} height={72} />}
         <div>
@@ -348,7 +366,7 @@ function ReviewSession({
           </p>
         </div>
       </div>
-      {fileMode && (
+      {fileMode && !selection && (
         <>
           <label>
             {answer ? 'Replace private visit file' : 'Private visit file'}
@@ -601,7 +619,9 @@ function ReviewSession({
                   {allowMic && localQuestionSupported()
                     ? 'Voice uses an installed English language pack. Ask by voice reads the answer aloud. '
                     : ''}
-                  {fileMode ? (
+                  {selection ? (
+                    'Answers use only the two visits shared for this review. Questions stay on this device.'
+                  ) : fileMode ? (
                     'Answers use only the two visits in this file.'
                   ) : (
                     <>
@@ -680,6 +700,69 @@ export function VisitReview({ avatar, allowMic = false }: { avatar: string; allo
 }
 
 export function RoomVisits() {
+  const [scoped] = useState(() => location.hash.startsWith('#spatial-review'))
+  return scoped ? <SelectedVisits /> : <VisitPicker />
+}
+
+function SelectedVisits() {
+  const [source] = useState(() => reviewOrigin(location.hash))
+  const [selection, setSelection] = useState<VisitSelection | null>(null)
+  const [ended, setEnded] = useState(!source)
+  const channel = useRef<ReturnType<typeof receiveSelection> | null>(null)
+  useConversationOwner(() => {
+    setEnded(true)
+    channel.current?.close()
+  })
+  useEffect(() => {
+    if (!source || ended) return
+    const active = receiveSelection(source, setSelection, () => {
+      setSelection(null)
+      setEnded(true)
+    })
+    channel.current = active
+    return () => {
+      channel.current = null
+      active.stop()
+    }
+  }, [source, ended])
+
+  return (
+    <main className="visit-page">
+      <div>
+        <h1>
+          <Box aria-hidden /> Room visits
+        </h1>
+        {ended ? (
+          <p role="status">This review has ended. Choose the visits again in Memory to reopen it.</p>
+        ) : (
+          <>
+            <div className="visit-review">
+              <p>
+                Shared by <strong>{source}</strong> for this tab. Leaving the view clears both visits.
+              </p>
+              <button type="button" onClick={() => channel.current?.close()}>
+                End review
+              </button>
+            </div>
+            {selection ? (
+              <ReviewSession
+                avatar={CAST.find((person) => person.id === 'oscar')!.source}
+                signedIn={false}
+                allowMic
+                fileMode
+                selection={selection}
+              />
+            ) : (
+              <p role="status">Waiting for the selected visits…</p>
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  )
+}
+
+function VisitPicker() {
   const account = useSyncExternalStore(
     portalAccountSession.subscribe,
     portalAccountSession.getSnapshot,

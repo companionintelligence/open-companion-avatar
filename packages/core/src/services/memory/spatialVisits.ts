@@ -223,7 +223,7 @@ const only = (value: object, fields: string[]) =>
   Object.keys(value).length === fields.length && fields.every((key) => Object.hasOwn(value, key))
 
 // Match Memory's strict export schema. Discard map coordinates before retaining any file data.
-function fileVisit(value: unknown): Visit {
+function fileVisit(value: unknown, selection: boolean): Visit {
   if (
     !validVisit(value) ||
     !only(value, [
@@ -257,6 +257,7 @@ function fileVisit(value: unknown): Visit {
     )
       throw invalid()
     const { earth, ...sighting } = o
+    if (selection && (earth !== null || o.evidenceId !== null)) throw invalid()
     if (
       earth !== null &&
       !(
@@ -278,7 +279,16 @@ function fileVisit(value: unknown): Visit {
 
 export async function readVisitFile(file: File): Promise<Comparison> {
   if (!file.size || file.size > 1024 * 1024) throw invalid()
-  const raw: unknown = JSON.parse(await file.text())
+  return parsePair(JSON.parse(await file.text()), false)
+}
+
+/** Only the two redacted records are accepted on a temporary review port. */
+export function parseVisitSelection(raw: unknown): Comparison {
+  if (new Blob([JSON.stringify(raw)]).size > 1024 * 1024) throw invalid()
+  return parsePair(raw, true)
+}
+
+function parsePair(raw: unknown, selection: boolean): Comparison {
   if (
     !record(raw) ||
     !only(raw, ['schema', 'visits']) ||
@@ -287,8 +297,8 @@ export async function readVisitFile(file: File): Promise<Comparison> {
     raw.visits.length !== 2
   )
     throw invalid()
-  const before = fileVisit(raw.visits[0])
-  const after = fileVisit(raw.visits[1])
+  const before = fileVisit(raw.visits[0], selection)
+  const after = fileVisit(raw.visits[1], selection)
   if (!earlier(before, after)) throw invalid()
   return { before, after, changes: measuredChanges(before, after) }
 }

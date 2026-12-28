@@ -1,0 +1,223 @@
+import { StrictMode } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { portalAccountSession } from '../../services/account/portalAccountSession'
+import { reviewOrigin } from '../../services/memory/visitSelection'
+import { RoomVisits } from './VisitReview'
+
+const origin = 'https://memory.example:8443'
+const route = (from: string) => '#spatial-review?' + new URLSearchParams({ from })
+const item = {
+  objectId: '5'.repeat(32),
+  label: 'Drill',
+  confirmed: true,
+  accuracyM: null,
+  positionM: [0, 1, 2],
+  earth: null,
+  evidenceId: null
+}
+const a = {
+  placeId: '1'.repeat(32),
+  placeName: 'Workshop',
+  roomId: '2'.repeat(32),
+  roomName: 'Storage · upload times',
+  visitId: '3'.repeat(32),
+  observedAt: '2026-12-21T10:00:00.000Z',
+  revision: 1,
+  aligned: true,
+  frameId: '4'.repeat(32),
+  objects: [item]
+}
+const b = { ...a, visitId: '7'.repeat(32), observedAt: '2026-12-25T10:00:00.000Z' }
+const open = { type: 'companion.review.open.v1', pair: { schema: 'companion.visits.v1', visits: [a, b] } }
+const renew = 'companion.review.renew.v1'
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  history.replaceState(null, '', '/')
+})
+
+it('allows only a single exact HTTPS or local development origin', () => {
+  for (const url of [origin, 'http://127.0.0.1:8100', 'http://localhost']) expect(reviewOrigin(route(url))).toBe(url)
+  for (const url of [
+    'null',
+    'http://memory.test',
+    'http://localhost.test',
+    'https://a@b',
+    'https://a/',
+    'https://a#b',
+    'https://a?b'
+  ]) {
+    expect(reviewOrigin(route(url))).toBeNull()
+  }
+  expect(reviewOrigin(route(origin) + '&from=https://a')).toBeNull()
+})
+
+async function start() {
+  const network = vi.fn()
+  const parent = vi.fn()
+  const close = vi.fn()
+  const postMessage = vi.fn()
+  const port1 = { onmessage: null as null | ((event: { data: unknown }) => void), close, postMessage }
+  const port2 = {}
+  vi.stubGlobal('opener', { postMessage: parent })
+  vi.stubGlobal('fetch', network)
+  vi.stubGlobal(
+    'MessageChannel',
+    class {
+      port1 = port1
+      port2 = port2
+    }
+  )
+  history.replaceState(null, '', '/?visits' + route(origin))
+  await act(async () => {
+    render(
+      <StrictMode>
+        <RoomVisits />
+      </StrictMode>
+    )
+  })
+  expect(parent).toHaveBeenCalledExactlyOnceWith('companion.review.ready.v1', origin, [port2])
+  expect(window.opener).toBeNull()
+  expect(location.href).not.toContain('memory.example')
+  expect(screen.getByText(origin)).toBeTruthy()
+  const receive = port1.onmessage!
+  const send = (data: unknown) => act(() => receive({ data }))
+  const closed = () => {
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith('companion.review.closed.v1')
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(/This review has ended/)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/Storage|Drill|Workshop/)
+    expect(network).not.toHaveBeenCalled()
+  }
+  return { send, closed }
+}
+
+it('compares the two records locally with Oscar, keeps upload times neutral and closes speech on withdrawal', async () => {
+  const cancel = vi.fn()
+  const speak = vi.fn()
+  vi.stubGlobal('speechSynthesis', { cancel, speak, getVoices: () => [{ localService: true, lang: 'en-US' }] })
+  vi.stubGlobal('SpeechSynthesisUtterance', class {})
+  const { send, closed } = await start()
+  send(open)
+  expect(screen.getByText('Oscar')).toBeTruthy()
+  expect(screen.getByText('Upload times')).toBeTruthy()
+  expect(screen.getByText('See evidence')).toBeTruthy()
+  expect(screen.queryByRole('link')).toBeNull()
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(document.querySelector('input[type=file]')).toBeNull()
+  expect(document.body.textContent).not.toMatch(/Sign in|Connect|Memory AI/i)
+  fireEvent.change(screen.getByLabelText('Ask about these visits'), {
+    target: { value: 'When was the drill last seen?' }
+  })
+  fireEvent.click(screen.getByText('Ask about an object'))
+  expect(screen.getByText(/Record A was uploaded/)).toBeTruthy()
+  fireEvent.click(screen.getByText(/Read aloud/))
+  expect(speak).toHaveBeenCalledOnce()
+  send('companion.review.close.v1')
+  expect(cancel).toHaveBeenCalledOnce()
+  send(open)
+  closed()
+})
+
+it('expires the initial wait and rejects late offers', async () => {
+  vi.useFakeTimers()
+  const { send, closed } = await start()
+  act(() => {
+    vi.advanceTimersByTime(90_000)
+  })
+  send(open)
+  closed()
+})
+
+it('keeps the selected object and record when two landmarks share a name', async () => {
+  const { send, closed } = await start()
+  const visits = [a, b].map((v) => ({
+    ...v,
+    objects: [item, { ...item, objectId: '9'.repeat(32), positionM: [7, 2, 3] }]
+  }))
+  send({ ...open, pair: { ...open.pair, visits }, selection: { objectId: '9'.repeat(32), record: 'b' } })
+  expect(screen.getByText(/Selected in Memory · Record B · Drill/)).toBeTruthy()
+  expect(screen.getByDisplayValue('Did the Drill move?')).toBeTruthy()
+  expect(screen.getAllByText('See evidence')).toHaveLength(1)
+  expect(screen.getAllByText(/7.00, 2.00, 3.00/)).toHaveLength(2)
+  fireEvent.click(screen.getByText('Ask Oscar what moved'))
+  expect(screen.getAllByText('See evidence')).toHaveLength(2)
+  send('companion.review.close.v1')
+  closed()
+})
+
+it('renews only an active pair and checks wall time on resume even if timers were suspended', async () => {
+  vi.useFakeTimers()
+  const { send, closed } = await start()
+  send(open)
+  act(() => {
+    vi.advanceTimersByTime(50_000)
+  })
+  send(renew)
+  act(() => {
+    vi.advanceTimersByTime(40_000)
+  })
+  expect(screen.getByText('See evidence')).toBeTruthy()
+  vi.setSystemTime(Date.now() + 20_000)
+  fireEvent(window, new Event('pageshow'))
+  send(renew)
+  closed()
+})
+
+it.each(['timeout', 'disconnect', 'hidden', 'pagehide', 'hashchange', 'account', 'repeat', 'unknown'])(
+  'ends the selection permanently on %s',
+  async (reason) => {
+    vi.useFakeTimers()
+    const { send, closed } = await start()
+    send(open)
+    if (reason === 'timeout')
+      act(() => {
+        vi.advanceTimersByTime(60_000)
+      })
+    else if (reason === 'disconnect') fireEvent.click(screen.getByText('End review'))
+    else if (reason === 'hidden') {
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+      fireEvent(document, new Event('visibilitychange'))
+    } else if (reason === 'account') {
+      const snapshot = portalAccountSession.getSnapshot()
+      vi.spyOn(portalAccountSession, 'getSnapshot').mockReturnValue({ ...snapshot, status: 'signedIn' })
+      act(() => {
+        portalAccountSession.signOut()
+      })
+    } else if (reason === 'repeat') send(open)
+    else if (reason === 'unknown') send({ type: 'request-history' })
+    else fireEvent(window, new Event(reason))
+    send(open)
+    closed()
+  }
+)
+
+it('rejects a review without a direct opener', async () => {
+  vi.stubGlobal('opener', null)
+  history.replaceState(null, '', '/?visits' + route(origin))
+  render(<RoomVisits />)
+  await screen.findByText(/This review has ended/)
+})
+
+it.each([
+  [renew],
+  [{ ...open, token: 'forbidden' }],
+  [{ ...open, selection: { objectId: '0'.repeat(32), record: 'a' } }],
+  [{ ...open, selection: { objectId: item.objectId, record: 'x' } }],
+  [{ ...open, selection: { objectId: item.objectId, record: 'a', photo: 'no' } }],
+  [{ ...open, pair: { ...open.pair, visits: [a, a] } }],
+  [{ ...open, pair: { ...open.pair, visits: [a, b, b] } }],
+  ...[
+    { evidenceId: 'a'.repeat(32) },
+    { earth: { lat: 1, lng: 1, approximate: false, accuracyM: 1 } },
+    { photo: 'x' }
+  ].map((extra) => [{ ...open, pair: { ...open.pair, visits: [a, { ...b, objects: [{ ...item, ...extra }] }] } }])
+])('rejects invalid or overbroad offer %#', async (offer) => {
+  const { send, closed } = await start()
+  send(offer)
+  closed()
+})
