@@ -251,7 +251,7 @@ describe("PortalAccountSession in a native shell", () => {
     expect(account.getSnapshot()).toMatchObject({
       status: "expired",
       message: SIGN_IN_ENDED,
-      profile: PROFILE,
+      profile: null,
     });
     await vi.advanceTimersByTimeAsync(0);
     expect(store.saved).toBeNull();
@@ -455,6 +455,7 @@ describe("PortalAccountSession in a browser", () => {
     expect(account.getSnapshot()).toMatchObject({
       status: "expired",
       message: SIGN_IN_EXPIRED,
+      profile: null,
     });
     await expect(account.getAccessToken()).resolves.toBeNull();
     expect(transport.requests).toHaveLength(0);

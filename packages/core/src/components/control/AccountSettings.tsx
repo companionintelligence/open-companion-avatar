@@ -22,6 +22,7 @@ export function AccountSettings({ isXR }: { isXR: boolean }) {
     portalAccountSession.getSnapshot,
     portalAccountSession.getSnapshot,
   );
+  const expiry = account.expiresAt == null ? null : new Date(account.expiresAt);
   const [openError, setOpenError] = useState<string | null>(null);
   const [deletionPageFailed, setDeletionPageFailed] = useState(false);
 
@@ -124,9 +125,22 @@ export function AccountSettings({ isXR }: { isXR: boolean }) {
                   color: "var(--muted-foreground)",
                 }}
               >
-                {account.renews
-                  ? "Signed in for this app session, renewed while the app is open."
-                  : "Signed in for this app session."}
+                {account.renews ? (
+                  "Sign-in renews automatically while the app is open."
+                ) : expiry && Number.isFinite(expiry.getTime()) ? (
+                  <>
+                    Sign-in expires{" "}
+                    <time dateTime={expiry.toISOString()}>
+                      {expiry.toLocaleString(undefined, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </time>
+                    . Sign in again after that to use your account.
+                  </>
+                ) : (
+                  "This session does not renew automatically."
+                )}
               </div>
               {account.message && (
                 <div
@@ -289,17 +303,6 @@ export function AccountSettings({ isXR }: { isXR: boolean }) {
               >
                 Optional: chat, reports and settings work without an account.
               </div>
-              {account.status === "expired" && account.profile?.email && (
-                <div
-                  style={{
-                    marginTop: "0.2rem",
-                    fontSize: "0.75rem",
-                    color: "var(--muted-foreground)",
-                  }}
-                >
-                  Previous account: {account.profile.email}
-                </div>
-              )}
             </div>
             <button
               type="button"
