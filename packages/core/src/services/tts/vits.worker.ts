@@ -61,7 +61,6 @@ async function speak(id: number, text: string, voiceId: VoiceId): Promise<void> 
   } catch (error) {
     // predict() rejects when a download fails ("Failed to fetch") or when what it fetched is unusable, such as
     // a 404 page in place of a voice's config. Unanswered, the page would wait for this sentence for good.
-    console.error('TTS Worker Error:', error)
     reply({ id, error: error instanceof Error ? error.message : String(error) })
   }
 }
@@ -80,14 +79,13 @@ self.addEventListener('message', (e: MessageEvent<VitsRequest | VitsCancel>) => 
   const id = e.data.id
   const text = e.data.text || 'please supply some text'
   const voiceId = chooseVoice(e.data.voice) as VoiceId
-  console.log('TTS Worker received message:', { id, text, voiceId })
   waiting.add(id)
   const next = (): Promise<void> | undefined => {
     waiting.delete(id)
     return cancelled.delete(id) ? undefined : speak(id, text, voiceId)
   }
   // speak() answers its own failures. The catch is for one that escapes it, so the sentences after it still run.
-  queue = queue.then(next).catch((error) => console.error('TTS Worker Error:', error))
+  queue = queue.then(next).catch(() => reply({ id, error: 'Voice generation failed' }))
   // Settles once this sentence is answered or dropped. The browser ignores it; the tests wait on it.
   return queue
 })

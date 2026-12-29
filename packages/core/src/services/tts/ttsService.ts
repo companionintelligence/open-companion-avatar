@@ -24,7 +24,7 @@ import { askToSend, ConsentDeclinedError, consentApplies, serverDestination } fr
 
 // Local TTS (vits-web) runs in a worker. Vite bundles vits.worker.ts with vits-web, and the browser loads it
 // from the app's own origin.
-const createTTSWorker = (): Worker => new Worker(new URL('./vits.worker.ts', import.meta.url), { type: 'module' })
+export const createTTSWorker = (): Worker => new Worker(new URL('./vits.worker.ts', import.meta.url), { type: 'module' })
 
 
 /** In the apps a reply is sent to a server to be spoken only once the person has allowed it (remoteConsent.ts). */

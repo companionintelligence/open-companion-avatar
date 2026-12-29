@@ -5,16 +5,10 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 import { portraitOf } from '../../services/characters/roster'
 import type { Guide } from '../../services/face/guideSpeech'
-import { AvatarOptions } from '../scene/avatar/AvatarOptions'
 import { texturesOf } from '../scene/avatar/avatarTextures'
 import { packFaceShapes } from '../scene/avatar/faceShapes'
-import { GuideSpeech, guideRig } from './GuideSceneRig'
-
-const models = {
-  oscar: AvatarOptions['Rocketbox Male 07 Navy'],
-  june: AvatarOptions['Rocketbox Female 07'],
-  iris: AvatarOptions['Rocketbox Female 02']
-}
+import { columns, guideFrame, guideFrames, tile } from './guideFrames'
+import { GuideSpeech, guideModels, guideMotions, guideRig } from './GuideSceneRig'
 
 type Props = {
   guide: Guide
@@ -22,6 +16,13 @@ type Props = {
   speech?: string
   /** Character offset from the native voice's word boundary event, when supplied. */
   wordIndex?: number
+  /** Normalized playback level and measured duration in seconds for local synthesis. */
+  energy?: () => number
+  position?: () => number
+  duration?: number
+  rate?: number
+  listening?: boolean
+  thinking?: boolean
   children?: ReactNode
 }
 
@@ -43,13 +44,53 @@ function release(root: THREE.Object3D) {
   }
 }
 
+function showFrames(guide: Guide, host: HTMLDivElement, portrait: HTMLImageElement, speech: GuideSpeech) {
+  const sheet = new Image()
+  const layer = document.createElement('div')
+  const rows = Math.ceil(guideFrames.length / columns)
+  const aspect = tile.width / tile.height
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  let frame = 0
+  let previous = 0
+  function update(now: number) {
+    frame = requestAnimationFrame(update)
+    if (document.hidden || now - previous < 40) return
+    previous = now
+    const pose = guideFrame(guide, speech, now, motion.matches)
+    if (pose === layer.dataset.frame) return
+    const i = guideFrames.indexOf(pose)
+    layer.style.backgroundPosition = `${((i % columns) * 100) / (columns - 1)}% ${(Math.floor(i / columns) * 100) / (rows - 1)}%`
+    layer.dataset.frame = pose
+  }
+  sheet.onload = () => {
+    layer.dataset.guideRenderer = 'frames'
+    layer.style.cssText = `width:min(100cqw,${100 * aspect}cqh);aspect-ratio:${aspect};background:url("${sheet.src}") no-repeat;background-size:${100 * columns}% ${100 * rows}%;mask-image:linear-gradient(#000 86%,transparent)`
+    host.appendChild(layer)
+    portrait.hidden = true
+    update(performance.now())
+  }
+  sheet.src = '/assets/avatars/guide-frames-01/' + guide + '.webp'
+  return () => {
+    sheet.onload = null
+    cancelAnimationFrame(frame)
+    layer.remove()
+    portrait.hidden = false
+  }
+}
+
 // A separate layer keeps the room interactive, with no dependency on the app's active
 // conversation, media, camera or avatar state. Only bundled, same-origin assets load.
 function showGuide(guide: Guide, host: HTMLDivElement, portrait: HTMLImageElement, speech: GuideSpeech) {
-  if (!window.WebGL2RenderingContext || !window.ResizeObserver) return
+  const fallback = () => showFrames(guide, host, portrait, speech)
+  if (!window.WebGL2RenderingContext || !window.ResizeObserver) return fallback()
   const controller = new AbortController()
   const { signal } = controller
   const assets: THREE.Object3D[] = []
+  let stopFrames: (() => void) | undefined
+  // Keep the mouth responsive while a slow connection downloads the rig.
+  const standby = window.setTimeout(() => {
+    stopFrames = fallback()
+  }, 850)
   let renderer: THREE.WebGLRenderer | undefined
   let frame = 0
   let observer: ResizeObserver | undefined
@@ -57,9 +98,10 @@ function showGuide(guide: Guide, host: HTMLDivElement, portrait: HTMLImageElemen
   function stop() {
     if (signal.aborted) return
     controller.abort()
+    clearTimeout(standby)
     cancelAnimationFrame(frame)
     observer?.disconnect()
-    portrait.hidden = false
+    if (!stopFrames) portrait.hidden = false
     for (const root of assets) release(root)
     if (renderer) {
       renderer.domElement.remove()
@@ -68,8 +110,19 @@ function showGuide(guide: Guide, host: HTMLDivElement, portrait: HTMLImageElemen
     }
   }
 
+  function unavailable() {
+    if (signal.aborted) return
+    stop()
+    stopFrames ??= fallback()
+  }
+
   async function load(path: string) {
-    const response = await fetch(path, { signal, mode: 'same-origin', credentials: 'omit', redirect: 'error' })
+    const response = await fetch(path, {
+      signal,
+      mode: 'same-origin',
+      credentials: 'omit',
+      redirect: 'error'
+    })
     if (!response.ok) throw new Error('Guide file unavailable')
     // The navy outfit shares Oscar’s original model buffer next to the outfit GLB.
     const directory = path.slice(0, path.lastIndexOf('/') + 1)
@@ -85,20 +138,20 @@ function showGuide(guide: Guide, host: HTMLDivElement, portrait: HTMLImageElemen
   }
 
   async function start() {
-    const [body, clips] = await Promise.all([
-      load(models[guide]),
-      load(
-        guide === 'oscar'
-          ? '/assets/animations/rocketbox/rocketbox-anims-male.glb'
-          : '/assets/animations/rocketbox/rocketbox-anims-female.glb'
-      )
-    ])
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('webgl2', {
+      alpha: true,
+      antialias: true,
+      powerPreference: 'low-power'
+    })
+    if (!context) return unavailable()
+    const gl = new THREE.WebGLRenderer({ canvas, context, alpha: true })
+    renderer = gl
+    canvas.dataset.guideRenderer = 'webgl'
+    canvas.addEventListener('webglcontextlost', unavailable, { signal })
+    const [body, clips] = await Promise.all([load(guideModels[guide]), load(guideMotions(guide))])
     signal.throwIfAborted()
     const actor = guideRig(guide, body.scene, clips)
-    const gl = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-    renderer = gl
-    const canvas = gl.domElement
-    canvas.addEventListener('webglcontextlost', stop, { signal })
     canvas.style.cssText =
       'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;mask-image:linear-gradient(90deg,#000 90%,transparent)'
     packFaceShapes(gl, body.scene)
@@ -132,29 +185,52 @@ function showGuide(guide: Guide, host: HTMLDivElement, portrait: HTMLImageElemen
         actor.pose(now, dt, speech, motion.matches)
         gl.render(actor.scene, actor.camera)
         if (!canvas.parentElement) {
+          clearTimeout(standby)
+          stopFrames?.()
+          stopFrames = undefined
           host.appendChild(canvas)
           portrait.hidden = true
         }
       } catch {
-        stop()
+        unavailable()
       }
     }
     frame = requestAnimationFrame(update)
   }
-  void start().catch(stop)
-  return stop
+  void start().catch(unavailable)
+  return () => {
+    stop()
+    stopFrames?.()
+  }
 }
 
-function GuideLayer({ guide, speaking, speech = '', wordIndex }: Props) {
+function GuideLayer({
+  guide,
+  speaking,
+  speech = '',
+  wordIndex,
+  energy,
+  position,
+  duration,
+  rate,
+  listening,
+  thinking
+}: Props) {
   const host = useRef<HTMLDivElement>(null)
   const photo = useRef<HTMLImageElement>(null)
   const [voice] = useState(() => new GuideSpeech())
   useLayoutEffect(() => {
-    voice.set(speaking, speech, performance.now())
-  }, [voice, speaking, speech])
+    voice.set(speaking, speech, performance.now(), rate, duration)
+  }, [voice, speaking, speech, rate, duration])
+  useLayoutEffect(() => {
+    voice.energy = energy
+    voice.position = position
+    voice.listening = !!listening
+    voice.thinking = !!thinking
+  }, [voice, energy, position, listening, thinking])
   useLayoutEffect(() => {
     if (speaking && wordIndex !== undefined) voice.boundary(wordIndex, performance.now())
-  }, [voice, speaking, wordIndex])
+  }, [voice, speaking, speech, wordIndex])
   useEffect(() => showGuide(guide, host.current!, photo.current!, voice), [guide, voice])
   return (
     <div
@@ -173,9 +249,14 @@ function GuideLayer({ guide, speaking, speech = '', wordIndex }: Props) {
     >
       <img
         ref={photo}
-        src={portraitOf(models[guide])}
+        src={portraitOf(guideModels[guide])}
         alt=""
-        style={{ width: 'min(78cqw, 74cqh)', aspectRatio: '1', objectFit: 'cover', borderRadius: '50%' }}
+        style={{
+          width: 'min(78cqw, 74cqh)',
+          aspectRatio: '1',
+          objectFit: 'cover',
+          borderRadius: '50%'
+        }}
       />
     </div>
   )

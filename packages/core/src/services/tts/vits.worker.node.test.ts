@@ -44,6 +44,15 @@ beforeEach(async () => {
 })
 
 describe('vits.worker', () => {
+  it('keeps reply text and engine errors out of the console', async () => {
+    vi.mocked(console.log).mockClear()
+    vi.mocked(console.error).mockClear()
+    predict.mockRejectedValue(new Error('Could not pronounce a private reply'))
+    await handle({ data: { id: 1, text: 'A private reply' } })
+    expect(console.log).not.toHaveBeenCalled()
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
   it('answers with the WAV that predict() makes', async () => {
     predict.mockResolvedValue(new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'audio/x-wav' }))
     await handle({ data: { id: 1, text: 'hello', voice: 'en_US-hfc_male-medium' } })

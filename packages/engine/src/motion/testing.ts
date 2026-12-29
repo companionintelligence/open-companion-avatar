@@ -29,16 +29,16 @@ const parse = (bytes: Buffer) =>
     .setMeshoptDecoder(MeshoptDecoder)
     .parseAsync(new Uint8Array(bytes).buffer as ArrayBuffer, '')
 
-/** A model as the app loads it, but for its materials and the shapes of its face. */
-export async function loadBody(file: string): Promise<{ root: Object3D; rig: MotionRig }> {
+/** Skip textures in Node. Body-only tests can also skip the facial morph targets. */
+export async function loadBody(file: string, { face = false } = {}): Promise<{ root: Object3D; rig: MotionRig }> {
   const bytes = readFileSync(ASSETS + file)
   const end = 20 + bytes.readUInt32LE(12)
   const { extensions, ...gltf } = JSON.parse(bytes.toString('utf8', 20, end)) as Gltf
   for (const mesh of gltf.meshes) {
-    delete mesh.weights
+    if (!face) delete mesh.weights
     for (const primitive of mesh.primitives) {
       delete primitive.material
-      delete primitive.targets
+      if (!face) delete primitive.targets
     }
   }
   for (const node of gltf.nodes) delete node.extensions

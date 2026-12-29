@@ -374,9 +374,14 @@ export const ASSET_GROUPS = [
   {
     title: 'Pictures of the avatars',
     author: 'Companion Intelligence, of the avatars credited above',
-    source: 'Photographed in the app by scripts/avatars/portraits.mjs.',
+    source: 'Rendered with scripts/avatars/portraits.mjs and scripts/avatars/guide-frames.mjs. The guide sheets use Rocketbox Male 07 Navy, Female 07 and Female 02 (MIT).',
     license: 'The terms of the avatar that each picture shows; for the orbs, PolyForm Noncommercial License 1.0.0, as the rest of the app',
-    files: PORTRAITS
+    files: [
+      ...PORTRAITS,
+      'avatars/guide-frames-01/oscar.webp',
+      'avatars/guide-frames-01/june.webp',
+      'avatars/guide-frames-01/iris.webp'
+    ]
   },
   {
     title: 'Hologram avatar (MIT)',

@@ -28,8 +28,15 @@ const a = {
   frameId: '4'.repeat(32),
   objects: [item]
 }
-const b = { ...a, visitId: '7'.repeat(32), observedAt: '2026-12-25T10:00:00.000Z' }
-const open = { type: 'companion.review.open.v1', pair: { schema: 'companion.visits.v1', visits: [a, b] } }
+const b = {
+  ...a,
+  visitId: '7'.repeat(32),
+  observedAt: '2026-12-25T10:00:00.000Z'
+}
+const open = {
+  type: 'companion.review.open.v1',
+  pair: { schema: 'companion.visits.v1', visits: [a, b] }
+}
 const renew = 'companion.review.renew.v1'
 
 afterEach(() => {
@@ -61,13 +68,17 @@ function advance(ms: number) {
   })
 }
 
-async function mountReview() {
+async function mountReview(query = '?visits') {
   vi.useFakeTimers()
   const network = vi.fn()
   const parent = vi.fn()
   const close = vi.fn()
   const postMessage = vi.fn()
-  const port1 = { onmessage: null as null | ((event: { data: unknown }) => void), close, postMessage }
+  const port1 = {
+    onmessage: null as null | ((event: { data: unknown }) => void),
+    close,
+    postMessage
+  }
   const port2 = {}
   vi.stubGlobal('opener', { postMessage: parent })
   vi.stubGlobal('fetch', network)
@@ -78,7 +89,7 @@ async function mountReview() {
       port2 = port2
     }
   )
-  history.replaceState(null, '', '/?visits' + route(origin))
+  history.replaceState(null, '', '/' + query + route(origin))
   await act(async () => {
     render(
       <StrictMode>
@@ -107,6 +118,48 @@ async function start() {
   }
   return { send, closed }
 }
+
+it('does not start the private handoff during popup activation or before confirmation', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const { parent, postMessage, port1, port2 } = await mountReview('?visits&voiceReview=1')
+  const visibility = (value: boolean) => {
+    hidden.mockReturnValue(value)
+    fireEvent(document, new Event('visibilitychange'))
+  }
+  const confirm = screen.getByRole('button', {
+    name: 'Continue with this Memory'
+  })
+  advance(1250)
+  visibility(true)
+  fireEvent.click(confirm)
+  advance(1000)
+  visibility(false)
+  advance(500)
+  expect(parent).not.toHaveBeenCalled()
+  expect(port1.onmessage).toBeNull()
+  expect(screen.getAllByText(origin)).toHaveLength(2)
+  fireEvent.click(confirm)
+  advance(290)
+  visibility(true)
+  advance(1000)
+  expect(parent).not.toHaveBeenCalled()
+  visibility(false)
+  advance(450)
+  expect(parent).toHaveBeenCalledExactlyOnceWith('companion.review.ready.v1', origin, [port2])
+  expect(postMessage).not.toHaveBeenCalled()
+  act(() => port1.onmessage!({ data: { ...open, dialogue: { guide: 'iris' } } }))
+  expect(screen.queryByText('Continue with this Memory')).toBeNull()
+  visibility(true)
+  expect(screen.getByText(/This review has ended/)).toBeTruthy()
+  expect(document.body.textContent).not.toContain('Storage')
+})
+
+it('does not extend the opening window while waiting for the origin check', async () => {
+  const { parent } = await mountReview('?visits&voiceReview=1')
+  advance(75000)
+  expect(screen.getByText(/This review has ended/)).toBeTruthy()
+  expect(parent).not.toHaveBeenCalled()
+})
 
 it('never lets an opener enable private conversation traffic by itself', async () => {
   const { port1, postMessage, network } = await mountReview()
@@ -164,7 +217,10 @@ it.each(['dismiss', 'account'])('does not request visits after %s during startup
   if (reason === 'dismiss') fireEvent.click(screen.getByText('End review'))
   else {
     const snapshot = portalAccountSession.getSnapshot()
-    vi.spyOn(portalAccountSession, 'getSnapshot').mockReturnValue({ ...snapshot, status: 'signedIn' })
+    vi.spyOn(portalAccountSession, 'getSnapshot').mockReturnValue({
+      ...snapshot,
+      status: 'signedIn'
+    })
     act(() => {
       portalAccountSession.signOut()
     })
@@ -184,7 +240,11 @@ it('rejects a grant received while hidden', async () => {
 it('compares the two records locally with Oscar, keeps upload times neutral and closes speech on withdrawal', async () => {
   const cancel = vi.fn()
   const speak = vi.fn()
-  vi.stubGlobal('speechSynthesis', { cancel, speak, getVoices: () => [{ localService: true, lang: 'en-US' }] })
+  vi.stubGlobal('speechSynthesis', {
+    cancel,
+    speak,
+    getVoices: () => [{ localService: true, lang: 'en-US' }]
+  })
   vi.stubGlobal('SpeechSynthesisUtterance', class {})
   const { send, closed } = await start()
   send(open)
@@ -224,7 +284,11 @@ it('keeps the selected object and record when two landmarks share a name', async
     ...v,
     objects: [item, { ...item, objectId: '9'.repeat(32), positionM: [7, 2, 3] }]
   }))
-  send({ ...open, pair: { ...open.pair, visits }, selection: { objectId: '9'.repeat(32), record: 'b' } })
+  send({
+    ...open,
+    pair: { ...open.pair, visits },
+    selection: { objectId: '9'.repeat(32), record: 'b' }
+  })
   expect(screen.getByText(/Selected in Memory · Record B · Drill/)).toBeTruthy()
   expect(screen.getByDisplayValue('Did the Drill move?')).toBeTruthy()
   expect(screen.getAllByText('See evidence')).toHaveLength(1)
@@ -267,7 +331,10 @@ it.each(['timeout', 'disconnect', 'hidden', 'pagehide', 'hashchange', 'account',
       fireEvent(document, new Event('visibilitychange'))
     } else if (reason === 'account') {
       const snapshot = portalAccountSession.getSnapshot()
-      vi.spyOn(portalAccountSession, 'getSnapshot').mockReturnValue({ ...snapshot, status: 'signedIn' })
+      vi.spyOn(portalAccountSession, 'getSnapshot').mockReturnValue({
+        ...snapshot,
+        status: 'signedIn'
+      })
       act(() => {
         portalAccountSession.signOut()
       })
@@ -291,7 +358,12 @@ it.each([
   [{ ...open, token: 'forbidden' }],
   [{ ...open, selection: { objectId: '0'.repeat(32), record: 'a' } }],
   [{ ...open, selection: { objectId: item.objectId, record: 'x' } }],
-  [{ ...open, selection: { objectId: item.objectId, record: 'a', photo: 'no' } }],
+  [
+    {
+      ...open,
+      selection: { objectId: item.objectId, record: 'a', photo: 'no' }
+    }
+  ],
   [{ ...open, pair: { ...open.pair, visits: [a, a] } }],
   [{ ...open, pair: { ...open.pair, visits: [a, b, b] } }],
   ...[
@@ -300,7 +372,15 @@ it.each([
     { positionM: new Array(3) },
     { positionM: Object.assign([1, 2, 3], { photo: 'x' }) },
     { photo: 'x' }
-  ].map((extra) => [{ ...open, pair: { ...open.pair, visits: [a, { ...b, objects: [{ ...item, ...extra }] }] } }])
+  ].map((extra) => [
+    {
+      ...open,
+      pair: {
+        ...open.pair,
+        visits: [a, { ...b, objects: [{ ...item, ...extra }] }]
+      }
+    }
+  ])
 ])('rejects invalid or overbroad offer %#', async (offer) => {
   const { send, closed } = await start()
   send(offer)
@@ -309,7 +389,11 @@ it.each([
 
 it('keeps the selected landmark’s own difference in the local answer and speech without inferring capture order', async () => {
   const speak = vi.fn()
-  vi.stubGlobal('speechSynthesis', { speak, cancel: vi.fn(), getVoices: () => [{ localService: true, lang: 'en-US' }] })
+  vi.stubGlobal('speechSynthesis', {
+    speak,
+    cancel: vi.fn(),
+    getVoices: () => [{ localService: true, lang: 'en-US' }]
+  })
   vi.stubGlobal(
     'SpeechSynthesisUtterance',
     class {
@@ -324,7 +408,11 @@ it('keeps the selected landmark’s own difference in the local answer and speec
       { ...item, objectId: '9'.repeat(32), positionM: [7 + i * 0.073, 2, 3] }
     ]
   }))
-  send({ ...open, pair: { ...open.pair, visits }, selection: { objectId: '9'.repeat(32), record: 'a' } })
+  send({
+    ...open,
+    pair: { ...open.pair, visits },
+    selection: { objectId: '9'.repeat(32), record: 'a' }
+  })
   const reply = screen.getByText(/Record A was uploaded/).textContent
   expect(reply).toContain('7.3 cm')
   expect(reply).toContain('Measurement accuracy is unknown')
