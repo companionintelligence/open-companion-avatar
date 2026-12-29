@@ -37,9 +37,18 @@ const augmented = (): XRSessionInit => ({
   domOverlay: { root: document.body }
 })
 
+/** Only the web entry that ships the input pack opts in. The loader resolves
+ * nested profiles against an absolute directory. Never take a host from markup. */
+export function localInputAssets(doc: Document): Pick<XRStoreOptions, 'baseAssetPath'> {
+  const path = doc.querySelector<HTMLMetaElement>('meta[name="ci-avatar-xr-input"]')?.content
+  if (path !== '/xr-input/' || !/^https?:$/.test(doc.location.protocol)) return {}
+  return { baseAssetPath: new URL(path, doc.location.href).href }
+}
+
 /** The headset's store. A session starts only from a press, at the speed the device chooses for itself. */
 export function createHeadsetStore(emulate: boolean): XRStore {
   const options: XRStoreOptions = {
+    ...localInputAssets(document),
     ...(emulate ? {} : { emulate: false }),
     enterGrantedSession: false,
     frameRate: false,

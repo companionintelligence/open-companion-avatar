@@ -2,6 +2,8 @@ import { useFrame } from '@react-three/fiber'
 import { Bvh, useGLTF } from '@react-three/drei'
 import { Suspense, useMemo } from 'react'
 import { EnvironmentBoundary } from './StudioEnvironment'
+import { LooseProp } from './MachineRoomProps'
+import { bay07, tapeShelf } from './scenes/bay07'
 
 function TapeRoom() {
   const { scene } = useGLTF('/assets/environments/bay07-02.glb')
@@ -37,6 +39,11 @@ export function Bay07() {
       <EnvironmentBoundary fallback={null}>
         <Suspense fallback={null}>
           <TapeRoom />
+          <LooseProp id="spare" inventory={bay07.stage.things} />
+          <mesh position={[tapeShelf.at[0], tapeShelf.at[1] - 0.033, tapeShelf.at[2]]} rotation-y={-0.665}>
+            <boxGeometry args={[0.301, 0.017, 0.301]} />
+            <meshStandardMaterial color="#45545d" metalness={0.28} roughness={0.42} />
+          </mesh>
         </Suspense>
       </EnvironmentBoundary>
     </>

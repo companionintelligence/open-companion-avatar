@@ -12,6 +12,7 @@ import {
   armOf,
   clamp,
   emptyPose,
+  handOf,
   legOf,
   lengthOf,
   placeOf,
@@ -48,6 +49,8 @@ export interface BodyStep {
   point?: Vector3
   /** What a hand goes to and rests on, in the same frame. */
   touch?: Vector3
+  /** Contact becomes a grip only once the director has actually picked the prop up. */
+  carrying?: boolean
   /**
    * Hands held up, or held out to somebody. `beat` counts seconds since theirs met it, and `eyes` is how high their
    * eyes are in the same frame.
@@ -348,11 +351,9 @@ export class BodyMotion {
   private clock = 0
   private pace = 1
   private readonly pointing: Arm = { goal: new Vector3(), side: 'right', share: 0 }
+  private grip = 0
   private readonly touching: Arm = { goal: new Vector3(), side: 'right', share: 0 }
-  private readonly raised: Record<
-    Side,
-    { way: keyof typeof HELD; beat?: number; eyes?: number; share: number }
-  > = {
+  private readonly raised: Record<Side, { way: keyof typeof HELD; beat?: number; eyes?: number; share: number }> = {
     left: { way: 'up', share: 0 },
     right: { way: 'up', share: 0 }
   }
@@ -464,6 +465,13 @@ export class BodyMotion {
     // The gaze's own share of the chest is left in. Only what the clip did to it is not the head's business.
     figure.face(figure.chest().multiply(turned.invert()).multiply(chest), 0.7 * gaze)
     this.clear(dt)
+    // Finger articulation follows arm IK. A reach overrides a point on the same side.
+    for (const side of sides) {
+      const engaged = this.touching.side === side ? this.touching.share : 0
+      const grasp = engaged ? smooth(this.grip) : 0
+      const point = this.pointing.side === side ? smooth(this.pointing.share) * (1 - engaged) : 0
+      if (grasp || point) this.curl(side, grasp, point)
+    }
     this.write()
   }
 
@@ -522,6 +530,7 @@ export class BodyMotion {
     }
     hold(this.pointing, step.point, 2.6, 2.2)
     hold(this.touching, step.touch, 1.35, 1.2)
+    this.grip = clamp(this.grip + dt * (step.touch && step.carrying ? 8 : -7), 0, 1)
     for (const side of sides) {
       const { palm } = step
       const up = palm?.hand === side || palm?.hand === 'both'
@@ -950,6 +959,29 @@ export class BodyMotion {
       smooth(share, 0, 0.4)
     )
     figure.trace()
+  }
+
+  /** Bend each phalanx toward its palm around a hinge derived from the rest skeleton.
+   * Leave the index open when indicating a target. Do not impose Biped axes on other rigs. */
+  private curl(side: Side, grasp: number, point: number) {
+    const flat = handOf(this.rig, side)
+    if (!flat) return
+    const across = new Vector3(0, 0, side === 'left' ? -1 : 1).applyQuaternion(flat)
+    const axis = new Vector3()
+    const bend = new Quaternion()
+    const inverse = new Quaternion()
+    const turns = this.figure.pose.turns
+    for (const digit of ['Index', 'Middle', 'Ring', 'Pinky'] as const) {
+      const flex = 0.64 * grasp + (digit === 'Index' ? 0 : point)
+      if (!flex) continue
+      for (const i of [1, 2, 3] as const) {
+        const key = `${side}${digit}${i}` as const
+        const joint = this.rig.joints[key]
+        if (!joint || !turns[key]) continue
+        axis.copy(across).applyQuaternion(inverse.copy(joint.world).invert())
+        turns[key]!.multiply(bend.setFromAxisAngle(axis, flex * (i === 1 ? 0.38 : i === 2 ? 0.72 : 0.42)))
+      }
+    }
   }
 
   /** The nearer hand selected at the start of this reach. */

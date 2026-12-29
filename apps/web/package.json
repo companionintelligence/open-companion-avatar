@@ -9,6 +9,8 @@
     "dev": "vite",
     "prebuild": "node ../../scripts/pack-assets.mjs web",
     "build": "tsc -b && vite build",
+    "build:home": "node qa/home-check.mjs --build-only",
+    "test:home": "node qa/home-check.mjs",
     "build:bench": "vite build --config vite.bench.config.ts",
     "prepreview": "node ../../scripts/pack-assets.mjs web",
     "preview": "vite preview",

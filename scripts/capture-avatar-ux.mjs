@@ -22,7 +22,7 @@ try {
   await page.screenshot({ path: join(outputDir, 'web-first-run-onboarding.png') })
 
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await page.getByText(/Say hello, or type below\.$/).waitFor({ timeout: 10_000 })
+  await page.getByPlaceholder("Type your message here...").waitFor({ timeout: 10_000 })
   await page.screenshot({ path: join(outputDir, 'web-chat-main.png') })
 
   const chatInput = page.getByPlaceholder('Type your message here...')

@@ -66,6 +66,8 @@ function useReducedMotion(): React.RefObject<boolean> {
 export interface OrbAvatarProps {
   /** Attached to a skeletal avatar. Its head joint places the voice and its arms provide the hands. */
   mounted?: boolean
+  /** World-space fixation and typed attention come from the same rig that turns the head. */
+  attention?: { readonly focus?: THREE.Vector3; readonly attending: boolean }
   /** The `orb:` source that chose this avatar. */
   source: string
   ttsService?: {
@@ -93,6 +95,7 @@ export interface OrbAvatarProps {
 export function OrbAvatar({
   source,
   mounted = false,
+  attention,
   ttsService,
   onHeadLocated,
   cameraDistance = 0.5,
@@ -192,6 +195,7 @@ export function OrbAvatar({
       body === 'neural'
         ? {
             audio,
+            focus: attention?.focus,
             text: info?.text ?? '',
             startTime: info?.startTime ?? 0,
             elapsed,
@@ -216,7 +220,8 @@ export function OrbAvatar({
             }
           : undefined
     }
-    const status = ConversationStatusState.get().status
+    const phase = ConversationStatusState.get().status
+    const status = phase === 'idle' && attention?.attending ? 'listening' : phase
     const frame = motion.step(
       { status, speaking, energy, high: audio?.highBand ?? 0, reducedMotion: reducedMotion.current },
       delta

@@ -116,3 +116,46 @@ describe('ChatPanel', () => {
     expect(bubbles[1].querySelector('[data-chat-text]')).toHaveTextContent('Hi! How can I help?')
   })
 })
+
+describe('Room guide', () => {
+  const roomGuide = { sceneId: 'datacenter-1970s', ask: vi.fn() }
+
+  it('speaks an exact exhibit question, returns focus to the switch and leaves existing messages intact', async () => {
+    const { rerender } = render(<ChatPanel messages={[]} roomGuide={roomGuide} />)
+    expect(screen.getByRole('link', { name: 'Two voices studio' })).toHaveAttribute('href', '?duet=1')
+    expect(screen.getByRole('region', { name: 'Room guide' }).querySelectorAll('button')).toHaveLength(9)
+    const ask = screen.getByRole('button', { name: 'What do the tape drives do?' })
+    ask.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(roomGuide.ask).toHaveBeenCalledWith('What do the tape drives do?', 'datacenter-1970s.tape')
+    const toggle = screen.getByRole('button', { name: 'Room guide' })
+    expect(toggle).toHaveFocus()
+    await userEvent.click(toggle)
+    rerender(<ChatPanel messages={[message('1', 'hello', true)]} roomGuide={roomGuide} />)
+    expect(screen.getByText('hello')).toBeVisible()
+    expect(screen.queryByRole('region', { name: 'Room guide' })).toBeNull()
+  })
+
+  it('limits the questions to this room and restores normal chat elsewhere', () => {
+    const { rerender } = render(<ChatPanel messages={[]} roomGuide={{...roomGuide, sceneId: 'retrofutura'}} />)
+    expect(screen.getByRole('region', { name: 'Room guide' }).querySelectorAll('button')).toHaveLength(4)
+    expect(screen.queryByText('What is the Xerox Alto?')).toBeNull()
+    rerender(<ChatPanel messages={[]} roomGuide={{...roomGuide, sceneId: 'none'}} />)
+    expect(screen.queryByRole('region', { name: 'Room guide' })).toBeNull()
+    expect(screen.getByText(/Nothing here yet/)).toBeVisible()
+  })
+
+  it('credits only complete, unmodified local exhibit answers and keeps source labels out of the spoken text', async () => {
+    const { roomFactsFor } = await import('../../services/llm/config/roomFacts')
+    const fact = roomFactsFor(roomGuide.sceneId)[0]
+    const reply = { ...message('1', fact.answer, false), notice: true, roomFactId: fact.id }
+    const { rerender } = render(<ChatPanel messages={[reply]} onReport={vi.fn()} />)
+    expect(screen.getByText(fact.source)).toBeVisible()
+    expect(screen.getByText(fact.answer)).toHaveAttribute('data-chat-text')
+    expect(screen.queryByRole('button', { name: /Report/ })).toBeNull()
+    for (const changes of [{ notice: false }, { reported: true }, { isUser: true }, { text: 'Different' }, { roomFactId: 'unknown' }]) {
+      rerender(<ChatPanel messages={[{ ...reply, ...changes }]} />)
+      expect(screen.queryByText(fact.source)).toBeNull()
+    }
+  })
+})

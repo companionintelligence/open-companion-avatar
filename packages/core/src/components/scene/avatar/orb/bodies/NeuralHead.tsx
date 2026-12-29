@@ -1,18 +1,19 @@
 import { useFrame, useLoader } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import { FileLoader, Group, MathUtils, Vector3 } from 'three'
+import { trimShoulders } from '../../../splats/portraitData'
 import { GaussianCloud } from '../../../splats/GaussianCloud'
 import { localHeads, readExpressions } from '../../../splats/localHeads'
 import { decodeSplats, type Splats } from '../../../splats/gaussian'
-import { headFiles } from './headFiles'
+import { headRequests } from './headFiles'
 import type { OrbBodyProps } from '../orbUniforms'
 import { useNeuralFace } from './useNeuralFace'
 import { MarkMotion } from './markShape'
 
 /** The converter exports metres, +Z towards the visitor, with eyes at 1.67 m. */
-export default function NeuralHead({ uniforms, source, mounted }: OrbBodyProps) {
-  const files = source && headFiles.get(source)
-  if (files) return <BundledHead files={files} uniforms={uniforms} mounted={mounted} />
+export default function NeuralHead({ uniforms, source, mounted, detail }: OrbBodyProps) {
+  const files = source && headRequests.get(source)
+  if (files) return <BundledHead files={files} uniforms={uniforms} mounted={mounted} detail={detail} />
   const head = localHeads.get().find((item) => item.source === source)
   if (!head) throw new Error('Choose the local portrait again.')
   return <Portrait head={head} uniforms={uniforms} />
@@ -25,9 +26,10 @@ interface PortraitData {
 
 function BundledHead({
   files,
+  detail,
   uniforms,
   mounted
-}: Pick<OrbBodyProps, 'uniforms' | 'mounted'> & { files: string[] }) {
+}: Pick<OrbBodyProps, 'uniforms' | 'mounted' | 'detail'> & { files: string[] }) {
   const [cloud, motion] = useLoader(FileLoader, files, (loader) =>
     loader.setResponseType('arraybuffer')
   ) as ArrayBuffer[]
@@ -35,27 +37,15 @@ function BundledHead({
     const data = decodeSplats(cloud, 'splat')
     return { data, deltas: readExpressions(motion, data.count) }
   }, [cloud, motion])
-  return <Portrait head={head} uniforms={uniforms} mounted={mounted} />
-}
-
-/** Fade the capture's own shoulders and collar out over the rig's neck. Preserve the shared
- * cloud and expression order, including when a visitor changes back to an imported portrait. */
-function trimShoulders(data: Splats): Splats {
-  const colors = data.colors.slice()
-  for (let i = 0; i < data.count; i++) {
-    const y = data.centers[i * 3 + 1]
-    const z = data.centers[i * 3 + 2]
-    const fade = MathUtils.smoothstep(y, 1.535, 1.57) * MathUtils.smoothstep(z, -0.034, -0.008)
-    colors[i * 4 + 3] = Math.round(colors[i * 4 + 3] * fade)
-  }
-  return { ...data, colors }
+  return <Portrait head={head} uniforms={uniforms} mounted={mounted} compact={mounted && detail < 1} />
 }
 
 function Portrait({
   head,
+  compact,
   uniforms,
   mounted
-}: Pick<OrbBodyProps, 'uniforms' | 'mounted'> & { head: PortraitData }) {
+}: Pick<OrbBodyProps, 'uniforms' | 'mounted'> & { head: PortraitData; compact?: boolean }) {
   const group = useRef<Group>(null)
   const viewer = useMemo(() => new Vector3(), [])
   const motion = useMemo(() => new MarkMotion(), [])
@@ -65,12 +55,17 @@ function Portrait({
     const node = group.current
     if (!node?.parent) return
     const dt = Math.min(0.1, elapsed)
-    node.parent.worldToLocal(viewer.setFromMatrixPosition(camera.matrixWorld))
+    // Take a copy. worldToLocal mutates its argument and the body reuses this vector.
+    const focus = mounted && uniforms.portrait.value?.focus
+    if (focus) viewer.copy(focus)
+    else viewer.setFromMatrixPosition(camera.matrixWorld)
+    node.parent.worldToLocal(viewer)
     motion.step(uniforms, viewer, dt)
     if (mounted) {
       // The biped owns all rigid movement, including nods, gait and the gaze target when reaching.
       const yaw = Math.atan2(viewer.x, viewer.z)
-      const pitch = Math.atan2(viewer.y - 0.104, Math.hypot(viewer.x, viewer.z))
+      // The cloud's eyes are at 1.67 m, with a -1.59 m local origin offset.
+      const pitch = Math.atan2(viewer.y - 0.08, Math.hypot(viewer.x, viewer.z))
       const attention = MathUtils.smoothstep(viewer.z, 0, 0.25)
       updateFace(uniforms, motion, dt, yaw * attention, pitch * attention)
       return
@@ -89,7 +84,7 @@ function Portrait({
   return (
     <group ref={group}>
       <group position-y={mounted ? -1.59 : -1.66}>
-        <GaussianCloud data={data} face={face} />
+        <GaussianCloud data={data} face={face} compact={compact} />
       </group>
     </group>
   )

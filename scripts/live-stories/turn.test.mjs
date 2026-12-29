@@ -131,3 +131,21 @@ test('Speech vocabulary stays local to the latest recipe and excludes visitor te
   assert.equal(speechVocabulary(meal, [['Pasta', 'Lemon butter pasta']]), 'pasta, sauce, butter, lemon')
   assert.equal(speechVocabulary(meal, [...context, ['Now rice', 'Got it.']]), undefined)
 })
+
+test('interactive speech releases a short opening without dropping text, or splitting units or prefixes', () => {
+  const sample = 'Yes, Hub runs without a Core'
+  assert.deepEqual(partition(sample, false, true, true), { phrases: ['Yes, Hub runs'], rest: 'without a Core' })
+  assert.deepEqual(partition(sample, false, true), { phrases: [], rest: sample })
+  for (const input of ['We can check format', 'Wait until 20 for', 'We can check for', 'Try this from here']) {
+    assert.deepEqual(partition(input, false, true, true), { phrases: [], rest: input })
+  }
+  const chunks = ['Agents draft briefs ', 'from', ' authorized sources.', ' Cite them.']
+  let buf = ''
+  const result = []
+  chunks.forEach((chunk, i) => {
+    const part = partition(buf + chunk, i === chunks.length - 1, result.length === 0, true)
+    result.push(...part.phrases)
+    buf = part.rest
+  })
+  assert.deepEqual(result, ['Agents draft briefs', 'from authorized sources.', 'Cite them.'])
+})

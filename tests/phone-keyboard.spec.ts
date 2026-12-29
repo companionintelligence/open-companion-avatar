@@ -69,17 +69,25 @@ const rows = async (part: Locator) => {
   return { top: Math.round(y), bottom: Math.round(y + height) }
 }
 
+/** On touchscreens the tour starts with its movement controls visible. Open the transcript
+ * explicitly, as a visitor would, before simulating the keyboard. */
+const openTranscript = async (page: Page) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Show Chat' }).tap()
+  await page.getByRole('button', { name: 'Back to chat' }).tap()
+  await expect(page.getByRole('region', { name: 'Chat log' })).toBeVisible()
+}
+
 for (const [name, phone] of Object.entries({
   'an iPhone in Safari': IN_SAFARI,
   'a large iPhone in the app': LARGE_IN_THE_APP
 })) {
   test(`the avatar and the message box stay in view beside the keyboard of ${name}`, async ({ page }) => {
     await likeAnIPhone(page, phone)
-    await open(page)
+    await openTranscript(page)
     const [all, scene] = [page.locator('#root'), page.locator('canvas').first()]
     const message = page.getByRole('textbox', { name: 'Message' })
     const log = page.getByRole('region', { name: 'Chat log' })
-    await page.getByRole('button', { name: 'Show Chat' }).tap()
     await expect(log).toBeVisible()
 
     const { height, top } = phone.beside
@@ -106,8 +114,9 @@ for (const [name, phone] of Object.entries({
 
 test('a chat opened beside the keyboard is still open without it', async ({ page }) => {
   await likeAnIPhone(page, IN_SAFARI)
-  await open(page)
+  await openTranscript(page)
   const log = page.getByRole('region', { name: 'Chat log' })
+  await page.getByRole('button', { name: 'Hide Chat' }).tap()
   await expect(page.getByRole('button', { name: 'Show Chat' })).toBeVisible()
   await page.getByRole('textbox', { name: 'Message' }).tap()
   await see(page, IN_SAFARI.beside)

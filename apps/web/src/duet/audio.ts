@@ -52,12 +52,14 @@ async function loadClip(context: AudioContext, actor: Character, line: Line, sig
   return { ...line, buffer, timings: recording ? { ...recording.timings, revision: 1 } : undefined }
 }
 
+const gap = 0.24
+
 function timeline(clips: Clip[], start: number): Cue[] {
   let cursor = start
   return clips.map((clip) => {
     const end = cursor + clip.buffer.duration
     const cue = { ...clip, start: cursor, end }
-    cursor = end + 0.24
+    cursor = end + gap
     return cue
   })
 }
@@ -92,6 +94,15 @@ export class DuetPlayer {
       clips.push(clip)
     }
     this.clips = clips
+  }
+
+  // Same clock and inter-line pauses as playback, excluding the recorder's head and tail.
+  get duration() {
+    return this.clips.reduce((sum, clip, i) => sum + clip.buffer.duration + (i ? gap : 0), 0)
+  }
+  get elapsed() {
+    if (!this.cues.length) return 0
+    return Math.max(0, Math.min(this.duration, this.context.currentTime - this.cues[0].start))
   }
 
   get index() {

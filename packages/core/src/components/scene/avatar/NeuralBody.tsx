@@ -1,6 +1,7 @@
-import { createPortal } from '@react-three/fiber'
+import { createPortal, useThree } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo } from 'react'
 import type { Object3D } from 'three'
+import { getPortraitDetail } from '../rendering/RendererConfig'
 import { OrbAvatar, type OrbAvatarProps } from './orb/OrbAvatar'
 import { scalp } from './neuralScalp'
 import { fitHead, headBasis } from './neuralBodyFit'
@@ -9,10 +10,16 @@ import { fitHead, headBasis } from './neuralBodyFit'
  * and when the stage is being scaled or placed in XR. */
 export function NeuralBody({
   scene,
+  detail,
+  attention,
   source,
   ttsService,
   female
-}: Pick<OrbAvatarProps, 'source' | 'ttsService'> & { scene: Object3D; female: boolean }) {
+}: Pick<OrbAvatarProps, 'source' | 'ttsService' | 'attention' | 'detail'> & {
+  scene: Object3D
+  female: boolean
+}) {
+  const immersive = useThree(({ camera, gl }) => camera === gl.xr?.getCamera())
   const { cap, map, short, hair, skin } = useMemo(() => scalp(source), [source])
   useEffect(
     () => () => {
@@ -41,7 +48,13 @@ export function NeuralBody({
             <meshStandardMaterial color={hair} map={map} roughness={0.95} />
           </mesh>
         )}
-        <OrbAvatar source={source} ttsService={ttsService} mounted />
+        <OrbAvatar
+          detail={getPortraitDetail(detail, immersive)}
+          attention={attention}
+          source={source}
+          ttsService={ttsService}
+          mounted
+        />
       </group>
     </group>,
     bone

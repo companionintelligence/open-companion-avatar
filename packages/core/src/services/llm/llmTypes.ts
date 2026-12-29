@@ -65,6 +65,8 @@ export interface LLMResponse {
   bcounter?: number
   /** The app's own words (not sent, not reachable), not a reply from the model. */
   notice?: boolean
+  /** Only the local room guide may attribute a breath to a shipped exhibit. */
+  roomFactId?: string
   /** The feeling a scripted reply was written with. Without one it is read from the words. */
   emotion?: EmotionType
 }
@@ -75,6 +77,8 @@ export interface LLMStatusUpdate {
 }
 
 export interface LLMPerformRequest {
+  /** Explicit guide picks are local only. A stale or invalid pick never falls through to a model. */
+  roomFactId?: string
   text: string
   human: boolean
   final: boolean

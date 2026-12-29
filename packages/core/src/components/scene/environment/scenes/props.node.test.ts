@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { Director, hear, type StageEvent } from '@ci-avatar/engine/walk'
 import { commandsFor } from '../../../../services/stage/stageCommands'
 import { machineRoom } from './machineRoom'
+import { bay07 } from './bay07'
 
 const { stage } = machineRoom
 
-function visit() {
+function visit(room = stage) {
   const events: StageEvent[] = []
-  const d = new Director(stage, { onEvent: (e) => events.push(e) })
+  const d = new Director(room, { onEvent: (e) => events.push(e) })
   const run = (text: string, until = () => !d.busy) => {
     const order = hear(text, d.vocabulary())
     expect(order.question, text).toBe('')
@@ -23,6 +24,20 @@ function visit() {
 }
 
 describe('handling machine-room props', () => {
+  it('points at the loose Bay 07 reel and carries it across the aisle and back', () => {
+    const { d, run, events } = visit(bay07.stage)
+    const start = d.item('spare')!.at
+    run('Point at the spare reel', () => Boolean(d.point))
+    expect(d.point).toEqual(start)
+    run('Grab the spare reel')
+    expect(d.carrying).toBe('spare')
+    run('Put it on the tape shelf')
+    expect(d.item('spare')!.at).toEqual(d.item('tapes')!.slot!.at)
+    run('Put the spare reel on the reel stack')
+    expect(d.item('spare')!.at).toEqual(start)
+    expect(events.filter((e) => e.type === 'refused')).toEqual([])
+  })
+
   it('clears the desk before delivering the time cards from the museum guide', () => {
     const { d, events, run } = visit()
     run('Put the spare reel on the tape shelf')

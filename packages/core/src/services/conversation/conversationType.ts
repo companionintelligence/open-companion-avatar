@@ -11,6 +11,8 @@ export interface ConversationMessage {
   reported?: boolean
   /** The app's own words (not sent, not reachable), so there is nothing to report. */
   notice?: boolean
+  /** A verified entry in the bundled room guide. Never parsed from reply text. */
+  roomFactId?: string
   audioData?: ArrayBuffer
   visemeData?: unknown[]
 }

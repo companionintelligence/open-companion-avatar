@@ -71,7 +71,7 @@ export function messages(story, history, text) {
 }
 
 // Send a complete, meaningful phrase to the synthesizer while the model is still decoding.
-export function partition(buffer, done = false, first = false) {
+export function partition(buffer, done = false, first = false, immediate = false) {
   const phrases = []
   buffer = buffer.replace(/[*#`_]/g, '').replace(/\s+/g, ' ')
   while (buffer.trim()) {
@@ -87,6 +87,12 @@ export function partition(buffer, done = false, first = false) {
       if (/\b(Mr|Ms|Dr|Mrs|St|e\.g|i\.e)$/i.test(a)) continue
       end = m.index + 1
       break
+    }
+    // In live speech mode, send a short, meaningful lead before an adjunct.
+    // Wait for a complete connector, so a token like "for" in "format" cannot split it.
+    if (!end && immediate && first && !phrases.length) {
+      const head = /^(.{12,45}?)\s+(?:before|because|while|when|with|from|including|without|using|into|for|on|and|but|then)\s/i.exec(buffer)
+      if (head && head[1].trim().split(/\s+/).length >= 3 && !/\d[.,]?$/.test(head[1])) end = head[1].length
     }
     // Split a long opening at a natural pause, without waiting for the second clause.
     if (!end && first && !phrases.length && buffer.length > 28) {

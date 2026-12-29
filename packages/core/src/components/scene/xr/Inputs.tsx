@@ -24,7 +24,7 @@ const ray = { ...press, minDistance: 0 }
 /** Real hands show through a camera. A model that only hides what is behind it keeps them in front. */
 const mask = { colorWrite: false, renderOrder: -1 }
 
-/** The models come from another host. One that does not come must not take the scene with it. */
+/** An unavailable model must not take the pointing ray or the scene with it. */
 class Optional extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
 
@@ -88,8 +88,8 @@ function PlainRay({ source }: { source: XRInputSource }) {
 }
 
 /**
- * Rays for controllers that are not there yet. A controller only appears once the list of its buttons has
- * been fetched from another host, and in a home without that host it would never appear at all.
+ * A controller appears only after its profile loads. Keep pointing available while the profile is
+ * pending and if a browser cannot load it.
  */
 export function PlainRays() {
   const session = useXR((state) => state.session)

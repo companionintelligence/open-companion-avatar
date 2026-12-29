@@ -13,7 +13,7 @@
     "dev:proxy": "deno task --cwd apps/proxy dev",
     "build": "deno task --cwd apps/web build && deno task --cwd apps/vision-pro build && deno task --cwd apps/proxy build",
     "lint": "deno task --cwd packages/core lint && deno task --cwd apps/web lint && deno task --cwd apps/vision-pro lint && deno task --cwd apps/proxy lint",
-    "test": "deno run -A npm:vitest run",
+    "test": "node scripts/live-presenter/run-tests.mjs && deno run -A npm:vitest run",
     "test:watch": "deno run -A npm:vitest",
     "test:coverage": "deno run -A npm:vitest run --coverage",
     "storybook": "deno task --cwd apps/web storybook",

@@ -21,7 +21,7 @@ import { AvatarBoundary } from './AvatarBoundary'
 import { standInScene } from './avatarInScene'
 import { VRM0_HEAD_OFFSET_X, locateAvatarHead, turnToFront } from './headLocate'
 import { OrbAvatar } from './orb/OrbAvatar'
-import { headFiles } from './orb/bodies/headFiles'
+import { headRequests } from './orb/bodies/headFiles'
 import { NeuralBody } from './NeuralBody'
 import { HOLOGRAM_URL, isOrbAvatarSource, neuralBodyFor } from './orb/orbCatalog'
 import { setAvatarHitShape } from './avatarHitShape'
@@ -267,6 +267,7 @@ const AvatarModelComponent = ({
   selfShadows = true,
   staged = false,
   quietEntrance = false,
+  drawnDetail,
   pixelsPerMetre
 }: AvatarModelProps) => {
   const { camera: viewerCamera, gl: renderer, scene, internal } = useThree()
@@ -1042,7 +1043,14 @@ const AvatarModelComponent = ({
     return (
       <>
         {avatar}
-        <NeuralBody scene={avatarScene} source={source} female={isFeminineAvatar(bodySource)} ttsService={ttsService} />
+        <NeuralBody
+          detail={drawnDetail}
+          attention={staged ? body : undefined}
+          scene={avatarScene}
+          source={source}
+          female={isFeminineAvatar(bodySource)}
+          ttsService={ttsService}
+        />
       </>
     )
   }
@@ -1105,7 +1113,7 @@ function showDefaultAvatar(source: string) {
   const body = neuralBodyFor(source)
   if (body) {
     useLoader.clear(GLTFLoader, body)
-    const files = headFiles.get(source)
+    const files = headRequests.get(source)
     if (files) useLoader.clear(THREE.FileLoader, files)
   } else if (isOrbAvatarSource(source)) useLoader.clear(THREE.FileLoader, HOLOGRAM_URL)
   else useLoader.clear(GLTFLoader, source)
