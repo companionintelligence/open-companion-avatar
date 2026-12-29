@@ -108,6 +108,19 @@ async function start() {
   return { send, closed }
 }
 
+it('never lets an opener enable private conversation traffic by itself', async () => {
+  const { port1, postMessage, network } = await mountReview()
+  advance(450)
+  act(() => port1.onmessage!({ data: { ...open, dialogue: { guide: 'june' } } }))
+  expect(screen.getByRole('button', { name: 'Continue with this Memory' })).toBeTruthy()
+  expect(screen.getAllByText(origin)).toHaveLength(2)
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(postMessage).not.toHaveBeenCalled()
+  expect(network).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'End review' }))
+  expect(postMessage).toHaveBeenCalledExactlyOnceWith('companion.review.closed.v1')
+})
+
 it('requests visits once after 450 uninterrupted visible milliseconds, even after a tab switch during startup', async () => {
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
   const { parent, port2 } = await mountReview()
