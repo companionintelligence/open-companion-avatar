@@ -498,6 +498,46 @@ function fuse(samples: Float32Array[]) {
   return merged
 }
 
+function faceUV(geometry: BufferGeometry) {
+  const { position, normal, uv } = geometry.attributes
+  if (!geometry.index || !normal || !position || !uv)
+    throw Error('The portrait needs indexed skin with normals and UVs.')
+  const u = Float32Array.from({ length: position.count }, (_, i) => uv.getX(i) * atlas - left)
+  const v = Float32Array.from({ length: position.count }, (_, i) => (1 - uv.getY(i)) * atlas - top)
+  return { u, v }
+}
+
+// Compare the two diffuse maps on exactly the same visible texels of the
+// fitted mesh. The reference is raw camera RGB before exposure correction.
+// No hair, brows, lip contours, makeup masks or reference pixels are saved.
+export function compareSkin(
+  geometry: BufferGeometry,
+  view: PortraitView,
+  project: Project,
+  base: Uint8ClampedArray,
+  fitted: Uint8ClampedArray,
+) {
+  if (base.length !== count * 4 || fitted.length !== count * 4)
+    throw Error('Expected two portrait texture islands.')
+  const { u, v } = faceUV(geometry)
+  const pixels = sampleView(geometry, view, 0, project, u, v)?.rgba
+  let texels = 0,
+    before = 0,
+    after = 0
+  if (pixels)
+    for (let i = 0; i < count; i++) {
+      if (!reference(i) || pixels[4 * i + 3] < 0.5 || region(i) < 0.9) continue
+      for (let channel = 0; channel < 3; channel++) {
+        const j = 4 * i + channel
+        before += Math.abs(base[j] - pixels[j])
+        after += Math.abs(fitted[j] - pixels[j])
+      }
+      texels++
+    }
+  if (texels < 100) throw Error('Insufficient visible skin for comparison.')
+  return { texels, baseMAE: before / (3 * texels), fittedMAE: after / (3 * texels) }
+}
+
 /** CPU-only core. The output is one small RGBA island in the atlas, never
  * a copy of the photograph. Coverage counts accepted UV texels per view. */
 export function projectPortrait(
@@ -505,11 +545,7 @@ export function projectPortrait(
   views: readonly PortraitView[],
   project: Project,
 ) {
-  const { position, normal, uv } = geometry.attributes
-  if (!geometry.index || !normal || !position || !uv)
-    throw Error('The portrait needs indexed skin with normals and UVs.')
-  const u = Float32Array.from({ length: position.count }, (_, i) => uv.getX(i) * atlas - left)
-  const v = Float32Array.from({ length: position.count }, (_, i) => (1 - uv.getY(i)) * atlas - top)
+  const { u, v } = faceUV(geometry)
   const samples: Float32Array[] = []
   const tone: RGB = [0, 0, 0]
   let total = 0
@@ -605,8 +641,11 @@ export function compositePortrait(base: Uint8ClampedArray, patch: Uint8ClampedAr
   // Suppress only the low-frequency colour difference between donor and
   // regraded atlas. Feathering alone leaves a cast along the cheek and jaw.
   const weights = table(),
-    delta = table()
-  for (let c = 0; c < 3; c++) {
+    delta = table(),
+    light = table()
+  // Accumulate luminance first, before modifying any channels of the atlas.
+  for (let c = -1; c < 3; c++) {
+    const field = c < 0 ? light : delta
     for (let y = 0, j = 0; y < height; y++) {
       let mass = 0,
         sum = 0
@@ -614,18 +653,26 @@ export function compositePortrait(base: Uint8ClampedArray, patch: Uint8ClampedAr
         const i = 4 * ((top + y) * atlas + left + x)
         const w = patch[4 * j + 3] / 255
         mass += w
-        sum += w * (patch[4 * j + c] - base[i + c])
+        const diff = (ch: number) => patch[4 * j + ch] - base[i + ch]
+        sum += w * (c < 0 ? (diff(0) + 2 * diff(1) + diff(2)) / 4 : diff(c))
         const k = (y + 1) * stride + x + 1
-        if (!c) weights[k] = weights[k - stride] + mass
-        delta[k] = delta[k - stride] + sum
+        if (c < 0) weights[k] = weights[k - stride] + mass
+        field[k] = field[k - stride] + sum
       }
     }
+    if (c < 0) continue
     for (let j = 0; j < count; j++) {
       const weight = patch[4 * j + 3] / 255
       if (!weight) continue
       const i = 4 * ((top + Math.floor(j / width)) * atlas + left + (j % width)) + c
-      const mean = area(delta, j, 32) / Math.max(1, area(weights, j, 32))
-      base[i] += weight * (patch[4 * j + c] - base[i] - 0.84 * mean)
+      const mass = Math.max(1, area(weights, j, 32))
+      const mean = area(delta, j, 32) / mass
+      // Keep broad pigmentation on well-observed skin. Still remove the
+      // low-frequency shadow and match the atlas around holes and edges.
+      const coverage = fade(mass / (65 * 65), 0.54, 0.88)
+      const chroma = mean - area(light, j, 32) / mass
+      const tint = coverage * clamp(0.3 * chroma, -10, 10)
+      base[i] += weight * (patch[4 * j + c] - base[i] - 0.84 * mean + tint)
     }
   }
 }

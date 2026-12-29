@@ -14,6 +14,7 @@ import { unzlibSync } from 'three/examples/jsm/libs/fflate.module.js'
 import model from '../real/anatomy.json'
 import { deformFace } from './faceShape'
 import type { Recipe } from './types'
+import { proportions, type Proportions } from './portraits'
 
 type Surface = { uv: number[]; faces: number[] }
 type Base = Surface & {
@@ -29,7 +30,7 @@ let base: Base | undefined
 const targets = new Map<string, number[]>()
 const wardrobe = new Map<Part, Piece>()
 
-function shape(b: Base, r: Recipe) {
+function shape(b: Base, r: Recipe, change?: Partial<Proportions>) {
   const p = r.portrait!
   const pts = Float32Array.from(b.base, (x) => x / 100000)
   function add(key: string, weight: number) {
@@ -79,6 +80,10 @@ function shape(b: Base, r: Recipe) {
     mouth: 0.54,
   }
   const values = { ...r, ...p }
+  if (change)
+    for (const key of proportions) {
+      values[key] = Math.max(-100, Math.min(100, (values[key] ?? 0) + (change[key] ?? 0)))
+    }
   for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
     const v = values[key] ?? 0
     add(key + Number(v > 0), (Math.abs(v) * limits[key]) / 100)
@@ -184,14 +189,18 @@ function bindPose(b: Base, pts: Float32Array, scene: Scene) {
   return { armature, skeleton: new Skeleton(bones), transforms }
 }
 
+export function neutralPoints(recipe: Recipe, change?: Partial<Proportions>) {
+  return shape((base ??= decode<Base>(model.body)), recipe, change)
+}
+
 export function portraitPoints(recipe: Recipe) {
-  const pts = shape((base ??= decode<Base>(model.body)), recipe)
   const identity = recipe.portrait?.identity
+  const pts = neutralPoints(recipe, identity?.version === 2 ? identity.proportions : undefined)
   return identity ? deformFace(pts, identity.offsets) : pts
 }
 
-export function humanForm(scene: Scene, recipe: Recipe) {
-  const pts = portraitPoints(recipe)
+export function humanForm(scene: Scene, recipe: Recipe, change?: Proportions) {
+  const pts = change ? neutralPoints(recipe, change) : portraitPoints(recipe)
   const b = base!
   const { skeleton, transforms, armature } = bindPose(b, pts, scene)
   const hidden = new Uint8Array(pts.length / 3)

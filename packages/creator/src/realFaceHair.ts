@@ -205,7 +205,7 @@ export function eyebrows(face: BufferGeometry, style: Portrait['brow'], hairColo
     if (t < 0 || t > 1.07 || x < 140 || x > 195) continue
     const density = smooth(t, 0, 0.14) * (1 - smooth(t, 0.8, 1.07))
     const d = (x - crest(t, Math.sign(y)) + 1.4) / (span(t) + 1.1)
-    const value = 1 - 0.65 * density * exp(-d * d)
+    const value = 1 - 0.73 * density * exp(-d * d * 0.74)
     color.setXYZ(i, color.getX(i) * value, color.getY(i) * value, color.getZ(i) * value)
   }
   for (const side of [1, -1]) {
@@ -213,9 +213,9 @@ export function eyebrows(face: BufferGeometry, style: Portrait['brow'], hairColo
       const t = 0.945 * ((0.87 * (i + random())) / count + 0.13 * random())
       const vertical = 1 - smooth(t, 0, 0.28)
       const width = span(t)
-      const row = (2 * random() - 1) * width
+      const row = (random() + random() - 1) * width * 1.35
       const dx = (0.067 + 0.106 * random()) * (1 - 0.73 * vertical)
-      const dy = -(2 + 4.2 * random()) * vertical - 0.94 * row + (random() - 0.53) * 3.6
+      const dy = -(2 + 4.2 * random()) * vertical - 0.65 * row + (random() - 0.53) * 4.4
       const root = start + (end - start) * t
       const path: Knot[] = []
       const length = 0.00027 + 0.00067 * random()
@@ -233,7 +233,7 @@ export function eyebrows(face: BufferGeometry, style: Portrait['brow'], hairColo
       }
       const shade = tint.clone().multiplyScalar(0.57 + random() * 0.83)
       if (random() < 0.11) shade.lerp(new Color('#aa8366'), 0.12)
-      strand(path, (0.000061 + random() * 0.000048) * (style === 'full' ? 1.1 : 1), shade)
+      strand(path, (0.000052 + random() * 0.000046) * (style === 'full' ? 1.07 : 1), shade)
     }
   }
   return finish()
@@ -299,8 +299,12 @@ export function eyelashes(
           path.push({ base, point: root.clone().add(new Vector3(x, y, z)), close })
         }
         const shade = tint.clone().multiplyScalar(0.67 + 0.66 * random())
-        if (!top) shade.lerp(new Color('#ac8269'), 0.16)
-        strand(path, (0.000063 + 0.000051 * random()) * (top ? (eyeliner ? 1.25 : 1) : 0.79), shade)
+        if (!top) shade.lerp(new Color('#ac8269'), 0.35)
+        strand(
+          path,
+          (0.000063 + 0.000051 * random()) * (top ? (eyeliner ? 1.25 : 0.9) : 0.52),
+          shade,
+        )
       }
       for (let i = 0; i < row.length; i++) {
         const t = distance[i] / total

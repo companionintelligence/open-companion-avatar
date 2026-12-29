@@ -2,6 +2,7 @@ import { Euler, Matrix4, Quaternion, type Object3D } from 'three'
 import { faceReader, channels } from './portraitInput'
 import { withPortraitVideo } from './portraitVideo'
 import { faceTake } from '../src/faceTake'
+import { jawWithAperture } from '../src/lipAperture'
 import { perform } from '../src/performanceClip'
 import type { Take } from '../src/performanceModel'
 
@@ -55,8 +56,10 @@ export async function capturePerformance(
         .setFromRotationMatrix(new Matrix4().extractRotation(new Matrix4().fromArray(matrix)))
         .normalize()
       inverse ??= q.clone().invert()
+      const pose = new Euler().setFromQuaternion(q, 'YXZ')
       const a = new Euler().setFromQuaternion(q.multiply(inverse), 'YXZ')
       const values: Record<string, number> = { ...channels(d), pitch: a.x, yaw: a.y, roll: a.z }
+      values.jawOpen = jawWithAperture(values, d.faceLandmarks[0], canvas, pose)
       // Interpolate between measured frames and hold at the edges.
       for (let k = last + 1; k < i; k++) {
         const frame: Record<string, number> = {}

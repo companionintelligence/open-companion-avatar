@@ -373,7 +373,8 @@ export function realExpressions(
     bindDetail(
       'Brows',
       eyebrows(geometry, style, hairColor),
-      new MeshStandardMaterial({
+      new MeshPhysicalMaterial({
+        specularIntensity: 0.24,
         vertexColors: true,
         roughness: 0.84,
         side: DoubleSide,
@@ -384,7 +385,8 @@ export function realExpressions(
     bindDetail(
       'Lashes',
       eyelashes(geometry, sourceIds, hairColor, eyeliner, edge),
-      new MeshStandardMaterial({
+      new MeshPhysicalMaterial({
+        specularIntensity: 0.26,
         vertexColors: true,
         side: DoubleSide,
         roughness: 0.78,

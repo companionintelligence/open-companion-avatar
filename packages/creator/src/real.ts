@@ -1,5 +1,6 @@
 import {
   DoubleSide,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   SRGBColorSpace,
   SkinnedMesh,
@@ -15,7 +16,7 @@ import { realExpressions } from './realExpressions'
 import { realAccessories } from './realAccessories'
 import { realHair } from './realHair'
 import { animateSkinNormals } from './realSkinNormals'
-import { refineSkin, skinRoughness } from './realSkin'
+import { portraitSurface, refineSkin, skinRoughness } from './realSkin'
 import { applyPortraitBake, readPortraitPatch } from './portraitBake'
 import { paintMakeup } from './realMakeup'
 import { complexionNames, skinSources, shoeStyle } from './portraits'
@@ -51,7 +52,9 @@ export function buildPortrait(scene: Scene, r: Recipe) {
   const p = r.portrait!
   const promises: Promise<void>[] = []
   const photo =
-    p.identity && typeof Image !== 'undefined' ? readPortraitPatch(p.identity.skin) : undefined
+    p.identity && typeof Image !== 'undefined'
+      ? readPortraitPatch(p.identity.skin).then(portraitSurface)
+      : undefined
   function texture(src: string, normal = false, skin = false) {
     if (typeof Image === 'undefined') return null
     const map = new Texture()
@@ -64,7 +67,7 @@ export function buildPortrait(scene: Scene, r: Recipe) {
           c.width = c.height = 2048
           const ctx = c.getContext('2d', { willReadFrequently: true })!
           ctx.drawImage(img, 0, 0)
-          if (!normal && p.identity && patch) applyPortraitBake(ctx, p.identity.skin, patch)
+          if (!normal && p.identity && patch) applyPortraitBake(ctx, p.identity.skin, patch.pixels)
           if (!normal) paintMakeup(ctx, r)
           refineSkin(ctx, normal, patch)
           map.image = c
@@ -116,17 +119,28 @@ export function buildPortrait(scene: Scene, r: Recipe) {
     '_' +
     skinSources[complexionNames.indexOf(p.complexion)]
   const textures: Record<string, string> = maps
-  const surface = skinRoughness()
-  const skin = new MeshStandardMaterial({
+  const surface = photo ? null : skinRoughness()
+  const skin = new MeshPhysicalMaterial({
     name: 'Complexion',
     map: texture(textures[key], false, true),
     normalMap: texture(textures[key + '.normal'], true, true),
-    normalScale: new Vector2(0.67, 0.67),
-    roughness: surface ? 1 : 0.61,
+    normalScale: new Vector2(0.54, 0.54),
+    ior: 1.42,
+    sheen: 0.067,
+    sheenColor: 0xf7b68f,
+    sheenRoughness: 0.83,
+    roughness: surface || photo ? 1 : 0.61,
     roughnessMap: surface,
     metalnessMap: surface,
     color: r.skin,
   })
+  if (photo)
+    promises.push(
+      photo.then(({ roughness }) => {
+        skin.roughnessMap = skin.metalnessMap = skinRoughness(roughness)
+        skin.needsUpdate = true
+      }),
+    )
   const extra = realExpressions(
     geometry,
     ids,

@@ -6,6 +6,7 @@ import {
   faceReader,
   channels,
   expressionStrength,
+  posePenalty,
   solvePortrait,
   readFaceFrame,
   type Evidence,
@@ -54,7 +55,8 @@ export async function fitTurn(
           if (detection.faceLandmarks.length > 1) throw Error('Use a video of just one person.')
           const landmarks = detection.faceLandmarks[0]
           if (!landmarks || landmarks.length < 468) continue
-          const expression = expressionStrength(channels(detection))
+          const scores = channels(detection)
+          const expression = expressionStrength(scores)
           const xs = landmarks.map((p) => p.x * width),
             ys = landmarks.map((p) => p.y * height)
           const left = Math.min(...xs),
@@ -81,7 +83,7 @@ export async function fitTurn(
             candidates.push({
               time,
               angle,
-              expression,
+              expression: posePenalty(scores),
               focus,
               error: allMedian,
             })

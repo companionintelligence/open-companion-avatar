@@ -65,6 +65,29 @@ describe('personal surface', () => {
       },
     }
     expect(isRecipe(c.recipe)).toBe(true)
+    const shape = {
+      eyeSize: -100,
+      eyeTilt: 1,
+      mouth: -77,
+      lipSize: 3,
+      noseSize: 2,
+      jaw: 0,
+      bridge: 99,
+      cheek: 0,
+      faceWidth: 6,
+    }
+    p.identity = { ...p.identity, version: 2, proportions: shape }
+    expect(isRecipe(c.recipe)).toBe(true)
+    for (const invalid of [
+      { ...shape, photo: 'private' },
+      { ...shape, jaw: 101 },
+      { ...shape, eyeTilt: 2.5 },
+      {},
+      null,
+    ]) {
+      const identity = { ...p.identity, proportions: invalid }
+      expect(isRecipe({ ...c.recipe, portrait: { ...p, identity } })).toBe(false)
+    }
     const pic = 'data:image/jpeg;base64,/9j/2Q=='
     for (const k of ['hair', 'pose', 'shoes', 'outfit', 'character'] as const) {
       const lib = addItem({ version: 1, items: [] }, c, pic, k)

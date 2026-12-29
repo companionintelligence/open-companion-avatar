@@ -116,11 +116,12 @@ it('keeps wrapped fabric and plaits clear of the eyes with an accent on each sid
       if (hair === 'braids') expect(plait).toEqual([true, true])
     }
 })
-it('builds finite, fully weighted geometry for every haircut, including enlarged ears and glasses', () => {
-  const a = new Vector3(),
-    b = new Vector3(),
-    c = new Vector3()
-  for (const family of families)
+it.each(families)(
+  'builds finite, fully weighted %s geometry for every haircut, including enlarged ears and glasses',
+  (family) => {
+    const a = new Vector3(),
+      b = new Vector3(),
+      c = new Vector3()
     for (const hair of hairstyles) {
       const { scene, skeleton } = portrait({ ...starter(family), hair, earSize: 100, glasses: true })
       const skin = skeleton.bones.findIndex((b) => b.name === 'Head')
@@ -160,7 +161,8 @@ it('builds finite, fully weighted geometry for every haircut, including enlarged
         }
       })
     }
-})
+  }
+)
 
 it('fits changing eye pivots, skin detail and speech across face widths and ages', () => {
   for (const family of ['person', 'elf'] as const) {

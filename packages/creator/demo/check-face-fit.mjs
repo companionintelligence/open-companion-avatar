@@ -15,15 +15,18 @@ const app = await build({
     contents: `
 import {fitPortrait,evaluateHoldout} from './portraitInput'
 import {fitTurn} from './videoFit'
+import {checkSkin} from './skinHoldout'
+import {capturePerformance,duration} from './recordFace'
 import {people,isRecipe} from '../src/index'
 import {labScene} from './labScene'
 import {sample} from './labData'
-window.test=async(shot,name)=>{
+window.test=async(shot,name,track,skin)=>{
  const files=Array.from(document.getElementById('images').files)
  const start=people.find(x=>x.name===name).recipe
  const scene=shot?labScene():null
  const results=[]
  const video=document.getElementById('turn').files[0]
+ if(track&&!video)throw Error('FIT_TRACK=1 requires FIT_TURN')
  const sizes=video?[0]:files.length>=6?[1,3,5]:[Math.min(5,files.length)]
  const targets=files.slice(sizes.at(-1))
  for(const n of sizes){
@@ -33,7 +36,20 @@ window.test=async(shot,name)=>{
   if(!isRecipe(recipe))throw Error('Fitted recipe rejected')
   const holdouts=[]
   for(const file of targets)holdouts.push(await evaluateHoldout(start,recipe,file))
-  results.push({n,evidence,holdouts,bytes:JSON.stringify(recipe).length,views:recipe.portrait.identity.views})
+  const identity=recipe.portrait.identity
+  if(identity.version!==2)throw Error('Expected fitted face proportions')
+  let performance
+  if(track){
+    const motion=await capturePerformance(video,()=>{},new AbortController().signal)
+    performance={seconds:duration(motion),observed:motion.observed,frames:motion.samples.length,
+      peakJaw:Math.max(...motion.samples.map(f=>f.jawOpen??0))}
+  }
+  if(skin && n===sizes.at(-1)) {
+    if(!targets.length)throw Error('FIT_SKIN=1 requires held-out photos')
+    const errors=await checkSkin(start,recipe,targets)
+    errors.forEach((value,i)=>{holdouts[i].skin=value})
+  }
+  results.push({n,evidence,holdouts,bytes:JSON.stringify(recipe).length,views:identity.views,performance})
   if(scene&&n===sizes.at(-1)){
     const c=sample(recipe)
     await scene.use(c)
@@ -72,18 +88,32 @@ const browser = await chromium.launch({
 })
 try {
   const p = await browser.newPage({ offline: true })
-  p.on('pageerror', (e) => console.error(e.message))
+  const errors = []
+  p.on('request', (r) => {
+    if (/^https?:/.test(r.url())) errors.push('Unexpected network request')
+  })
+  p.on('pageerror', (e) => errors.push(e.message))
   p.on('console', (m) => {
     if (m.type() === 'error') console.error(m.text().slice(0, 140))
   })
-  await p.setContent((await visionFiles()) + '<input id="turn" type="file"><input id="images" type="file" multiple>')
+  await p.setContent(
+    (await visionFiles()) + '<input id="turn" type="file"><input id="images" type="file" multiple>',
+  )
   await p.addScriptTag({ content: app.outputFiles[0].text })
   if (process.env.FIT_TURN) await p.setInputFiles('#turn', process.env.FIT_TURN)
   await p.setInputFiles('#images', files)
   const report = await p.evaluate(
-    ([shot, name]) => window.test(shot, name),
-    [!!process.env.FIT_PREVIEW, process.env.FIT_PERSON ?? 'Leila'],
+    ([shot, name, track, skin]) => window.test(shot, name, track, skin),
+    [
+      !!process.env.FIT_PREVIEW,
+      process.env.FIT_PERSON ?? 'Leila',
+      process.env.FIT_TRACK === '1',
+      process.env.FIT_SKIN === '1',
+    ],
   )
+  if (process.env.FIT_TRACK === '1' && !report[0]?.performance?.observed)
+    throw Error('No performance samples tracked')
+  if (errors.length) throw Error(errors.join('\n'))
   console.log(JSON.stringify(report, null, 2))
   if (process.env.FIT_PREVIEW)
     await writeFile(

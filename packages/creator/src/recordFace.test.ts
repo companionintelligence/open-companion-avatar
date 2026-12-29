@@ -132,3 +132,31 @@ it('refuses long clips, non-video MIME types, groups and repeated short losses',
   await expect(capture()).rejects.toThrow(/one person/)
   await expect(capture()).rejects.toThrow(/throughout/)
 })
+
+it('uses the absolute camera angle for lip motion even when a take starts in profile', async () => {
+  const { capture } = decoder(0.5)
+  const points = []
+  points[61] = { x: 0.4, y: 0.6 }
+  points[291] = { x: 0.6, y: 0.6 }
+  for (const [upper, lower, x] of [
+    [13, 14, 0.5],
+    [82, 87, 0.48],
+    [312, 317, 0.52],
+  ]) {
+    points[upper] = { x, y: 0.6 }
+    points[lower] = { x, y: 0.615 }
+  }
+  for (const yaw of [0.8, 0]) {
+    detect.mockReturnValueOnce({
+      faceLandmarks: [points],
+      facialTransformationMatrixes: [{ data: new Matrix4().makeRotationY(yaw).toArray() }],
+      faceBlendshapes: [{}],
+      jawOpen: 0.01,
+    })
+  }
+  const { samples } = await capture()
+  expect(samples[0].yaw).toBeCloseTo(0)
+  expect(samples[0].jawOpen).toBe(0.01)
+  expect(samples[1].yaw).toBeCloseTo(-0.8)
+  expect(samples[1].jawOpen).toBeCloseTo(0.112)
+})

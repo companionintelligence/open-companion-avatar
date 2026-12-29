@@ -29,6 +29,24 @@ it.each(cuts)(
     const material = mesh!.material as MeshPhysicalMaterial
     expect(material.isMeshPhysicalMaterial).toBe(true)
     expect(material.alphaTest).toBeGreaterThan(0)
+    // Alpha-to-coverage produces white speckles in a transparent capture.
+    expect(material.alphaToCoverage).toBe(false)
+    expect(material.anisotropy).toBeGreaterThan(0.5)
+    const { tangent, normal } = mesh!.geometry.attributes
+    const along = new Vector3(),
+      outward = new Vector3()
+    let drift = 0
+    for (let i = 0; i < normal.count; i++) {
+      along.fromBufferAttribute(tangent, i)
+      outward.fromBufferAttribute(normal, i)
+      drift = Math.max(
+        drift,
+        Math.abs(along.lengthSq() - 1),
+        Math.abs(along.dot(outward)),
+        Math.abs(Math.abs(tangent.getW(i)) - 1),
+      )
+    }
+    expect(drift).toBeLessThan(0.0001)
     expect((material.map as DataTexture).image.data).toBeInstanceOf(Uint8Array)
     const fibres = head.getObjectByName('HairFibres') as Mesh
     expect(fibres.parent).toBe(head)
@@ -121,6 +139,8 @@ it.each(cuts.filter((s) => s !== 'none'))('builds independent tapered strands fo
   expect((previousEnd + 1) * 3).toBe(position.count)
   expect(caps).toBeGreaterThanOrEqual(3000)
   expect(caps / 2).toBe(mesh.userData.fibres)
+  // Reserve distinct wisps along the hairline and the long fringe.
+  if (style === 'bob' || style === 'waves') expect(caps / 2).toBeGreaterThan(1700)
 })
 
 it('reproduces a groom across rebuilds and reloads the solid fibres through glTF', async () => {

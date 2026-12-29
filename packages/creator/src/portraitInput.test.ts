@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readFace, readFaceFrame } from '../demo/portraitInput'
+import { readFace, readFaceFrame, posePenalty } from '../demo/portraitInput'
 
 const detect = vi.hoisted(() =>
   vi.fn(() => ({
@@ -48,6 +48,21 @@ afterEach(() => {
 })
 
 describe('local portrait sources', () => {
+  it('prefers relaxed lips and open eyes without rejecting consistently high pucker scores', () => {
+    expect(posePenalty({})).toBe(0)
+    expect(posePenalty({ jawOpen: 0.8 })).toBe(0.8)
+    for (const key of [
+      'mouthFunnel',
+      'mouthPucker',
+      'mouthRollLower',
+      'mouthStretchLeft',
+      'eyeBlinkRight',
+    ]) {
+      const p = posePenalty({ [key]: 1 })
+      expect(p).toBeGreaterThan(posePenalty({ jawOpen: 0.2 }))
+      expect(p).toBeLessThan(0.72)
+    }
+  })
   it('reads native HEIC and extension-only JPEG, cropping from the original phone image', async () => {
     const { drawImage, revoke } = setup(6048, 8064)
     for (const file of [

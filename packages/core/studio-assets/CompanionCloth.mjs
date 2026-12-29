@@ -53,11 +53,19 @@ function validBake(value) {
   if (kind === 'VP8L') return (data.getUint32(21, true) & 268435455) === ((height - 1) << 14) + (width - 1)
   return kind === 'VP8 ' && data.getUint16(26, true) === width && data.getUint16(28, true) === height
 }
+const proportions = ['eyeSize', 'eyeTilt', 'bridge', 'noseSize', 'mouth', 'lipSize', 'cheek', 'jaw', 'faceWidth']
+function validProportions(p) {
+  return (
+    !!p &&
+    Object.keys(p).length === proportions.length &&
+    proportions.every((key) => Number.isInteger(p[key]) && Math.abs(p[key]) <= 100)
+  )
+}
 function validIdentity(id) {
   return (
     !!id &&
-    Object.keys(id).length === 4 &&
-    id.version === 1 &&
+    ((id.version === 1 && Object.keys(id).length === 4) ||
+      (id.version === 2 && Object.keys(id).length === 5 && validProportions(id.proportions))) &&
     Number.isInteger(id.views) &&
     id.views > 0 &&
     id.views <= 6 &&

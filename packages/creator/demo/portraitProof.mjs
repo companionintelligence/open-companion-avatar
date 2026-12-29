@@ -40,9 +40,17 @@ window.shot=async (r,width,height,yaw,span,expression,mime)=>{
   camera.lookAt(center)
   camera.aspect=width/height
   camera.updateProjectionMatrix()
-  renderer.setSize(width,height)
+  // Resolve subpixel hairs into the thumbnail on a transparent background.
+  const scale=Math.max(1,Math.min(3,Math.floor(2048/Math.max(width,height))))
+  renderer.setSize(width*scale,height*scale)
   renderer.render(scene,camera)
-  const bytes=renderer.domElement.toDataURL(mime,.94)
+  const thumbnail=document.createElement('canvas')
+  thumbnail.width=width
+  thumbnail.height=height
+  const ctx=thumbnail.getContext('2d')
+  ctx.imageSmoothingQuality='high'
+  ctx.drawImage(renderer.domElement,0,0,width,height)
+  const bytes=thumbnail.toDataURL(mime,.94)
   scene.remove(model)
   disposeAvatar(model)
   return bytes.split(',')[1]
@@ -106,19 +114,20 @@ try {
       await render(id + '-body', recipe, 0.12, 2.08, 412, 816, 'neutral', 'png')
     }
   }
-  if (!process.argv[3])
-    for (const cut of cuts)
-      await render(
-        'cut-' + cut,
-        {
-          ...people[0].recipe,
-          portrait: { ...people[0].recipe.portrait, cut },
-        },
-        -0.47,
-        0.39,
-        240,
-        240,
-      )
+  for (const cut of cuts) {
+    if (process.argv[3] && !process.argv[3].split(',').includes('cut-' + cut)) continue
+    await render(
+      'cut-' + cut,
+      {
+        ...people[0].recipe,
+        portrait: { ...people[0].recipe.portrait, cut },
+      },
+      -0.47,
+      0.39,
+      240,
+      240,
+    )
+  }
   if (errors.length) throw Error('Rendering failed')
 } finally {
   await browser.close()

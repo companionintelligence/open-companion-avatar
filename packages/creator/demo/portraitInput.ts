@@ -41,6 +41,27 @@ export function expressionStrength(scores: Record<string, number>) {
   )
 }
 
+// A speaker can hold the jaw almost closed while stretching, pursing or
+// rolling the lips. Prefer a relaxed frame for the identity pass. Cap this
+// extra penalty so a consistently high channel cannot disqualify a clip.
+// Keep the camera and the held-out metric independent of frame ranking.
+export function posePenalty(scores: Record<string, number>) {
+  return Math.max(
+    expressionStrength(scores),
+    0.66 *
+      Math.max(
+        scores.mouthPucker ?? 0,
+        scores.mouthFunnel ?? 0,
+        scores.mouthRollLower ?? 0,
+        scores.mouthRollUpper ?? 0,
+        scores.mouthStretchLeft ?? 0,
+        scores.mouthStretchRight ?? 0,
+        scores.eyeBlinkLeft ?? 0,
+        scores.eyeBlinkRight ?? 0,
+      ),
+  )
+}
+
 export async function readFace(file: File, signal?: AbortSignal): Promise<FaceObservation> {
   signal?.throwIfAborted()
   // Dragging a file from Finder can yield an empty or generic MIME type.
@@ -212,8 +233,8 @@ export async function solvePortrait(
   const recipe = structuredClone(source),
     p = recipe.portrait!
   delete p.identity
-  const points = portraitPoints(recipe)
-  const { offsets, projections, reports } = fitFace(points, observations)
+  const { offsets, projections, reports, proportions } = fitFace(recipe, observations)
+  if (!proportions) throw Error('Could not fit portrait dimensions.')
   for (const report of reports) {
     const id = ids[report.index]
     evidence[id] = { ...report, index: id, count: 0 }
@@ -222,7 +243,7 @@ export async function solvePortrait(
   await pause(status, 'Blending visible skin and matching exposure…', signal)
   // Bake the unposed skin surface without instantiating the garment, hair,
   // or the expensive facial animation buffers.
-  const form = humanForm(new Scene(), recipe)
+  const form = humanForm(new Scene(), recipe, proportions)
   deformFace(form.points, offsets)
   const { geometry } = form.body()
   try {
@@ -234,7 +255,7 @@ export async function solvePortrait(
         for (const [i, n] of counts.entries()) evidence[ids[projections[i].index]].count = n
       },
     )
-    p.identity = { version: 1, offsets, skin, views: views.length }
+    p.identity = { version: 2, offsets, skin, views: views.length, proportions }
     // Apply cosmetics explicitly after fitting. Retaining the template lip
     // pigment and foundation would double tint the captured complexion.
     recipe.iris = estimateIris(views) ?? recipe.iris

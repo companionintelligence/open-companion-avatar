@@ -1,7 +1,13 @@
 import { BufferGeometry, Float32BufferAttribute, Mesh, Vector3 } from 'three'
 import { expect, it } from 'vitest'
 import { createAvatar, disposeAvatar, people } from './index'
-import { compositePortrait, projectPortrait, validBake, type PortraitView } from './portraitBake'
+import {
+  compareSkin,
+  compositePortrait,
+  projectPortrait,
+  validBake,
+  type PortraitView,
+} from './portraitBake'
 
 // Two quadrilaterals with the same projection. The smaller occluder doesn't
 // share the face island and becomes disjoint in the second camera.
@@ -74,6 +80,21 @@ it('checks camera depth, fills disoccluded skin from another view, and rejects b
   expect(() => projectPortrait(g, [away], project)).toThrow(/visible skin/)
 })
 
+it('compares identical visible reference regions without fitting colour to the held-out image', () => {
+  const view = source()
+  const same = view.image.data.slice()
+  same.fill(220)
+  // A constant scene makes the expected raw camera error exact.
+  view.image.data.fill(195)
+  const match = view.image.data.slice()
+  const result = compareSkin(plane(), view, project, same, match)
+  expect(result.texels).toBeGreaterThan(1000)
+  expect(result.baseMAE).toBeCloseTo(25)
+  expect(result.fittedMAE).toBeCloseTo(0)
+  view.image.data.fill(0)
+  expect(() => compareSkin(plane(), view, project, same, match)).toThrow(/visible skin/)
+})
+
 it('suppresses broad lighting while retaining small local detail and protecting moving facial parts', () => {
   const image = source()
   const { pixels, tone } = projectPortrait(plane(), [image], project)
@@ -140,6 +161,8 @@ it('matches broad skin colour across the patch boundary while retaining small ma
   pixels[key(263, 250)] = 126
   compositePortrait(base, pixels, [150, 150, 150])
   const sample = (x: number) => base[4 * ((840 + 250) * 2048 + 1480 + x)]
+  // Interior hue differences should survive regrading even on smooth skin.
+  expect(sample(281)).toBeGreaterThan(160)
   expect(Math.abs(sample(240) - sample(241))).toBeLessThan(11)
   expect(sample(264) - sample(263)).toBeGreaterThan(43)
 })

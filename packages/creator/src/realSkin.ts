@@ -10,6 +10,26 @@ const { smoothstep: smooth, clamp } = MathUtils
 const bell = (v: number) => Math.exp(-v * v)
 const size = width * height
 
+// Blended pigment fields at different scales avoid imprinting a periodic
+// pattern on the two cheeks. Use the original UV chart across morphs.
+function field(step: number, random: () => number) {
+  const stride = Math.ceil(width / step) + 1
+  const grid = Float32Array.from(
+    { length: stride * (Math.ceil(height / step) + 1) },
+    () => random() * 2 - 1,
+  )
+  return (x: number, y: number) => {
+    const col = Math.floor(x / step),
+      row = Math.floor(y / step)
+    const u = smooth(x / step - col, 0, 1),
+      v = smooth(y / step - row, 0, 1)
+    const j = col + row * stride
+    const a = grid[j] * (1 - u) + grid[j + 1] * u
+    const b = grid[j + stride] * (1 - u) + grid[j + stride + 1] * u
+    return a * (1 - v) + b * v
+  }
+}
+
 // Seed an irregular distribution of pores. Use the same relief for highlights
 // and albedo. Independent noise in the two maps looks like crawling dust.
 function surface() {
@@ -33,6 +53,9 @@ function surface() {
       pores[j + 2 * k] += 0.055 * depth
     }
   }
+  const small = field(3, random),
+    middle = field(9, random),
+    broad = field(24, random)
   for (let row = 0, i = 0; row < height; row++)
     for (let col = 0; col < width; col++, i++) {
       const u = col + left - 1510 + 0.5
@@ -49,32 +72,62 @@ function surface() {
       const crease = bell((u - 189 - 0.014 * (v - 70) ** 2) / 2.1) * bell((v - 70) / 29)
       const ridge = bell((u - 185 - 0.014 * (v - 70) ** 2) / 3) * bell((v - 70) / 30)
       const lip = 1 - smooth(((u - 351) / 33) ** 2 + (v / 47) ** 2, 0.72, 1)
+      const fine = small(col, row),
+        mottling = middle(col, row),
+        flush = broad(col, row)
+      const tint = 0.32 * fine + 0.51 * mottling + 0.58 * flush
       const grooves =
-        lip * Math.sin(1.41 * v + 0.17 * u + 0.92 * Math.sin(0.69 * v + 0.11 * u) + 0.4 * grain)
+        lip *
+        Math.sin(
+          1.41 * row +
+            1.37 * mottling +
+            0.17 * u +
+            0.92 * Math.sin(0.69 * v + 0.11 * u) +
+            0.69 * fine +
+            0.32 * grain,
+        )
+      const tear = bell((u - 216 + 0.006 * (v - 70) ** 2) / 3.2) * bell((v - 70) / 34)
+      const underEye = bell((u - 229 + 0.006 * (v - 70) ** 2) / 13) * bell((v - 70) / 32)
+      const dry = (1 - lip) * (1 - 0.7 * orbit)
+
       const pore =
         (pores[i] + 0.27) * (0.48 + 0.54 * cheek + 0.78 * nose + 0.39 * forehead) * (1 - 0.8 * lip)
-      const t = fade * (0.42 * pore + 0.15 * grain - 0.68 * crease + 0.32 * ridge + 0.22 * grooves)
+      const t =
+        fade *
+        (dry * (0.385 * pore + 0.105 * grain + 0.04 * fine) -
+          0.67 * crease +
+          0.32 * ridge +
+          0.175 * grooves)
       relief[i] = t
       pigment[i] =
         fade *
-        (0.048 * pore +
-          0.016 * grain -
+        (dry * (0.039 * pore + 0.013 * grain + 0.018 * fine + 0.024 * tint) -
+          0.056 * underEye -
+          0.036 * tear -
           0.14 * crease +
           0.044 * ridge -
           0.14 * corner +
-          0.028 * grooves)
-      warm[i] = fade * (0.037 * cheek + 0.04 * nose + 0.026 * orbit + 0.015 * lip)
+          0.025 * grooves)
+      warm[i] =
+        fade *
+        (0.048 * cheek +
+          0.051 * nose +
+          0.026 * orbit +
+          0.068 * tear +
+          0.024 * lip +
+          dry * tint * (0.018 + cheek * 0.012))
       // Perceptual roughness. Preserve the dry skin around the eye and make
       // the nasal ridge and lower lip noticeably more reflective.
-      const wet = lip * (0.188 + 0.089 * bell((u - 372) / 6))
+      const wet = lip * (0.17 + 0.097 * bell((u - 372) / 6)) + 0.22 * tear
       const seam = bell((u - 351) / 8) * bell(v / 39)
-      const oil = 0.13 * nose + 0.075 * forehead + 0.06 * chin + 0.048 * cheek
+      const oil = 0.158 * nose + 0.118 * forehead + 0.071 * chin + 0.083 * cheek
       roughness[i] =
         255 *
         clamp(
           0.62 +
             fade *
-              (0.03 * grain -
+              (0.025 * grain +
+                0.041 * tint -
                 0.065 * pore +
                 0.061 * orbit +
                 0.37 * seam +
@@ -96,8 +149,9 @@ export function skinField() {
 // three-pixel band rejects broad shadows. Drop edges of the measured region,
 // colour transitions (e.g. lipstick) and very dark or clipped image areas.
 // This is a bump cue, not depth recovered by photometric stereo.
-export function portraitRelief(pixels: Uint8ClampedArray) {
-  const result = skinField().relief.slice()
+export function portraitSurface(pixels: Uint8ClampedArray) {
+  const relief = skinField().relief.slice()
+  const roughness = skinField().roughness.slice()
   const dirs = [
     -3,
     3,
@@ -129,51 +183,71 @@ export function portraitRelief(pixels: Uint8ClampedArray) {
       const db = (pixels[k + 2] - b / 8) / (48 + pixels[k + 2])
       const value = (dr + 2 * dg + db) / 4
       const chroma = Math.max(dr, dg, db) - Math.min(dr, dg, db)
+      const light = (pixels[k] + 2 * pixels[k + 1] + pixels[k + 2]) / 4
       const variation =
-        confidence * (1 - smooth(chroma, 0.026, 0.11)) * (1 - smooth(Math.abs(value), 0.105, 0.22))
-      result[i] = result[i] * (1 - 0.32 * confidence) + variation * clamp(value * 1.24, -0.12, 0.12)
+        confidence *
+        smooth(light, 10, 30) *
+        (1 - smooth(light, 219, 248)) *
+        (1 - smooth(chroma, 0.026, 0.11)) *
+        (1 - smooth(Math.abs(value), 0.105, 0.22))
+      const detail = variation * clamp(value * 1.34, -0.12, 0.12)
+      relief[i] = relief[i] * (1 - 0.32 * confidence) + detail
+      // Treat small recesses as slightly more matte. Limit this visual
+      // approximation to ±5 percentage points even with harsh illumination.
+      roughness[i] -= detail * 104
     }
-  return result
+  return { pixels, relief, roughness }
+}
+export function portraitRelief(pixels: Uint8ClampedArray) {
+  return portraitSurface(pixels).relief
 }
 export function refineSkin(
   ctx: CanvasRenderingContext2D,
   normal: boolean,
-  photo?: Uint8ClampedArray,
+  photo?: ReturnType<typeof portraitSurface>,
 ) {
   const patch = ctx.getImageData(left, top, width, height)
   const p = patch.data
   const { pigment, warm } = skinField()
-  const relief = normal && photo ? portraitRelief(photo) : skinField().relief
+  const relief = photo?.relief ?? skinField().relief
   for (let i = width; i < size - width; i++) {
     const k = i * 4
+    const captured = photo ? photo.pixels[k + 3] / 255 : 0
     if (normal) {
-      const x = (p[k] - 128) / 127 + (relief[i - 1] - relief[i + 1]) * 0.41
-      const y = (p[k + 1] - 128) / 127 + (relief[i + width] - relief[i - width]) * 0.41
+      // The template normal map also encodes the donor's facial marks.
+      // Suppress them under observed skin and keep them in uncovered areas.
+      const base = (1 - 0.76 * captured) / 127
+      const x = (p[k] - 128) * base + (relief[i - 1] - relief[i + 1]) * 0.39
+      const y = (p[k + 1] - 128) * base + (relief[i + width] - relief[i - width]) * 0.39
       const z = Math.max(0.65, (p[k + 2] - 128) / 127)
       const scale = 127 / Math.hypot(x, y, z)
       p[k] = 128 + scale * x
       p[k + 1] = 128 + scale * y
       p[k + 2] = 128 + scale * z
     } else {
-      const value = 1 + pigment[i] * (photo ? 1 - (0.58 * photo[k + 3]) / 255 : 1)
-      p[k] *= value + warm[i] * 0.41
-      p[k + 1] *= value - warm[i] * 0.5
-      p[k + 2] *= value - warm[i]
+      const value = 1 + pigment[i] * (1 - 0.65 * captured)
+      const flush = warm[i] * (1 - 0.55 * captured)
+      p[k] *= value + flush * 0.47
+      p[k + 1] *= value - flush * 0.5
+      p[k + 2] *= value - flush
     }
   }
   ctx.putImageData(patch, left, top)
 }
 
 let atlas: HTMLCanvasElement | undefined
-export function skinRoughness() {
+export function skinRoughness(personal?: Uint8ClampedArray) {
   if (typeof document === 'undefined') return null
-  if (!atlas) {
+  // Only the generic chart is shared. Captured roughness belongs to one
+  // avatar and is released with the rest of its maps.
+  let image = personal ? undefined : atlas
+  if (!image) {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 1024
     const ctx = canvas.getContext('2d')!
     ctx.fillStyle = 'rgb(255,158,0)'
     ctx.fillRect(0, 0, 1024, 1024)
-    const { roughness } = skinField()
+    const roughness = personal ?? skinField().roughness
     const patch = ctx.createImageData(width / 2, height / 2)
     for (let y = 0, i = 0; y < height; y += 2)
       for (let x = 0; x < width; x += 2) {
@@ -186,9 +260,10 @@ export function skinRoughness() {
         patch.data[i++] = 255
       }
     ctx.putImageData(patch, left / 2, top / 2)
-    atlas = canvas
+    image = canvas
+    if (!personal) atlas = canvas
   }
-  const texture = new CanvasTexture(atlas)
+  const texture = new CanvasTexture(image)
   texture.anisotropy = 4
   return texture
 }

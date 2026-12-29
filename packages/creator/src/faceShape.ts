@@ -15,7 +15,16 @@ const smooth = (v: number) => {
   const t = Math.min(1, Math.max(0, v))
   return t * t * (3 - 2 * t)
 }
+// The solver needs positions only at triangles observed by the landmark
+// model. Apply exactly the same field to this subset during each iteration.
+const observed = Array.from(new Set(bindings.flatMap(([a, b, c]) => [a, b, c])))
+export function displacedAnchors(points: Float32Array, offsets: readonly number[]) {
+  return anchors(displace(points.slice(), offsets, observed))
+}
 export function deformFace(points: Float32Array, offsets: readonly number[]) {
+  return displace(points, offsets)
+}
+function displace(points: Float32Array, offsets: readonly number[], subset?: number[]) {
   const fixed = anchors(points)
   const y0 = points[13606 * 3 + 1],
     z0 = points[13606 * 3 + 2]
@@ -64,7 +73,9 @@ export function deformFace(points: Float32Array, offsets: readonly number[]) {
   const shifts = eyes.map((v) => field(v.x, v.y, v.z))
   const mid = fixed[13].clone().lerp(fixed[14], 0.5)
   const mouth = field(mid.x, mid.y, mid.z)
-  for (let i = 0; i < points.length; i += 3) {
+  const count = subset?.length ?? points.length / 3
+  for (let k = 0; k < count; k++) {
+    const i = 3 * (subset ? subset[k] : k)
     p.fromArray(points, i)
     if (p.y < y0 - 0.139 || p.y > y0 + 0.094 || p.z < z0 - 0.077) continue
     const d = field(p.x, p.y, p.z)

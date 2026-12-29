@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { anchors, deformFace } from './faceShape'
-import { portraitPoints } from './realBody'
+import { anchors, deformFace, displacedAnchors } from './faceShape'
+import { neutralPoints, portraitPoints } from './realBody'
 import { people } from './recipes'
 import { fitFace, reprojection, type Observation } from './portraitSolve'
 import { Vector3 } from 'three'
@@ -31,6 +31,47 @@ function photo(angle: number, face = target): Observation {
   }
 }
 describe('multi-photo shared facial shape', () => {
+  it('matches the full animation mesh at every observation during refinement', () => {
+    expect(displacedAnchors(base, d)).toEqual(anchors(target))
+    expect(base).toEqual(portraitPoints(people[3].recipe))
+  })
+  it('recovers proportions at unseen angles without baking the result into the preset', () => {
+    const r = structuredClone(people[3].recipe)
+    const different = neutralPoints(r, {
+      eyeSize: -55,
+      eyeTilt: 38,
+      mouth: -65,
+      lipSize: 32,
+      noseSize: 50,
+      jaw: 40,
+      bridge: -38,
+    })
+    const views = [-38, 0, 40].map((angle) => photo(angle, different))
+    const rigid = deformFace(base.slice(), fitFace(base, views).offsets)
+    const fit = fitFace(r, views)
+    const reversed = fitFace(r, views.slice().reverse())
+    expect(fit.proportions).toEqual(reversed.proportions)
+    expect(fit.offsets).toEqual(reversed.offsets)
+    expect(fit.proportions!.eyeSize).toBeLessThan(-20)
+    expect(fit.proportions!.mouth).toBeLessThan(-20)
+    expect(r).toEqual(people[3].recipe)
+    r.portrait!.identity = {
+      version: 2,
+      views: 3,
+      offsets: fit.offsets,
+      proportions: fit.proportions!,
+      skin: { tone: [110, 100, 90], patch: '' },
+    }
+    const fitted = portraitPoints(JSON.parse(JSON.stringify(r)))
+    for (const a of [-19, 25]) {
+      const holdout = photo(a, different)
+      expect(reprojection(fitted, holdout).allMedian).toBeLessThan(
+        reprojection(rigid, holdout).allMedian * 0.8,
+      )
+    }
+    delete r.portrait!.identity
+    expect(portraitPoints(r)).toEqual(base)
+  })
   it('reduces projection error at a held-out angle and leaves the neck and rest skeleton intact', () => {
     const images = [photo(-42), photo(0), photo(38)]
     const fit = fitFace(base, images)

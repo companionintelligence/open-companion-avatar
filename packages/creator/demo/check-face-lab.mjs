@@ -143,6 +143,19 @@ try {
   const meta = JSON.stringify(doc)
   assert.equal(meta.match(/data:image/g)?.length, 1)
   assert(meta.includes('"skin":{"patch":"data:image/'))
+  const identity = doc.scenes[doc.scene].extras.avatarWorkshop.portrait.identity
+  assert.equal(identity.version, 2)
+  assert.equal(Object.keys(identity.proportions).length, 9)
+  const primitive = (name) => doc.meshes[doc.nodes.find((n) => n.name === name).mesh].primitives[0]
+  const skin = doc.materials[primitive('Expression').material]
+  assert(skin.normalTexture && skin.pbrMetallicRoughness.metallicRoughnessTexture)
+  const eyes = primitive('Eyes').targets
+  assert.equal(eyes.length, 10)
+  assert(eyes.every((t) => Number.isInteger(t.NORMAL)))
+  const locks = primitive('HairStrands')
+  assert(Number.isInteger(locks.attributes.TANGENT))
+  assert(doc.materials[locks.material].extensions.KHR_materials_anisotropy)
+  assert(Number.isInteger(primitive('HairFibres').attributes.WEIGHTS_0))
   assert(!meta.includes('data:video'))
   for (const input of new Set([...photos, movie, ...(turn ? [turn] : [])]))
     assert.equal(glb.indexOf(await readFile(input)), -1)

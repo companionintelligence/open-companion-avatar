@@ -77,6 +77,7 @@ export function launchLab(
   let panel: Panel = startFace ? 'face' : 'profile',
     kind: Kind = 'hair',
     layout: Layout = 'classic'
+  let dragging = false
   let busy = false,
     active = false,
     face = true,
@@ -218,6 +219,7 @@ export function launchLab(
       +field('zoom').value,
       face,
       panel === 'face' ? field('surface').value : 'skin',
+      playing || spin || dragging,
     )
   }
   function tick(now: number) {
@@ -898,6 +900,11 @@ export function launchLab(
     canvas.onpointerdown = (e) => {
       x = e.clientX
       canvas.setPointerCapture(e.pointerId)
+      dragging = true
+    }
+    canvas.onlostpointercapture = () => {
+      dragging = false
+      refresh()
     }
     canvas.onpointermove = (e) => {
       if (sheet || !canvas.hasPointerCapture(e.pointerId)) return

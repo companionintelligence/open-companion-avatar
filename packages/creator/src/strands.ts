@@ -64,9 +64,9 @@ export function strandGroom(
     bind?.(path)
     const base = vertices
     const phase = random() * turn
-    const width = (0.000081 + random() * 0.000107) * (fine ? 0.73 : 1)
-    const variation = 0.51 + 1.21 * random() ** 2
-    const warmth = random() * 0.18 - 0.09
+    const width = (0.000099 + random() * 0.000083) * (fine ? 0.78 : 1)
+    const variation = 0.55 + 1.8 * random() ** 2
+    const warmth = random() * 0.26 - 0.13
     const root = path[0].clone().sub(centre).normalize()
     for (let i = 0; i < n; i++) {
       frame(path, i, root)
@@ -75,7 +75,7 @@ export function strandGroom(
       const radius =
         width *
         (0.78 + 0.22 * Math.min(1, t * 6)) *
-        (1 - 0.92 * smooth(Math.max(0, (t - 0.46) / 0.54)))
+        (1 - 0.91 * smooth(Math.max(0, (t - 0.56) / 0.44)))
       const lum =
         variation * (0.28 + 0.83 * smooth(Math.min(1, t * 4)) + 0.085 * sin(phase + t * 7))
       for (let side = 0; side < 3; side++) {
@@ -114,12 +114,12 @@ export function strandGroom(
   // wisps have their own growth pattern at the hairline.
   function follow(guide: Vector3[], width: number, samples = guide.length) {
     const initial = guide[0].clone().sub(centre).normalize()
-    const loose = random() < 0.16
-    const end = 0.86 + 0.14 * random()
+    const loose = random() < 0.23
+    const end = 0.81 + 0.19 * random()
     const offset = (random() - 0.5) * width * 0.75
     const phase = random() * turn
-    const frizz = (loose ? 0.0028 : 0.00084) * random()
-    const rise = 0.0009 + random() * (loose ? 0.005 : 0.003)
+    const frizz = (loose ? 0.0036 : 0.00104) * random()
+    const rise = 0.00085 + random() * (loose ? 0.0065 : 0.0028)
     const waves = turn * (0.98 + random() * 0.84)
     const path: Vector3[] = []
     for (let i = 0; i < samples; i++) {
@@ -150,8 +150,8 @@ export function strandGroom(
       geometry,
       new MeshPhysicalMaterial({
         vertexColors: true,
-        roughness: 0.56,
-        specularIntensity: 0.25,
+        roughness: 0.515,
+        specularIntensity: 0.43,
       }),
     )
     mesh.name = 'HairFibres'

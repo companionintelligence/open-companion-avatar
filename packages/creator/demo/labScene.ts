@@ -164,6 +164,7 @@ export function labScene() {
     h: number,
     back: 'plain' | 'scene' | 'clear' = 'plain',
     zoom = 1,
+    moving = false,
   ) {
     const root = model!,
       close = ['head', 'detail', 'hair', 'collar'].includes(mode)
@@ -215,7 +216,12 @@ export function labScene() {
       })
     }
     try {
-      if (gl.domElement.width !== w || gl.domElement.height !== h) gl.setSize(w, h, false)
+      // Resolve subpixel fibers in a still close-up. Keep animation at its
+      // native resolution and cap the temporary framebuffer on large screens.
+      const scale = close && !moving ? Math.max(1, Math.min(2, 1920 / Math.max(w, h))) : 1
+      const rw = Math.round(w * scale),
+        rh = Math.round(h * scale)
+      if (gl.domElement.width !== rw || gl.domElement.height !== rh) gl.setSize(rw, rh, false)
       gl.render(stage, camera)
       ctx.save()
       ctx.beginPath()
@@ -250,6 +256,7 @@ export function labScene() {
         ctx.fillRect(-r, -r, 2 * r, 2 * r)
         ctx.restore()
       }
+      if (scale > 1) ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(gl.domElement, x, y, w, h)
       ctx.restore()
     } finally {
@@ -406,6 +413,7 @@ export function labScene() {
       z: number,
       close: boolean,
       surface = 'skin',
+      moving = false,
     ) {
       const skin = model!.getObjectByName('Expression') as Mesh
       const saved = skin.material
@@ -423,6 +431,7 @@ export function labScene() {
           canvas.height,
           'scene',
           z,
+          moving,
         )
       } finally {
         skin.material = saved

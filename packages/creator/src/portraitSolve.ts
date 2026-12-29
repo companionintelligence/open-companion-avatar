@@ -1,5 +1,8 @@
 import { Matrix3, Vector3 } from 'three'
-import { anchors, deformFace } from './faceShape'
+import { anchors, displacedAnchors } from './faceShape'
+import { fitProportions } from './fitProportions'
+import { neutralPoints } from './realBody'
+import type { Recipe } from './types'
 
 export interface Observation {
   landmarks: readonly { x: number; y: number }[]
@@ -187,7 +190,11 @@ export type FitReport = {
   after: number
   reason: string
 }
-export function fitFace(points: Float32Array, photos: Observation[]) {
+// A recipe allows the solver to fit anatomical morphs. A raw mesh supports
+// the displacement pass alone (calibration and synthetic geometry tests).
+export function fitFace(source: Recipe | Float32Array, photos: Observation[]) {
+  const recipe = source instanceof Float32Array ? undefined : source
+  let points = source instanceof Float32Array ? source : neutralPoints(source)
   if (!photos.length || photos.length > 6)
     throw Error('Choose one to six portraits of the same person.')
   const base = anchors(points)
@@ -238,12 +245,32 @@ export function fitFace(points: Float32Array, photos: Observation[]) {
   }
   if (!included.some((v) => Math.abs(v.first.angle) < 28))
     throw Error('Include one clear front view with relaxed eyes and a closed mouth.')
+  const proportions =
+    recipe &&
+    fitProportions(recipe, (trial) => {
+      const model = anchors(trial)
+      const residual = new Float64Array(model.length * included.length * 2)
+      let j = 0
+      for (const { data, expression, first } of included) {
+        const { cam } = camera(model, data, expression)
+        for (const [i, vertex] of model.entries()) {
+          const view = projection(cam, vertex)
+          // Freeze the starting weights so a trial cannot improve its score by
+          // downweighting a difficult point. Normalize for resolution and views.
+          const s = Math.sqrt(first.weights[i] / included.length) / first.cam.scale
+          residual[j++] = s * (view.x - data[i].u)
+          residual[j++] = s * (view.y + data[i].v)
+        }
+      }
+      return residual
+    })
+  if (recipe && proportions) points = neutralPoints(recipe, proportions)
   const offsets = new Array<number>(1404).fill(0)
-  let ref = base
-  for (let step = 0; step < 3; step++) {
+  let ref = proportions ? anchors(points) : base
+  for (let step = 0; step < 6; step++) {
     const fits = included.map((v) => ({
       ...v,
-      fit: step ? camera(ref, v.data, v.expression) : v.first,
+      fit: step || proportions ? camera(ref, v.data, v.expression) : v.first,
     }))
     for (let i = 0; i < base.length; i++) {
       const mtx = new Matrix3().multiplyScalar(0.11 * fits.length)
@@ -256,11 +283,21 @@ export function fitFace(points: Float32Array, photos: Observation[]) {
         const du = (data[i].u - p.x) / cam.scale,
           dv = (data[i].v + p.y) / cam.scale
         const w = weights[i]
-        // Solve both tangential observations together. The Tikhonov term
-        // retains prior depth when the cameras are nearly collinear.
-        outer(mtx, cam.right, w)
-        outer(mtx, cam.up, w)
-        rhs.addScaledVector(cam.right, w * du).addScaledVector(cam.up, w * dv)
+        // Use the same weak perspective model as the camera. Include depth
+        // derivatives on the cheeks and jaw instead of treating every depth
+        // plane as if it projected at the scale of the bridge of the nose.
+        const s = 1 / (1 - 0.78 * ref[i].clone().sub(cam.origin).dot(cam.direction))
+        const right = cam.right
+          .clone()
+          .addScaledVector(cam.direction, (0.78 * (p.x - cam.cx)) / cam.scale)
+          .multiplyScalar(s)
+        const up = cam.up
+          .clone()
+          .addScaledVector(cam.direction, (0.78 * (-p.y - cam.cy)) / cam.scale)
+          .multiplyScalar(s)
+        outer(mtx, right, w)
+        outer(mtx, up, w)
+        rhs.addScaledVector(right, w * du).addScaledVector(up, w * dv)
       }
       const change = rhs.applyMatrix3(mtx.invert())
       for (let k = 0; k < 3; k++) {
@@ -271,7 +308,7 @@ export function fitFace(points: Float32Array, photos: Observation[]) {
         )
       }
     }
-    ref = anchors(deformFace(points.slice(), offsets))
+    ref = displacedAnchors(points, offsets)
   }
   const projections = included.map((v) => {
     const fitted = camera(ref, v.data, v.expression)
@@ -284,7 +321,18 @@ export function fitFace(points: Float32Array, photos: Observation[]) {
       project: residualWarp(cam, ref, v.data, fitted.weights),
     }
   })
-  return { offsets, projections, reports }
+  return { offsets, projections, reports, proportions }
+}
+
+// Use a single rigid registration for colour checks. In particular, never
+// apply the training-time residual warp to the held-out photograph.
+export function holdoutCamera(points: Float32Array, obs: Observation) {
+  const { cam } = camera(anchors(points), observations(obs), unit(obs.expression ?? 0))
+  const v = new Vector3()
+  return {
+    direction: cam.direction,
+    project: (_id: number, x: number, y: number, z: number) => projection(cam, v.set(x, y, z)),
+  }
 }
 
 // Register a withheld view to the fitted geometry without changing identity.

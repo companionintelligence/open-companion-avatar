@@ -1,12 +1,36 @@
 import type { Recipe } from './types'
 import { validBake, type PortraitBake } from './portraitBake'
 
-export type PhotoIdentity = { version: 1; offsets: number[]; skin: PortraitBake; views: number }
+// V2 stores relative changes separately from the editable controls. Removing
+// a fit, re-fitting or sharing only the clothes must discard them as a unit.
+export const proportions = [
+  'eyeSize',
+  'eyeTilt',
+  'bridge',
+  'noseSize',
+  'mouth',
+  'lipSize',
+  'cheek',
+  'jaw',
+  'faceWidth',
+] as const
+export type Proportions = Record<(typeof proportions)[number], number>
+export type PhotoIdentity = { offsets: number[]; skin: PortraitBake; views: number } & (
+  | { version: 1 }
+  | { version: 2; proportions: Proportions }
+)
+function validProportions(p: Proportions) {
+  return (
+    !!p &&
+    Object.keys(p).length === proportions.length &&
+    proportions.every((key) => Number.isInteger(p[key]) && Math.abs(p[key]) <= 100)
+  )
+}
 function validIdentity(id: PhotoIdentity) {
   return (
     !!id &&
-    Object.keys(id).length === 4 &&
-    id.version === 1 &&
+    ((id.version === 1 && Object.keys(id).length === 4) ||
+      (id.version === 2 && Object.keys(id).length === 5 && validProportions(id.proportions))) &&
     Number.isInteger(id.views) &&
     id.views > 0 &&
     id.views <= 6 &&

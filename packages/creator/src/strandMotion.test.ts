@@ -3,6 +3,7 @@ import {
   AnimationMixer,
   Bone,
   Mesh,
+  type MeshPhysicalMaterial,
   Quaternion,
   QuaternionKeyframeTrack,
   Scene,
@@ -204,6 +205,10 @@ it('exports standard joint rotations and responds to a new motion after GLB relo
       })) as ArrayBuffer
       const { scene: root, animations, parser } = await new GLTFLoader().parseAsync(bytes, '')
       const hair = root.getObjectByName('HairFibres') as SkinnedMesh
+      const locks = root.getObjectByName('HairStrands') as SkinnedMesh
+      expect(parser.json.extensionsUsed).toContain('KHR_materials_anisotropy')
+      expect((locks.material as MeshPhysicalMaterial).anisotropy).toBeGreaterThan(0.5)
+      expect(locks.geometry.attributes.tangent.count).toBe(locks.geometry.attributes.position.count)
       const strands = hair.geometry.attributes.position.array.slice()
       expect(hair.skeleton.bones[0].name).toBe('Head')
       expect(hair.geometry.attributes.skinWeight.normalized).toBe(true)
