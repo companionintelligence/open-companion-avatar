@@ -15,7 +15,8 @@ vi.mock('../../avatar/sendToGraphicsCard', () => ({
 // The theatre of the Studio is drawn on canvases, which this page does not have.
 vi.mock('../dioramas/kit', async (original) => {
   const kit = await original<typeof import('../dioramas/kit')>()
-  kit.Kit.prototype.halo = () => {}
+  const { Sprite } = await import('three')
+  kit.Kit.prototype.halo = () => new Sprite()
   return kit
 })
 

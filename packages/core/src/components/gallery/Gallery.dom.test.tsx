@@ -14,7 +14,7 @@ import { GalleryState, type Section } from './galleryState'
 const [june, maya] = CAST
 const actions = {
   submitMessage: vi.fn(async () => {}),
-  speak: vi.fn(async () => {}),
+  speak: vi.fn(async () => null),
   stopSpeaking: vi.fn()
 }
 
@@ -58,6 +58,8 @@ describe('opening and closing', () => {
     fireEvent.click(opener)
     // On a phone it hides the message box, so it says who is answering before it is all there.
     expect(screen.getByRole('region', { name: 'Gallery' })).toHaveTextContent(/No AI or person is answering|You are/)
+    // Synchronize the test with the deferred panel import, including the cold Vitest transform.
+    await act(() => vi.dynamicImportSettled())
     // The focus comes after the panel, in an effect, so on a busy computer the tab can be there without it for a moment.
     const people = await screen.findByRole('tab', { name: 'People' })
     await waitFor(() => expect(people).toHaveFocus())
@@ -77,6 +79,7 @@ describe('opening and closing', () => {
       </>
     )
     press('Open the gallery')
+    await act(() => vi.dynamicImportSettled())
     fireEvent.click(await screen.findByRole('tab', { name: 'Voices' }))
     expect(location.search).toBe('?env=kitchen&gallery=voices')
 

@@ -353,7 +353,7 @@ it('rejects a review without a direct opener', async () => {
   await screen.findByText(/This review has ended/)
 })
 
-it.each([
+it.each<unknown[]>([
   [renew],
   [{ ...open, token: 'forbidden' }],
   [{ ...open, selection: { objectId: '0'.repeat(32), record: 'a' } }],

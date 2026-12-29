@@ -75,7 +75,7 @@ describe('keepSkinCovered', () => {
     keepSkinCovered(gltf.scene)
     const hips = 1.1
     const [hem] = heightsOf(gltf, /Bottoms/)
-    const highest = heightsOf(gltf, /Body_00_SKIN/).findLast((height) => height < hips)! - hem
+    const highest = heightsOf(gltf, /Body_00_SKIN/).reverse().find((height) => height < hips)! - hem
     expect(highest).toBeGreaterThan(0.15)
     expect(highest).toBeLessThan(0.26)
   })

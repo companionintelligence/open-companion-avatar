@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { InstancedMesh, Mesh, Raycaster, PerspectiveCamera, Vector3 } from 'three'
+import { InstancedMesh, Mesh, Raycaster, PerspectiveCamera, Vector3, type EventDispatcher, type BufferGeometryEventMap } from 'three'
 import { sceneFor } from '../scenes'
 import { DIORAMAS, isDiorama, type DioramaId } from '../environmentTypes'
 import { cycle, renderFoley, sampleRate, stageSound } from './foley'
@@ -67,7 +67,7 @@ describe('animated dioramas', () => {
     const ray = new Raycaster(new Vector3(0, 1.4, 2), new Vector3(0, 0, -1))
     expect(() => ray.intersectObject(stage.root, true)).not.toThrow()
     const meshes: InstancedMesh[] = []
-    const resources = new Set<InstancedMesh | Mesh['geometry']>()
+    const resources = new Set<EventDispatcher<BufferGeometryEventMap>>()
     stage.root.traverse(node => {
       if (node instanceof Mesh) resources.add(node.geometry)
       if (node instanceof InstancedMesh) {

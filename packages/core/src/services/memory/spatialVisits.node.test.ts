@@ -10,6 +10,7 @@ import {
   parseVisits,
   spatialBase,
   usesUploadTimes,
+  visitSummary,
   type Visit
 } from './spatialVisits'
 import { portalAccountSession } from '../account/portalAccountSession'
@@ -168,7 +169,7 @@ describe('room visit review', () => {
     vi.stubGlobal('fetch', network)
     const controller = fresh()
     const reader = await openSpatialReader(controller.signal, { url: base, token })
-    const pair = await reader.compare(first, last)
+    const pair = await reader.compare(visitSummary(first), visitSummary(last))
     expect(await reader.ask(pair, 'What moved?')).toEqual({ text: 'The drill moved.', sources: [sighting.objectId] })
     const [url, init] = network.mock.calls[3]
     expect(url.endsWith('/v1/spatial/ask')).toBe(true)
@@ -215,7 +216,7 @@ describe('room visit review', () => {
       vi.stubGlobal('fetch', network)
       const reader = await openSpatialReader(fresh().signal, { url: base, token })
       expect(reader.canAsk).toBe(false)
-      const comparison = await reader.compare(first, last)
+      const comparison = await reader.compare(visitSummary(first), visitSummary(last))
       expect(await reader.ask(comparison, 'What moved?')).toBeNull()
       expect(answerVisitQuestion(comparison, 'What moved?').text).toContain('2.00 m')
       expect(network).toHaveBeenCalledTimes(2)

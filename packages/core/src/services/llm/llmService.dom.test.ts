@@ -470,13 +470,13 @@ describe('useLLMService says what the avatar is', () => {
       if (init?.body) sent.push(String(init.body))
       return answer()
     })
-    const onResponse = vi.fn()
+    const onResponse = vi.fn<(response: LLMResponse) => void>()
     const { result } = renderHook(() => useLLMService({ config, onResponse }))
     await waitFor(() => expect(result.current.state.ready).toBe(true))
     for (const [index, text] of texts.entries())
       await act(async () => void (await result.current.actions.processUserInput({ ...request, text, interrupt: index + 1 })))
     const said = onResponse.mock.calls
-      .map(([{ breath, notice }]: [LLMResponse]) => (notice ? `(${breath})` : breath))
+      .map(([{ breath, notice }]) => (notice ? `(${breath})` : breath))
       .filter(Boolean)
     return { said, sent, history: result.current.state.messages.slice(1) }
   }
@@ -534,11 +534,11 @@ describe('useLLMService asked whether it is a person', () => {
     )
     vi.stubGlobal('fetch', fetched)
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const onResponse = vi.fn()
+    const onResponse = vi.fn<(response: LLMResponse) => void>()
     const { result } = renderHook(() => useLLMService({ config, onResponse }))
     await waitFor(() => expect(result.current.state.ready).toBe(true))
     await act(async () => void (await result.current.actions.processUserInput({ ...request, text })))
-    const said = onResponse.mock.calls.map(([{ breath }]: [LLMResponse]) => breath).join('')
+    const said = onResponse.mock.calls.map(([{ breath }]) => breath).join('')
     const asked = fetched.mock.calls.filter(([url]) => url === proxy.proxy_url).length
     return { said, asked, messages: result.current.state.messages.slice(1) }
   }

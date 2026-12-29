@@ -11,6 +11,12 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "types": ["node", "@testing-library/jest-dom/vitest"],
+    "paths": {
+      "@storybook/react-vite": ["../../apps/web/node_modules/@storybook/react-vite/dist/index.d.ts"],
+      "storybook/test": ["../../apps/web/node_modules/storybook/dist/test/index.d.ts"]
+    },
     "noEmit": true
   },
   "include": ["src/**/*"],

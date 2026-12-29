@@ -63,7 +63,7 @@ it('puts nothing in the place of one that is lost, and the others stay', async (
   await act(() => vi.advanceTimersByTimeAsync(2000))
   const [gone, there] = shown.result.current
   expect(gone.image).toBeInstanceOf(HTMLCanvasElement)
-  expect([gone.image.width, gone.image.height]).toEqual([1, 1])
+  expect(gone.image).toMatchObject({ width: 1, height: 1 })
   expect(there.image).toBe(unpacked)
 })
 

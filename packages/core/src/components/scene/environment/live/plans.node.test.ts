@@ -11,7 +11,8 @@ import {
   planSlots,
   pairSlot,
   planPairs,
-  type Approach
+  type Approach,
+  type Plans
 } from './plans'
 import { sharedPlan, progressReport, socialFacts } from './planCast'
 import { planStories, traditions } from './planStories'
@@ -111,7 +112,8 @@ it('keeps the older device record readable and rejects invented dialogue, forged
     { rounds: 1, latest: [3, 0, 0], built: [3, 0, 0] },
     { note: 'write my own plan' }
   ]) {
-    const plans = { ...initialPlans(), ...value }
+    // The persistence boundary can supply invalid records, including a malformed tuple.
+    const plans = { ...initialPlans(), ...value } as Plans
     expect(validPlans(plans), JSON.stringify(value)).toBe(false)
     expect(validLife({ ...first, plans })).toBe(false)
   }

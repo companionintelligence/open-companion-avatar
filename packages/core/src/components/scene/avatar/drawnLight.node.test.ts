@@ -39,7 +39,7 @@ describe('the light on a drawn avatar', () => {
   it('is switched for all drawn avatars at once', () => {
     const drawn = [new MToonMaterial(), new MToonMaterial()]
     lightByAngle(drawn)
-    for (const { uniforms } of drawn) expect(uniforms.angleCounts).toBe(angleCounts)
+    for (const { uniforms } of drawn) expect('angleCounts' in uniforms && uniforms.angleCounts).toBe(angleCounts)
     expect(angleCounts.value).toBe(1)
   })
 

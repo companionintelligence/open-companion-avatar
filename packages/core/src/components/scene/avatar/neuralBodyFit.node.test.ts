@@ -38,9 +38,11 @@ describe('Gaussian heads on animated bodies', () => {
       })
       const head = parts[0]
       const lashes = parts.find((part) => part.geometry.attributes.position.count < 1000)
+      if (Array.isArray(head.material)) throw new Error('Expected one material on the head primitive')
       head.material = head.material.clone()
       head.material.name = 'test_head'
       if (lashes) {
+        if (Array.isArray(lashes.material)) throw new Error('Expected one material on the lash primitive')
         lashes.material = lashes.material.clone()
         lashes.material.name = 'test_opacity'
       }
