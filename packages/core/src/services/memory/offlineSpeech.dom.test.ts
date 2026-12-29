@@ -70,14 +70,15 @@ describe('private speech input', () => {
   })
   it('stops a device granted after cancellation', async () => {
     device()
-    const permission = Promise.withResolvers<typeof stream>()
-    getUserMedia.mockReturnValueOnce(permission.promise)
+    let grant!: (value: typeof stream) => void
+    const permission = new Promise<typeof stream>((resolve) => { grant = resolve })
+    getUserMedia.mockReturnValueOnce(permission)
     const control = new AbortController()
     const result = capturePhrase(new Audio() as unknown as AudioContext, control.signal)
     await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce())
     control.abort()
     await expect(result).rejects.toThrow()
-    permission.resolve(stream)
+    grant(stream)
     await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
   })
   it('does not open the mic during a download and releases it before transferring PCM', async () => {
