@@ -58,6 +58,19 @@ test('Snap accepts only development channels and validated public project addres
   for (const channel of ['stable', 'candidate', 'bogus']) assert.throws(() => configureSnap(recipe, channel), /grade/)
 })
 
+test('Snap inserts exactly one reporting address and preserves checkout line endings', () => {
+  const recipe = readFileSync(new URL('../../../snap/snapcraft.yaml', import.meta.url), 'utf8')
+  const dsn = 'https://' + 'a'.repeat(32) + '@o1.ingest.us.sentry.io/1'
+  for (const eol of ['\n', '\r\n']) {
+    const source = recipe.replace(/\r?\n/g, eol)
+    const configured = configureSnap(source, 'edge', dsn)
+    const key = '      - VITE_XR_PACKAGE: desktop'
+    assert.equal(configured, source.replace(key, key + eol + '      - VITE_XR_SENTRY_DSN: ' + JSON.stringify(dsn)))
+    assert.throws(() => configureSnap(configured, 'edge', dsn), /Unrecognized/)
+  }
+  assert.throws(() => configureSnap(recipe + recipe.replace(/\r?\n/g, '\r\n'), 'edge', dsn), /Unrecognized/)
+})
+
 test('Steam planning requires two distinct depots and cannot publish or overwrite', t => {
   const dir = join(scratch(t), 'preview')
   const ids = { STEAM_APP_ID: '900001', STEAM_WINDOWS_DEPOT: '900002', STEAM_LINUX_DEPOT: '900003' }
