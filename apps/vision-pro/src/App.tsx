@@ -27,6 +27,7 @@ import {
   ReplyAnnouncer,
   ReportSheet,
   appReportDestination,
+  reportDestination,
   askConsent,
   useVoiceBlocked,
   voiceDestination,
@@ -362,7 +363,9 @@ export const App = () => {
           <ReportSheet
             key={reporting.id}
             reply={reporting.text}
-            destination={reportTarget}
+            // Like the phone app, a local bundle can report to the user's configured proxy only.
+            // With no recipient the sheet explicitly says nothing is sent and links to support.
+            destination={__BUNDLED_VISION__ ? reportDestination(llmSettings) : reportTarget}
             onHide={() => agent.services.conversation.actions.markReported(reporting.id)}
             onClose={() => setReportingId(null)}
           />

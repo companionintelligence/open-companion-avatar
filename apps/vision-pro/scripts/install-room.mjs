@@ -14,7 +14,8 @@ const files = [
   'JuneAudio.swift',
   'JuneVoice.swift',
   'JuneFeet.swift',
-  'JuneRoom'
+  'JuneRoom',
+  'PrivacyInfo.xcprivacy'
 ]
 
 function insert(source, needle, text) {
@@ -42,7 +43,7 @@ export function addResources(project) {
     const isSwift = name.endsWith('.swift')
     const build = 'CF701400000000000000000' + i
     const ref = 'CF701500000000000000000' + i
-    const type = isSwift ? 'sourcecode.swift' : 'folder'
+    const type = isSwift ? 'sourcecode.swift' : name.endsWith('.xcprivacy') ? 'text.xml' : 'folder'
     const phase = isSwift ? 'Sources' : 'Resources'
     project = insert(
       project,
@@ -85,6 +86,7 @@ export function installRoom(project, restored) {
   execFileSync(process.execPath, [join(here, 'bake-room.mjs'), join(native, 'JuneRoom')], { stdio: 'inherit' })
   for (const f of files.filter((f) => f.endsWith('.swift')))
     copyFileSync(join(here, '../room', f), join(native, f))
+  copyFileSync(join(here, 'PrivacyInfo.xcprivacy'), join(native, 'PrivacyInfo.xcprivacy'))
   writeFileSync(join(native, 'WebSpatialApp.swift'), main)
   writeFileSync(pbx, pbxData)
 }

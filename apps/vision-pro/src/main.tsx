@@ -70,7 +70,8 @@ if (detectSurfaceSync() === 'vision-pro') {
  * defaults, which is the normal case for the App Store build.
  */
 async function page(): Promise<React.ReactElement> {
-  const runtime = await loadRuntimeConfig()
+  // The signed bundle cannot contain config.json. Skip a guaranteed 404 on the startup path.
+  const runtime = __BUNDLED_VISION__ ? {} : await loadRuntimeConfig()
   LLMSettingsState.set(resolveLLMConfig(runtime))
   TTSSettingsState.set(resolveTTSConfig(runtime))
   STTSettingsState.set(resolveSTTConfig(runtime))

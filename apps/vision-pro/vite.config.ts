@@ -17,7 +17,14 @@ const isSpatialBuild = process.env.XR_ENV === 'avp'
  * with no usable address does not build (scripts/report-endpoint.mjs).
  */
 function reportEndpointFor(mode: string, command: string): string {
-  const { REPORT_ENDPOINT } = loadEnv(mode, process.cwd(), 'REPORT_')
+  const { REPORT_ENDPOINT, VITE_REPORT_ENDPOINT } = loadEnv(mode, process.cwd(), ['REPORT_', 'VITE_'])
+  if (mode === 'bundled') {
+    // Signed assets have no hosted proxy. Use the mobile report flow only in this explicit build.
+    if (!isSpatialBuild || process.env.VITE_XR_PACKAGE !== 'vision' || REPORT_ENDPOINT || VITE_REPORT_ENDPOINT) {
+      throw new Error('Bundled visionOS requires a spatial vision build with no pinned report receiver')
+    }
+    return ''
+  }
   return checkReportEndpoint(REPORT_ENDPOINT, { release: isSpatialBuild && command === 'build' })
 }
 
@@ -25,6 +32,7 @@ function reportEndpointFor(mode: string, command: string): string {
 export default defineConfig(({ command, mode }) => ({
   define: {
     'import.meta.env.VITE_JUNE_STORE': JSON.stringify(isSpatialBuild ? 'true' : 'false'),
+    __BUNDLED_VISION__: JSON.stringify(mode === 'bundled'),
     __REPORT_ENDPOINT__: JSON.stringify(reportEndpointFor(mode, command))
   },
   plugins: [

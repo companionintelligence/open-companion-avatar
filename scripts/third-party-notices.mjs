@@ -27,7 +27,7 @@
  *   node scripts/third-party-notices.mjs --parts android --gradle apps/mobile/android --json <file>
  *   node scripts/third-party-notices.mjs --from a.json --from b.json --out <dir> [--title "all apps"]
  *
- *   --parts <list>        Parts to collect (web, assets, desktop, android, ios).
+ *   --parts <list>        Parts to collect (web, assets, desktop, android, ios, vision).
  *   --from <file>         Data written by an earlier --json; repeatable, merged with --parts.
  *   --out <dir>           Write THIRD-PARTY-NOTICES.txt and LICENSE.txt (the repository licence).
  *   --json <file>         Write the collected data, for a later --from.
@@ -67,6 +67,7 @@ export const DESKTOP_TARGETS = [
 /** Workspace packages whose production dependencies each part bundles. */
 const NPM_ROOTS = {
   web: { importers: ['apps/web'], exclude: [] },
+  vision: { importers: ['apps/vision-pro'], exclude: [] },
   // @capacitor/ios is the iOS runtime; the Android app does not contain it.
   android: { importers: ['apps/mobile'], exclude: ['@capacitor/ios'] },
   ios: { importers: ['apps/mobile'], exclude: ['@capacitor/android'] }
@@ -767,7 +768,7 @@ export function collect(parts, { gradle, gradleDeps } = {}) {
   const problems = []
   const components = []
   for (const part of parts) {
-    if (part === 'web' || part === 'ios') components.push(...collectNpm(part, problems))
+    if (part === 'web' || part === 'ios' || part === 'vision') components.push(...collectNpm(part, problems))
     else if (part === 'assets') components.push(...collectAssets(problems))
     else if (part === 'desktop') components.push(...collectDesktop(problems))
     else if (part === 'android') {
@@ -775,7 +776,7 @@ export function collect(parts, { gradle, gradleDeps } = {}) {
       const report = gradleDeps ? readFileSync(gradleDeps, 'utf8') : gradle ? gradleReport(gradle) : null
       if (report === null) problems.push('android: pass --gradle <dir> or --gradle-deps <file> for the Maven libraries')
       else components.push(...collectMaven(report, problems))
-    } else throw new Error(`unknown part "${part}" (expected web, assets, desktop, android or ios)`)
+    } else throw new Error(`unknown part "${part}" (expected web, assets, desktop, android, ios or vision)`)
   }
   for (const c of components) {
     if (c.kind === 'asset') continue
@@ -838,6 +839,7 @@ function appVersion(parts) {
 const PART_TITLES = {
   assets: 'Avatars, animations, rooms and voices',
   web: 'npm packages in the web app (every app)',
+  vision: 'npm packages in the spatial app',
   desktop: 'Rust crates in the desktop app',
   android: 'Android libraries',
   ios: 'iOS libraries'
@@ -877,7 +879,7 @@ function renderAssets(components) {
 }
 
 /** The apps a part belongs to, as the heading names them. */
-const APP_NAMES = [['desktop', 'desktop'], ['android', 'Android'], ['ios', 'iOS']]
+const APP_NAMES = [['desktop', 'desktop'], ['android', 'Android'], ['ios', 'iOS'], ['vision', 'visionOS']]
 
 /** What a notices file covers, from the parts it was made from. */
 export function titleFor(parts) {

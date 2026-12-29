@@ -8,7 +8,38 @@ The native preview and store builds include [June in your room](ROOM.md). Run th
 
 Run `zsh scripts/test-room.zsh` from this directory. Before uploading, verify the microphone and world-sensing purpose strings in the built app, review how the configured voice services handle recordings and transcripts, and reconcile the privacy notice and store disclosures with that deployment. On hardware, deny each permission separately and check manual movement. Then test a mapped detour, a blocked start, interrupted scanning, microphone cancellation and a fresh voice session. Do not include QA clips, test flags, gateway passes or Hub keys in the archive.
 
-## Verify the inputs
+## Packaged spatial window
+
+The packaged option installs Bay 07, the recorded tour and four Gaussian presenters with the app. Use **Switch guide** to preview Jane, John, Sasha or Jack with portrait framing. Select the tour host to return to the wide room. The preview is local to this window. The separate mixed space still uses the native June rig.
+
+This option uses the mobile reporting flow. A person can report a generated reply to their configured proxy. With no receiver, the sheet explains that it only hides the reply and offers the [developer support link](https://ci.computer/support). A hosted build still needs the verified WebSpatial origin and HTTPS report receiver described below.
+
+Run these commands from the repository root in a clean checkout after installing locked dependencies. Supply a new private directory in `STAGE` and an unused numeric `XR_BUILD_NUMBER` for visionOS. Pass the optional, approved project address through `VITE_XR_SENTRY_DSN`. Keep `REPORT_ENDPOINT`, `VITE_REPORT_ENDPOINT` and model credentials unset.
+
+```sh
+node apps/vision-pro/scripts/prepare-bundle.mjs "$STAGE"
+XCODE_XCCONFIG_FILE="$STAGE/Version.xcconfig" xcodebuild \
+  -project "$STAGE/project/web-spatial.xcodeproj" -scheme web-spatial \
+  -sdk xrsimulator -destination 'generic/platform=visionOS Simulator' \
+  -configuration Release -derivedDataPath "$STAGE/simulator" \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= build
+```
+
+For local distribution signing, load `SIGNING_TEAM` and `SIGNING_PROFILE` from your secure build environment and run `bash apps/vision-pro/scripts/export-bundle.sh "$STAGE"`. This produces an IPA in `$STAGE/export` without uploading. Review the packaged privacy manifest, the selected service permissions and the local delivery of assets before distribution. The [system boot time reasons](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype) cover local playback time and audio event timestamps in JuneAudio.swift.
+
+### Separate iPhone and iPad build
+
+The existing iOS signer accepts independent version overrides. In a clean checkout, supply `IOS_VERSION`, `IOS_BUILD_NUMBER`, `APPLE_TEAM_ID` and `IOS_PROFILE_NAME`. For example, iOS 1.4 can be built while visionOS remains on 1.3. The following commands leave the shared candidate file alone.
+
+```sh
+VITE_XR_PACKAGE=mobile VITE_MEMORY_HISTORY_ENABLED=false pnpm --filter @ci-avatar/mobile build:web:store
+node apps/desktop/scripts/store-payload.mjs --assets
+pnpm --filter @ci-avatar/mobile exec cap sync ios
+node scripts/third-party-notices.mjs --parts web,assets,ios --app-version "$IOS_VERSION" --out apps/mobile/ios/App/App/public/licenses
+bash apps/mobile/scripts/ios-store-build.sh signed
+```
+
+## Verify the hosted inputs
 
 Use a clean release checkout on a Mac with Xcode and the visionOS SDK. Supply the values in an untracked `.env.local` inside `apps/vision-pro`. The [check](scripts/store-build.mjs) requires the registered team and bundle ID and public HTTPS endpoints without credentials or query strings.
 
