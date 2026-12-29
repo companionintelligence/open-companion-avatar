@@ -261,7 +261,10 @@ jobs:
           fi
 
       - name: Install Chromium for the Storybook conformance check
-        run: pnpm --filter @ci-avatar/web exec playwright install --with-deps chromium
+        # Both the accessibility witness and the stories run in headless Chromium.
+        # Avoid downloading the unused desktop browser and bound a stalled install.
+        timeout-minutes: 4
+        run: pnpm --filter @ci-avatar/web exec playwright install --with-deps --only-shell chromium
 
       - name: Fetch CI Agent Sync at the pinned commit
         run: |
