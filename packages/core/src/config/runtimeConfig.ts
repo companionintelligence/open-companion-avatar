@@ -1,3 +1,4 @@
+import { isAndroidShell } from './nativeShell'
 import type { LLMConfig } from '../services/llm/config/llmConfig'
 import type { STTConfig } from '../services/stt/sttConfig'
 import type { TTSConfig } from '../services/tts/ttsConfig'
@@ -58,10 +59,11 @@ export async function loadRuntimeConfig(url = '/config.json'): Promise<RuntimeAp
     return forPage(cached)
   }
 
-  // The mobile store payload explicitly excludes config.json. A missing local
-  // resource would otherwise require a WebKit bridge round trip before React mounts.
+  // Store packages exclude config.json. Avoid a bridge round trip before React
+  // mounts, but still honor custom URLs and local HTTPS development servers.
   if (import.meta.env.VITE_MOBILE_STORE_BUILD === 'true' && url === '/config.json' &&
-      typeof location !== 'undefined' && location.protocol === 'capacitor:' && location.host === 'localhost') {
+      typeof location !== 'undefined' && location.host === 'localhost' &&
+      (location.protocol === 'capacitor:' || (location.protocol === 'https:' && isAndroidShell()))) {
     cached = {}
     return cached
   }

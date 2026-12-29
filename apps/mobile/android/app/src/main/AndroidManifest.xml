@@ -4,6 +4,7 @@
     <!-- No Android backup: the WebView's storage holds the chat settings and the endpoint the user
          picked, and nothing in the app restores from a backup. -->
     <application
+        android:name=".AvatarApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

@@ -19,6 +19,12 @@ export function isIOSShell(): boolean {
   return (window as Window & ShellGlobals).Capacitor?.getPlatform?.() === 'ios'
 }
 
+/* An Android WebView and a local HTTPS server can share the same URL. */
+export function isAndroidShell(): boolean {
+  if (typeof window === 'undefined') return false
+  return (window as Window & ShellGlobals).Capacitor?.getPlatform?.() === 'android'
+}
+
 /** True inside the Tauri desktop app only. Its content security policy differs from the web's. */
 export function isDesktopShell(): boolean {
   if (typeof window === 'undefined') return false
