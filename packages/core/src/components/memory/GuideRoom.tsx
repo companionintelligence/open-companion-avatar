@@ -564,8 +564,8 @@ export default function GuideRoom({
             {voice.offersVoices && (
               <div>
                 <p>
-                  Optional voices download about 30 MB of tools and 63 MB per guide from Hugging Face, cdnjs and
-                  jsDelivr when first spoken. Downloads may repeat if your browser cannot store them.
+                  Optional voices download about 30 MB of tools from two public content networks and 63 MB per
+                  guide from Hugging Face on first use. Downloads may repeat if your browser cannot store them.
                 </p>
                 <label>
                   <input
