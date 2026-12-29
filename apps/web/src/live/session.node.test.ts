@@ -153,7 +153,7 @@ test.each([
 ])('Recognised words open the crisis card, with $reply', async ({ parts }) => {
   const { session, mock, events } = browser([])
   mock.mockResolvedValue(new Response(parts.map((p) => JSON.stringify(p)).join('\n')))
-  const port: { onmessage?: (e: { data: Float32Array }) => void } = {}
+  const port = { postMessage: vi.fn(), onmessage: undefined as undefined | ((e: { data: Int16Array }) => void) }
   class Microphone {
     destination = {}
     audioWorklet = { addModule: vi.fn() }
@@ -172,7 +172,15 @@ test.each([
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => Promise.resolve({ getTracks: () => [] }) } })
   await session.record()
   expect(events.state).toHaveBeenLastCalledWith('Listening')
-  port.onmessage!({ data: new Float32Array(4) })
+  const receive = port.onmessage!
+  const calls = mock.mock.calls.length
+  receive({ data: new Int16Array(4) })
+  expect(mock).toHaveBeenCalledTimes(calls)
+  session.send()
+  expect(port.postMessage).toHaveBeenCalledWith('send')
+  receive({ data: new Int16Array(4) })
+  receive({ data: new Int16Array(4) })
+  expect(mock).toHaveBeenCalledTimes(calls + 1)
   await vi.waitFor(() => expect(crisisHelpOpen()).toBe(true))
   session.dispose()
 })

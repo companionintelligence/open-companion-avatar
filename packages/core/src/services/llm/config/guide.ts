@@ -4,7 +4,7 @@ import type { SceneGuide } from '../../../components/scene/environment/scenes/sc
 import { characterFor, characterName } from '../../characters'
 import type { EmotionType } from '../../emote/emoteTypes'
 import { helpLine, list, SECRETS, sentencesOf } from '../../stage/stageReplies'
-import { director, onStageEvent } from '../../stage/stageService'
+import { director, onStageEvent, StageState } from '../../stage/stageService'
 import { findGroup, plain, sayings } from './scriptedReply'
 import { smallTalk, type Kind } from './smallTalk'
 
@@ -76,9 +76,13 @@ function chatter(message: string, name?: string): Kind | undefined {
  */
 let last = ''
 /** The last line about a thing, and the stage it was said on. */
-let told: { line: string; on: Stage } | undefined
+let told: { line: string; on: Stage; visit: number } | undefined
+/** The ordinary model reminder can ground its follow-up in a verified demonstration too. */
+export function rememberExplanation(line: string) {
+  told = { line: (last = line), on: director.stage, visit: StageState.get().visit }
+}
 onStageEvent((event) => {
-  if (event.type === 'say') told = { line: (last = event.line), on: director.stage }
+  if (event.type === 'say') rememberExplanation(event.line)
   else if (event.type === 'help') last = helpLine(director.stage)
 })
 
@@ -129,7 +133,7 @@ export const rememberLine = (line: string): void => {
  * What the avatar told the visitor last as it showed or started something here. "How old is it?" asks about that. Each
  * telling is an object of its own, also when it is the same line again.
  */
-export const toldHere = () => (told?.on === director.stage ? told : undefined)
+export const toldHere = () => (told?.on === director.stage && told.visit === StageState.get().visit ? told : undefined)
 
 /** A host's greeting. Once what it offers has been started it ends before the question: the gate is open, look. */
 function greeting(stage: Stage, { hello, asks }: SceneGuide): string {

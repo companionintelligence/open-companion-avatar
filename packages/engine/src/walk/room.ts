@@ -1,4 +1,5 @@
 import { Matrix4, Vector3 } from 'three'
+import { meshSeat } from './meshSeat'
 import { abreast, passage, seatDepth, type Pose, type Seat } from './director'
 import {
   crosses,
@@ -14,23 +15,49 @@ import {
 
 /** A flat surface the device has found, in the session's own space, metres. */
 export interface Surface {
+  /** A local tracking-space identity. Replaced on a reference-space reset. */
+  id?: string
+  source?: 'plane' | 'mesh'
   /** What the device takes it for, in lower case: floor, table, couch. Most phones do not say. */
   label?: string
   upright: boolean
   points: (Point & { y: number })[]
 }
 
-export function surfacesIn(frame: XRFrame, space: XRReferenceSpace): Surface[] {
+export function surfacesIn(
+  frame: XRFrame,
+  space: XRReferenceSpace,
+  idOf?: (space: XRSpace) => string,
+  level = 0
+): Surface[] {
   const found: Surface[] = []
   for (const plane of frame.detectedPlanes ?? []) {
     const pose = frame.getPose(plane.planeSpace, space)
-    if (!pose || plane.polygon.length < 3) continue
+    if (!pose || pose.emulatedPosition || plane.polygon.length < 3) continue
     const at = new Matrix4().fromArray(pose.transform.matrix)
     found.push({
+      id: idOf?.(plane.planeSpace),
+      source: 'plane',
       label: plane.semanticLabel?.toLowerCase(),
       upright: plane.orientation === 'vertical',
       points: plane.polygon.map((p) => new Vector3(p.x, p.y, p.z).applyMatrix4(at))
     })
+  }
+  for (const mesh of frame.detectedMeshes ?? []) {
+    const label = mesh.semanticLabel?.toLowerCase()
+    if (!label || !Object.hasOwn(seating, label)) continue
+    const pose = frame.getPose(mesh.meshSpace, space)
+    if (!pose || pose.emulatedPosition) continue
+    const points = meshSeat(mesh, pose, level)
+    if (!points) continue
+    const centre = { x: middle(points.map((p) => p.x)), z: middle(points.map((p) => p.z)) }
+    if (
+      found.some(
+        (other) => !other.upright && Object.hasOwn(seating, other.label ?? '') && inside(centre, other.points)
+      )
+    )
+      continue
+    found.push({ id: idOf?.(mesh.meshSpace), source: 'mesh', label, upright: false, points })
   }
   return found
 }
@@ -61,10 +88,19 @@ export function floorLevel(surfaces: readonly Surface[], eye: Point & { y: numbe
 /** What a device can call something to sit on, and what people call it. */
 const seating: Record<string, Pick<Seat, 'label' | 'words'>> = {
   couch: { label: 'Couch', words: ['couch', 'sofa', 'settee'] },
+  sofa: { label: 'Couch', words: ['couch', 'sofa', 'settee'] },
   bench: { label: 'Bench', words: ['bench'] },
   chair: { label: 'Chair', words: ['chair'] },
   stool: { label: 'Stool', words: ['stool'] }
 }
+/** Only a seat label gives a tap the meaning "sit", even when the surface lies over a chair. */
+export function pointsToSeat(spot: { surface?: string } | undefined, surfaces: readonly Surface[]) {
+  return (
+    !!spot?.surface &&
+    surfaces.some(({ id, label }) => id === spot.surface && Object.hasOwn(seating, label ?? ''))
+  )
+}
+
 /** Heights a body can sit down on, metres. */
 const sittable = { least: 0.28, most: 0.6 }
 /** Room a seated body takes to each side, and how far behind the front edge its hips go, metres. */
@@ -111,7 +147,8 @@ function sitOn(
   points: readonly Point[],
   area: Area,
   viewer: Point,
-  fits: (a: Point, b: Point) => boolean
+  fits: (a: Point, b: Point) => boolean,
+  held?: Seat
 ): (Pose & Pick<Seat, 'from'>) | undefined {
   const centre = { x: middle(points.map((p) => p.x)), z: middle(points.map((p) => p.z)) }
   const edges = points.map((from, i) => ({ from, to: points[(i + 1) % points.length] }))
@@ -131,7 +168,11 @@ function sitOn(
         const hips = step(step(half, along, off), out, -inset)
         const feet = step(hips, out, seatDepth)
         // A couch in the middle of a room is sat on from the visitor's side.
-        return { hips, feet, along, out, cost: Math.abs(off) + distance(feet, viewer) * 0.3 }
+        // Keep a measured place during an approach or a conversation while the visitor moves.
+        const cost = held
+          ? distance(hips, held) + distance(feet, step(held, held.yaw, seatDepth))
+          : Math.abs(off) + distance(feet, viewer) * 0.3
+        return { hips, feet, along, out, cost }
       })
     })
     // The visitor may be sitting here.
@@ -143,6 +184,7 @@ function sitOn(
   })
   const open = places.find(({ hips, feet, out }) => {
     // Floor on the far side of a wall, or of a narrow table, is not in front of it.
+    if (!fits(feet, feet)) return false
     const front = step(hips, out, inset + 0.01)
     return [0.2, 0.3, 0.42, 0.55]
       .map((ahead) => step(feet, out, ahead))
@@ -166,24 +208,47 @@ function sitOn(
 }
 
 /** The places to sit among what the device has named, for a floor at this level. */
-export function seatsIn(surfaces: readonly Surface[], level: number, area: Area, viewer: Point): Seat[] {
+export function seatsIn(
+  surfaces: readonly Surface[],
+  level: number,
+  area: Area,
+  viewer: Point,
+  held: readonly Seat[] = []
+): Seat[] {
   const seats: Seat[] = []
   const fits = squeezes(surfaces, level, area)
-  for (const { label = '', upright, points } of surfaces) {
+  for (const { label = '', upright, points, id, source } of surfaces) {
+    if (!Object.hasOwn(seating, label) || upright || points.length < 3) continue
     const kind = seating[label]
     const height = middle(points.map((p) => p.y)) - level
-    if (!kind || upright || height < sittable.least || height > sittable.most) continue
-    const pose = sitOn(points, area, viewer, fits)
+    if (
+      height < sittable.least ||
+      height > sittable.most ||
+      !points.every((p) => Number.isFinite(p.x + p.z) && Math.abs(p.y - level - height) <= 0.045)
+    )
+      continue
+    const pose = sitOn(points, area, viewer, fits, id ? held.find((seat) => seat.id === id) : undefined)
     const same = seats.filter((seat) => seat.label === kind.label).length
-    if (pose) seats.push({ id: same ? `${label}-${same + 1}` : label, ...kind, ...pose, height })
+    if (pose && inside(pose, points))
+      seats.push({ id: id ?? (same ? `${label}-${same + 1}` : label), ...kind, ...pose, height, source })
   }
   return seats
 }
 
 /** The seat on the couch or chair at this spot, among the seats found there before. */
-export function seatAt(spot: Point | undefined, surfaces: readonly Surface[], seats: readonly Seat[]) {
-  const here = surfaces.filter(({ label = '', points }) => seating[label] && spot && inside(spot, points))
-  return seats.find((seat) => here.some(({ points }) => inside(seat, points)))
+export function seatAt(
+  spot: (Point & { surface?: string }) | undefined,
+  surfaces: readonly Surface[],
+  seats: readonly Seat[]
+) {
+  if (!spot) return
+  const here = surfaces.filter(
+    ({ label = '', points }) => Object.hasOwn(seating, label) && inside(spot, points)
+  )
+  if (here.length !== 1) return
+  const [target] = here
+  if (spot.surface && target.id !== spot.surface) return
+  return seats.find((seat) => (!target.id || target.id === seat.id) && inside(seat, target.points))
 }
 
 /** Something upright from above: the line that it stands on, from one end to the other. */
@@ -299,7 +364,17 @@ export function projectDepth(view: XRView, depth: XRCPUDepthInformation, level =
   return [...bins.values()].filter((p) => p.hits >= 2)
 }
 
+let roomNumber = 0
+
 export class Room {
+  private readonly number = ++roomNumber
+  private readonly ids = new WeakMap<XRSpace, string>()
+  private next = 0
+  private readonly idOf = (space: XRSpace) => {
+    let id = this.ids.get(space)
+    if (!id) this.ids.set(space, (id = `xr-${this.number}-${++this.next}`))
+    return id
+  }
   manual: Point[] = []
   markers: Area['circles'] = []
   area: Area = { bounds: [], objects: [], circles: [] }
@@ -322,8 +397,8 @@ export class Room {
   constructor(bounded?: XRBoundedReferenceSpace) {
     this.bounded = bounded
   }
-  update(frame: XRFrame, space: XRReferenceSpace, pose: XRViewerPose, now: number) {
-    if (now - this.last < 250) return
+  update(frame: XRFrame, space: XRReferenceSpace, pose: XRViewerPose, now: number, contact = false) {
+    if (!contact && now - this.last < 250) return
     this.last = now
     const viewer = pose.transform.position
     if (this.bounded) {
@@ -335,10 +410,10 @@ export class Room {
     }
     const floors: Point[][] = [],
       walls: Point[][] = []
-    const surfaces = surfacesIn(frame, space)
-    // Keep the last known room if a scan temporarily stops reporting planes.
+    const surfaces = surfacesIn(frame, space, this.idOf, this.level)
+    // Old walls can still block a walk during a dropout. A missing plane can never authorize a sit.
+    this.surfaces = surfaces
     if (surfaces.length) {
-      this.surfaces = surfaces
       this.doors = surfaces.flatMap(({ label, points }) => (label === 'door' ? [footOf(points)] : []))
       for (const { label, upright, points } of surfaces) {
         const low = Math.min(...points.map((p) => p.y)),
@@ -355,7 +430,7 @@ export class Room {
       }
       const here = floors.find((floor) => inside(viewer, floor))
       if (here) this.floor = joined(here, floors, this.doors)
-      if (walls.length) this.walls = walls
+      this.walls = walls
     }
     this.depth = false
     try {

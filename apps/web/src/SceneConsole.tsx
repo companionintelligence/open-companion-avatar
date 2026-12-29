@@ -76,6 +76,8 @@ export function SceneConsole({
   host,
   framing,
   onFramingChange,
+  guest,
+  stop,
   talk,
   scripted,
   talking,
@@ -87,6 +89,8 @@ export function SceneConsole({
   host: string
   framing: Framing
   onFramingChange: (framing: Framing) => void
+  guest?: { name: string; invited: boolean; arrived: boolean; toggle: () => void }
+  stop?: () => void
   talk?: JuneTalk
   scripted: boolean
   talking: boolean
@@ -96,7 +100,7 @@ export function SceneConsole({
   const museum = scene.id.startsWith('museum-')
   const [reveal, setReveal] = useState(false)
   const [view] = useSimpleStore(MuseumView)
-  const [{ using }] = useSimpleStore(StageState)
+  const [{ using, busy, ready }] = useSimpleStore(StageState)
   const cases = scene.stage.things
   const index = museum && view.room === scene.id ? cases.findIndex(({ id }) => id === view.exhibit) : -1
   const exhibit = cases[index]
@@ -198,7 +202,7 @@ export function SceneConsole({
           </button>
         </div>
       )}
-      {museum && !exhibit && !nobody && avatar.selectedModel === JUNE && (
+      {museum && !exhibit && !guest?.invited && !nobody && avatar.selectedModel === JUNE && (
         <div className="bay-switches june-hair">
           <div className="bay-camera">
             <Scissors size={17} aria-hidden="true" />
@@ -226,10 +230,24 @@ export function SceneConsole({
         </div>
       )}
       <div className="bay-switches">
-        <button onClick={() => window.open('?roomReplay=1', '_blank', 'noopener,noreferrer')}>
+        {!guest?.invited && <button onClick={() => window.open('?roomReplay=1', '_blank', 'noopener,noreferrer')}>
           <ScanSearch /> Room replay
-        </button>
-        {museum && !exhibit && (
+        </button>}
+        {guest && !nobody && (
+          <button type="button" aria-pressed={guest.invited} data-on={guest.invited}
+            onClick={() => { stop?.(); guest.toggle() }}>
+            <Users /> {guest.invited ? (guest.arrived ? 'Dismiss ' : 'Cancel ') : 'Invite '}{guest.name}
+          </button>
+        )}
+        {guest?.arrived && !exhibit && !nobody && !busy && (
+          <button type="button" onClick={() => ask(guest.name + ', what did you see?')}>
+            <MessageCircle /> Ask {guest.name}
+          </button>
+        )}
+        {museum && busy && stop && (
+          <button type="button" onClick={stop}><Square /> Stop action</button>
+        )}
+        {museum && !exhibit && (!guest?.invited || !busy) && (
           <button onClick={() => inspect(0)}>
             <ScanSearch /> Exhibits
           </button>
@@ -265,6 +283,12 @@ export function SceneConsole({
               <button onClick={() => ask('Tell me about the IBM 5110')}>IBM 5110</button>
             )}
             {action && <button onClick={() => ask(action)}>{action}</button>}
+            {guest?.arrived && !nobody && (
+              <button type="button" disabled={!ready || busy} title={"Demonstrate the selected exhibit for " + guest.name} onClick={() => {
+                ask('Show ' + guest.name + ' how this works')
+                MuseumView.set({})
+              }}><Users /> Show {guest.name}</button>
+            )}
           </>
         ) : talk ? (
           <>
@@ -286,7 +310,7 @@ export function SceneConsole({
           </>
         ) : (
           <>
-            {museum && scripted && (
+            {museum && scripted && !guest?.invited && (
               <button
                 onClick={() => {
                   ask(reveal ? 'What’s the answer?' : 'Quiz me')
@@ -296,7 +320,7 @@ export function SceneConsole({
                 {reveal ? 'Answer' : 'Quiz me'}
               </button>
             )}
-            {scene.guide?.asks.map(({ label, ask: question, icon }) => {
+            {!guest?.invited && scene.guide?.asks.map(({ label, ask: question, icon }) => {
               const Icon = icons[icon as keyof typeof icons] ?? MessageCircle
               return (
                 <button key={label} onClick={() => ask(question)}>

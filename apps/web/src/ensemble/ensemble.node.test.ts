@@ -723,3 +723,26 @@ it('plays the standalone handoff without inference or a change to the saved jour
   expect(create).not.toHaveBeenCalled()
   expect(fetch).not.toHaveBeenCalled()
 })
+
+describe('verified demonstrations in a joined cast', () => {
+  it('waits for the guest’s own reply and never grants a story beat to spoken words', async () => {
+    const before = company.rehearsal().progress
+    const partner = company.people[1].name
+    const answer = { speaker: partner, line: 'I saw it. Maya pointed out the herbs.' }
+    expect(company.demonstrate('What did you see?', Promise.resolve(answer))).toBe(true)
+    expect(stage.spoken).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(last.lines.at(-1)).toEqual({ name: partner, text: answer.line })
+    expect(company.rehearsal().progress).toEqual(before)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('drops the answer if the visitor has already interrupted', async () => {
+    company.demonstrate('Show me how this works', Promise.resolve({ line: 'The switch is on.' }))
+    company.pause()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(stage.spoken).not.toHaveBeenCalled()
+    expect(last.phase).toBe('Paused')
+    expect(last.lines.some(line => line.text.includes('switch'))).toBe(false)
+  })
+})

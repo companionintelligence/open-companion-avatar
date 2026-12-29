@@ -64,7 +64,14 @@ export class RealFloor implements Ground {
    * A frame in which the device knows where it is. `hit` is the height of a level surface in the middle of
    * the view, which is how a phone that reports no surfaces finds its floor.
    */
-  update(frame: XRFrame, space: XRReferenceSpace, pose: XRViewerPose, now: number, hit?: number) {
+  update(
+    frame: XRFrame,
+    space: XRReferenceSpace,
+    pose: XRViewerPose,
+    now: number,
+    hit?: number,
+    contact = false
+  ) {
     const eyes = standing(pose.transform, this.tracked?.yaw)
     this.tracked = eyes
     if (this.jumped && this.eyes) {
@@ -81,7 +88,7 @@ export class RealFloor implements Ground {
     const held = anchored && standing(anchored.transform)
     if (held && this.anchor) this.correct(originFor(held, this.anchor.at), share)
 
-    this.room.update(frame, space, pose, now)
+    this.room.update(frame, space, pose, now, contact)
     const met = hit === undefined ? undefined : this.meet(hit, eyes.y, passed)
     const lower = met !== undefined && met < this.room.level - raised
     const level = floorLevel(this.room.surfaces, eyes) ?? (lower ? met : (held?.y ?? met))
@@ -114,6 +121,7 @@ export class RealFloor implements Ground {
     this.jumped = !moved
     this.tracked = undefined
     this.hits = new FloorHits()
+    this.surfaces = []
     this.room = new Room()
     this.room.level = -this.origin.y
   }
@@ -174,7 +182,7 @@ export class RealFloor implements Ground {
     }
   }
 
-  /** Put what the device has found into the scene. What it no longer reports is kept. */
+  /** Keep the boundary on a missing frame. Only newly measured surfaces can be selected. */
   private map() {
     const { area, surfaces } = this.room
     this.mapped = area
@@ -183,13 +191,12 @@ export class RealFloor implements Ground {
       now.length ? now.map((outline) => outline.map(put)) : before
     this.area = {
       bounds: known(area.bounds, this.area.bounds),
-      objects: known(area.objects, this.area.objects),
+      objects: surfaces.length ? area.objects.map((outline) => outline.map(put)) : this.area.objects,
       circles: area.circles.map((circle) => ({ ...put(circle), radius: circle.radius }))
     }
-    if (surfaces.length)
-      this.surfaces = surfaces.map((surface) => ({
-        ...surface,
-        points: surface.points.map((p) => ({ ...put(p), y: p.y + this.origin.y }))
-      }))
+    this.surfaces = surfaces.map((surface) => ({
+      ...surface,
+      points: surface.points.map((p) => ({ ...put(p), y: p.y + this.origin.y }))
+    }))
   }
 }

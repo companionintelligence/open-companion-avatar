@@ -21,7 +21,7 @@ import { defaultVadConfig, type VADConfig, type VADResult } from './vad/vadConfi
 import { defaultTTSConfig, type TTSConfig, type WhisperData } from './tts/ttsConfig'
 import { defaultSTTConfig, type STTConfig } from './stt/sttConfig'
 import { defaultLLMConfig, type LLMConfig } from './llm/config/llmConfig'
-import { takenUp } from './llm/config/guide'
+import { rememberExplanation, takenUp } from './llm/config/guide'
 import { dangersIn } from './llm/config/urgentReply'
 import { resetActiveFace } from './face/faceCompositorRegistry'
 import { beginTurn, mark as markLatency } from './telemetry/latency'
@@ -37,6 +37,8 @@ import { AvatarState } from '../components/scene/avatar/avatarState'
 import { floatsWithoutBody } from '../components/scene/avatar/orb/orbCatalog'
 import { characterName } from './characters'
 import {
+  type GuideAnswer,
+  type SceneGuide,
   acknowledge,
   asksToStop,
   director,
@@ -82,6 +84,10 @@ export interface AgentConfig {
 
 // Callback interfaces
 export interface AgentCallbacks {
+  sceneGuide?: SceneGuide
+  /** A joined cast can voice the confirmed outcome instead of the solo guide. */
+  onDemonstration?: (text: string, answer: Promise<GuideAnswer | undefined>) => boolean
+  onWitnessLine?: (speaker: string, line: string, signal: AbortSignal) => void
   /** The owning account changed. The host must also switch off its microphone control. */
   onConversationOwnerChange?: () => void
   /** A visitor can explicitly address a story cast while ordinary stage orders remain available. */
@@ -567,7 +573,14 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
    * Cancels the turn in progress. Every way of cutting a reply off comes through here: a new message
    * or utterance, Stop, and barge-in. Nothing more of the cancelled turn is spoken or shown.
    */
+  const pendingExplanation = useRef<AbortController | undefined>(undefined)
+  useEffect(() => () => {
+    pendingExplanation.current?.abort()
+    callbacks.sceneGuide?.forget()
+  }, [callbacks.sceneGuide])
   const cancelTurn = () => {
+    pendingExplanation.current?.abort()
+    pendingExplanation.current = undefined
     // The model request. The LLM service lets nothing more of this turn through.
     llmService.actions.cancel()
     // Speech: the audio playing now, the queue, and the requests still making audio.
@@ -645,6 +658,25 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     const name = characterName(avatar)
     const danger = dangersIn(text).length > 0
     const offered = takenUp(text, name)
+    // Only final visitor turns get here. A verified effect can outlive its explanation.
+    const demonstration = !danger && callbacks.sceneGuide?.respond(text)
+    if (demonstration) {
+      if (callbacks.onDemonstration?.(text, demonstration)) return
+      conversation.actions.addMessage(text, true)
+      const controller = (pendingExplanation.current = new AbortController())
+      const visit = StageState.get().visit
+      void demonstration.then(result => {
+        if (!result || controller.signal.aborted || StageState.get().visit !== visit || !StageState.get().ready) return
+        if (result.speaker && callbacks.onWitnessLine) {
+          conversation.actions.addMessage(result.line, false, result.speaker)
+          callbacks.onWitnessLine(result.speaker, result.line, controller.signal)
+        } else {
+          if (result.receipt?.status === 'completed') rememberExplanation(result.line)
+          turnsRef.current.sayLine(result.line)
+        }
+      })
+      return
+    }
     const heard = takeOrders((!callbacks.castHere?.() && offered) || text, name, danger)
     if (callbacks.onCastTurn?.(text, heard, danger) && !danger) return
     if (!danger && !heard && callbacks.onStoryTurn?.(text)) return
@@ -684,7 +716,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
 
   // The handlers of this render. A transcript comes back after later renders, and the actions handed to
   // the app may be kept, so both reach the handlers through this ref rather than close over them.
-  const turns = { startTurn, takeSpoken, cancelTurn, discardVoiceInput, dropTranscripts, sayLine, assent, speakingNow, look }
+  const turns = { guide: callbacks.sceneGuide, startTurn, takeSpoken, cancelTurn, discardVoiceInput, dropTranscripts, sayLine, assent, speakingNow, look }
   const turnsRef = useRef(turns)
   turnsRef.current = turns
 
@@ -705,7 +737,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
         else if (event.type === 'help') turns.sayLine(helpLine(director.stage))
         else if (event.type === 'refused') {
           // "Light the fires and open the gate", with the fires burning: the gate is the answer.
-          if (event.partly) return
+          if (event.partly || event.silent) return
           assentRef.current = ''
           const { trouble, at } = refusalRef.current
           const now = Date.now()
@@ -909,6 +941,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   const stopSpeaking = useCallback(() => {
     turnsRef.current.discardVoiceInput()
     turnsRef.current.cancelTurn()
+    turnsRef.current.guide?.cancel()
   }, [])
 
   useConversationOwner(() => {
@@ -921,6 +954,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     setDictated(undefined)
     llmService.actions.clearHistory()
     conversation.actions.clearAllMessages()
+    callbacks.sceneGuide?.forget()
     callbacks.onConversationOwnerChange?.()
   })
 
@@ -1006,6 +1040,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       conversation.actions.addMessage,
       conversation.actions.streamMessage,
       conversation.actions.clearAllMessages,
+      conversation.actions.getMessagebyId,
       submitMessage,
       toggleMicrophone,
       triggerBargein

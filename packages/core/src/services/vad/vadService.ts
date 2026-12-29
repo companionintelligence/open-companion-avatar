@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createAdaptiveEndpoint, handsFreeTiming } from './adaptiveEndpoint'
 import { createMicVADController, type MicStreamHooks } from './micVadController'
 import { vadAssetPaths } from './vadAssets'
-import {  defaultVadConfig, type VADConfig, type VADResult } from './vadConfig'
+import { defaultVadConfig, type VADConfig, type VADResult } from './vadConfig'
 
 interface VADProbs {
   isSpeech: number
@@ -43,22 +44,26 @@ const loadMicVAD = async (
   }
 
   try {
-    return await MicVAD.new({
+    const endpoint = createAdaptiveEndpoint(threshold, (timing) => vad.setOptions(timing))
+    const vad = await MicVAD.new({
       ...vadAssetPaths(),
       ...streams,
       startOnLoad: false,
       positiveSpeechThreshold: threshold,
-      minSpeechMs: 300,
-      // 24 Silero v5 frames. Leave room for a pause between clauses.
-      redemptionMs: 768,
-      onSpeechRealStart: () => {
-        if (isWanted()) handlers.onConfirmedSpeech()
+      ...handsFreeTiming,
+      pauseStream: (stream) => {
+        endpoint.reset()
+        return streams.pauseStream(stream)
       },
-      preSpeechPadMs: 100, // Changed from preSpeechPadFrames to preSpeechPadMs
+      onSpeechRealStart: () => {
+        if (isWanted() && !endpoint.shortWord) handlers.onConfirmedSpeech()
+      },
       model: 'v5',
       // A frame already being judged when the mic was turned off can still raise an event.
-      onFrameProcessed: (probs: VADProbs) => {
-        if (isWanted() && probs.isSpeech && probs.isSpeech > threshold) {
+      onFrameProcessed: (probs: VADProbs, frame: Float32Array) => {
+        if (!isWanted()) return
+        endpoint.frame(probs.isSpeech, frame)
+        if (probs.isSpeech > threshold) {
           onResult({
             isSpeech: true,
             confidence: probs.isSpeech
@@ -67,14 +72,16 @@ const loadMicVAD = async (
       },
       onSpeechStart: () => {
         if (!isWanted()) return
-        console.log('Speech started')
         onSpeechStart()
       },
       // Speech shorter than minSpeechMs, such as a cough: it comes in place of a speech end.
-      onVADMisfire: onMisfire,
+      onVADMisfire: () => {
+        endpoint.reset()
+        if (isWanted()) onMisfire()
+      },
       onSpeechEnd: (audio: Float32Array) => {
+        endpoint.reset()
         if (!isWanted()) return
-        //   console.log('Speech ended', audio)
 
         // Convert Float32Array to ArrayBuffer for compatibility
         const buffer = new ArrayBuffer(audio.length * 4)
@@ -90,6 +97,7 @@ const loadMicVAD = async (
         onSpeechEnd(buffer)
       }
     })
+    return vad
   } finally {
     console.warn = originalWarn
   }
@@ -116,8 +124,6 @@ export const useVADService = ({
   useLayoutEffect(() => {
     latestRef.current = { config, onVADResult, onSpeechStart, onConfirmedSpeech, onSpeechEnd, onUnavailable }
   })
-
-  useEffect(()=>{console.log("set listening" , isListening)},[isListening])
 
   const [controller] = useState(() => {
     const handleVADResult = (result: VADResult) => {

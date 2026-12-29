@@ -136,6 +136,7 @@ export function awaitAvatar(coming: boolean): void {
 export function enterStage(stage: Stage): void {
   // A spot that was pointed at in another place means nothing here.
   if (stage !== director.stage) aim = undefined
+  lastPointed = -Infinity
   director.enter(stage)
   sight.ground = 0
   growing = false
@@ -182,12 +183,16 @@ export const sight = {
 /** Steering by hand, in the visitor's own view, each from -1 to 1: arrow keys or a thumbstick. */
 export const stick = { right: 0, forward: 0 }
 
+let lastPointed = -Infinity
 let aim: { x: number; z: number; thing?: string } | undefined
 /** The last floor point the visitor pointed at, which "over there" means, and the thing there that "that" means. */
 export function aimAt(point: { x: number; z: number; thing?: string } | undefined): void {
   aim = point
+  lastPointed = performance.now()
 }
 export const aimed = () => aim
+/** Match the eight-second pointing window used by the Director. A re-entry starts a fresh visit. */
+export const pointedThing = () => performance.now() - lastPointed <= 8000 ? aim?.thing : undefined
 
 /** Give an order from a button, a key or a tap. False when no scene can carry it out. */
 export function direct(actions: Action | readonly Action[]): boolean {

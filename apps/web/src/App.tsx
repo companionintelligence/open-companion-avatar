@@ -53,6 +53,7 @@ import {
   connectionTargetFor,
   isAtWork,
   useAgent,
+  useMuseumGuide,
   hostedJune,
   useRememberedConnection,
   useResponsiveLayout,
@@ -75,13 +76,10 @@ import {
   turnEvents,
   wakeAudioOnFirstGesture,
   type AvatarConversationStatus,
-  askConsent,
-  consentApplies,
+  useMicrophoneConsent,
   ConsentSheet,
   CrisisHelp,
   useModelAnswers,
-  useVoiceBlocked,
-  voiceDestination,
   pinched,
   reportDestination,
   ReportSheet,
@@ -212,7 +210,8 @@ export const App = () => {
     ? { ...story.playback, exploring: true, paused: false, field: undefined, exchange: undefined, liveCast: company.show }
     : touch && story.playback ? { ...story.playback, touchCast: touch.cast } : story.playback, [company, story.playback, touch])
   // A local story partner needs a body, but no voice service or online session.
-  const performers = company?.show ?? (duet && !world ? driving?.cast : undefined)
+  const museumTour = useMuseumGuide(scene, selectedModel, avatarName ?? '', company, inRoom)
+  const performers = company?.show ?? museumTour.show ?? (duet && !world ? driving?.cast : undefined)
   const finishes = useImprovements(scene?.id, performance?.life)
   const activeSceneConfig = useMemo(
     () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, visitor, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : sceneConfig,
@@ -273,8 +272,11 @@ export const App = () => {
     setMicProblem(problem)
   }
   const agent = useAgent(agentConfig, {
+    sceneGuide: museumTour.guide,
+    onDemonstration: (text, reply) => company?.demonstrate(text, reply) ?? false,
+    onWitnessLine: museumTour.onWitnessLine,
     castHere: () => !!company,
-    castSpeaking: () => !!company?.speaking,
+    castSpeaking: () => !!company?.speaking || museumTour.show?.speaking === 1,
     onCastInterrupt: () => company?.pause(),
     onCastTurn: (text, order, danger) => company?.hear(text, order, danger) ?? false,
     onStoryTurn: story.speak,
@@ -303,31 +305,16 @@ export const App = () => {
     // Opening settings hides the tour controls. Never leave their microphone running.
     if (controlsOpen) cancelTalk?.()
   }, [controlsOpen, cancelTalk])
-  const voiceBlocked = useVoiceBlocked(sttSettings.remote)
-  const withVoiceConsent = useCallback(
-    (turnOn: () => void) => {
-      if (!consentApplies()) {
-        turnOn()
-        return
-      }
-      void askConsent(voiceDestination(sttSettings.remote), 'audio').then((allowed) => {
-        if (allowed) turnOn()
-      })
-    },
-    [sttSettings.remote]
-  )
-  // Withdrawn in Settings: the microphone goes off.
-  useEffect(() => {
-    if (voiceBlocked && appState.microphone) AppConfigState.set((prev) => ({ ...prev, microphone: false }))
-  }, [voiceBlocked, appState.microphone])
+  const { withVoiceConsent, cancelVoiceConsent } = useMicrophoneConsent(sttSettings.remote, agent.actions.stopVADListening)
 
   const handleAppStateChange = useCallback((newAppState: AppConfig) => {
     if (newAppState.microphone && !appState.microphone) {
       withVoiceConsent(() => AppConfigState.set((prev) => ({ ...prev, microphone: true })))
       return
     }
+    if (!newAppState.microphone) cancelVoiceConsent()
     AppConfigState.set(newAppState)
-  }, [appState.microphone, withVoiceConsent])
+  }, [appState.microphone, withVoiceConsent, cancelVoiceConsent])
 
   /** Silences the avatar. On a tour it stops the tour too, or the next thing would bring the next words. */
   const stopAvatar = useCallback(() => {
@@ -391,7 +378,9 @@ export const App = () => {
     ? agent.services.conversation.actions.getMessagebyId(agent.state.messages[agent.state.messages.length - 1])
     : null
   // Its words go from the picture when another avatar takes over. The chat still has them.
-  const standing = tour && lastReply && !lastReply.isUser && !lastReply.reported && lastReply.by === avatarName ? lastReply.text : ''
+  const guestReply = lastReply?.by && lastReply.by === museumTour.invitation?.name && museumTour.invitation.invited
+  const standing = tour && lastReply && !lastReply.isUser && !lastReply.reported &&
+    (lastReply.by === avatarName || guestReply) ? lastReply.text : ''
 
   /**
    * The conversation's declared state machine.
@@ -490,6 +479,8 @@ export const App = () => {
         )}
         {!company && (scene && tour ? !controlsOpen && <SceneConsole
           scene={scene}
+          guest={museumTour.invitation}
+          stop={stopAvatar}
           host={avatarName ?? 'Your guide'}
           framing={framing}
           onFramingChange={setFraming}
@@ -562,6 +553,7 @@ export const App = () => {
           onStopClick={() => {
             company?.pause()
             talk?.cancel()
+            cancelVoiceConsent()
             AppConfigState.set((prev) => ({ ...prev, microphone: false }))
             stopAvatar()
             agent.actions.stopVADListening()
@@ -570,7 +562,7 @@ export const App = () => {
         />
         <div className="captions" aria-hidden>
           <AvatarCaptionOverlay
-            characterName={avatarName}
+            characterName={guestReply && !voiceCaption ? lastReply?.by : avatarName}
             // A phone has room for the chat or the caption, and both say the same. What the visitor is just saying is only here.
             visible={visitorSpeaks || (!company && !(isMobile && transcriptOpen && !galleryOpen))}
             text={voiceCaption || (controlsOpen ? '' : standing)}

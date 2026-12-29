@@ -4,10 +4,11 @@ import { useSimpleStore } from '@hexafield/simple-store/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { BackSide, type Group, type Mesh } from 'three'
 import {
-  distance,
   emptyStage,
   heading,
   nearestFree,
+  pointsToSeat,
+  sameSeat,
   seatAt,
   seatsIn,
   type Pose,
@@ -17,6 +18,7 @@ import {
 import {
   StageState,
   aimAt,
+  aimed,
   direct,
   director,
   enterStage,
@@ -163,12 +165,8 @@ const looked = { headset: 2.6, phone: 4 }
 const patience = { headset: 2.5, phone: 8 }
 /** How far off the avatar comes to stand when it is brought back, metres. */
 const talking = 1.6
-/** A seat that seems to have moved less than this has not, metres. */
-const wobble = 0.15
-
 const sameSeats = (a: readonly Seat[], b: readonly Seat[]) =>
-  a.length === b.length &&
-  a.every((seat, i) => seat.id === b[i].id && distance(seat, b[i]) < wobble && !seat.from === !b[i].from)
+  a.length === b.length && a.every((seat) => b.some((other) => sameSeat(seat, other)))
 
 /** In the visitor's own room the avatar gets a place on their floor, and walks between their furniture. */
 function InRoom({ origin, voice, name, headHeight }: SessionProps) {
@@ -228,20 +226,36 @@ function InRoom({ origin, voice, name, headHeight }: SessionProps) {
     floor.pin(frame, space, pose)
   }
 
-  /** Seats among the furniture, for an avatar who is free to notice them. */
+  /** Notice new seats when free, but invalidate a lost or moved seat even during an errand. */
   const sit = (eyes: Stand) => {
-    if (mapped.current === floor.area || !notices(director)) return
+    if (mapped.current === floor.area) return
     mapped.current = floor.area
-    const seats = seatsIn(floor.surfaces, 0, floor.area, eyes)
+    const free = notices(director)
+    const available = seatsIn(floor.surfaces, 0, floor.area, eyes, free ? [] : director.stage.seats)
+    const seats = free
+      ? available
+      : available.filter((seat) => director.stage.seats.some((before) => before.id === seat.id))
     if (sameSeats(seats, director.stage.seats)) return
+    const last = director.stage.seats.find((seat) => seat.id === aimed()?.thing)
+    if (last && !seats.some((seat) => sameSeat(last, seat))) aimAt(undefined)
     director.stage = { ...director.stage, seats }
     setRealRoom({ stage: director.stage })
   }
 
+  // A tracking blink can be filtered for walking. It cannot confirm support for a seat.
+  const loseTargets = () => {
+    asked.current = {}
+    aimAt(undefined)
+    if (director.stage.seats.length) {
+      director.stage = { ...director.stage, seats: [] }
+      setRealRoom({ stage: director.stage })
+    }
+  }
   const tracking = useTracking(
     ({ frame, space, pose, dt }) => {
       const now = performance.now()
-      floor.update(frame, space, pose, now, hits(frame, space))
+      const contact = !!asked.current.tap || (director.current?.do === 'sit' && director.walker.mode === 'Stay')
+      floor.update(frame, space, pose, now, hits(frame, space), contact)
       hang(origin.current, floor.origin)
       if (floor.sank) placement.again()
       const { eyes, area, surfaces } = floor
@@ -271,7 +285,7 @@ function InRoom({ origin, voice, name, headHeight }: SessionProps) {
       })
 
       const pointed = hand && placement.state === 'here' && pointedAt(hand, surfaces)
-      if (pointed) pointTo(pointed)
+      if (pointed) pointTo(pointed, seatAt(pointed, surfaces, director.stage.seats)?.id)
 
       const { tap, bring } = asked.current
       asked.current = {}
@@ -285,15 +299,24 @@ function InRoom({ origin, voice, name, headHeight }: SessionProps) {
         if (spot) stand(spot, frame, space)
       } else if (tap && placement.state === 'here') {
         const spot = chooseSpot(tap, eyes, area, surfaces)
-        aimAt(nearestFree(spot, openFloor(area, [eyes, spot]), 1.2) ?? spot)
-        const seat = seatAt(pointedAt(tap, surfaces), surfaces, director.stage.seats)
+        const hit = pointedAt(tap, surfaces)
+        const seat = seatAt(hit, surfaces, director.stage.seats)
+        if (!seat && pointsToSeat(hit, surfaces)) {
+          aimAt(undefined)
+          direct({ do: 'sit', choose: true })
+          return
+        }
+        const aim = nearestFree(spot, openFloor(area, [eyes, spot]), 1.2) ?? spot
+        aimAt(seat ? { ...aim, thing: seat.id } : aim)
         direct(seat ? { do: 'sit', on: seat.id } : { do: 'there' })
       }
     },
     (moved) => {
       floor.reset(moved)
+      loseTargets()
       place.reset()
-    }
+    },
+    loseTargets
   )
   useFrame(() => {
     const { waiting } = hold

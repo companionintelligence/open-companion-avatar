@@ -1,6 +1,8 @@
+import { directedInteraction, solo, type SceneCompany } from './directedInteraction'
+export type { SceneCompany, SceneReceipt, SceneRequest } from './directedInteraction'
 import { RealRoomState } from './realRoom'
 import { commandsFor } from './stageCommands'
-import { aimed, direct, director, sensedFloor, StageState } from './stageService'
+import { pointedThing, direct, director, sensedFloor, StageState } from './stageService'
 
 export type InteractionResult = {
   status: 'invalid' | 'stale' | 'unavailable' | 'accepted'
@@ -24,7 +26,7 @@ function isRequest(value: unknown): value is { visit: number; revision: number; 
  * Keep one instance per session. Only project authored nouns and the local button vocabulary.
  * No room mesh, coordinates, visitor notes, generated text or arbitrary Action objects cross this boundary.
  */
-export function createSceneInteraction(readSceneId: () => string) {
+function observer(readSceneId: () => string, people: () => SceneCompany, focus: () => string | undefined) {
   let previous: string | undefined
   let revision = 0
 
@@ -41,7 +43,8 @@ export function createSceneInteraction(readSceneId: () => string) {
       return false
     })
     const things = sensed || ambiguous || !ready ? [] : stage.things
-    const pointed = aimed()?.thing
+    const pointed = focus() ?? pointedThing()
+    const { actor, guests, permits } = people()
     const objects = things.map(({ id, label, portable, slot, use }) => ({
       id,
       label,
@@ -58,7 +61,7 @@ export function createSceneInteraction(readSceneId: () => string) {
       busy || !things.length
         ? []
         : commandsFor(stage, StageState.get()).show.filter(
-            ({ id }) => /^(?:use|grab|place|show)-/.test(id) && id.length <= 128
+            ({ id }) => /^(?:use|grab|place|show)-/.test(id) && id.length <= 128 && permits(id)
           )
     const commands = offered.map(({ id }) => id)
     if (ready) commands.push('stop')
@@ -67,12 +70,14 @@ export function createSceneInteraction(readSceneId: () => string) {
       sceneId: sensed ? 'real-room' : readSceneId(),
       visit,
       tracking,
+      actor: sensed ? '' : actor.id,
+      guests: sensed || !ready ? [] : guests.map(({ id, name, pronoun }) => ({ id, name, pronoun })),
       ready,
       busy,
       objects,
       commands
     }
-    const fingerprint = JSON.stringify(state)
+    const fingerprint = JSON.stringify([state, actor.body])
     if (previous !== fingerprint) {
       previous = fingerprint
       revision++
@@ -96,7 +101,22 @@ export function createSceneInteraction(readSceneId: () => string) {
     return { status: 'accepted' }
   }
 
-  return { observe: () => sample().snapshot, request }
+  return {
+    sample,
+    request,
+    consume: () => {
+      previous = undefined
+    }
+  }
 }
 
-export type SceneObservation = ReturnType<ReturnType<typeof createSceneInteraction>['observe']>
+export type SceneObservation = ReturnType<ReturnType<typeof observer>['sample']>['snapshot']
+
+export function createSceneInteraction(
+  readSceneId: () => string,
+  people: () => SceneCompany = solo,
+  focus: () => string | undefined = () => undefined
+) {
+  const { sample, request, consume } = observer(readSceneId, people, focus)
+  return { observe: () => sample().snapshot, request, ...directedInteraction(sample, people, consume) }
+}

@@ -105,7 +105,7 @@ type Order =
   | { do: 'there' }
   | { do: 'explore' }
   /** On a seat, or by a thing. `across`: on the one of that kind that is most nearly across from the visitor. */
-  | { do: 'sit'; on?: string; by?: string; across?: true }
+  | { do: 'sit'; on?: string; by?: string; across?: true; choose?: true }
   | { do: 'stand' }
   | { do: 'perform'; move: Move }
   /** A gesture of the avatar's own choosing. */
@@ -132,6 +132,8 @@ export interface Named {
   /** Every way to say it, without "the". */
   words: readonly string[]
   seat?: boolean
+  /** A measured seat named by its kind. Several may have the same name. */
+  sensed?: boolean
   /** For something that can be started and stopped: the ways to ask for each. */
   use?: { on: readonly string[]; off: readonly string[] }
   /** Whether it is on now, for "turn everything off". */

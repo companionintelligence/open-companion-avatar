@@ -41,6 +41,9 @@ const views = [
 
 export function SpatialGuide({
   scene,
+  guest,
+  busy,
+  stopAction,
   host,
   playback,
   talk,
@@ -50,6 +53,9 @@ export function SpatialGuide({
   ask
 }: {
   scene: SceneSpec
+  guest?: { name: string; invited: boolean; arrived: boolean; toggle: () => void }
+  busy?: boolean
+  stopAction?: () => void
   /** The avatar's name. */
   host: string
   playback?: TourPlayback
@@ -60,6 +66,7 @@ export function SpatialGuide({
   ask: (text: string) => void
 }) {
   const [help, setHelp] = useState(false)
+  const working = scene.stage.things.find(t => t.use)
   const stop = playback?.action === 'Stop'
   return (
     <section className="vision-guide" aria-label={`${host}’s tour`}>
@@ -92,6 +99,21 @@ export function SpatialGuide({
           </button>
         ))}
       </div>
+      {guest && (
+        <div className="vision-topics">
+          <button onClick={() => { stopAction?.(); guest.toggle() }}>
+            {guest.invited ? (guest.arrived ? 'Dismiss ' : 'Cancel ') : 'Invite '}{guest.name}
+          </button>
+          {guest.arrived && (busy
+            ? <button onClick={stopAction}>Stop action</button>
+            : <>
+                {working && <button onClick={() => ask('Show ' + guest.name + ' how the ' + working.label + ' works')}>
+                  Show {working.label.toLowerCase()}
+                </button>}
+                <button onClick={() => ask(guest.name + ', what did you see?')}>Ask {guest.name}</button>
+              </>)}
+        </div>
+      )}
       {playback && (
         <button className="vision-primary" onClick={playback.run}>
           <Icon name={playback.action} />
@@ -112,7 +134,7 @@ export function SpatialGuide({
         </button>
       ) : (
         <div className="vision-topics">
-          {scene.guide?.asks.map(({ label, ask: question, icon }) => (
+          {!guest?.invited && scene.guide?.asks.map(({ label, ask: question, icon }) => (
             <button key={label} disabled={stop} onClick={() => ask(question)}>
               <Icon name={icon && icon in icons ? (icon as keyof typeof icons) : 'topic'} />
               {label}

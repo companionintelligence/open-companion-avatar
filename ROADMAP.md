@@ -29,12 +29,11 @@
 
 ### Shared scene interactions
 
-Use the [cross-platform feature matrix and test plan](docs/interaction/README.md) and [comparison of nine game mods](docs/interaction/references.md) to prioritize work on #53 and #54.
+**In the web source.** [Try June and Alma in the payroll room](docs/interaction/README.md#try-the-payroll-room). The [shared API tests](packages/core/src/services/stage/directedInteraction.node.test.ts) drive authored actions through the Director, replay interrupted requests and check which guests can recall each result. [Contact tests](packages/engine/src/walk/directedOrder.node.test.ts) cover revoked permissions, blocked approaches and moved targets. This work addresses #53 and #54.
 
-1. **Local controls first.** Exercise the [scene contract](packages/core/src/services/stage/sceneInteraction.node.test.ts) against the museum tape drive. Require stale selections, unsupported actions and attempts to move real objects to fail safely. Keep stop local.
-2. **Close the loop.** Correlate each accepted request with one completion, refusal or cancellation. Prove that switching rooms or interrupting a walk cannot credit a stale action. Include a blocked path, occupied slot and late model reply.
-3. **Share fixtures across engines.** Replay the same museum transcript in the web shells, Unity and Unreal. Test tracked rooms separately in WebXR, visionOS, Quest, Android XR and PICO. Include denied access, lost tracking and missing labels.
-4. **Expand by use case.** Add guest-specific memory, read-only Scan context and host-owned game events behind separate capabilities. Require explicit consent and deletion tests before retaining new visitor context.
+1. **Verify the web experience on devices.** Repeat the [tape-drive checks](docs/interaction/README.md#try-the-payroll-room) in mobile and desktop shells. Measure the first audible response separately from the time it takes June to reach the controls. Compare [adaptive speech timing](packages/core/src/services/vad/adaptiveEndpoint.node.test.ts) with real pauses and background noise.
+2. **Replay the same actions in other engines.** Start with Unity and Unreal. Require one result per request, identical stop behavior and no witness credit for a blocked action. Test [tracked seating](packages/engine/src/walk/trackedSeats.node.test.ts) separately in WebXR, visionOS, Quest, Android XR and PICO, including permission denial, lost tracking and missing labels.
+3. **Extend beyond the visit.** Use the [six use cases](docs/interaction/README.md#common-feature-matrix) and [reference comparisons](docs/interaction/references.md) to prioritize read-only Scan context, host-authorized game events and shared stories. Require consent, attribution and deletion checks before keeping any new memories across visits.
 
 ## Phase 4: Performance and Scale
 

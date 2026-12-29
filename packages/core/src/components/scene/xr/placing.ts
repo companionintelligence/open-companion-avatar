@@ -60,13 +60,13 @@ const wallToDoor = 0.4
  * stands in the way. A hand held out at a table does not mean the floor behind it. One held out at a door means the
  * next room, though a headset reports the wall right across it.
  */
-export function pointedAt(ray: Ray, surfaces: readonly Surface[]): Point | undefined {
+export function pointedAt(ray: Ray, surfaces: readonly Surface[]): (Point & { surface?: string }) | undefined {
   const { from, toward } = ray
   const floor = onFloor(ray)
   let nearest = floor ? -from.y / toward.y : Infinity
-  let spot = floor
+  let spot: (Point & { surface?: string }) | undefined = floor
   const doors = surfaces.filter(({ label }) => label === 'door').map(({ points }) => meetsWall(ray, points))
-  for (const { upright, points } of surfaces) {
+  for (const { id, upright, points } of surfaces) {
     let far = Infinity
     if (upright) {
       far = meetsWall(ray, points)
@@ -78,7 +78,7 @@ export function pointedAt(ray: Ray, surfaces: readonly Surface[]): Point | undef
     }
     if (far >= nearest) continue
     nearest = far
-    spot = { x: from.x + toward.x * far, z: from.z + toward.z * far }
+    spot = { x: from.x + toward.x * far, z: from.z + toward.z * far, ...(id && { surface: id }) }
   }
   return spot
 }

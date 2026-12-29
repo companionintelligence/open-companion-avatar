@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AvatarState } from '../../components/scene/avatar/avatarState'
 import { useConversationOwner } from '../account/useConversationOwner'
 import { characterName } from '../characters'
-import { askConsent, consentApplies, useVoiceBlocked, voiceDestination } from '../consent/remoteConsent'
+import { askConsent, consentApplies, hasConsent, useVoiceBlocked, voiceDestination } from '../consent/remoteConsent'
 import { getAudioGraph } from '../tts/audioGraph'
 import { beginTurn } from '../telemetry/latency'
 import type { AgentService } from '../useAgent'
@@ -75,6 +75,14 @@ export function useJuneTalk(enabled: boolean, agent: AgentService, pcm16 = false
     const { signal } = request.controller
     setError(undefined)
     setStage('opening')
+    // A browser prompt, audio unlock or worklet download can remain pending
+    // indefinitely. A late grant belongs only to this attempt, never a retry.
+    const opening = setTimeout(() => {
+      if (active.current !== request) return
+      cancel()
+      setError('Microphone startup timed out. Tap to try again.')
+    }, 20_000)
+    signal.addEventListener('abort', () => clearTimeout(opening), { once: true })
     try {
       const graph = getAudioGraph()
       if (!graph?.context.audioWorklet || !navigator.mediaDevices?.getUserMedia)
@@ -82,15 +90,20 @@ export function useJuneTalk(enabled: boolean, agent: AgentService, pcm16 = false
       const { context } = graph
       await context.resume()
       if (signal.aborted || document.hidden) return
-      if (consentApplies() && !(await askConsent(voiceDestination(true), 'audio', signal))) return
-      if (signal.aborted) return
+      const destination = voiceDestination(true)
+      const allowed = () => !signal.aborted && !document.hidden &&
+        destination?.id === voiceDestination(true)?.id &&
+        (!consentApplies() || !destination || hasConsent(destination.id, 'audio'))
+      if (consentApplies() && !(await askConsent(destination, 'audio', signal))) return
+      if (!allowed()) return
       await loadMicrophone(context)
-      if (signal.aborted || document.hidden) return
+      if (!allowed()) return
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, autoGainControl: true, noiseSuppression: true }
       })
       const release = () => stream.getTracks().forEach((track) => track.stop())
-      if (signal.aborted || document.hidden) return release()
+      if (!allowed()) return release()
+      clearTimeout(opening)
       signal.addEventListener('abort', release, { once: true })
       stopSpeaking()
       const mic = context.createMediaStreamSource(stream)
@@ -119,13 +132,13 @@ export function useJuneTalk(enabled: boolean, agent: AgentService, pcm16 = false
         signal.addEventListener('abort', () => { if (request.send) finish(false) }, { once: true })
         setStage('recording')
       })
-      if (!done || signal.aborted) return
+      if (!done || !allowed()) return
       beginTurn()
       setStage('sending')
       const pcm = await voicePCM(frames, context.sampleRate)
-      if (signal.aborted) return
+      if (!allowed()) return
       const result = await transcribeRemote(pcm, RATE, { signal, url: '/api/stt', pcm16 })
-      if (signal.aborted) return
+      if (!allowed()) return
       if (!result.ok) throw new Error('Transcription failed. Check the connection.')
       if (!result.text) throw new Error('No speech heard. Please try again.')
       agent.actions.submitMessage(result.text, 'voice')

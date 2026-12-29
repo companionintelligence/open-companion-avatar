@@ -263,3 +263,18 @@ describe('an avatar in the room', () => {
     expect(distance(device.really(floor, spot), before)).toBeLessThan(0.005)
   })
 })
+
+test('a reset and a lost measurement each revoke selectable surfaces before the next seat contact', () => {
+  const device = new Device({ x: 0, y: 0, z: 0, yaw: 0 })
+  const floor = new RealFloor()
+  device.run(floor)
+  expect(floor.surfaces).toHaveLength(2)
+  floor.reset()
+  expect(floor.surfaces).toHaveLength(0)
+  device.run(floor)
+  expect(floor.surfaces).toHaveLength(2)
+  device.planes = false
+  floor.update(device.frame, device.space, device.pose, device.now + 1, undefined, true)
+  expect(floor.surfaces).toHaveLength(0)
+  expect(free({ x: 1.2, z: -1 }, floor.area)).toBe(false)
+})

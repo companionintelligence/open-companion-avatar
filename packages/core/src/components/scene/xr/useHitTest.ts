@@ -4,13 +4,22 @@ import { useCallback, useEffect, useRef } from 'react'
 export function useHitTest(session: XRSession | undefined) {
   const source = useRef<XRHitTestSource>(undefined)
   useEffect(() => {
-    source.current = undefined
+    let live = true
     const start = async (session: XRSession) => {
       const space = await session.requestReferenceSpace('viewer')
-      source.current = await session.requestHitTestSource?.({ space })
+      if (!live) return
+      const hitTest = await session.requestHitTestSource?.({ space })
+      if (live) source.current = hitTest
+      else hitTest?.cancel()
     }
     // Not every device can. Then the floor is found some other way. The source goes with its session.
     if (session) start(session).catch(() => {})
+    return () => {
+      live = false
+      const held = source.current
+      source.current = undefined
+      held?.cancel()
+    }
   }, [session])
 
   return useCallback((frame: XRFrame, space: XRReferenceSpace): number | undefined => {

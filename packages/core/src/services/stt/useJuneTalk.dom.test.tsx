@@ -10,6 +10,7 @@ const mock = vi.hoisted(() => ({
   resume: vi.fn(),
   stop: vi.fn(),
   consent: vi.fn(),
+  hasConsent: vi.fn(),
   transcribe: vi.fn(),
   getUserMedia: vi.fn(),
   port: { onmessage: (_event: { data: Float32Array }) => {}, close: vi.fn() }
@@ -27,6 +28,7 @@ vi.mock('../tts/audioGraph', () => ({
 }))
 vi.mock('../consent/remoteConsent', () => ({
   askConsent: mock.consent,
+  hasConsent: mock.hasConsent,
   voiceDestination: () => ({ id: 'local' }),
   useVoiceBlocked: () => false,
   consentApplies: () => true
@@ -38,6 +40,7 @@ const stream = { getTracks: () => [{ stop: mock.stop, addEventListener: vi.fn() 
 beforeEach(() => {
   vi.clearAllMocks()
   mock.consent.mockResolvedValue(true)
+  mock.hasConsent.mockReturnValue(true)
   mock.transcribe.mockResolvedValue({ text: 'What is the Hub?', ok: true })
   mock.getUserMedia.mockResolvedValue(stream)
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: mock.getUserMedia } })
@@ -62,10 +65,11 @@ afterEach(() => {
 const setup = () => {
   const actions = { submitMessage: vi.fn(), stopSpeaking: vi.fn() }
   const conversation = { actions: { getMessagebyId: (id: string) => ({ id, isUser: id.startsWith('visitor') }) } }
+  const initialProps: { enabled: boolean; messages?: string[] } = { enabled: true }
   const view = renderHook(
-    ({ enabled, messages = [] }: { enabled: boolean; messages?: string[] }) =>
+    ({ enabled, messages = [] }: typeof initialProps) =>
       useJuneTalk(enabled, { state: { messages }, actions, services: { conversation } } as unknown as AgentService),
-    { initialProps: { enabled: true } }
+    { initialProps }
   )
   const tap = () => { act(() => { void view.result.current?.toggle() }) }
   const record = async () => {
@@ -119,6 +123,43 @@ describe('tap-to-talk guide', () => {
     await record()
     act(() => { window.dispatchEvent(new Event('pagehide')) })
     expect(mock.stop).toHaveBeenCalledTimes(1)
+    expect(mock.transcribe).not.toHaveBeenCalled()
+  })
+
+  it('disarms a stalled opening, closes a late grant and leaves a retry alone', async () => {
+    vi.useFakeTimers()
+    try {
+      let grant!: (value: typeof stream) => void
+      mock.getUserMedia.mockReturnValueOnce(new Promise((resolve) => { grant = resolve }))
+      const { tap, result } = setup()
+      await act(async () => tap())
+      expect(mock.getUserMedia).toHaveBeenCalledTimes(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
+      expect(result.current?.stage).toBe('idle')
+      expect(result.current?.error).toMatch(/timed out/)
+      await act(async () => tap())
+      expect(result.current?.stage).toBe('recording')
+      await act(async () => grant(stream))
+      expect(mock.stop).toHaveBeenCalledTimes(1)
+      expect(result.current?.stage).toBe('recording')
+      expect(mock.transcribe).not.toHaveBeenCalled()
+      act(() => result.current?.cancel())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('drops a grant when consent was withdrawn during the browser prompt', async () => {
+    let grant!: (value: typeof stream) => void
+    mock.getUserMedia.mockReturnValueOnce(new Promise((resolve) => { grant = resolve }))
+    const { tap, result, actions } = setup()
+    tap()
+    await waitFor(() => expect(mock.getUserMedia).toHaveBeenCalled())
+    mock.hasConsent.mockReturnValue(false)
+    await act(async () => grant(stream))
+    expect(result.current?.stage).toBe('idle')
+    expect(mock.stop).toHaveBeenCalledTimes(1)
+    expect(actions.stopSpeaking).not.toHaveBeenCalled()
     expect(mock.transcribe).not.toHaveBeenCalled()
   })
 

@@ -88,6 +88,7 @@ export const REFUSALS: Record<Trouble, readonly string[]> = {
   floor: ['I need to see more of the floor first.'],
   aim: ['Point at the floor first, then ask me again.'],
   seat: ['There’s nowhere to sit here.'],
+  whichSeat: ['Which seat do you mean? Point at it, then ask me to sit there.'],
   space: ['I’m out of room this way.', 'There’s no more room that way.'],
   near: ['This is as close as I can get.'],
   already: ['That’s done already.'],
@@ -142,7 +143,7 @@ export function acknowledge(actions: readonly Action[], orb = false): string | u
   const told = actions.filter((action) => speaks(action) || action.do in ACKNOWLEDGEMENTS)
   // "Wait, come back" is answered by the coming, and "stand up and follow me" by the following if it stands.
   const first = told.find((action) => action.do !== 'stay' && !settled(action)) ?? told[0]
-  if (!first || speaks(first)) return undefined
+  if (!first || speaks(first) || (first.do === 'sit' && first.choose)) return undefined
   return settled(first) ?? next(first.do, ACKNOWLEDGEMENTS[first.do as Heading])
 }
 

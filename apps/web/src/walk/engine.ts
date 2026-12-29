@@ -514,6 +514,9 @@ export async function createWalk(
       host.motion?.stop()
       host.session?.stop()
       session = xr
+      xr.addEventListener('end', () => {
+        if (session === xr) ended()
+      }, { once: true })
       court.visible = me.visible = model.visible = contact.visible = focus.visible = cursor.visible = false
       routeDots.count = marks.count = 0
       scene.background = null
@@ -521,15 +524,15 @@ export async function createWalk(
       renderer.shadowMap.enabled = false
       sun.castShadow = false
       renderer.setClearColor(0, 0)
-      roomBound = (await xr.requestReferenceSpace('bounded-floor').catch(() => undefined)) as
-        | XRBoundedReferenceSpace
-        | undefined
+      const boundary = await xr.requestReferenceSpace('bounded-floor').catch(() => undefined)
+      if (session !== xr || disposed) return
+      roomBound = boundary as XRBoundedReferenceSpace | undefined
       camera.clearViewOffset()
       width = 0
       await renderer.xr.setSession(xr)
+      if (session !== xr || disposed) return
       space = renderer.xr.getReferenceSpace() ?? undefined
       if (!space) throw Error('No tracked floor')
-      xr.addEventListener('end', ended, { once: true })
       xr.addEventListener('select', selected)
       xr.addEventListener('squeeze', grip)
       xr.addEventListener('visibilitychange', hidden)
@@ -538,8 +541,10 @@ export async function createWalk(
       panel.mesh.visible = true
       prev = 0
     } catch (e) {
-      await xr?.end().catch(() => {})
-      ended()
+      if (xr && session === xr) {
+        await xr.end().catch(() => {})
+        if (session === xr) ended()
+      }
       throw e
     } finally {
       entering = false

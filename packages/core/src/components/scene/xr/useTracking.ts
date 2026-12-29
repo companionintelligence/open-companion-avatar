@@ -18,16 +18,27 @@ export interface Seen {
  * Follows the headset or the phone, and stops the avatar while that has lost its place. `see` is called on
  * every good frame, and `moved` when the device has moved the origin that it measures from.
  */
-export function useTracking(see: (seen: Seen) => void, moved: (by?: XRRigidTransform) => void) {
+export function useTracking(
+  see: (seen: Seen) => void,
+  moved: (by?: XRRigidTransform) => void,
+  gap?: () => void
+) {
   const session = useXR((state) => state.session)
   const space = useXR((state) => state.originReferenceSpace)
   const [tracking] = useState(() => new Tracking({ lost: () => hold.pause(), found: () => hold.ready() }))
   const firm = useRef(false)
+  const missed = useRef(gap)
+  useEffect(() => {
+    missed.current = gap
+  }, [gap])
 
   useEffect(() => {
     // The session has been covered up or taken off. No frames may come to say so.
     const hidden = () => {
-      if (session?.visibilityState !== 'visible') tracking.update(performance.now(), false)
+      if (session?.visibilityState !== 'visible') {
+        missed.current?.()
+        tracking.update(performance.now(), false)
+      }
     }
     session?.addEventListener('visibilitychange', hidden)
     return () => session?.removeEventListener('visibilitychange', hidden)
@@ -49,13 +60,14 @@ export function useTracking(see: (seen: Seen) => void, moved: (by?: XRRigidTrans
 
   // After the controllers and what they point at, and before the avatar.
   useFrame((_, dt, frame) => {
-    if (!frame || !session || !space) return
+    if (!frame || !session || !space) return gap?.()
     const pose = frame.getViewerPose(space)
     // A device that only ever guesses its place is taken at its word.
     if (pose && !pose.emulatedPosition) firm.current = true
     const good = !!pose && session.visibilityState === 'visible' && !(firm.current && pose.emulatedPosition)
     tracking.update(performance.now(), good)
     if (good) see({ frame, space, pose, dt })
+    else gap?.()
   }, -20)
   return tracking
 }

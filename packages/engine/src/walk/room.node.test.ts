@@ -416,7 +416,12 @@ describe('a home of two rooms', () => {
     )
     const frame = { viewer, look: viewer.yaw, area }
     director.tick(0.02, frame)
-    director.order(order)
+    // Measured furniture has a session identity, so this must exercise the route rather than an unknown ID.
+    if (order.do === 'go' || order.do === 'round') {
+      const seat = seats.find((entry) => entry.label === 'Couch')
+      expect(seat).toBeDefined()
+      director.order(order.do === 'go' ? { ...order, to: seat!.id } : { ...order, what: seat!.id })
+    } else director.order(order)
     for (let t = 0; t < 40 && director.busy; t += 1 / 60) {
       director.tick(1 / 60, frame)
       expect(apart(director.position, viewer, area)).toBe(false)

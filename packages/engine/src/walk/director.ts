@@ -7,6 +7,7 @@ import {
   type Named,
   type Vocabulary
 } from './commands'
+import { contactTrouble, prepareOrder, type DirectedOrder, type PendingOrder } from './directedOrder'
 import { inSentence } from './grammar/names'
 import {
   Walker,
@@ -29,6 +30,8 @@ import {
   type Point
 } from './navigation'
 import { closest, shorter, walkRelative, type Relative } from './relative'
+
+export type { DirectedOrder } from './directedOrder'
 
 export type Vec3 = readonly [number, number, number]
 
@@ -84,6 +87,8 @@ export interface Thing {
 
 /** Somewhere to sit. */
 export interface Seat extends Point {
+  /** Only a live measurement may establish or maintain this seat. */
+  source?: 'plane' | 'mesh'
   id: string
   label: string
   words: readonly string[]
@@ -93,6 +98,19 @@ export interface Seat extends Point {
   height: number
   /** Free floor at the end of it, to come from when a low table stands before it. */
   from?: Point
+}
+
+/** Tolerate sensor jitter, but never switch chairs, flip sides or use a newly blocked approach. */
+export function sameSeat(a: Seat, b: Seat): boolean {
+  return (
+    a.id === b.id &&
+    a.label === b.label &&
+    a.source === b.source &&
+    distance(a, b) < 0.06 &&
+    Math.abs(delta(a.yaw, b.yaw)) < 0.1 &&
+    Math.abs(a.height - b.height) < 0.035 &&
+    (a.from && b.from ? distance(a.from, b.from) < 0.06 : !a.from && !b.from)
+  )
 }
 
 /** A scene as the avatar's feet know it: open floor, what stands on it, and what has a name. */
@@ -153,6 +171,7 @@ export type Trouble =
   | 'floor'
   | 'aim'
   | 'seat'
+  | 'whichSeat'
   | 'space'
   | 'near'
   | 'already'
@@ -186,7 +205,7 @@ export type StageEvent =
   /** The visitor's hand has met the one held out to it. */
   | { type: 'met'; way: 'five' | 'shake' }
   /** `partly` where something else in the same order has been done, or is next. */
-  | { type: 'refused'; action: Action; trouble: Trouble; partly?: boolean }
+  | { type: 'refused'; action: Action; trouble: Trouble; partly?: boolean; silent?: true }
   | { type: 'done'; action: Action }
 
 /**
@@ -285,6 +304,7 @@ const few = 3
 const notes: Partial<Record<Trouble, string>> = {
   near: 'As close as I can',
   seat: 'Nowhere to sit',
+  whichSeat: 'Point at one seat',
   aim: 'Point at the floor',
   already: 'Done already',
   carry: 'Fixed in place',
@@ -402,6 +422,7 @@ export class Director {
   onEvent: (event: StageEvent) => void
   random: () => number
   private queue: Action[] = []
+  private pending?: PendingOrder
   /** Whether anything of the last order has been done yet. */
   private did = false
   private task?: Task
@@ -545,7 +566,17 @@ export class Director {
     this.seat = undefined
   }
 
-  private clear() {
+  private settle(...result: Parameters<DirectedOrder['settle']>) {
+    const pending = this.pending
+    this.pending = undefined
+    pending?.request.settle(...result)
+  }
+
+  private beforeContact() {
+    if (this.pending) return contactTrouble(this, this.pending, this.ground)
+  }
+
+  private clear(failure?: Trouble) {
     this.queue = []
     this.then = undefined
     this.task = undefined
@@ -557,6 +588,8 @@ export class Director {
     this.relax()
     this.walker.ease = ease
     if (this.walker.mode !== 'Stay') this.walker.stop('Staying here')
+    if (failure) this.settle('failed', failure)
+    else this.settle('cancelled')
   }
 
   /** Eyes, arms and hands off whatever they were on, and the body free to turn to the visitor. */
@@ -597,7 +630,7 @@ export class Director {
         ]
         return { ...called(thing), use: { on, off }, on: this.using.includes(thing.id) }
       }),
-      ...this.stage.seats.map((seat) => ({ ...called(seat), seat: true }))
+      ...this.stage.seats.map((seat) => ({ ...called(seat), seat: true, ...(seat.source && { sensed: true }) }))
     ]
     return {
       name,
@@ -637,6 +670,8 @@ export class Director {
   /** What is going on now that could be taken up again later. */
   private get underway(): Action | undefined {
     const { current } = this
+    // A cancelled grant cannot be revived as an unguarded "keep going".
+    if (this.pending) return
     // An errand on the way is a part of the walk together.
     if (this.walker.mode === 'Follow' || this.then) return { do: 'follow' }
     if (this.walker.mode === 'Explore' || current?.do === 'explore') return { do: 'explore' }
@@ -654,10 +689,20 @@ export class Director {
   }
 
   /** Carry out orders one after another, replacing whatever was under way. */
-  order(actions: Action | readonly Action[]) {
+  order(actions: Action | readonly Action[], request?: DirectedOrder) {
     const list = (Array.isArray(actions) ? (actions as readonly Action[]) : [actions as Action]).map(
       (action): Action => (action.do === 'surprise' ? { do: 'perform', move: this.trick() } : action)
     )
+    let pending: PendingOrder | undefined
+    if (request) {
+      if (list.length !== 1) return request.settle('refused', 'unknown')
+      // Bind to the offered operation even if the caller later reuses its action object.
+      list[0] = { ...list[0] }
+      if (list[0].do !== 'stop') {
+        pending = prepareOrder(this, list[0], request)
+        if (!pending) return request.settle('refused', 'unknown')
+      }
+    }
     if (!list.length) return
     this.did = false
     // On a tour it would speak again at the next thing, so there it waits with the rest of the round.
@@ -699,6 +744,7 @@ export class Director {
     // What it says about the next thing would otherwise wait for the end of what it is saying about this one.
     if (list.some(speaks)) this.onEvent({ type: 'hush' })
     this.clear()
+    this.pending = pending
     if (errand && underway?.do === 'follow') this.then = underway
     // A stop does not wait for the next frame.
     if (list[0].do === 'stop' || list[0].do === 'stay') {
@@ -710,6 +756,7 @@ export class Director {
         this.onEvent({ type: 'hush' })
       }
       this.finish(stop)
+      request?.settle('completed')
       list.shift()
     }
     this.queue = list
@@ -791,13 +838,13 @@ export class Director {
     return steps[Math.max(0, Math.min(2, at + (change === 'faster' ? 1 : -1)))]
   }
 
-  private refuse(action: Action, trouble: Trouble) {
+  private refuse(action: Action, trouble: Trouble, silent = false) {
     this.note = notes[trouble] ?? 'No clear way'
     // One order that fails ends the list: "go to the door and bow" is not a bow in the wrong place. "Play a
     // record and dance" is still a dance when the record is playing already.
     if (trouble !== 'already') this.queue = []
     const partly = trouble === 'already' && (this.did || !!this.queue.length)
-    this.onEvent({ type: 'refused', action, trouble, ...(partly && { partly }) })
+    this.onEvent({ type: 'refused', action, trouble, ...(partly && { partly }), ...(silent && { silent }) })
     // Asked on the way back for what is done already, it says so and walks on.
     if (trouble === 'already' && this.returning && !this.queue.length && !this.task) {
       this.onEvent({ type: 'return' })
@@ -1241,6 +1288,7 @@ export class Director {
     const prop = this.find(what)
     if (!prop) return 'unknown'
     if (!prop.portable) {
+      if (this.pending) return 'carry'
       this.onEvent({ type: 'refused', action, trouble: 'carry' })
       return yield* this.regard(what, true)
     }
@@ -1263,7 +1311,10 @@ export class Director {
       const pick: Vec3 = [prop.at[0], prop.at[1] + 0.033, prop.at[2]]
       yield* this.reachFor(pick)
       yield* this.wait(reach)
+      const changed = this.beforeContact()
+      if (changed) return changed
       this.carrying = what
+      this.settle('completed')
       yield* this.transfer(pick, this.grip())
       this.relax()
     } else if (!slot) return 'already'
@@ -1276,9 +1327,12 @@ export class Director {
     yield* this.turnTo(flat(slot.at), 0.12)
     yield* this.transfer(this.grip(), [slot.at[0], slot.at[1] + 0.033, slot.at[2]])
     yield* this.wait(0.16)
+    const changed = this.beforeContact()
+    if (changed) return changed
     this.placements = new Map(this.placements).set(what, to)
     this.carrying = undefined
     this.note = about('Placed', prop)
+    this.settle('completed')
     yield* this.wait(0.25)
   }
 
@@ -1402,7 +1456,9 @@ export class Director {
   /** Walk to where one stands for a thing or a seat. */
   private *goTo(place: Thing | Seat): Task {
     yield* this.rise()
+    if (this.pending && 'at' in place && place.stand && !free(place.stand, this.ground)) return 'blocked'
     const spot = this.standFor(place)
+    if (this.pending && spot) this.pending.approach = { ...spot }
     return spot ? yield* this.walkTo(spot) : 'route'
   }
 
@@ -1436,7 +1492,8 @@ export class Director {
 
   private *show(id: string, speak: boolean): Task {
     const thing = this.find(id)
-    if (!thing) return yield* this.go(id)
+    if (!thing) return this.pending ? 'unknown' : (yield* this.go(id))
+    const directed = this.pending
     this.mention(id)
     this.showing = thing.at
     yield* this.rise()
@@ -1444,14 +1501,22 @@ export class Director {
     const say = () => this.onEvent({ type: 'say', line: thing.line ?? `${about('This is', thing)}.` })
     // A visitor already pointing at it ("what's that?") gets an immediate answer.
     const onArrival = thing.lineOnArrival && this.pointedAt?.id !== id
-    if (speak && !onArrival) say()
+    if (speak && !onArrival && !directed) say()
     // Out of reach is still worth showing from here.
-    yield* this.goTo(thing)
+    const trouble = yield* this.goTo(thing)
+    if (directed && trouble) return trouble
     this.note = about('Showing', thing)
-    if (speak && onArrival) say()
+    if (speak && onArrival && !directed) say()
     this.gaze = thing.at
     yield* this.turnTo(this.open(thing.at), 0.15)
+    const changed = this.beforeContact()
+    if (changed) return changed
     this.point = thing.at
+    if (directed) {
+      const task = this.task
+      this.settle('completed')
+      if (speak && !directed.request.silent && this.task === task) say()
+    }
     yield* this.wait(1.5)
     // The hand stays on the thing while the eyes come back to see whether it is being looked at.
     this.gaze = undefined
@@ -1536,9 +1601,14 @@ export class Director {
     this.note = on ? thing.use.on : thing.use.off
     yield* this.reachFor(thing.use.hand ?? thing.at)
     yield* this.wait(reach)
+    const changed = this.beforeContact()
+    if (changed) return changed
+    const speak = on && !this.pending?.request.silent
+    const task = this.task
     this.switchFixture(id, on)
+    this.settle('completed')
     // Said now, because it is about what is to be seen and heard from here on.
-    if (on) this.onEvent({ type: 'say', line: thing.use.line })
+    if (speak && this.task === task) this.onEvent({ type: 'say', line: thing.use.line })
     yield* this.wait(0.5)
     this.contact = undefined
     const { stepBack } = thing.use
@@ -1747,7 +1817,9 @@ export class Director {
     }
   }
 
-  private *sit({ on: id, by, across }: { on?: string; by?: string; across?: true }): Task {
+  private *sit({ on: id, by, across, choose }: Extract<Action, { do: 'sit' }>): Task {
+    if (choose) return 'whichSeat'
+    if (id && !this.stage.seats.some((seat) => seat.id === id)) return 'seat'
     const thing = by && this.find(by)
     if (thing) {
       id = nearest(this.stage.seats, (seat) => distance(seat, flat(thing.at)))?.id
@@ -1785,6 +1857,33 @@ export class Director {
     if (!best) return 'route'
     const { seat, near } = best
     this.mention(seat.id)
+    // Recheck before every step, including the last shuffle, which bypasses the route planner.
+    const approach = this.approachSeat(seat, near)
+    for (;;) {
+      if (!this.supported(seat)) {
+        this.walker.stop()
+        this.goal = undefined
+        return 'seat'
+      }
+      const progress = approach.next()
+      if (progress.done) {
+        if (progress.value) return progress.value
+        break
+      }
+      yield
+    }
+    if (this.taken(seat)) return 'blocked'
+    this.seat = seat
+    this.lift = Math.max(-0.12, Math.min(0.12, seat.height - clipSeatHeight))
+    this.posture = 'sitting'
+    this.progress = 0
+    // A stop can finish the movement, but lost support takes it back to standing.
+    while (this.posture === 'sitting') yield
+    if (this.seat !== seat || this.seating < 1 || !this.supported(seat)) return 'seat'
+    this.note = 'Seated'
+  }
+
+  private *approachSeat(seat: Seat, near: Point): Task {
     const trouble = yield* this.walkTo(near)
     if (!trouble) {
       this.note = 'Sitting down'
@@ -1796,13 +1895,6 @@ export class Director {
     if (this.taken(seat)) return 'blocked'
     if (trouble) return trouble
     yield* this.glide(this.dock(seat), 0.5)
-    this.seat = seat
-    this.lift = Math.max(-0.12, Math.min(0.12, seat.height - clipSeatHeight))
-    this.posture = 'sitting'
-    this.progress = 0
-    // `advance` carries the posture on, so a stop here still lands on the seat rather than in mid-air.
-    while (this.posture === 'sitting') yield
-    this.note = 'Seated'
   }
 
   /** Get up from a seat and step clear of it. Nothing to do when already on both feet. */
@@ -1844,8 +1936,18 @@ export class Director {
     return spot ?? (seat.from ? undefined : nearestFree(dock, area, 1.2, roomy))
   }
 
+  private supported(seat: Seat) {
+    return !seat.source || this.stage.seats.some((current) => sameSeat(seat, current))
+  }
+
   /** Carry a posture on. It never stops halfway, whatever is ordered meanwhile. */
   private advance(dt: number) {
+    if (this.seat && this.posture !== 'rising' && !this.supported(this.seat)) {
+      // The eased part of both clips spans 0.15 to 0.55. Mirror it to rise without a jump.
+      this.progress = this.posture === 'seated' ? 0 : Math.max(0, 0.7 - this.progress)
+      this.posture = 'rising'
+      this.note = 'Ready'
+    }
     if (this.posture === 'sitting') {
       this.progress = Math.min(1, this.progress + dt / sitSeconds)
       if (this.progress >= 1) this.posture = 'seated'
@@ -1921,16 +2023,28 @@ export class Director {
     if (!this.spotted) [this.spot, this.spotted] = [frame.aim, true]
     this.advance(dt)
 
+    if (this.pending && !area.bounds.length) {
+      const action = this.current
+      const silent = this.pending.request.silent
+      this.clear('floor')
+      if (action) this.refuse(action, 'floor', silent)
+    }
+
     // An order given while the visitor steers by hand waits until they let go.
     if (this.task && !this.steering) {
-      const { done, value } = this.task.next()
-      if (done) {
+      const task = this.task
+      const { done, value } = task.next()
+      if (done && task === this.task) {
         const action = this.current
         this.task = undefined
         this.relax()
         this.hands = this.posture !== 'stand'
-        if (action && value) this.refuse(action, value)
-        else if (action) {
+        if (action && value) {
+          const failed = ['floor', 'route', 'blocked'].includes(value)
+          const silent = this.pending?.request.silent
+          this.settle(failed ? 'failed' : 'refused', value)
+          this.refuse(action, value, silent)
+        } else if (action) {
           // What comes next says so itself, unless it is a gesture of the hands.
           const next = this.queue[0] ?? this.then
           if (!next || this.aside(next)) this.note = afterwards(action, this.note)

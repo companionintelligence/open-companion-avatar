@@ -72,6 +72,7 @@ export {
   type ConsentGrant,
   type ConsentKind
 } from './services/consent/remoteConsent'
+export { useMicrophoneConsent } from './services/consent/useMicrophoneConsent'
 export { ConsentSheet } from './components/common/ConsentSheet'
 
 // What the avatar is, and where to find help for somebody in danger
@@ -99,6 +100,8 @@ export {
 export { ReportSheet } from './components/chat/ReportSheet'
 
 // Services - Agent
+export { useMuseumGuide } from './services/stage/useMuseumGuide'
+export { deviceSpeech } from './services/tts/actorSpeech'
 export { isAtWork, useAgent } from './services/useAgent'
 export type { AgentService, AgentConfig, AgentCallbacks } from './services/useAgent'
 
@@ -189,6 +192,12 @@ export { SCENES, sceneFor, type SceneSpec } from './components/scene/environment
 export {
   StageState,
   createSceneInteraction,
+  createSceneGuide,
+  type GuideAnswer,
+  type SceneCompany,
+  type SceneGuide,
+  type SceneReceipt,
+  type SceneRequest,
   type InteractionResult,
   type SceneObservation,
   enterStage,

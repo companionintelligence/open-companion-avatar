@@ -213,6 +213,25 @@ describe('the status pill', () => {
     expect(pill()).toBe('Tap to listen')
   })
 
+  it('closes hands-free input on hide and leaves it off when the visitor returns', async () => {
+    const mic = createFakeMicrophone()
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: mic.openStream } })
+    giveTheBrowserAVoice()
+    render(<App />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to listen' }))
+    await settle()
+    expect(mic.live()).toBe(1)
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(mic.live()).toBe(0)
+    hidden.mockReturnValue(false)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await settle()
+    expect(mic.live()).toBe(0)
+    expect(pill()).toBe('Tap to listen')
+  })
+
   it('goes back to Listening after a reply when the microphone was left on', async () => {
     giveTheBrowserAVoice()
     render(<App />)

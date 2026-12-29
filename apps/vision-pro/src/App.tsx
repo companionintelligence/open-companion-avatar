@@ -27,10 +27,11 @@ import {
   ReplyAnnouncer,
   ReportSheet,
   appReportDestination,
-  askConsent,
-  useVoiceBlocked,
-  voiceDestination,
+  useMicrophoneConsent,
   useAgent,
+  useMuseumGuide,
+  RealRoomState,
+  StageState,
   useModelAnswers,
   useRememberedConnection,
   useResponsiveLayout,
@@ -115,9 +116,12 @@ export const App = () => {
   const [controlsOpen, setControlsOpen] = useState(!tour)
   const [chatOpen, setChatOpen] = useState(!tour)
   const [framing, setFraming] = useState<NonNullable<SceneConfig['bayFraming']>>('room')
+  const [room] = useSimpleStore(RealRoomState)
+  const [stage] = useSimpleStore(StageState)
+  const museum = useMuseumGuide(scene, selectedModel, avatarName ?? '', undefined, room.state !== 'off')
   const activeSceneConfig = useMemo(
-    () => (scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing } : sceneConfig),
-    [scene, framing]
+    () => (scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, liveCast: museum.show } : sceneConfig),
+    [scene, framing, museum.show]
   )
   useResponsiveLayout()
   useEffect(wakeAudioOnFirstGesture, [])
@@ -177,6 +181,9 @@ export const App = () => {
   // .wasm that did not load, only a reload does.
   const stopListening = () => AppConfigState.set((prev) => ({ ...prev, microphone: false }))
   const agent = useAgent(agentConfig, {
+    sceneGuide: museum.guide,
+    onWitnessLine: museum.onWitnessLine,
+    castSpeaking: () => museum.show?.speaking === 1,
     onConversationOwnerChange: stopListening,
     onMicUnavailable: stopListening,
     onSpeechRecognitionDenied: stopListening
@@ -188,19 +195,7 @@ export const App = () => {
     localGuide && !appState.microphone && !showOnboarding && (activationState === 'chat-only' || activationState === 'memory-ready'),
     agent
   )
-  const voiceBlocked = useVoiceBlocked(sttSettings.remote)
-  const withVoiceConsent = useCallback(
-    (turnOn: () => void) => {
-      void askConsent(voiceDestination(sttSettings.remote), 'audio').then((allowed) => {
-        if (allowed) turnOn()
-      })
-    },
-    [sttSettings.remote]
-  )
-  // Withdrawn in Settings: the microphone goes off.
-  useEffect(() => {
-    if (voiceBlocked && appState.microphone) AppConfigState.set((prev) => ({ ...prev, microphone: false }))
-  }, [voiceBlocked, appState.microphone])
+  const { withVoiceConsent, cancelVoiceConsent } = useMicrophoneConsent(sttSettings.remote, agent.actions.stopVADListening)
 
   const handleAppStateChange = useCallback(
     (newAppState: AppConfig) => {
@@ -208,9 +203,10 @@ export const App = () => {
         withVoiceConsent(() => AppConfigState.set((prev) => ({ ...prev, microphone: true })))
         return
       }
+      if (!newAppState.microphone) cancelVoiceConsent()
       setAppState(newAppState)
     },
-    [appState.microphone, setAppState, withVoiceConsent]
+    [appState.microphone, setAppState, withVoiceConsent, cancelVoiceConsent]
   )
 
   // The reply being reported. It stops being spoken while the sheet is open, as in apps/web.
@@ -304,6 +300,9 @@ export const App = () => {
         />
         {scene && guideVisible && <SpatialGuide
           scene={scene}
+          guest={museum.invitation}
+          busy={stage.busy}
+          stopAction={agent.actions.stopSpeaking}
           host={avatarName ?? 'Your guide'}
           playback={tourPlayback(agent, lastReply, agentConfig.tts.recordings && !appState.microphone ? character : undefined)}
           talk={talk}
@@ -312,9 +311,9 @@ export const App = () => {
           changeView={setFraming}
           ask={agent.actions.submitMessage}
         />}
-        {guideVisible && !chatOpen && lastReply && !lastReply.isUser && !lastReply.reported && lastReply.by === characterName(selectedModel) && (
+        {guideVisible && !chatOpen && lastReply && !lastReply.isUser && !lastReply.reported && (lastReply.by === characterName(selectedModel) || (museum.invitation?.invited && lastReply.by === museum.invitation.name)) && (
           <div aria-hidden>
-            <AvatarCaptionOverlay characterName={avatarName} text={lastReply.text} style={{
+            <AvatarCaptionOverlay characterName={lastReply.by ?? avatarName} text={lastReply.text} style={{
               bottom: 'calc(14rem + env(safe-area-inset-bottom))', fontSize: '1.12rem', width: 'min(42rem, 78%)', background: '#051e26ed'
             }}/>
           </div>

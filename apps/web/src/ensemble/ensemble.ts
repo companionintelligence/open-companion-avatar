@@ -52,6 +52,7 @@ import {
   remember,
   keepTurns,
   resumeAudioGraph,
+  type GuideAnswer,
   type AgentService,
   type Cast,
   type CastPerformance,
@@ -221,6 +222,9 @@ export class Ensemble {
     })
   }
 
+  get gathering() {
+    return !!this.state.meeting
+  }
   get away() {
     const m = this.state.meeting
     return m ? visitStop(m.source, m.log.step, m.log.tie).away : this.state.progress.away
@@ -1089,7 +1093,31 @@ export class Ensemble {
     this.ended = true
   }
 
+  forgetDemonstrations?: () => void
+
+  /** Let the stage finish before either cast member claims that anything happened. */
+  demonstrate(text: string, answer: Promise<GuideAnswer | undefined>) {
+    if (this.ended || this.preview || this.away || this.state.meeting) return false
+    this.releaseTouch?.()
+    this.interrupt(true)
+    const controller = (this.pending = new AbortController())
+    this.note('You', text)
+    this.update({
+      watching: false, phase: 'Listening', action: '',
+      lines: [...this.state.lines.slice(-5), { name: 'You', text: text.slice(0, 440) }]
+    })
+    void answer.then(result => {
+      if (this.pending !== controller || this.ended) return
+      this.pending = undefined
+      if (!result) return this.update({ phase: 'Listening' })
+      if (result.receipt?.fact) this.stageEvent = result.receipt.fact
+      void this.sayLines([[result.speaker === this.people[1].name ? 1 : 0, result.line]])
+    })
+    return true
+  }
+
   forget() {
+    this.forgetDemonstrations?.()
     this.leaveGathering()
     clearVisits(this.home.id)
     this.discovery = ''

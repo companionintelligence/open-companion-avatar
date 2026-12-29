@@ -1,6 +1,6 @@
 /** Every order, by the words it is given in. */
 import { FEELINGS, flip, opposite, type Action, type Feeling, type Move, type Vocabulary } from './orders.ts'
-import { article, findNamed, findUse, isPlace, placed, source, switchable, those, which } from './names.ts'
+import { article, findNamed, findUse, isPlace, measuredTarget, placed, source, switchable, those, which } from './names.ts'
 import { alone, bit, howMany, moment, much, nouns, numberOf, secondsOf, span } from './phrasing.ts'
 
 /** An order, any that come with it, and the words that are left when that is not simply what follows. */
@@ -109,6 +109,10 @@ const sit =
     const found = which(hit[1], scene, on)
     if (!found) return undefined
     const across = found.rest.match(from(facingMe))
+    if (on && !across) {
+      const id = measuredTarget(hit[1], scene, found.id)
+      return { action: id ? { do: 'sit', on: id } : { do: 'sit', choose: true }, rest: found.rest }
+    }
     return {
       action: { do: 'sit', ...(on ? { on: found.id } : { by: found.id }), ...(across && { across: true }) },
       rest: found.rest.slice(across?.[0].length)
@@ -967,7 +971,14 @@ export const rules: readonly Rule[] = [
       '(?:have|take|grab|find|pull up) a (?:seat|chair)|have a (?:little )?sit(?: down)?|find (?:somewhere|a place) to sit(?: down)?|(?:would you like|do you want) a seat',
       `(?:have|take) a (?:(?:little|short|quick) )?(?:rest|break|breather)|rest(?: (?:a (?:bit|while|moment)|for (?:a (?:bit|while)|${moment})|your (?:legs|feet)))|be seated|(?:make yourself|get) comfortable|sit|rest${alone}`
     ),
-    to: say({ do: 'sit' })
+    to: ([text], scene) => {
+      if (scene.things?.some((thing) => thing.sensed) && /\b(?:there|on|in)\b/i.test(text)) {
+        const pointed = scene.things.find((thing) => thing.sensed && thing.id === scene.that)
+        if (pointed && /\bthere\b/i.test(text)) return { action: { do: 'sit', on: pointed.id } }
+        return { action: { do: 'sit', choose: true } }
+      }
+      return { action: { do: 'sit' } }
+    }
   },
   {
     re: from(

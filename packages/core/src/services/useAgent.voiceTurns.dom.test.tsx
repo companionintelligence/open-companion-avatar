@@ -47,7 +47,7 @@ type VADOptions = MicStreamHooks & {
   onSpeechStart: () => void
   onSpeechEnd: (audio: Float32Array) => void
   onVADMisfire: () => void
-  onFrameProcessed: (probs: { isSpeech: number }) => void
+  onFrameProcessed: (probs: { isSpeech: number }, frame: Float32Array) => void
 }
 
 /** The detector of micVad.fake.ts, which opens the microphone through the streams the app gives it. */
@@ -1083,7 +1083,7 @@ describe('speech too short to be an utterance', () => {
   it('stops the browser recognizer, and does not restart it', async () => {
     const mounted = await mountAgent()
     await act(async () => {
-      mic().options.onFrameProcessed({ isSpeech: 0.95 })
+      mic().options.onFrameProcessed({ isSpeech: 0.95 }, new Float32Array(512))
       mic().options.onSpeechStart()
     })
     await flush()
@@ -1684,5 +1684,63 @@ describe('where to find help, when the person says that they may hurt themselves
     await chats[0].done()
     expect(speeches[0].text).toContain('suicide')
     expect(helpShown()).toBe(false)
+  })
+})
+
+describe('museum guide routing', () => {
+  async function museum() {
+    const { createSceneGuide, enterStage, setStageStatus, director } = await import('./stage')
+    const { museumScenes } = await import('../components/scene/environment/scenes/museum')
+    const scene = museumScenes[0]
+    enterStage(scene.stage)
+    setStageStatus({ ready: true })
+    const sceneGuide = createSceneGuide(() => scene.id, () => ({
+      actor: { id: 'host', body: 'guide', name: 'June' },
+      guests: [{ id: 'payroll', name: 'Alma', at: { x: 0, z: -1 }, pronoun: 'her' }],
+      permits: () => true
+    }))
+    const onWitnessLine = vi.fn()
+    const mounted = await mountAgent(config(), { sceneGuide, onWitnessLine })
+    const finish = async () => {
+      await act(async () => {
+        for (let i = 0; i < 500 && director.busy; i++) {
+          director.tick(0.05, { viewer: { x: 0, z: 3 }, look: Math.PI })
+          setStageStatus({ using: director.using, busy: director.busy })
+        }
+      })
+      await flush()
+    }
+    return { mounted, onWitnessLine, finish, director }
+  }
+
+  it('routes final speech locally, explains only at contact and gives the witness her own byline', async () => {
+    const { mounted, director, finish, onWitnessLine } = await museum()
+    await say('June, show her how the tape drive works')
+    expect(director.busy).toBe(true)
+    expect(speeches).toHaveLength(0)
+    expect(chats).toHaveLength(0)
+    await finish()
+    expect(director.using).toEqual(['tape'])
+    expect(speeches[0]?.text).toContain('Alma')
+    await type(mounted, 'Alma, what did you see?')
+    const agent = mounted.agent()
+    const message = agent.actions.getMessagebyId(agent.state.messages.at(-1)!)
+    expect(message).toMatchObject({ by: 'Alma', text: 'I saw it. June started the tape drive.' })
+    expect(onWitnessLine).toHaveBeenCalledOnce()
+    const signal = onWitnessLine.mock.calls[0][2] as AbortSignal
+    await pressStop(mounted)
+    expect(signal.aborted).toBe(true)
+    expect(director.using).toEqual(['tape'])
+  })
+
+  it('a stopped demonstration cannot speak, activate the switch or answer via inference', async () => {
+    const { mounted, director, finish } = await museum()
+    await type(mounted, 'June, demonstrate the tape drive to Alma')
+    expect(director.busy).toBe(true)
+    await pressStop(mounted)
+    await finish()
+    expect(director.using).toEqual([])
+    expect(chats).toHaveLength(0)
+    expect(speeches).toHaveLength(0)
   })
 })

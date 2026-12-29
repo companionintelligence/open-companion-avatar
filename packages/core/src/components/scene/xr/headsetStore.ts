@@ -8,6 +8,7 @@ import {
 import { useSyncExternalStore } from 'react'
 import { Controller, Hand } from './Inputs'
 import { press } from './press'
+import { manageSessions } from './sessionStart'
 
 /** On Apple's headset asking for hands shows a permission sheet, and a pinch works without it. */
 const always = () => ['layers', ...(isAppleVisionPro() ? [] : ['hand-tracking'])]
@@ -25,6 +26,7 @@ const augmented = (): XRSessionInit => ({
     ...always(),
     'hit-test',
     'plane-detection',
+    'mesh-detection',
     'anchors',
     'depth-sensing',
     // A phone shows the page's own buttons over its camera.
@@ -38,12 +40,12 @@ const augmented = (): XRSessionInit => ({
 })
 
 /** The headset's store. A session starts only from a press, at the speed the device chooses for itself. */
-export function createHeadsetStore(emulate: boolean): XRStore {
+export function createHeadsetStore(emulate: boolean) {
   const options: XRStoreOptions = {
     ...(emulate ? {} : { emulate: false }),
     enterGrantedSession: false,
     frameRate: false,
-    customSessionInit: augmented(),
+    offerSession: false,
     controller: Controller,
     hand: Hand,
     transientPointer: press,
@@ -51,15 +53,11 @@ export function createHeadsetStore(emulate: boolean): XRStore {
     screenInput: press
   }
   const store = createXRStore(options)
-  const { enterVR } = store
-  // The features are read as a session is asked for, and the library has one list of them for both kinds.
-  store.enterVR = () => {
-    options.customSessionInit = virtual()
-    const entering = enterVR()
-    options.customSessionInit = augmented()
-    return entering
-  }
-  return store
+  const releaseSession = manageSessions(store, (mode) => {
+    if (!navigator.xr) throw new Error('WebXR not supported')
+    return navigator.xr.requestSession(mode, mode === 'immersive-ar' ? augmented() : virtual())
+  })
+  return Object.assign(store, { releaseSession })
 }
 
 /** What the store says about the session, for the parts of the page that are outside the scene. */

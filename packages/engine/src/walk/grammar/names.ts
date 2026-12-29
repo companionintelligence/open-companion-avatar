@@ -29,9 +29,23 @@ export function findNamed(phrase: string, scene: Vocabulary, seat?: boolean) {
   for (let i = 0; i < 2; i++) text = text.replace(article, '')
   const plain = text.replace(describing, '')
   // One of many comes last: "a jar" where there are jars.
-  return (
-    startsWith(text, scene, seat) ?? startsWith(plain, scene, seat) ?? startsWith(plain, scene, seat, true)
+  const found = startsWith(text, scene, seat) ?? startsWith(plain, scene, seat) ?? startsWith(plain, scene, seat, true)
+  // For sitting, leave a conflict to the rule that can ask for a point or use "opposite me".
+  if (!found || seat) return found
+  const id = measuredTarget(phrase, scene, found.id)
+  return id ? { ...found, id } : undefined
+}
+
+/** A headset names a kind, not a particular chair. A lost point never selects a different one. */
+export function measuredTarget(phrase: string, scene: Vocabulary, id: string) {
+  const named = scene.things?.find((item) => item.id === id && item.sensed)
+  if (!named || /^(?:it|them)\b/i.test(phrase)) return id
+  const other = /^(?:the )?other\b/i.test(phrase)
+  const matches = scene.things!.filter(
+    (item) => item.sensed && item.words[0] === named.words[0] && (!other || item.id !== scene.it)
   )
+  if (matches.length === 1 && !/^(?:this|that)\b/i.test(phrase)) return matches[0].id
+  return matches.find((item) => item.id === scene.that)?.id
 }
 
 function startsWith(text: string, scene: Vocabulary, seat?: boolean, one?: boolean) {

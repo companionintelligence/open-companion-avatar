@@ -145,15 +145,20 @@ const SceneContent = ({
         const distance = Math.min(7.7, Math.max(5.18, (world ? 3.12 : 2.1) / Math.max(.25, aspect)))
         return { target: [x, 1.54, start.z] as Triple, position: [x, 1.53, start.z + distance] as Triple }
       }
-      const width = world ? 2.64 : 1.46
-      const back = Math.min(world ? 7 : 4, Math.max(world ? 3.65 : 2.85, width / Math.max(.25, aspect)))
-      return { target: [x, 1, start.z] as Triple, position: [x, 1.62, start.z + back] as Triple }
+      // A museum guest stands beyond the exhibit when the guide turns to demonstrate it.
+      // On narrow screens keep both shoulders in view, even after the approach.
+      const museum = scene.id.startsWith('museum-')
+      const width = world ? 2.64 : museum ? 1.82 : 1.46
+      const limit = world ? 7 : museum ? 4.6 : 4
+      const back = Math.min(limit, Math.max(world ? 3.65 : 2.85, width / Math.max(.25, aspect)))
+      const center = museum ? x + Math.min(.1, Math.max(0, .65 - aspect)) : x
+      return { target: [center, 1, start.z] as Triple, position: [center, 1.62, start.z + back] as Triple }
     }
     if (!watchingStory) return undefined
     const { target, position } = dioramaView(aspect, 0)
     const place = ([x,y,z]: Triple): Triple => [x + start.x,y,z + start.z]
     return { target: place(target), position: place(position) }
-  }, [watchingStory, aspect, start, sceneConfig.liveCast, world, outing])
+  }, [watchingStory, aspect, start, sceneConfig.liveCast, world, outing, scene.id])
   const { frameHead, recenter, headHeight } = useCameraFraming(
     inXR ? null : camera, controlsRef, worldGroupRef, standIn, sceneConfig.bayFraming,
     isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble, scene.id.startsWith('museum-')
@@ -419,6 +424,8 @@ const Scene3DComponent = ({ talk, sceneConfig, visemeService, emoteService, anim
   // The emulator starts on any page served from localhost, and every native shell is. Left on, it
   // rewrites the user agent and the layout inside the app. A shell has no WebXR to emulate anyway.
   const store = useMemo(() => createHeadsetStore(!isNativeShell() && !requestsWebGPU()), [])
+  // Close this scene’s session even if the browser permission sheet is still open at unmount.
+  useEffect(() => () => void store.releaseSession(), [store])
   const { capabilities, quality, startQuality } = useRendererConfig()
   const worldGroupRef = useRef<THREE.Group>(null)
   const recenterSceneRef = useRef<(() => void) | undefined>(undefined)

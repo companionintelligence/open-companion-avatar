@@ -93,6 +93,31 @@ describe('createMicVADController', () => {
     expect(t.listening()).toBe(false)
   })
 
+  it('never reuses a late grant for a different listening period', async () => {
+    const t = setup()
+    const prompt = deferred()
+    t.mic.gate.open = prompt.promise
+    void t.controller.start()
+    t.loads[0].finish()
+    await flush()
+    void t.controller.stop()
+    void t.controller.start()
+    prompt.resolve()
+    await flush()
+    expect(t.mic.tracks.map((track) => track.readyState)).toEqual(['ended', 'live'])
+    expect(t.listening()).toBe(true)
+    expect(t.onUnavailable).not.toHaveBeenCalled()
+  })
+
+  it('refuses a late stream request after stop, before asking the browser', async () => {
+    const t = await running()
+    const hooks = t.load.mock.calls[0][0]
+    await t.controller.stop()
+    await expect(hooks.resumeStream()).rejects.toMatchObject({ name: 'AbortError' })
+    expect(t.mic.tracks).toHaveLength(1)
+    expect(t.mic.live()).toBe(0)
+  })
+
   it('stops the track at once while start() is still running, when pause() would do nothing', async () => {
     const t = setup()
     const worklet = deferred()

@@ -16,12 +16,12 @@ export const useConversationService = () => {
   const [state, setState] = useSimpleStore<ConversationState>(() => initialConversationState)
 
   const addMessage = useCallback(
-    (text: string, isUser: boolean) => {
+    (text: string, isUser: boolean, actor?: string) => {
       const newMessage: ConversationMessage = {
         id: nextId(),
         text,
         isUser,
-        ...(isUser ? {} : { by: speaker() }),
+        ...(isUser ? {} : { by: actor ?? speaker() }),
         timestamp: Date.now()
       }
       

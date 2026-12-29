@@ -68,6 +68,8 @@ export const createMicVADController = ({
   let capturing = false
   /** A track was stopped under the library, so it has to be paused before it can listen again. */
   let interrupted = false
+  let period = 0
+  let openingPeriod = -1
   let running: Promise<void> | null = null
   const tracks = new Set<MediaStreamTrack>()
 
@@ -78,10 +80,17 @@ export const createMicVADController = ({
   }
 
   const open = async () => {
+    if (!wanted || openingPeriod !== period) throw new DOMException('Microphone cancelled', 'AbortError')
+    const requested = period
     const stream = await openStream()
+    // Off → on during a permission prompt is a different listening period. The
+    // library must finish and pause this start before it can ask for a fresh stream.
+    if (period !== requested) {
+      interrupted = true
+      for (const track of stream.getTracks()) track.stop()
+      return stream
+    }
     for (const track of stream.getTracks()) tracks.add(track)
-    // Turned off while the browser was opening it (a permission prompt can stay up for a long time).
-    if (!wanted) stopTracks()
     return stream
   }
 
@@ -150,12 +159,15 @@ export const createMicVADController = ({
     }
     if (!wanted) return
     interrupted = false
+    openingPeriod = period
     try {
       await vad.start()
     } catch (error) {
       // vad-web cannot start a detector again after its start failed.
-      onError('Failed to start VAD:', error)
-      giveUp(error)
+      if (period === openingPeriod) {
+        onError('Failed to start VAD:', error)
+        giveUp(error)
+      }
       await discard()
       return
     }
@@ -200,6 +212,7 @@ export const createMicVADController = ({
   }
 
   const stop = () => {
+    period++
     wanted = false
     stopTracks()
     onListeningChange?.(false)

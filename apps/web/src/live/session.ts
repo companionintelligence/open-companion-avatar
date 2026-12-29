@@ -45,7 +45,7 @@ export async function* packets(stream: ReadableStream<Uint8Array>) {
   }
 }
 function encode(pcm: Int16Array) {
-  const bytes = new Uint8Array(pcm.buffer)
+  const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)
   let s = ''
   for (let i = 0; i < bytes.length; i += 16384) s += String.fromCharCode(...bytes.subarray(i, i + 16384))
   return btoa(s)
@@ -161,17 +161,30 @@ export class LiveSession {
       if (signal.aborted) return
       const node = (this.worklet = new AudioWorkletNode(context, 'story-mic'))
       node.port.onmessage = (e) => {
-        if (signal.aborted) return
+        if (signal.aborted || this.worklet !== node) return
         if (e.data === 'limit') {
           this.stop()
           this.events.error('20 second limit. Please try a shorter question.')
           return
         }
+        // Only accept the first reply from this worklet to an explicit Send.
+        if (this.mode !== 'Thinking') return
         this.closeMic()
+        if (!(e.data instanceof Int16Array) || !e.data.length || e.data.length > 320000) {
+          this.stop()
+          this.events.error('Recording unavailable. Please try again.')
+          return
+        }
         void this.run({ pcm: encode(e.data) }, signal)
       }
       context.createMediaStreamSource(mic).connect(node).connect(context.destination)
       clearTimeout(this.timer)
+      // A suspended audio context can also suspend the worklet's sample limit.
+      this.timer = window.setTimeout(() => {
+        if (signal.aborted || this.worklet !== node) return
+        this.stop()
+        this.events.error('Recording timed out. Please try again.')
+      }, 20_000)
       this.set('Listening')
     } catch {
       if (!signal.aborted) {
