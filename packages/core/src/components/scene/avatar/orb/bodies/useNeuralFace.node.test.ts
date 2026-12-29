@@ -110,6 +110,21 @@ describe('Gaussian articulation', () => {
     expect(face.jaw).toBeLessThan(0.01)
   })
 
+  it('softens its initial listening smile, keeps a closed mouth and steadies fixation', () => {
+    const { face, signal, uniforms, updateFace } = rig()
+    signal.startTime = 0
+    signal.reducedMotion = false
+    uniforms.uListen.value = 1
+    const frame = () => updateFace(uniforms, { shut: 0, syllable: 0 }, 1 / 60)
+    for (let i = 0; i < 12; i++) frame()
+    const initial = face.smile
+    for (let i = 0; i < 300; i++) frame()
+    expect(face.smile).toBeLessThan(initial - 0.08)
+    expect(face.smile).toBeGreaterThan(0.1)
+    expect(face.jaw).toBe(0)
+    expect(Math.max(...face.extra.slice(5))).toBeLessThan(0.052)
+  })
+
   it('tracks both eye axes independently of speech and retracts the irises during a blink', () => {
     const { face, tick } = rig()
     tick(0.15, 0.2, -0.2)

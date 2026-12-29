@@ -1,7 +1,9 @@
 # Two voices
 
 In the web app, open **Gallery → People → Two voices** or visit [the rehearsal room](https://opencompanion.org/?duet=1).
-Choose a script and two different presenters. Select **Play scene** to start at the first line.
+You can also open **Two voices studio** at the bottom of [Room guide](../packages/core/src/components/chat/ChatPanel.dom.test.tsx).
+Choose a script and two different presenters. Select **Wide 16:9** for a landscape clip, **Square 1:1** for a feed, or **Portrait 9:16** for a phone. The [camera framing](../apps/web/src/duet/framing.node.test.ts) changes with the canvas so both presenters stay in the shot.
+Select **Play scene** to start at the first line. Stop playback before changing the frame.
 Use **Stop** or Escape to interrupt. Leaving the tab also stops playback. The transcript highlights each line as it starts.
 
 The two scripts use prerecorded synthetic speech. Either presenter can play either part.

@@ -5,6 +5,17 @@ upstream projects legally require us to reproduce. It is not a full dependency
 list — see [THIRD_PARTY.md](THIRD_PARTY.md) for that, and [CREDITS.md](CREDITS.md)
 for acknowledgements.
 
+## Offline WebXR input models
+
+The [web input pack](apps/web/public/xr-input/) includes unmodified profiles
+and models from [@webxr-input-profiles/assets 1.0.20](https://www.npmjs.com/package/@webxr-input-profiles/assets/v/1.0.20),
+copyright (c) 2019 Amazon. The [MIT license](apps/web/public/xr-input/LICENSE.md)
+is distributed with the models. The pack includes generic hands and trigger,
+Meta Quest Touch Plus, PICO 4, 4 Ultra, G2, Neo2 and Neo3. The profile index
+is filtered to those entries. Other controllers use a generic trigger model.
+The [import script](scripts/pack-xr-input.mjs) pins the npm archive SHA-512
+and extracts only this subset.
+
 ## Optional English speech recognition
 
 The private room review uses [Transformers.js](https://github.com/huggingface/transformers.js/tree/3.8.1)
@@ -182,6 +193,7 @@ The owner separately confirmed redistribution rights for these four presets and 
 12 expression fields for speech, blinks, smiles and gaze to `assets/avatars/drawn/gaussian-02/`. Their gallery pictures
 are the four corresponding `orb-*.webp` files in `assets/avatars/portraits-02/`.
 The apps exclude the upstream ZIP archives and LAM model weights.
+John also uses a [quantization-aware appearance fit](scripts/gsplat/FIT-JOHN.md) from the same preset. The first stage adjusts color, opacity and Gaussian size. A second stage refines the three principal scales independently. Both retain the original point order, centers, rotations and expression data.
 
 ### Pictures of the avatars
 

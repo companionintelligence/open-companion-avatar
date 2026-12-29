@@ -122,6 +122,16 @@ export const detectCapabilities = (): DeviceCapabilities => {
   }
 }
 
+const TABLET_DETAIL = 0.6
+
+/** Immersive views draw two eyes, even on headsets that report a desktop browser.
+ * Standalone presenter and duet stages have no scene quality. Use coarse input as
+ * a fallback there without opening another WebGL context for device detection. */
+export const getPortraitDetail = (detail: number | undefined, immersive: boolean): number => {
+  if (immersive) return Math.min(detail ?? 1, TABLET_DETAIL)
+  return detail ?? (globalThis.matchMedia?.('(pointer: coarse)').matches ? TABLET_DETAIL : 1)
+}
+
 /**
  * Get render quality settings based on device capabilities. How finely the picture is drawn is only where it starts: from
  * there it follows the device, see AdaptivePicture.
@@ -179,7 +189,7 @@ export const getRenderQuality = (capabilities: DeviceCapabilities, forceQuality?
       maxLights: 6,
       useShadows: true,
       avatarPixelsPerMetre: 2300,
-      drawnDetail: 0.6,
+      drawnDetail: TABLET_DETAIL,
       useFXAA: true,
       useSSAO: false
     },

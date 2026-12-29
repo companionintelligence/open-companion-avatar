@@ -8,6 +8,7 @@ import { ORB_SPECTRUM_BANDS, ORB_WAVE_SAMPLES } from './orbVoice'
 
 /** Frame-local playback signal for the CPU pose driver. */
 export interface PortraitSignal {
+  focus?: THREE.Vector3
   audio: AudioLipSyncState | null
   text: string
   startTime: number

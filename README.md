@@ -69,6 +69,8 @@ Where configured, **Settings → Share error codes** lets you opt in to sending 
 
 Most scenes have a host. The machine room has computers from 1956 to 1982, and the studio is a plain backdrop with room to walk. Ask the avatar to walk with you, show you round, sit down or give you a high five. [docs/SCENES.md](docs/SCENES.md) lists the scenes and what you can say in them. A [test](packages/core/src/services/stage/scenesDoc.node.test.ts) compares that list with the code.
 
+**Ask about the room.** In this build, open `/?portrait=john` for the machine room or `/?env=retrofutura` for Bay 07. Open **Chat**, choose a question in **Room guide** and look for the exhibit name below the answer. Once the room has loaded, the [guide works offline](tests/room-guide.spec.ts). Return to **Room guide** for another topic. The [guide tests](packages/core/src/services/llm/roomFacts.dom.test.ts) check that these exchanges stay out of model history. Your speech settings still apply if you enable a separate voice service.
+
 **Neural portraits and scenes.** Open the [Gaussian workshop](https://opencompanion.org/?env=gaussian-workshop).
 Open [Two voices](https://opencompanion.org/?duet=1) from **Gallery → People** to cast two presenters, play a conversation and export the scene with both voices. You can also [load your own script and audio](docs/DUET.md) in the browser.
 
@@ -93,6 +95,10 @@ pnpm --filter @ci-avatar/web exec vite preview --host 127.0.0.1 --port 5191 --st
 ## Live stories
 
 Run [a server of your own](scripts/live-stories/README.md) to talk with Maya about dinner, compare bike service quotes with Theo, explore parallax with Iris or draft a record shop invitation with Felix. Select **Live stories** in Bay 07 or open `/?story=supper` on that server. Each character has a separate scene, voice and conversation. Live replies require a configured Hub pool and speech workers. The guided tour needs neither.
+
+## Live presenters
+
+On a [private presenter host](scripts/live-presenter/README.md), choose John, Jane, Jack or Sasha and open **Compare** to see local Gaussian animation alongside live video. [Playback tests](apps/web/src/presenter/session.dom.test.ts) cover microphone controls and video joining an answer already in progress. This mode requires a separate inference and speech service.
 
 ## Night Shift
 

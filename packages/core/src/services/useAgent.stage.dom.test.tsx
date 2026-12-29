@@ -579,3 +579,54 @@ it('agrees to an order once it is begun, before it says anything about it, and n
   expect(stage.ACKNOWLEDGEMENTS.tour).toContain(spoken[0])
   expect(spoken).toHaveLength(2)
 })
+
+it('answers an exhibit button locally even if a story or a cast opened during the tap', async () => {
+  const url = window.location.href
+  try {
+    window.history.replaceState({}, '', '?env=datacenter-1970s')
+    const { roomFactsFor } = await import('./llm/config/roomFacts')
+    const fact = roomFactsFor('datacenter-1970s')[0]
+    const onCastTurn = vi.fn(() => true)
+    const onStoryTurn = vi.fn(() => true)
+    const { hook, chat } = await mount(kitchen, config, { onCastTurn, onStoryTurn })
+    act(() => hook.result.current.actions.submitMessage(fact.question, undefined, fact.id))
+    await wait(120)
+    expect(onCastTurn).not.toHaveBeenCalled()
+    expect(onStoryTurn).not.toHaveBeenCalled()
+    expect(asked).toEqual([])
+    expect(chat()).toEqual(['You: ' + fact.question, 'Avatar: ' + fact.answer])
+    const agent = hook.result.current
+    expect(agent.actions.getMessagebyId(agent.state.messages[1])).toMatchObject({ notice: true, roomFactId: fact.id })
+    expect(spoken).toEqual([fact.answer])
+  } finally {
+    window.history.replaceState({}, '', url)
+  }
+})
+
+it('keeps guide taps out of demonstrations and movement but still follows visitor orders', async () => {
+  const url = window.location.href
+  try {
+    window.history.replaceState({}, '', '?env=datacenter-1970s')
+    const { roomFactsFor } = await import('./llm/config/roomFacts')
+    const fact = roomFactsFor('datacenter-1970s')[0]
+    const sceneGuide = { respond: vi.fn(() => undefined), cancel: vi.fn(), forget: vi.fn() }
+    const { hook, stage, say, chat } = await mount(kitchen, config, { sceneGuide })
+    const tap = (text: string) => act(() => hook.result.current.actions.submitMessage(text, undefined, fact.id))
+    tap(fact.question)
+    await wait(120)
+    expect(chat()).toEqual(['You: ' + fact.question, 'Avatar: ' + fact.answer])
+
+    // A stale selection whose text looks like an order must fail locally, too.
+    tap('Follow me')
+    await wait(120)
+    expect(sceneGuide.respond).not.toHaveBeenCalled()
+    expect(stage.director.current).toBeUndefined()
+    expect(asked).toEqual([])
+
+    await say('Follow me')
+    expect(sceneGuide.respond).toHaveBeenCalledExactlyOnceWith('Follow me')
+    expect(stage.director.current).toEqual({ do: 'follow' })
+  } finally {
+    window.history.replaceState({}, '', url)
+  }
+})

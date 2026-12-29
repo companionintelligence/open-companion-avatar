@@ -8,6 +8,22 @@ const { things } = machineRoom.stage
 const paint = '#126764'
 const ivory = '#f4e6c5'
 
+/** A raised winding knob gives the palm a purchase above the reel surface. */
+function Hub() {
+  return (
+    <group position-y={0.045}>
+      <mesh>
+        <cylinderGeometry args={[0.017, 0.019, 0.041, 28]} />
+        <meshStandardMaterial color={paint} roughness={0.41} />
+      </mesh>
+      <mesh position-y={0.021}>
+        <cylinderGeometry args={[0.022, 0.021, 0.005, 28]} />
+        <meshStandardMaterial color={ivory} metalness={0.24} roughness={0.32} />
+      </mesh>
+    </group>
+  )
+}
+
 function Reel() {
   return (
     <>
@@ -15,6 +31,7 @@ function Reel() {
         <cylinderGeometry args={[0.126, 0.126, 0.038, 40]} />
         <meshStandardMaterial color="#432523" />
       </mesh>
+      <Hub />
       {[-1, 1].map((side) => (
         <group key={side} position-y={side * 0.021}>
           <mesh>
@@ -64,20 +81,25 @@ function Cards() {
   )
 }
 
-function LooseProp({ id }: { id: string }) {
+export function LooseProp({ id, inventory = things }: { id: string; inventory?: typeof things }) {
   const group = useRef<Group>(null)
   const target = useRef(new Vector3())
-  const home = things.find((t) => t.id === id)!
+  const contact = useRef(0)
+  const home = inventory.find((t) => t.id === id)!
   useFrame((_, delta) => {
     const node = group.current
     if (!node) return
     const held = director.carrying === id
     const grip = held && sight.grip
-    if (grip) target.current.set(grip.x, grip.y - 0.033, grip.z)
+    if (grip) target.current.set(grip.x, grip.y - (home.portable?.gripHeight ?? 0.033), grip.z)
     else target.current.fromArray(director.item(id)?.at ?? home.at)
-    // Follow the solved palm, including the height of this particular rig. Ease into/out of contact.
-    node.position.lerp(target.current, 1 - Math.exp(-delta * (held ? 32 : 20)))
-    node.rotation.y = held ? director.yaw : 0
+    // Ease the first contact, then lock to the solved palm. Permanent easing made
+    // objects drift out of the hand during a quick turn or a slow frame.
+    contact.current = grip ? Math.min(1, contact.current + delta / 0.12) : 0
+    node.position.lerp(target.current, grip ? contact.current : 1 - Math.exp(-delta * 20))
+    const angle = (held ? director.yaw : 0) - node.rotation.y
+    node.rotation.y +=
+      Math.atan2(Math.sin(angle), Math.cos(angle)) * (grip ? contact.current : 1 - Math.exp(-delta * 16))
   })
   return (
     <group ref={group} position={home.at} name={home.label}>

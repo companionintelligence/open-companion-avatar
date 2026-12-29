@@ -239,6 +239,18 @@ describe('looking', () => {
   const close = (place: number[], to: number[], digits = 2) =>
     place.forEach((at, i) => expect(at).toBeCloseTo(to[i], digits))
 
+  it('shares the fixation with a mounted neural portrait and yields typed attention to a prop', () => {
+    expect(body.focus).toBeUndefined()
+    body.heed()
+    expect(body.attending).toBe(true)
+    body.look(FRAME)
+    close(world.worldToLocal(body.focus!.clone()).toArray(), [-0.5, 1.6, 2])
+    stage.gaze = lamp
+    expect(body.attending).toBe(false)
+    for (let i = 0; i < 20; i++) body.look(FRAME)
+    close(world.worldToLocal(body.focus!.clone()).toArray(), lamp)
+  })
+
   it('has its eyes on the visitor, and soon on a thing it is to look at', () => {
     Object.assign(stage.position, { x: 0.3, z: -0.4 })
     body.look(FRAME)

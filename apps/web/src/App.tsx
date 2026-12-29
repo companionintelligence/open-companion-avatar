@@ -525,6 +525,10 @@ export const App = () => {
           <ChatPanel
             characterName={avatarName}
             startCollapsed={tour || !!world || !!touch}
+            roomGuide={scene && !company && !inRoom && !immersive && !galleryOpen && !showOnboarding ? {
+              sceneId: scene.id,
+              ask: (question, id) => agent.actions.submitMessage(question, undefined, id)
+            } : undefined}
             // Beside a gallery or a keyboard the chat would cover the avatar.
             makeRoom={galleryOpen || !!company}
             low={low}

@@ -37,7 +37,7 @@ export const useConversationService = () => {
   )
 
   const streamMessage = useCallback(
-    (fragment: string, finished: boolean, notice?: boolean) => {
+    (fragment: string, finished: boolean, notice?: boolean, roomFactId?: string) => {
       setState((prev) => {
         const open = prev.messageMap[prev.openResponseId]
         if (open) {
@@ -57,7 +57,8 @@ export const useConversationService = () => {
             isUser: false,
             by: speaker(),
             timestamp: Date.now(),
-            ...(notice ? { notice } : {})
+            ...(notice ? { notice } : {}),
+            ...(notice && roomFactId ? { roomFactId } : {})
           }
           return {  ...prev,
             messages: [...prev.messages, newMessage.id],

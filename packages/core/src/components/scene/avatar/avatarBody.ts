@@ -116,6 +116,7 @@ export class AvatarBody {
     | 'gaze'
     | 'point'
     | 'touch'
+    | 'carrying'
     | 'minding'
     | 'palm'
     | 'moving'
@@ -232,7 +233,11 @@ export class AvatarBody {
       acts: this.gestures.update(dt),
       point: point && this.own(point),
       touch: touch && this.own(touch),
-      palm: palm && { ...palm, eyes: (sight.visitor.y - sight.ground) / sight.size },
+      carrying: Boolean(this.stage.carrying),
+      palm: palm && {
+        ...palm,
+        eyes: (sight.visitor.y - sight.ground) / sight.size
+      },
       weight: poised.weight,
       lean: poised.lean,
       talk: this.talk.update(dt, {
@@ -295,6 +300,15 @@ export class AvatarBody {
     eyes.pitch += (way.pitch - eyes.pitch) * step
     eyes.far += (far - eyes.far) * step
     return way
+  }
+
+  /** Shared by a mounted portrait. Before the first look, keep the camera as a safe fallback. */
+  get focus() {
+    return Number.isFinite(this.eyes.heading) ? this.seen() : undefined
+  }
+
+  get attending() {
+    return this.heeding > 0 && !this.stage.moving && !this.stage.gaze
   }
 
   /** The place the eyes are on, in the world. */

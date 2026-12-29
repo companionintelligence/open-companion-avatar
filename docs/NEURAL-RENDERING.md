@@ -36,6 +36,7 @@ object independently, export it as a separate cloud and update collision bounds 
 | --- | --- |
 | Body selection, embedded head removal and restoration | [Rig tests](../packages/core/src/components/scene/avatar/neuralBodyFit.node.test.ts) |
 | Speech timing, silence, interruption, gaze and reduced motion | [Facial motion tests](../packages/core/src/components/scene/avatar/orb/bodies/useNeuralFace.node.test.ts) |
+| Reduced and stereo portrait detail | [Portrait tests](../packages/core/src/components/scene/splats/portraitData.node.test.ts) compare the visible points and their expression data to the full portrait after removing the points hidden by the body. |
 | Voice selection | [Voice tests](../packages/core/src/services/characters/castVoice.node.test.ts) cover Jane (Heart), John (George), Jack (Michael) and Sasha (Emma). An explicit voice selection takes priority. |
 | Local Kokoro output | [Timing tests](../scripts/live-stories/timedSpeech.test.mjs) cover signed clip offsets, independently rounded ONNX spans and missing audio. |
 

@@ -259,6 +259,11 @@ export function SceneConsole({
             <ScanSearch /> Exhibits
           </button>
         )}
+        {document.querySelector('meta[name="avatar-live-presenter"]') && (
+          <button type="button" onClick={() => location.assign('/?presenter=john')}>
+            <Mic aria-hidden /> Live presenters
+          </button>
+        )}
         {document.querySelector('meta[name="avatar-live-stories"]') && (
           <button onClick={() => location.assign('/?story=supper')}>
             <Users />

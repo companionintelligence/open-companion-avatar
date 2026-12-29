@@ -5,6 +5,22 @@ import type { SceneSpec } from './sceneSpec'
  * Bay 07. The floor was measured off the shipped model with `scripts/floor-plan.mjs`, and its places come
  * from `retrofutura.mjs`, both turned by the -0.185 radians the room is drawn at.
  */
+// The top of the three canisters at the left terminal and the clear strip behind the
+// notebook at the right. Both include the desk and room rotations from retrofutura.mjs.
+const canisters = {
+  label: 'Reel stack',
+  words: ['stack', 'canisters', 'desk'],
+  at: [-0.865, 0.97, -0.947] as const,
+  stand: { x: -0.36, z: -0.78 }
+}
+export const tapeShelf = {
+  label: 'Tape shelf',
+  words: ['shelf', 'return tray'],
+  at: [1.458, 0.844, -1.033] as const,
+  stand: { x: 0.91, z: -1.18 }
+}
+const tapeLine = 'Those reels hold magnetic tape. To reach the last record, we have to wind past every record before it.'
+
 export const bay07: SceneSpec = {
   id: 'retrofutura',
   label: 'Bay 07 · Night shift',
@@ -99,6 +115,7 @@ export const bay07: SceneSpec = {
     things: [
       {
         id: 'tapes',
+        slot: tapeShelf,
         label: 'Tape drives',
         words: [
           'tape drives',
@@ -114,10 +131,11 @@ export const bay07: SceneSpec = {
         at: [-2.23, 1.35, -2.75],
         stand: { x: -0.6, z: -2.6 },
         size: [2.7, 1.9, 1.3],
-        line: 'Those reels hold magnetic tape. To reach the last record, we have to wind past every record before it.'
+        line: tapeLine
       },
       {
         id: 'screen',
+        slot: canisters,
         label: 'Green screen',
         words: [
           'green screen',
@@ -174,6 +192,16 @@ export const bay07: SceneSpec = {
         stand: { x: 2.1, z: -3.6 },
         size: [2.6, 1.9, 1.3],
         line: 'Those three keep a second copy of the night’s work. If one reel fails, nobody has to start again.'
+      },
+      {
+        id: 'spare',
+        label: 'Spare reel',
+        words: ['tape reel', 'spare tape reel', 'spool'],
+        portable: { home: 'screen', gripHeight: 0.085 },
+        at: canisters.at,
+        stand: canisters.stand,
+        size: [0.27, 0.06, 0.27],
+        line: tapeLine
       }
     ],
     seats: []
