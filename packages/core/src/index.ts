@@ -77,7 +77,7 @@ export { ConsentSheet } from './components/common/ConsentSheet'
 
 // What the avatar is, and where to find help for somebody in danger
 export { SafetySheet } from './components/common/SafetySheet'
-export { openSafety } from './services/safety/aiNotice'
+export { openSafety, AI_NOTICE, aiNoticeDue, aiNoticeTold } from './services/safety/aiNotice'
 export { CrisisHelp } from './components/common/CrisisHelp'
 export {
   closeCrisisHelp,

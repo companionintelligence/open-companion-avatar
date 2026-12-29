@@ -36,6 +36,10 @@ import {
   TouchDrive,
   direct,
   tourPlayback,
+  resumeAudioGraph,
+  AI_NOTICE,
+  aiNoticeTold,
+  aiNoticeDue,
   useJuneTalk,
   AvatarCaptionOverlay,
   AvatarStatusPill,
@@ -322,6 +326,23 @@ export const App = () => {
     agent.actions.stopSpeaking()
   }, [agent.actions])
 
+  // A visitor can hear the complete introduction while looking around, before asking
+  // their first question. A muted, stopped or superseded introduction never counts.
+  const noticeVisit = useRef<symbol | undefined>(undefined)
+  const voiceInputFree = !appState.microphone && (!talk || talk.stage === 'idle')
+  useEffect(() => {
+    return () => { noticeVisit.current = undefined }
+  }, [scene?.id, selectedModel, sessionState, llmSettings, ttsSettings, company, inRoom, voiceInputFree])
+  const meetGuide = () => {
+    if (!voiceInputFree || !aiNoticeDue() || agent.services.tts.actions.getQueueStatus().isProcessing) return
+    const visit = Symbol()
+    noticeVisit.current = visit
+    void resumeAudioGraph().catch(() => {})
+    void agent.services.tts.actions.speak(AI_NOTICE, undefined, () => {
+      if (visit === noticeVisit.current && !document.hidden) aiNoticeTold()
+    })
+  }
+
   const engine = llmSettings.llm_provider === 'mlc' ? agent.services.llm.state.engine : null
   const startCast = (watching: boolean | 'handoff', arrival?: {source: VisitId; step:number}) => {
     if (!scene || !hasJourney(scene) || !cast || (watching !== 'handoff' && !source(engine)) || !stage.ready || company) return
@@ -480,6 +501,9 @@ export const App = () => {
         {!company && (scene && tour ? !controlsOpen && <SceneConsole
           scene={scene}
           guest={museumTour.invitation}
+          introduce={(museumGuide || hostedJune() === 'live') && modelAnswers && aiNoticeDue() &&
+            agentConfig.tts.mode === 'headtts' && voiceInputFree && !showOnboarding && !inRoom &&
+            !agent.state.llmThinking && !agent.state.llmLoading ? meetGuide : undefined}
           stop={stopAvatar}
           host={avatarName ?? 'Your guide'}
           framing={framing}

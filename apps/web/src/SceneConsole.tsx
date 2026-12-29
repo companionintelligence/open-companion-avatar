@@ -77,6 +77,7 @@ export function SceneConsole({
   framing,
   onFramingChange,
   guest,
+  introduce,
   stop,
   talk,
   scripted,
@@ -90,6 +91,7 @@ export function SceneConsole({
   framing: Framing
   onFramingChange: (framing: Framing) => void
   guest?: { name: string; invited: boolean; arrived: boolean; toggle: () => void }
+  introduce?: () => void
   stop?: () => void
   talk?: JuneTalk
   scripted: boolean
@@ -230,6 +232,11 @@ export function SceneConsole({
         </div>
       )}
       <div className="bay-switches">
+        {introduce && !talking && !busy && !exhibit && !nobody && (
+          <button type="button" disabled={!ready} onClick={introduce}>
+            <Play /> Meet {host}
+          </button>
+        )}
         {!guest?.invited && <button onClick={() => window.open('?roomReplay=1', '_blank', 'noopener,noreferrer')}>
           <ScanSearch /> Room replay
         </button>}

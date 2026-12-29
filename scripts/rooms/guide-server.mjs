@@ -8,6 +8,7 @@ import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dedicated } from './dedicated.mjs'
+import { webGuide } from './webGuide.mjs'
 import { voiceGuide } from './liveVoice.mjs'
 import { guideModel, makeGuide, spoken, inference } from './guide.mjs'
 
@@ -33,12 +34,13 @@ async function speak(text, signal) {
 
 // Only an explicitly configured Hub receives the one synthetic preparation
 // request. No visitor can connect until both readiness checks complete.
-const ready = Promise.all([
+await Promise.all([
   tts.ready,
   warmPool && preparePool({ signal: AbortSignal.timeout(15_000), rooms, startRoom })
 ])
 const streamVoice = voiceGuide(rooms, { speak, ask: localSlot ? dedicated(localSlot) : undefined })
-await ready
+// The legacy relay returns a whole message only. Keep its existing path.
+const streamWeb = process.env.AVATAR_MUSEUM_RELAY !== '1' && webGuide(rooms)
 
 const types = {
   '.html': 'text/html',
@@ -147,6 +149,23 @@ const server = createServer(async (req, res) => {
     const last = input.messages?.at?.(-1)
     const question = native ? input.question : last?.role === 'user' ? last.content : null
     const session = native ? input.session : input.sessionId
+    if (!native && streamWeb) {
+      const reply = await streamWeb({ room, session, question }, (row, route) => {
+        if (!res.headersSent) res.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'X-Museum-Source': route.served,
+          'X-Museum-Model': route.reported ?? '',
+          'X-Museum-Connection': route.connection ?? (route.id ? 'hub' : 'safety')
+        })
+        res.write('data: ' + JSON.stringify(row) + '\n\n')
+      }, signal)
+      res.end()
+      if (reply.live) {
+        const { answer: _answer, ...audit } = reply
+        console.log(JSON.stringify({ at: new Date(), room, native, ...audit }))
+      }
+      return
+    }
     if (native && input.stream === true) {
       // Opt in at the native loopback endpoint. Keep whole WAV replies for
       // older clients. A missing terminal row always means interruption.

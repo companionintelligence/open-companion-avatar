@@ -1,3 +1,4 @@
+import { webGuide } from './webGuide.mjs'
 import { beforeEach, afterEach, expect, test, vi } from 'vitest'
 import { voiceGuide } from './liveVoice.mjs'
 import { guideModel } from './guide.mjs'
@@ -119,4 +120,41 @@ test('serializes concurrent galleries and cancels a waiting visitor without infe
   release()
   expect((await all).map((v) => v.status)).toEqual(['fulfilled', 'rejected', 'fulfilled'])
   expect(events).toEqual(['start A', 'end A', 'start C', 'end C'])
+})
+
+test('SSE starts before the final token, keeps word spacing and records only complete turns', async () => {
+  const rows = []
+  const calls = []
+  async function* ask(request) {
+    calls.push(request.messages)
+    yield verified
+    yield token('Watch the reels. The')
+    expect(rows.at(-1)).toEqual({ type: 'chunk', content: 'Watch the reels.' })
+    if (calls.length === 1) throw Error('Lost connection')
+    yield token(' tape moves.', true)
+  }
+  const run = webGuide(rooms, { ask })
+  const send = (row, meta) => {
+    expect(meta.id).toBe('probe')
+    rows.push(row)
+  }
+  await expect(run(input, send, signal)).rejects.toThrow('Lost connection')
+  expect(rows).toHaveLength(1)
+  rows.length = 0
+  await run(input, send, signal)
+  expect(calls[1]).toHaveLength(2)
+  expect(rows.map(r => r.content).join('')).toBe('Watch the reels. The tape moves.')
+  expect(rows.at(-1)).toEqual({ type: 'done' })
+  await run(input, send, signal)
+  expect(calls[2][2]).toEqual({ role: 'assistant', content: 'Watch the reels. The tape moves.' })
+})
+
+test('no browser text from the wrong worker', async () => {
+  async function* ask() {
+    yield { meta: { ...verified.meta, served: 'wrong' } }
+    yield token('Should never be heard.', true)
+  }
+  const send = vi.fn()
+  await expect(webGuide(rooms, { ask })(input, send, signal)).rejects.toThrow()
+  expect(send).not.toHaveBeenCalled()
 })

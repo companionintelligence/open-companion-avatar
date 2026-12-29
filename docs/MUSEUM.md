@@ -137,6 +137,16 @@ node scripts/rooms/guide-server.mjs "$MUSEUM/museum.json"
 - **Unity** — set `COMPANION_MUSEUM_BRIDGE=http://127.0.0.1:53967/museum` for the simulator process before launch.
 - **Unreal** — launch the staged museum with `MHLLM_MUSEUM_LIVE=1` and the bridge on the same loopback port. Keep live mode off when using only the exhibit notes.
 
+### First spoken reply
+
+With the [live guide controls](../apps/web/src/SceneConsole.dom.test.tsx) enabled, choose **Meet June** before asking a question to hear the AI introduction while you explore the room. You can also ask right away. If the introduction is interrupted or muted, it stays due. The [audio tests](../packages/core/src/services/tts/ttsService.dom.test.ts) check completion, cancellation and mute.
+
+The [browser guide](../scripts/rooms/webGuide.mjs) starts sending phrases after it verifies the serving worker. The browser uses the same timed speech endpoint for each phrase. A failed or cut-off turn cannot become conversation history. See the [streaming tests](../scripts/rooms/liveVoice.test.mjs) and [browser interruption tests](../packages/core/src/services/llm/models/llmProxy.node.test.ts). A legacy whole-answer relay still waits for the full reply.
+
+For a simulator timing check, record the input and playback on one audio timeline. Measure the gap from the final voiced sample of the question to the first voiced sample of the answer. Count the introduction separately, preserve pauses and check the exported file against the original. Record the room load time, model readiness, recognition path, serving host and first turn separately from follow-ups. Keep captures and request IDs private.
+
+### Native guide connection
+
 The [loopback server](../scripts/rooms/guide-server.mjs) receives a typed question, room ID and session ID from a native client. The Hub sees the room facts, question and up to four earlier exchanges for that room. The server drops idle histories after fifteen minutes on the next turn. Local speech synthesis produces a mono 24 kHz WAV and mouth timings. The server logs route and timing information without recording the dialogue. Treat the browser and native chat displays as private.
 
 Native simulator clients can opt into [phrase playback](../scripts/rooms/liveVoice.mjs) by adding `"stream": true` to the `POST /museum` JSON body with `room`, `session` and `question`. Use the HTTPS Hub settings above. The whole-answer relay does not support streaming. The default clients still receive a single WAV.

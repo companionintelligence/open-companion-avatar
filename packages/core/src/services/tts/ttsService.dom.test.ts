@@ -248,6 +248,25 @@ describe('bundled June tour', () => {
   })
 })
 
+describe('live guide introduction playback', () => {
+  it.each(['natural', 'cancelled', 'muted'])('only credits an audible natural end (%s)', async (end) => {
+    const { useTTSService } = await import('./ttsService')
+    const { result } = renderHook(() =>
+      useTTSService({ config: { mode: 'remote', volume: end === 'muted' ? 0 : 1 } })
+    )
+    const finished = vi.fn()
+    await act(async () => { await result.current.actions.speak('I am an AI.', undefined, finished) })
+    await flush()
+    const src = MockAudioContext.startedSources.at(-1)!
+    expect(src.started).toBe(true)
+    expect(finished).not.toHaveBeenCalled()
+    if (end === 'cancelled') act(() => result.current.actions.stopSpeaking())
+    else act(() => src.onended?.())
+    await flush()
+    expect(finished).toHaveBeenCalledTimes(end === 'natural' ? 1 : 0)
+  })
+})
+
 describe('recorded lines', () => {
   /** One of June's released files, which end with a long silence, and one with almost none. */
   const tape = 'Those reels hold magnetic tape.'

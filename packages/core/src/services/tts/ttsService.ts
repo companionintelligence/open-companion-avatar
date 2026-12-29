@@ -69,6 +69,8 @@ interface QueuedMessage {
   error?: string
   /** Told whether it was heard: when its sound begins, or when it is certain that there will be none. */
   heard?: (yes: boolean) => void
+  /** A natural, audible buffer ending. A stop also fires onended, so check ownership first. */
+  playedThrough?: () => void
 }
 
 /**
@@ -187,7 +189,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
   // point, so stopSpeaking has nothing to cut off; starting the stale buffer anyway would overlap
   // the next utterance and clobber the active-source refs (C1). Re-check after each await.
   // `started` is called when the sound begins, so that lips and gestures begin with it.
-  const playAudioBuffer = useCallback(async (audioBuffer: ArrayBuffer, speechText?: string, generation = generationRef.current, started?: () => void): Promise<void> => {
+  const playAudioBuffer = useCallback(async (audioBuffer: ArrayBuffer, speechText?: string, generation = generationRef.current, started?: () => void, playedThrough?: () => void): Promise<void> => {
     const graph = getAudioGraph()
     if (!graph) {
       started?.()
@@ -251,6 +253,8 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
         }
         if (activeSourceRef.current === source) {
           activeSourceRef.current = null
+          if (generationRef.current === generation && gainNode.gain.value > 0 && audioContext.state === 'running')
+            playedThrough?.()
           // The shared analyser outlives the source, but nothing is feeding it
           // now — clear the ref so the render loop stops reading a silent node
           // and treating the mouth as still speaking.
@@ -786,7 +790,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
               speechSynthesis.speak(utterance)
             })
           } else if (nextMessage.audio && nextMessage.audio.byteLength > 0) {
-            await playAudioBuffer(nextMessage.audio, nextMessage.text, myGeneration, announce)
+            await playAudioBuffer(nextMessage.audio, nextMessage.text, myGeneration, announce, nextMessage.playedThrough)
             // The last shape of a recording is the rest after its last sound, which is a part of the breath.
             const quiet = config.mode === 'browser' && timings?.vdurations?.at(-1)
             if (quiet && generationRef.current === myGeneration)
@@ -852,7 +856,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
 
   // Add message to queue and assign ID
   const speak = useCallback(
-    async (text: string, heard?: (yes: boolean) => void) => {
+    async (text: string, heard?: (yes: boolean) => void, playedThrough?: () => void) => {
       if (!text.trim()) return null
 
       // Clean first, and take an id only for a message that will really be queued.
@@ -869,7 +873,8 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
         text: cleanedText,
         status: 'pending',
         controller: new AbortController(),
-        heard
+        heard,
+        playedThrough
       }
 
       messageQueue.current.push(queuedMessage)

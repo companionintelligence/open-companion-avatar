@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AvatarState, JUNE, JuneHair, MuseumView, SCENES, sceneFor, type SceneSpec } from '@ci-avatar/core'
+import { AvatarState, JUNE, JuneHair, MuseumView, SCENES, StageState, sceneFor, type SceneSpec } from '@ci-avatar/core'
 import { guideReply } from '../../../packages/core/src/services/llm/config/guide'
 import { SceneConsole } from './SceneConsole'
 
@@ -33,6 +33,39 @@ function show(scene: SceneSpec) {
 const choose = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 
 describe('Museum tour controls', () => {
+  it('lets the visitor request a spoken introduction when the live guide is idle', () => {
+    const avatar = AvatarState.get()
+    const stage = StageState.get()
+    const introduce = vi.fn()
+    const ask = vi.fn()
+    const props = {
+      scene: SCENES.find((scene) => scene.id === 'museum-1960s')!,
+      host: 'June',
+      framing: 'room' as const,
+      onFramingChange: vi.fn(),
+      scripted: false,
+      talking: false,
+      ask
+    }
+    try {
+      AvatarState.set({ ...avatar, selectedModel: JUNE })
+      StageState.set({ ...stage, ready: true, busy: false })
+      const { rerender } = render(<SceneConsole {...props} />)
+      const meet = () => screen.queryByRole('button', { name: 'Meet June' })
+      expect(meet()).toBeNull()
+      rerender(<SceneConsole {...props} introduce={introduce} />)
+      choose('Meet June')
+      expect(introduce).toHaveBeenCalledOnce()
+      expect(ask).not.toHaveBeenCalled()
+      rerender(<SceneConsole {...props} introduce={introduce} talking />)
+      expect(meet()).toBeNull()
+    } finally {
+      cleanup()
+      StageState.set(stage)
+      AvatarState.set(avatar)
+    }
+  })
+
   it('offers June three moving styles and keeps the original available', () => {
     const before = AvatarState.get()
     const hair = JuneHair.get()
