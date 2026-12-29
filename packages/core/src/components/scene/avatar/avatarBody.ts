@@ -22,6 +22,7 @@ import { clipSeatHeight, delta as turnBetween, type Director } from '@ci-avatar/
 import type { AnimationClip } from '../../../services/animation/animationTypes'
 import { afterNextFrame } from '../../../services/animation/clipQueue'
 import type { Manner } from '../../../services/animation/config/personalityConfig'
+import type { Guide } from '../../../services/face/guideSpeech'
 import type { useAnimationService } from '../../../services/animation/useAnimationService'
 import type { EmotionType } from '../../../services/emote/emoteTypes'
 import type { useEmoteService } from '../../../services/emote/useEmoteService'
@@ -48,6 +49,7 @@ const byJoint = (turns: BoneOffsets) =>
 /** What goes on this frame that the stage knows nothing of. */
 export interface Moment {
   occasion: Occasion
+  guide?: Guide
   /** Audible speech this frame. Absent for a text-only speech engine. */
   voiced?: boolean
   /** Seconds until the line being said is over. */
@@ -200,7 +202,7 @@ export class AvatarBody {
     if (voiced === undefined || still) {
       this.phrasing.reset()
     } else {
-      phraseDip = this.phrasing.update(dt, voiced, !busy && !this.stage.minding)
+      phraseDip = this.phrasing.update(dt, voiced, !busy && !this.stage.minding, moment.guide)
       occasion = this.phrasing.speaking ? 'speaking' : 'idle'
     }
     const buffering = moment.occasion === 'speaking' && occasion === 'idle'

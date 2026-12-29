@@ -44,7 +44,8 @@ export function playVoice({ id, voice }: Character, line: string, onEnd: () => v
   }
   const spoken = new SpeechSynthesisUtterance(line)
   spoken.lang = voice.accent
-  spoken.voice = deviceVoice(speechSynthesis.getVoices(), voice.gender, voice.accent) ?? null
+  spoken.voice = deviceVoice(speechSynthesis.getVoices(), voice.gender, voice.accent, voice.profile?.alternate) ?? null
+  spoken.pitch = voice.profile?.pitch ?? 1
   spoken.onend = spoken.onerror = end
   // The voice before this one may have been cut off just now.
   const start = setTimeout(() => speechSynthesis.speak(spoken), CUT_OFF)

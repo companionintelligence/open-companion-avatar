@@ -1,4 +1,5 @@
 import { parseVisitSelection, type Comparison } from './spatialVisits'
+import { createDialogue, type Dialogue } from './guideChannel'
 
 const prefix = '#spatial-review?'
 
@@ -19,6 +20,7 @@ export function reviewOrigin(fragment: string): string | null {
 
 export interface VisitSelection {
   pair: Comparison
+  dialogue?: Dialogue
   focus?: { objectId: string; record: 'a' | 'b'; label: string }
   current(): boolean
 }
@@ -42,19 +44,27 @@ function selectedPoint(pair: Comparison, value: unknown): VisitSelection['focus'
 }
 
 /** The opener gets one port, with no global listener or channel back to the user's account. */
-export function receiveSelection(source: string, show: (selection: VisitSelection) => void, ended: () => void) {
+export function receiveSelection(
+  source: string,
+  show: (selection: VisitSelection) => void,
+  ended: () => void,
+  confirmFirst = false
+) {
   let port: MessagePort | undefined
   let timer: number | undefined
   let readyTimer: number | undefined
-  let deadline = Date.now() + 90_000
+  let deadline = Date.now() + (confirmFirst ? 75_000 : 90_000)
+  let waitingForUser = confirmFirst
   let active = true
   let open = false
+  let dialogue: ReturnType<typeof createDialogue> | undefined
   const events = new AbortController()
   const { signal } = events
 
   function stop() {
     if (!active) return
     active = false
+    dialogue?.close()
     events.abort()
     window.clearTimeout(readyTimer)
     window.clearTimeout(timer)
@@ -82,18 +92,34 @@ export function receiveSelection(source: string, show: (selection: VisitSelectio
     if (!current()) return
     if (ports?.length) return close()
     if (open && data === 'companion.review.renew.v1') return renew()
+    if (open && dialogue && data?.type === 'companion.dialogue.response.v1') {
+      try {
+        dialogue.receive(data)
+      } catch {
+        close()
+      }
+      return
+    }
     if (open || document.hidden || data?.type !== 'companion.review.open.v1') {
       return close()
     }
     try {
       const focused = Object.hasOwn(data, 'selection')
-      if (Object.keys(data).length !== (focused ? 3 : 2)) return close()
+      const optedIn = Object.hasOwn(data, 'dialogue')
+      if (confirmFirst && !optedIn) return close()
+      if (Object.keys(data).length !== (focused ? 3 : 2) + Number(optedIn)) return close()
       const pair = parseVisitSelection(data.pair)
       const focus = focused ? selectedPoint(pair, data.selection) : undefined
+      if (optedIn && port) dialogue = createDialogue(data.dialogue, pair, port, current)
       if (!current()) return
       open = true
       renew()
-      show({ pair, focus, current })
+      show({
+        pair,
+        focus,
+        current,
+        ...(dialogue ? { dialogue: dialogue.api } : {})
+      })
     } catch {
       close()
     }
@@ -104,13 +130,13 @@ export function receiveSelection(source: string, show: (selection: VisitSelectio
   window.addEventListener('pageshow', current, { signal })
   window.addEventListener('focus', current, { signal })
   document.addEventListener('visibilitychange', waitForForeground, { signal })
-  timer = window.setTimeout(close, 90_000)
+  timer = window.setTimeout(close, confirmFirst ? 75_000 : 90_000)
 
   // Mobile browsers can briefly hide a new tab. Wait before requesting private
   // data, without extending the initial deadline or delaying an active close.
   function waitForForeground() {
     window.clearTimeout(readyTimer)
-    if (current() && !port && !document.hidden) readyTimer = window.setTimeout(ready, 450)
+    if (current() && !waitingForUser && !port && !document.hidden) readyTimer = window.setTimeout(ready, 450)
   }
   function ready() {
     if (!current() || port || document.hidden) return
@@ -128,6 +154,14 @@ export function receiveSelection(source: string, show: (selection: VisitSelectio
       close()
     }
   }
+  // Ask for the pair only once the reader has checked the origin. During popup
+  // activation and app switching there is no port, grant, or room data to lose.
+  function confirm() {
+    if (!waitingForUser || !current() || document.hidden) return false
+    waitingForUser = false
+    waitForForeground()
+    return true
+  }
   waitForForeground()
-  return { close, stop }
+  return { close, stop, confirm }
 }

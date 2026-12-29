@@ -30,7 +30,7 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: '22'
+  NODE_VERSION: '26'
   # Inputs reach scripts through the environment, never by interpolation into a script.
   TAG: ${{ inputs.tag }}
   NOTARIZED: ${{ inputs.macos_notarized }}

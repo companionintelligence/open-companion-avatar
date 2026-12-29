@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Mic, Box, ExternalLink, Volume2 } from 'lucide-react'
 import { useConversationOwner } from '../../services/account/useConversationOwner'
 import { portalAccountSession } from '../../services/account/portalAccountSession'
 import { CAST, characterFor, characterName, portraitOf } from '../../services/characters'
+import { deviceVoice } from '../../services/tts/deviceVoice'
 import {
   changeText,
   earlier,
@@ -28,6 +29,9 @@ import { listenLocally, localQuestionSupported } from '../../services/memory/loc
 import { AccountSettings } from '../control/AccountSettings'
 import { AvatarState } from '../scene/avatar/avatarState'
 import './visitReview.css'
+import { guideFor } from '../../services/face/guideSpeech'
+
+const GuideRoom = lazy(() => import('./GuideRoom'))
 
 function when(visit: Pick<Visit, 'observedAt' | 'roomName'>) {
   return (isUploadTime(visit) ? 'Uploaded ' : '') + new Date(visit.observedAt).toLocaleString()
@@ -36,7 +40,10 @@ function when(visit: Pick<Visit, 'observedAt' | 'roomName'>) {
 function choosePair(visits: VisitSummary[]) {
   const after = visits.find((b) => visits.some((a) => earlier(a, b)))
   const before = after && visits.find((a) => earlier(a, after))
-  return { first: before?.visitId ?? '', last: after?.visitId ?? visits[0]?.visitId ?? '' }
+  return {
+    first: before?.visitId ?? '',
+    last: after?.visitId ?? visits[0]?.visitId ?? ''
+  }
 }
 
 function Sightings({ visits, objectId, fit }: { visits: Visit[]; objectId: string; fit?: AlignedPoint }) {
@@ -99,6 +106,7 @@ function ReviewSession({
   selection?: VisitSelection
 }) {
   const [connection, setConnection] = useState<SpatialReader | null>(null)
+  const [chat, setChat] = useState(false)
   const [visits, setVisits] = useState<VisitSummary[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [pair, setPair] = useState({ first: '', last: '' })
@@ -116,15 +124,24 @@ function ReviewSession({
   const [question, setQuestion] = useState(openingQuestion)
   const [listening, setListening] = useState(false)
   const microphone = useRef<AbortController | null>(null)
-  const [approval, setApproval] = useState<{ reader: SpatialReader; before: VisitSummary; after: VisitSummary } | null>(
-    null
-  )
-  const [generated, setGenerated] = useState<{ pair: Comparison; text: string; sources: string[] } | null>(null)
+  const [approval, setApproval] = useState<{
+    reader: SpatialReader
+    before: VisitSummary
+    after: VisitSummary
+  } | null>(null)
+  const [generated, setGenerated] = useState<{
+    pair: Comparison
+    text: string
+    sources: string[]
+  } | null>(null)
   function localReply(pair: Comparison, prompt: string) {
     // A Memory selection identifies one observation even if two objects have the same name.
     const subject =
       focus && prompt === openingQuestion
-        ? { ...pair, changes: pair.changes.filter((c) => c.objectId === focus.objectId) }
+        ? {
+            ...pair,
+            changes: pair.changes.filter((c) => c.objectId === focus.objectId)
+          }
         : pair
     return answerVisitQuestion(subject, prompt, alignment)
   }
@@ -174,6 +191,7 @@ function ReviewSession({
     setConnection(null)
     setVisits([])
     setAnswer(null)
+    setChat(false)
     setPair({ first: '', last: '' })
     setCursor(null)
     setBusy(false)
@@ -245,7 +263,11 @@ function ReviewSession({
       const direct =
         !signedIn && !more
           ? signIn
-            ? { url: trusted, username: username.current!.value.trim(), password: password.current!.value }
+            ? {
+                url: trusted,
+                username: username.current!.value.trim(),
+                password: password.current!.value
+              }
             : { url: address.trim(), token: token.current!.value }
           : undefined
       if (token.current) token.current.value = ''
@@ -278,8 +300,11 @@ function ReviewSession({
   }
   function speak(text: string) {
     const synth = window.speechSynthesis
-    const voices = synth?.getVoices().filter((v) => v.localService && /^en(?:[-_]|$)/i.test(v.lang))
-    const voice = voices?.find((v) => v.lang === characterFor(avatar)?.voice.accent) ?? voices?.[0]
+    // Filter before ranking. Never offer the device a network voice for a private visit.
+    const voices = synth?.getVoices().filter((v) => v.localService && /^en(?:[-_]|$)/i.test(v.lang)) ?? []
+    const cast = characterFor(avatar)?.voice
+    const preferred = cast && deviceVoice(voices, cast.gender, cast.accent, cast.profile?.alternate)
+    const voice = preferred ?? voices.find((v) => v.lang.replace('_', '-') === cast?.accent) ?? voices[0]
     if (!voice || !window.SpeechSynthesisUtterance) {
       setError('This device has no local English voice. You can read the comparison below.')
       return
@@ -287,6 +312,7 @@ function ReviewSession({
     const line = new SpeechSynthesisUtterance(text)
     line.voice = voice
     line.lang = voice.lang
+    line.pitch = cast?.profile?.pitch ?? 1
     line.onend = line.onerror = () => {
       if (utterance.current === line) {
         utterance.current = null
@@ -367,8 +393,34 @@ function ReviewSession({
     }
   }
 
+  if (answer && fileMode && (chat || selection?.dialogue))
+    return (
+      <Suspense fallback={<p role="status">Opening the room…</p>}>
+        <GuideRoom
+          selection={
+            selection ?? {
+              pair: answer,
+              current: () => !!session.current && !session.current.signal.aborted
+            }
+          }
+          initial={guideFor(characterFor(avatar)?.id)}
+          back={selection?.dialogue ? undefined : () => setChat(false)}
+        />
+      </Suspense>
+    )
   return (
     <div className="visit-review">
+      {answer && fileMode && (
+        <button
+          type="button"
+          onClick={() => {
+            stop()
+            setChat(true)
+          }}
+        >
+          Talk with the guides in this tab
+        </button>
+      )}
       {focus && (
         <p>
           Selected in Memory · Record {focus.record.toUpperCase()} · {focus.label}
@@ -393,9 +445,7 @@ function ReviewSession({
           </div>
         </div>
         <p aria-live="polite" aria-atomic="true">
-          {reply
-            ? reply.text
-            : 'Choose two scans of the same room. I’ll check what changed and show you the evidence.'}
+          {reply ? reply.text : 'Choose two scans of the same room. I’ll check what changed and show you the evidence.'}
         </p>
         {answer && (
           <>
@@ -563,7 +613,10 @@ function ReviewSession({
                   const last = visits.find((v) => v.visitId === e.target.value)!
                   setApproval(null)
                   setGenerated(null)
-                  setPair({ last: last.visitId, first: visits.find((v) => earlier(v, last))?.visitId ?? '' })
+                  setPair({
+                    last: last.visitId,
+                    first: visits.find((v) => earlier(v, last))?.visitId ?? ''
+                  })
                   setQuestion('')
                   setAsked('')
                   setAnswer(null)
@@ -782,7 +835,9 @@ export function RoomVisits() {
 
 function SelectedVisits() {
   const [source] = useState(() => reviewOrigin(location.hash))
+  const [confirmFirst] = useState(() => new URLSearchParams(location.search).get('voiceReview') === '1')
   const [selection, setSelection] = useState<VisitSelection | null>(null)
+  const [trusted, setTrusted] = useState(false)
   const [ended, setEnded] = useState(!source)
   const channel = useRef<ReturnType<typeof receiveSelection> | null>(null)
   useConversationOwner(() => {
@@ -791,16 +846,22 @@ function SelectedVisits() {
   })
   useEffect(() => {
     if (!source || ended) return
-    const active = receiveSelection(source, setSelection, () => {
-      setSelection(null)
-      setEnded(true)
-    })
+    const active = receiveSelection(
+      source,
+      setSelection,
+      () => {
+        setSelection(null)
+        setTrusted(false)
+        setEnded(true)
+      },
+      confirmFirst
+    )
     channel.current = active
     return () => {
       channel.current = null
       active.stop()
     }
-  }, [source, ended])
+  }, [source, ended, confirmFirst])
 
   return (
     <main className="visit-page">
@@ -809,7 +870,7 @@ function SelectedVisits() {
           <Box aria-hidden /> Room visits
         </h1>
         {ended ? (
-          <p role="status">This review has ended. Choose the visits again in Memory to reopen it.</p>
+          <p role="status">This review has ended. Choose the visits again in Memory to reopen it. Check the last saved reply before resending.</p>
         ) : (
           <>
             <div className="visit-review">
@@ -820,7 +881,23 @@ function SelectedVisits() {
                 End review
               </button>
             </div>
-            {selection ? (
+            {(confirmFirst || selection?.dialogue) && !trusted ? (
+              <section className="visit-review">
+                <h2>Continue a saved conversation?</h2>
+                <p>
+                  Check that <strong>{source}</strong> is your Memory site. This site can read your messages and
+                  replies, any notes you add and floor plans you choose to share. Continue only if you recognize it.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirmFirst ? channel.current?.confirm() : selection?.current()) setTrusted(true)
+                  }}
+                >
+                  Continue with this Memory
+                </button>
+              </section>
+            ) : selection ? (
               <ReviewSession
                 avatar={CAST.find((person) => person.id === 'oscar')!.source}
                 signedIn={false}

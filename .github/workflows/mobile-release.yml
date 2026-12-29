@@ -102,7 +102,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NODE_VERSION: '22'
+  NODE_VERSION: '26'
   PNPM_VERSION: '10.28.2'
   # scripts/third-party-notices.mjs fails on any licence it cannot account for.
   AVATAR_NOTICES_STRICT: '1'

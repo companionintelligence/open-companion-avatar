@@ -18,7 +18,7 @@ Keep private recordings, test accounts, routing overrides, neural portraits, LAM
 
 ## Repeat the rehearsal
 
-Start without reporting variables, deployment settings or local overrides. Use a clean candidate ref, Node 24, pinned pnpm and the repository lockfile. Do not put backend credentials in environment files used for front-end builds. The [manual rehearsal](../.github/workflows/june-candidate.yml) has read-only repository access. It saves checksums, viewport screenshots and results. Treat artifacts as visible to repo readers. The [critical job](../.github/workflows/critical-recovery.yml) also exercises interrupt recovery and the release matrix.
+Start without reporting variables, deployment settings or local overrides. Use a clean candidate ref, Node 26, pinned pnpm and the repository lockfile. Do not put backend credentials in environment files used for front-end builds. The [manual rehearsal](../.github/workflows/june-candidate.yml) has read-only repository access. It saves checksums, viewport screenshots and results. Treat artifacts as visible to repo readers. The [critical job](../.github/workflows/critical-recovery.yml) also exercises interrupt recovery and the release matrix.
 
 ```sh
 pnpm install --frozen-lockfile

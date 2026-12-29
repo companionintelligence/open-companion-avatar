@@ -41,8 +41,13 @@ async function connect() {
 it('shows both sources and holds private speech until a fresh check, clearing the session on persona change', async () => {
   const speak = vi.fn(),
     cancel = vi.fn()
-  const local = { localService: true, lang: 'en-US' }
-  vi.stubGlobal('speechSynthesis', { speak, cancel, getVoices: () => [{ localService: false, lang: 'en-US' }, local] })
+  const local = { localService: true, lang: 'en_GB', name: 'Hazel' }
+  const voices = [
+    { localService: false, lang: 'en-GB', name: 'Libby (Premium)' },
+    { localService: true, lang: 'en-GB', name: 'Daniel' },
+    local
+  ]
+  vi.stubGlobal('speechSynthesis', { speak, cancel, getVoices: () => voices })
   vi.stubGlobal(
     'SpeechSynthesisUtterance',
     class {
@@ -66,7 +71,7 @@ it('shows both sources and holds private speech until a fresh check, clearing th
   fireEvent.click(screen.getByText(/Read aloud/))
   await screen.findByText('Stop reading')
   expect(network).toHaveBeenCalledTimes(4)
-  expect(speak).toHaveBeenCalledWith(expect.objectContaining({ voice: local, text: expect.stringContaining('2.00 m') }))
+  expect(speak).toHaveBeenCalledWith(expect.objectContaining({ voice: local, pitch: 0.97, text: expect.stringContaining('2.00 m') }))
   rerender(<VisitReview avatar={CAST[1].source} />)
   expect(cancel).toHaveBeenCalledTimes(1)
   expect(screen.queryByText(/Drill/)).toBeNull()

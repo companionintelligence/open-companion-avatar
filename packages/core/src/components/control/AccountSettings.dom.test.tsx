@@ -40,6 +40,23 @@ afterEach(() => {
 });
 
 describe("AccountSettings", () => {
+  it("never shows the previous account identity after expiry, even with a stale profile", () => {
+    session.snapshot = { ...signedIn, status: "expired", message: "Your sign-in expired." };
+    render(<AccountSettings isXR={true} />);
+
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeEnabled();
+    expect(screen.queryByText(/Demo Person|demo@example.com/)).toBeNull();
+  });
+
+  it("shows when a session without automatic renewal will end", () => {
+    session.snapshot = { ...signedIn, renews: false };
+    render(<AccountSettings isXR={false} />);
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Sign-in expires");
+    expect(status.querySelector("time")).toHaveAttribute("datetime", new Date(signedIn.expiresAt!).toISOString());
+  });
+
   it("links a signed-in person to the Portal page that deletes their account", () => {
     session.snapshot = signedIn;
     render(<AccountSettings isXR={false} />);

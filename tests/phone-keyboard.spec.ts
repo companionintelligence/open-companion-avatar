@@ -117,6 +117,7 @@ test('a chat opened beside the keyboard is still open without it', async ({ page
   await openTranscript(page)
   const log = page.getByRole('region', { name: 'Chat log' })
   await page.getByRole('button', { name: 'Hide Chat' }).tap()
+  await expect(page.getByRole('button', { name: 'Show Chat' })).toBeVisible()
   await page.getByRole('textbox', { name: 'Message' }).tap()
   await see(page, IN_SAFARI.beside)
   await page.getByRole('button', { name: 'Show Chat' }).tap()

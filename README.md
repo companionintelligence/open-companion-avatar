@@ -30,7 +30,7 @@ Companion Avatar shows a person in 3D who talks with you, walks about a room and
 
 ## Run it yourself
 
-With Node 24 and pnpm 10.28.2 (`corepack enable` gives you that pnpm):
+With Node 26 and pnpm 10.28.2 (`npm install --global corepack && corepack enable` gives you that pnpm):
 
 ```sh
 pnpm install --frozen-lockfile
@@ -247,7 +247,7 @@ web build comes first.
 
 What you need installed:
 
-- **Everything:** Node 24 and pnpm 10.28.2, as in the [candidate workflow](.github/workflows/june-candidate.yml) and the [package manifest](package.json). The phone apps need at least Node 22. Install once from the root with `pnpm install --frozen-lockfile`.
+- **Everything:** Node 26 and pnpm 10.28.2, as in the [candidate workflow](.github/workflows/june-candidate.yml) and the [package manifest](package.json). The phone apps need at least Node 22. Install once from the root with `pnpm install --frozen-lockfile`.
 - **Desktop:** rustup. `apps/desktop/src-tauri/rust-toolchain.toml` pins Rust **1.99.1**, and rustup installs it
   the first time the build runs cargo there. Rust 1.94.0 and 1.95.0 cannot build the macOS app on macOS 27.2.1
   with Xcode 27.2: their proc-macro libraries fail to load. Linux needs `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`,

@@ -33,9 +33,10 @@
 FROM --platform=$BUILDPLATFORM denoland/deno:bin-2.9.5 AS deno-bin
 
 # ---- build stage ----
-FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS build
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS build
 COPY --from=deno-bin /deno /usr/local/bin/deno
-RUN corepack enable
+# Node 26 no longer comes with Corepack.
+RUN npm install --global corepack@0.36.0 && corepack enable
 WORKDIR /app
 COPY . .
 RUN pnpm install --frozen-lockfile

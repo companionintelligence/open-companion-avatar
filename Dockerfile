@@ -13,9 +13,10 @@
 # this migration was developed and tested against. Only browser assets pass
 # into the target's nginx image, so run both build tools on the builder CPU.
 FROM --platform=$BUILDPLATFORM denoland/deno:bin-2.9.5 AS deno-bin
-FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS build
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS build
 COPY --from=deno-bin /deno /usr/local/bin/deno
-RUN corepack enable
+# Node 26 no longer comes with Corepack.
+RUN npm install --global corepack@0.36.0 && corepack enable
 WORKDIR /app
 COPY . .
 RUN pnpm install --frozen-lockfile

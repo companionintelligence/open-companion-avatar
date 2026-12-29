@@ -190,7 +190,7 @@ export function MemoryHistorySection({
           <>
             <div role={canRetry ? "alert" : "status"} style={noteStyle}>
               {view.status === "idle"
-                ? `Your last ${HISTORY_DAYS} days from your Companion Memory: the places you went and your trail.`
+                ? `View places and trails from the last ${HISTORY_DAYS} days in Companion Memory. History is read-only and separate from chat.`
                 : view.message}
             </div>
             {view.status === "idle" && (

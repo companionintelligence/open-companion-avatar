@@ -179,6 +179,8 @@ export class PortalAccountSession implements BearerTokenSource {
   private retryAt = 0;
   /** Store writes, in order: a sign-out's clear never lands before the save it follows. */
   private storeQueue: Promise<void> = Promise.resolve();
+  /** An in-flight store read can outlive a cancel, logout, or switch to a different store. */
+  private restoring: symbol | null = null;
   private store: PortalTokenStore;
   private readonly transport: () => HttpTransport;
   private readonly runSignIn: SignIn;
@@ -232,6 +234,7 @@ export class PortalAccountSession implements BearerTokenSource {
       const session = await this.runSignIn(
         controller.signal,
         (progress: LoginProgress) => {
+          if (controller.signal.aborted || this.controller !== controller) return;
           this.publish({
             ...INITIAL_STATE,
             status: "pending",
@@ -289,14 +292,20 @@ export class PortalAccountSession implements BearerTokenSource {
    */
   async useTokenStore(store: PortalTokenStore): Promise<void> {
     this.store = store;
+    const restore = Symbol();
+    this.restoring = restore;
+    // Reopening the same store must wait for any queued logout to clear it.
+    await this.storeQueue;
+    if (this.restoring !== restore) return;
     let saved: PortalTokens | null;
     try {
       saved = validTokens(await store.load());
     } catch {
       saved = null;
     }
-    if (this.tokens || this.controller || this.store !== store || !saved)
-      return;
+    if (this.restoring !== restore) return;
+    this.restoring = null;
+    if (this.tokens || this.controller || !saved) return;
     const tokens: PortalTokens = {
       ...saved,
       refreshToken: this.canRenew ? saved.refreshToken : null,
@@ -468,19 +477,16 @@ export class PortalAccountSession implements BearerTokenSource {
 
   /** The Portal refused the refresh token: both tokens are dropped, and the page says why. */
   private endSession(message: string): void {
-    const profile = this.tokens?.profile ?? null;
     this.clearSession();
-    this.publish({ ...INITIAL_STATE, status: "expired", profile, message });
+    this.publish({ ...INITIAL_STATE, status: "expired", message });
   }
 
   /** A sign-in this build cannot renew has run out: the behaviour every build had before renewal. */
   private expire(): void {
-    const profile = this.tokens?.profile ?? null;
     this.clearSession();
     this.publish({
       ...INITIAL_STATE,
       status: "expired",
-      profile,
       message: SIGN_IN_EXPIRED,
     });
   }
@@ -538,13 +544,14 @@ export class PortalAccountSession implements BearerTokenSource {
   /** Forgets the sign-in here and in the store; a renewal still out has its answer dropped. */
   private clearSession(): void {
     this.clearTimer();
-    const hadTokens = this.tokens !== null;
+    const forgetStored = this.tokens !== null || this.restoring !== null;
+    this.restoring = null;
     this.tokens = null;
     this.renewal = null;
     this.failures = 0;
     this.retryFor = null;
     this.retryAt = 0;
-    if (hadTokens) void this.clearStore();
+    if (forgetStored) void this.clearStore();
   }
 
   private persist(tokens: PortalTokens): Promise<void> {

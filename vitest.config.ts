@@ -21,6 +21,10 @@ import { defineConfig } from 'vitest/config'
  * `resolve.dedupe` mirrors apps/web/vite.config.ts so a single React/three
  * instance is used under test.
  */
+// Node 25 and later define their own localStorage, which is undefined unless a file is named for it, and
+// it hides jsdom's.
+const domArgv = ['--no-experimental-webstorage']
+
 export default defineConfig({
   resolve: {
     dedupe: ['react', 'react-dom', 'three']
@@ -69,6 +73,7 @@ export default defineConfig({
         test: {
           name: 'core-dom',
           environment: 'jsdom',
+          execArgv: domArgv,
           globals: true,
           setupFiles: ['./vitest.setup.ts'],
           include: ['packages/core/src/**/*.dom.test.{ts,tsx}']
@@ -100,6 +105,7 @@ export default defineConfig({
         test: {
           name: 'web-dom',
           environment: 'jsdom',
+          execArgv: domArgv,
           globals: true,
           setupFiles: ['./vitest.setup.ts'],
           include: ['apps/web/src/**/*.dom.test.{ts,tsx}']
@@ -112,6 +118,7 @@ export default defineConfig({
         test: {
           name: 'vision-dom',
           environment: 'jsdom',
+          execArgv: domArgv,
           include: ['apps/vision-pro/tests/*.dom.test.tsx']
         }
       },

@@ -207,6 +207,8 @@ export function summarizeTrail(trail: Trail): TrailSummary | null {
 export class PortalMemoryHistory {
   private snapshot: MemoryHistorySnapshot;
   private client: PortalMemoryClient | null = null;
+  /** Unlike a load generation, this lasts across refreshes of the same view. */
+  private owner = new AbortController();
   /** Bumped whenever what is under way stops mattering (sign-out, a new sign-in, a new load). */
   private generation = 0;
   private dayRequest = 0;
@@ -252,14 +254,31 @@ export class PortalMemoryHistory {
     }
     const generation = ++this.generation;
     this.dayRequest += 1;
-    const transport = this.signIn.httpTransport();
     let client = this.client;
     if (!client) {
+      // A late 401 can trigger a retry before the UI's generation check. Bind both the
+      // lookup and its cached client to this sign-in, including the final dispatch.
+      const { signal } = this.owner;
+      const source = this.signIn.httpTransport();
+      const transport: HttpTransport = {
+        kind: source.kind,
+        async request(request) {
+          if (signal.aborted) return { status: 0, body: null };
+          return source.request({ ...request, signal, privateRequest: true });
+        },
+      };
+      const bearer: BearerTokenSource = {
+        getAccessToken: async () =>
+          signal.aborted ? null : this.signIn.getAccessToken({ signal }),
+        renewAfterUnauthorized: async (token) =>
+          !signal.aborted && this.signIn.renewAfterUnauthorized(token, { signal }),
+      };
       this.publish({ ...RESTING, status: "finding", message: HISTORY_FINDING });
       const found = await this.findMemory({
         transport,
-        bearer: this.signIn,
+        bearer,
         audience: this.audience,
+        signal,
       });
       if (generation !== this.generation) return;
       if (!found.ok) {
@@ -268,7 +287,7 @@ export class PortalMemoryHistory {
       }
       client = new PortalMemoryClient(
         found.memory,
-        this.signIn,
+        bearer,
         transport,
         this.now,
       );
@@ -462,6 +481,8 @@ export class PortalMemoryHistory {
   };
 
   private forget(): void {
+    this.owner.abort();
+    this.owner = new AbortController();
     this.generation += 1;
     this.dayRequest += 1;
     this.client = null;

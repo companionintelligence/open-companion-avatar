@@ -24,7 +24,7 @@ import { askToSend, ConsentDeclinedError, consentApplies, serverDestination } fr
 
 // Local TTS (vits-web) runs in a worker. Vite bundles vits.worker.ts with vits-web, and the browser loads it
 // from the app's own origin.
-const createTTSWorker = (): Worker => new Worker(new URL('./vits.worker.ts', import.meta.url), { type: 'module' })
+export const createTTSWorker = (): Worker => new Worker(new URL('./vits.worker.ts', import.meta.url), { type: 'module' })
 
 
 /** In the apps a reply is sent to a server to be spoken only once the person has allowed it (remoteConsent.ts). */
@@ -713,12 +713,12 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
             await new Promise<void>((resolve, reject) => {
               const utterance = new SpeechSynthesisUtterance(nextMessage.text)
               utterance.rate = config.speed
-              utterance.pitch = config.pitch
+              utterance.pitch = config.pitch === 1 ? config.profile?.pitch ?? 1 : config.pitch
               // Use global volume if available, otherwise fall back to config volume
               utterance.volume = window.globalTTSVolume ?? config.volume
 
               const voices = cachedVoicesRef.current.length > 0 ? cachedVoicesRef.current : speechSynthesis.getVoices()
-              const own = deviceVoice(voices, voice, config.accent)
+              const own = deviceVoice(voices, voice, config.accent, config.profile?.alternate)
               if (own) {
                 utterance.voice = own
                 console.log('TTS: Using device voice:', own.name, own.lang)
@@ -839,6 +839,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
     publishTimings,
     config.speed,
     config.pitch,
+    config.profile,
     config.volume,
     config.mode,
     config.accent,
@@ -964,7 +965,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
     },
     [speak, stopSpeaking]
   )
-  useEffect(() => offerVoice(sayNow), [sayNow])
+  useEffect(() => offerVoice((fallback) => sayNow(config.profile?.sample ?? fallback)), [sayNow, config.profile])
 
   // Safari lets sound out only during a tap, and an avatar often speaks a moment after one: when it has walked
   // somewhere, or when a model has answered. wakeAudioOnFirstGesture sees to the first tap. A phone call can take the

@@ -34,20 +34,30 @@ const genderOf = (text: string): Gender | undefined =>
 export function deviceVoice(
   voices: readonly SpeechSynthesisVoice[],
   wanted: string,
-  accent = 'en-US'
+  accent = 'en-US',
+  alternate = false
 ): SpeechSynthesisVoice | undefined {
   const chosen = voices.find(({ voiceURI, name }) => voiceURI === wanted || name === wanted)
   if (chosen) return chosen
   const gender = genderOf(wanted)
   if (!gender) return undefined
-  const speaks = ({ lang }: SpeechSynthesisVoice, language: string) => lang.replace('_', '-') === language
+  const speaks = ({ lang }: SpeechSynthesisVoice, language: string) =>
+    lang.replace('_', '-').toLowerCase() === language.toLowerCase()
   const worth = (voice: SpeechSynthesisVoice) =>
     (voice.localService ? 8 : 0) +
     (speaks(voice, accent) ? 4 : 0) +
     (speaks(voice, 'en-US') ? 2 : 0) +
     (/premium|enhanced|natural/i.test(voice.name + voice.voiceURI) ? 1 : 0)
-  const [best] = voices
+  const [best, ...others] = voices
     .filter(({ name, lang }) => /^en\b/i.test(lang.replace('_', '-')) && genderOf(name) === gender)
     .sort((a, b) => worth(b) - worth(a))
+  // June and Iris share an accent. Prefer a second speaker for Iris if this does
+  // not trade a local voice for a network voice or change the language.
+  if (best && alternate) {
+    const speaker = (v: SpeechSynthesisVoice) => v.name.replace(/\s*\((?:premium|enhanced|natural)\)$/i, '')
+    return others.find((v) =>
+      v.localService === best.localService && speaks(v, best.lang.replace('_', '-')) && speaker(v) !== speaker(best)
+    ) ?? best
+  }
   return best ?? voices.find((voice) => speaks(voice, accent) && !genderOf(voice.name))
 }

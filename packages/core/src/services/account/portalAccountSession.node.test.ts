@@ -98,6 +98,60 @@ afterEach(() => {
 });
 
 describe("PortalAccountSession in a native shell", () => {
+  it("ignores a delayed sign-in prompt after cancellation", async () => {
+    const gate = deferred<void>();
+    const account = start(fakeTransport("native"), deviceSession(), {
+      signIn: async (_signal, progress) => {
+        await gate.promise;
+        progress({
+          prompt: {
+            userCode: "TEST-CODE",
+            verificationUri: "https://portal.example.com/device",
+            verificationUriComplete: "https://portal.example.com/device",
+            expiresIn: 60,
+            interval: 5,
+          },
+          status: "Waiting for approval.",
+        });
+        return deviceSession();
+      },
+    });
+    const grant = account.signIn();
+    account.cancel();
+    gate.resolve();
+    await grant;
+    expect(account.getSnapshot()).toMatchObject({
+      status: "signedOut",
+      devicePrompt: null,
+      profile: null,
+    });
+    await expect(account.getAccessToken()).resolves.toBeNull();
+  });
+
+  it("forgets a saved session even when logout precedes the store reply", async () => {
+    const store = new RecordingStore();
+    store.saved = deviceSession();
+    const started = deferred<void>();
+    const finish = deferred<void>();
+    store.load = async () => {
+      const snapshot = store.saved;
+      started.resolve();
+      await finish.promise;
+      return snapshot;
+    };
+    const account = start(fakeTransport("native"));
+    const restore = account.useTokenStore(store);
+    await started.promise;
+    account.signOut();
+    finish.resolve();
+    await restore;
+    expect(account.getSnapshot().status).toBe("signedOut");
+    await expect(account.getAccessToken()).resolves.toBeNull();
+    await account.useTokenStore(store);
+    expect(account.getSnapshot().status).toBe("signedOut");
+    expect(store.saved).toBeNull();
+  });
+
   it("keeps the refresh token and renews 60 s before the access token runs out", async () => {
     const transport = fakeTransport("native", () => renewed("2"));
     const store = new RecordingStore();
@@ -251,7 +305,7 @@ describe("PortalAccountSession in a native shell", () => {
     expect(account.getSnapshot()).toMatchObject({
       status: "expired",
       message: SIGN_IN_ENDED,
-      profile: PROFILE,
+      profile: null,
     });
     await vi.advanceTimersByTimeAsync(0);
     expect(store.saved).toBeNull();
@@ -455,6 +509,7 @@ describe("PortalAccountSession in a browser", () => {
     expect(account.getSnapshot()).toMatchObject({
       status: "expired",
       message: SIGN_IN_EXPIRED,
+      profile: null,
     });
     await expect(account.getAccessToken()).resolves.toBeNull();
     expect(transport.requests).toHaveLength(0);

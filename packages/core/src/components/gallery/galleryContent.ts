@@ -1,5 +1,5 @@
 import { FEELINGS, MOVES, inSentence, type Move, type Stage } from '@ci-avatar/engine/walk'
-import { characterName, type Character } from '../../services/characters'
+import { characterFor, characterName, type Character } from '../../services/characters'
 import { commandsFor, type StageCommand } from '../../services/stage'
 import { SCENES, type SceneSpec } from '../scene/environment/scenes'
 import type { Section } from './galleryState'
@@ -65,7 +65,8 @@ export function movesFor(
 
 /** What one of the cast says to let their voice be heard: the welcome to their own scene, or who they are. */
 export function lineOf({ source, name, about }: Character): string {
-  const welcome = SCENES.find(({ host }) => host === source)?.guide?.hello
+  // The star deck's host wears Oscar's navy blazer. Recording identity follows the person.
+  const welcome = SCENES.find(({ host, guide }) => guide && characterFor(host)?.source === source)?.guide?.hello
   return welcome?.replaceAll('{name}', name) ?? `Hello, I’m ${name}, ${about}.`
 }
 

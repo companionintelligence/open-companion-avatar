@@ -9,7 +9,7 @@ import {
   getGreetClip,
   getIdleClip
 } from './config/animationClips'
-import { clipsInOrder, queueClips } from './clipQueue'
+import { afterNextFrame, clipsInOrder, queueClips } from './clipQueue'
 
 const CLIPS = Object.values(GLB_CLIPS).slice(0, 6)
 const [a, b, c, d, e] = CLIPS.map(({ name }) => name)
@@ -250,5 +250,58 @@ describe('the clips that load while the avatar stands there', () => {
     await drawFrame()
     await drawFrame()
     expect(new Set(taken)).toEqual(new Set([a, b, c]))
+  })
+})
+
+describe('frame scheduling', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('falls back when the frame API disappears and still runs the next clip', async () => {
+    vi.stubGlobal('requestAnimationFrame', undefined)
+    const done = vi.fn()
+    const first = afterNextFrame().then(done)
+    const second = afterNextFrame().then(done)
+    await vi.advanceTimersByTimeAsync(199)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(done).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(200)
+    await Promise.all([first, second])
+    expect(done).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses the timer when scheduling throws', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => { throw new Error('detached frame') })
+    const done = afterNextFrame(true)
+    await vi.advanceTimersByTimeAsync(200)
+    await expect(done).resolves.toBeUndefined()
+  })
+
+  it('cancels the suspended frame after a timeout and ignores a late callback', async () => {
+    let late!: FrameRequestCallback
+    const cancel = vi.fn()
+    vi.stubGlobal('cancelAnimationFrame', cancel)
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      late = cb
+      return 0
+    })
+    const done = afterNextFrame(true)
+    await vi.advanceTimersByTimeAsync(200)
+    await done
+    expect(cancel).toHaveBeenCalledWith(0)
+    late(201)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('clears the timeout when a frame is drawn', async () => {
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(16), 16))
+    const done = afterNextFrame(true)
+    await vi.advanceTimersByTimeAsync(17)
+    await done
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

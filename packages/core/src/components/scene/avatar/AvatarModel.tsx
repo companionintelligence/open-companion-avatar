@@ -12,6 +12,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 
 import { mixSpeech } from '../../../services/face/neuralSpeech'
+import { guideFor, guideMouth, GuideVisemes } from '../../../services/face/guideSpeech'
+import { characterFor } from '../../../services/characters/characters'
 import { AvatarOptions, isFeminineAvatar, isRocketboxAvatar, JUNE } from './AvatarOptions'
 import { AvatarState, useNobodyHere, useSelectedModel } from './avatarState'
 import { useJuneHair } from './hair/useJuneHair'
@@ -300,10 +302,12 @@ const AvatarModelComponent = ({
   const warnedUnmappedRef = useRef(false)
   const frameCounterRef = useRef(0)
   const scheduledSpeechRef = useRef(new ScheduledSpeechSource())
+  const guideVisemesRef = useRef(new GuideVisemes())
   const prevWeightsRef = useRef<VisemeWeights | null>(null)
   const lastTextRef = useRef<string>('')
 
   const { selectedModel: source, visemesEnabled, emotesEnabled, animationsEnabled, dynamicsEnabled } = state
+  const guide = guideFor(characterFor(source)?.id)
   const bodySource = neuralBodyFor(source)
   const selectedModel = bodySource ?? source
 
@@ -817,7 +821,7 @@ const AvatarModelComponent = ({
             delta
           )
         : null
-    if (acousticWeights) prevWeightsRef.current = acousticWeights
+    prevWeightsRef.current = acousticWeights
 
     // 4. Autonomous facial vitality (blinks, saccades, gaze, acoustic brows).
     //
@@ -898,24 +902,26 @@ const AvatarModelComponent = ({
       acoustic: acousticWeights,
       isSpeaking
     })
-    // June's dual rig needs the same vowel limits for recorded phonemes as it
-    // does for a streamed face track. Leave word-only timing and other rigs alone.
+    // June's optional streamed track already calibrates its vowels. Apply the
+    // guide's delivery only to exact phonemes, leaving word estimates alone.
     const motion = source === JUNE ? timings?.motion : undefined
     const sample = motion && isSpeaking ? motion.sample(spokenElapsed) : null
     const hasMotion = sample && sample.blend > 0 && !scheduledSpeechRef.current.silentAt(spokenElapsed)
-    const calibrated = motion || (source === JUNE && timings?.visemes?.length)
-    if (calibrated && scheduleLoaded && isSpeaking && (speech.kind === 'scheduled' || hasMotion)) {
+    if (motion && scheduleLoaded && isSpeaking && (speech.kind === 'scheduled' || hasMotion)) {
       const timed = speech.kind === 'scheduled' ? speech.contributions : {}
       speech.contributions = mixSpeech(
-        motion?.mode ?? 'timed',
+        motion.mode,
         timed,
         hasMotion ? sample.weights : null,
-        motion && audioState ? audioState.energy / .26 : 1,
+        audioState ? audioState.energy / .26 : 1,
         sample?.blend
       )
       speech.claimsMouth = Object.values(speech.contributions).some(weight => weight > 0)
       if (hasMotion) speech.kind = 'neural'
+    } else if (guide && timings?.visemes?.length && speech.kind === 'scheduled') {
+      speech.contributions = guideMouth(guide, speech.contributions)
     }
+    if (guide && timings?.visemes?.length) guideVisemesRef.current.finish(speech.contributions)
     compositor.setAll(FACE_LAYERS.SPEECH, speech.contributions)
     if (speech.claimsMouth) {
       compositor.claim(FACE_LAYERS.SPEECH, MOUTH_REGIONS)
@@ -952,6 +958,7 @@ const AvatarModelComponent = ({
       const more = (liveTtsService?.state.audioQueue ?? 0) > 1 ? 4 : 0
       turns = body.update(delta, {
         occasion: talking ? 'speaking' : conversationStatus === 'loading' ? 'idle' : conversationStatus,
+        guide,
         // Between buffered lines the analyser disconnects but the playback clock stays.
         // A stop clears that clock. Device synthesis has text and no analyser.
         voiced: audioState?.isSpeaking ?? (speechInfo?.audioContext && !currentText ? false : undefined),

@@ -34,7 +34,7 @@ apps/proxy/src/telemetry/scrubFixtures.ts
 **/storybook-static
 **/evidence
 **/artifacts
-# Tracked scene models share a name with generated build outputs.
-!assets/environments/artifacts/*.glb
+# The packaged scenes, which the web build needs.
+!assets/environments/artifacts
 **/.DS_Store
 **/*.log

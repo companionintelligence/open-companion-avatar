@@ -10,7 +10,7 @@ StartLimitBurst=5
 Type=exec
 WorkingDirectory=%h/.local/share/companion-avatar/relay/current
 UMask=0077
-ExecStart=/usr/bin/env -i HOME=%h PATH=/usr/bin:/bin LANG=C.UTF-8 JUNE_RELAY_FILE=%h/.config/companion-avatar/june-relay.secret %h/.asdf/installs/nodejs/22.15.1/bin/node --no-warnings --experimental-strip-types ops/june/host/relay.mjs
+ExecStart=/usr/bin/env -i HOME=%h PATH=/usr/bin:/bin LANG=C.UTF-8 JUNE_RELAY_FILE=%h/.config/companion-avatar/june-relay.secret %h/.asdf/installs/nodejs/26.15.1/bin/node --no-warnings --experimental-strip-types ops/june/host/relay.mjs
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 MemoryMax=512M

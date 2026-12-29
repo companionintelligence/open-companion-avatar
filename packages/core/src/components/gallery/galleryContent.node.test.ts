@@ -8,6 +8,7 @@ import { findGroup, type DirectedConfig } from '../../services/llm/config/script
 import { SCENES, sceneFor } from '../scene/environment/scenes'
 import { FACES, SMALL_TALK, addressOf, lineOf, movesFor, ordersFor, questionsFor } from './galleryContent'
 import { SECTIONS, galleryInUrl } from './galleryState'
+import { recordingsOf } from './playVoice'
 
 const scenes = SCENES.map((scene) => [scene.label, scene] as const)
 const atRest = { seated: false, following: false, away: false, using: [] }
@@ -73,6 +74,15 @@ it('lets each of the cast introduce themselves', () => {
   for (const character of CAST) {
     expect(lineOf(character)).toContain(character.name)
     expect(lineOf(character)).not.toMatch(/[{}]/)
+  }
+})
+
+it('can play the recorded introduction of every featured guide, including Oscar in his other blazer', () => {
+  for (const id of ['oscar', 'june', 'iris']) {
+    const guide = CAST.find((character) => character.id === id)!
+    const intro = lineOf(guide)
+    expect(recordingsOf(id, intro), intro).toBeDefined()
+    if (id === 'oscar') expect(intro).toContain('I drew this lounge')
   }
 })
 
