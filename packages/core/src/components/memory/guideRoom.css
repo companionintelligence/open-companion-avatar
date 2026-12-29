@@ -292,3 +292,37 @@
   background: #0a212cf5;
   padding: 5px 9px;
 }
+.talk-setup,
+.talk-live {
+  display: grid;
+  gap: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  background: #0c1824;
+  font-size: 0.86rem;
+}
+.talk-setup > div {
+  display: grid;
+  gap: 0.45rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.65rem;
+}
+.talk-setup label,
+.talk-live p {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 32px;
+}
+.talk-live p {
+  color: var(--sea);
+}
+.talk-live svg {
+  flex-shrink: 0;
+}
+.talk-setup button,
+.talk-live button {
+  min-height: 44px;
+  flex: 1 1 auto;
+}

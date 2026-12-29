@@ -2,7 +2,7 @@
 
 ## Continue on another device
 
-From Places in Memory, compare two reviewed records from the same room. Open the workspace, choose to save a conversation, select Oscar, June or Iris and allow that guide. Check the Memory site displayed in Avatar before continuing. Keep Memory open. End the review to close access.
+From Places in Memory, compare two reviewed records from the same room. Open the workspace, choose to save a conversation, select Oscar, June or Iris and allow that guide. Check the site displayed in Avatar, then select **Continue with this Memory**. Keep Memory open and Avatar in front. A brief connection failure can recover inside the current permission window. Hiding an active review, losing access or missing the full renewal window ends it. Reopen from Memory and check the last saved message before retrying. See `SelectedVisits.dom.test.tsx` and `GuideRoom.dom.test.tsx`.
 
 On the second device, sign in to the same Memory account, open the same pair and permit a saved conversation again. Select any of the three guides. Try these questions in order.
 
@@ -20,9 +20,16 @@ Under **Conversation and scan privacy**, you can attach an optional JSON plan pa
 
 Choose **Step inside** to look around the outline sketch. The wall heights and camera positions are illustrative. Each walk has its own frame. Use **View plan** then **View points** to inspect the separate reviewed landmarks. Neither the sketch nor a point-to-point distance establishes usable clearance. Upload times cannot establish capture order.
 
-## Voices and model
+## Talk and listen
 
-Select **Speak replies on this device** for local English speech. A microphone control appears when the browser offers on-device recognition. Review the transcript before sending. Device voice availability and pronunciation vary. For unfamiliar phrasing, you can opt into a local WebGPU model. It interprets questions against reviewed labels. The application computes measurements from the records. It does not send prompts to an external language service.
+1. Select **Voice chat**. Use installed, local English voices and on-device recognition when available. If the browser lacks a local speech pack, choose **Download speech recognition**. If it lacks a voice, choose **Use downloadable voices**. Use Wi-Fi for the first downloads.
+2. Choose **Start voice chat** and allow microphone access. In a shared review, Memory saves each final question and reply automatically. For an editable draft, use the mic beside the message and check the transcript before sending. Short phrases, room noise and unfamiliar names can confuse recognition.
+3. Ask “Oscar, what changed between these visits?” After the answer, wait for **Listening**. Try “June, where was the fridge?” and “Iris, how sure are you?” Use **Interrupt and listen** to skip a reply. The mic is off during playback. Use **Stop voice chat** or say “stop listening” during your turn.
+4. **Speak replies on this device** also works with typed messages. Select the speaker beside a reply to hear it again. The guide follows speech playback and can use a sheet of rendered poses on devices without a working WebGL renderer.
+
+The optional English recognizer downloads about 65 MB from the app and Hugging Face. It runs in a worker on the device. Optional voices fetch about 30 MB of tools and 63 MB per guide from Hugging Face, cdnjs and jsDelivr. Browsers without usable storage can repeat downloads. These hosts receive ordinary asset requests. The app keeps microphone samples local. Mobile store builds disable these optional downloads. See `offlineSpeech.dom.test.ts`, `GuideRoom.dom.test.tsx`, `guidePlayback.dom.test.ts` and `vits.worker.node.test.ts`.
+
+Answers use the reviewed landmarks and shared turns. For unfamiliar phrasing you can opt into a local WebGPU interpreter. The app computes measurements from the records. A headset can open the review in its browser panel. **Step inside** is a perspective sketch with navigation controls.
 
 ## Checks
 
