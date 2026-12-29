@@ -9,6 +9,9 @@ const byName = (name: string) => screen.getByRole('button', { name })
 const base = () => ({
   scene: sceneFor('retrofutura'),
   host: 'June',
+  selectedModel: sceneFor('retrofutura').host!,
+  tourHost: 'June',
+  chooseGuide: vi.fn(),
   scripted: true,
   ask: vi.fn(),
   framing: 'room' as const,
@@ -16,6 +19,40 @@ const base = () => ({
 })
 
 describe('Bay 07 spatial controls', () => {
+  it.each(['Jane', 'John', 'Sasha', 'Jack'])('frames %s in this window and can restore the tour host', async (name) => {
+    const user = userEvent.setup()
+    const props = base()
+    const source = 'orb:' + name.toLowerCase()
+    const view = render(<SpatialGuide {...props} />)
+    await user.click(byName('Switch guide'))
+    await user.click(byName(name))
+    expect(props.chooseGuide.mock.calls).toEqual([[source]])
+    expect(props.changeView.mock.calls).toEqual([['upper']])
+    view.rerender(<SpatialGuide {...props} selectedModel={source} host={name} />)
+    expect(screen.getByText(name + ' · Scripted tour')).toBeTruthy()
+    await user.click(byName('Switch guide'))
+    expect(byName(name).getAttribute('aria-pressed')).toBe('true')
+    await user.click(byName('June · Tour host'))
+    expect(props.chooseGuide).toHaveBeenLastCalledWith(props.scene.host)
+    expect(props.changeView).toHaveBeenLastCalledWith('room')
+    expect(props.ask).not.toHaveBeenCalled()
+  })
+  it('keeps the current speaker through a turn and leaves the microphone alone', async () => {
+    const user = userEvent.setup()
+    const props = base()
+    const talk = { stage: 'recording' as const, label: 'Send', toggle: vi.fn(), cancel: vi.fn() }
+    const view = render(<SpatialGuide {...props} busy />)
+    await user.click(byName('Switch guide'))
+    await user.click(byName('John'))
+    view.rerender(<SpatialGuide {...props} talk={talk} />)
+    await user.click(byName('Sasha'))
+    view.rerender(<SpatialGuide {...props} playback={{ action: 'Stop', run: vi.fn() }} />)
+    await user.click(byName('Jane'))
+    expect(props.chooseGuide).not.toHaveBeenCalled()
+    expect(props.changeView).not.toHaveBeenCalled()
+    expect(talk.cancel).not.toHaveBeenCalled()
+    expect(talk.toggle).not.toHaveBeenCalled()
+  })
   it('separates pointer and keyboard framing from topic requests', async () => {
     const user = userEvent.setup()
     const props = base()

@@ -305,6 +305,14 @@ export const App = () => {
         {scene && guideVisible && <SpatialGuide
           scene={scene}
           host={avatarName ?? 'Your guide'}
+          selectedModel={selectedModel}
+          tourHost={scene.host && characterName(scene.host)}
+          busy={agent.state.llmThinking || agent.state.sttIsListening || agent.state.vadIsListening}
+          chooseGuide={(source) => {
+            // Preview in this window only. A gallery selection would forget the tour on relaunch.
+            agent.actions.stopSpeaking()
+            AvatarState.set((previous) => ({ ...previous, selectedModel: source, failedModel: null }))
+          }}
           playback={tourPlayback(agent, lastReply, agentConfig.tts.recordings && !appState.microphone ? character : undefined)}
           talk={talk}
           scripted={!modelAnswers}

@@ -14,6 +14,7 @@ const icons = {
   full: 'M3 7V3h4M17 3h4v4M3 17v4h4M17 21h4v-4M14 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M7 11h10M12 11v4l-3 4M12 15l3 4',
   upper: 'M3 7V3h4M17 3h4v4M3 17v4h4M17 21h4v-4M15 9a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 18a7 7 0 0 1 12 0',
   hand: 'M7 13V5a1.6 1.6 0 0 1 3.2 0v6-2a1.6 1.6 0 0 1 3.2 0v2-1a1.6 1.6 0 0 1 3.2 0v2a1.6 1.6 0 0 1 3.2 0v4a6 6 0 0 1-6 6h-2q-3 0-5-3l-4-6q.6-2 2.5-.6L7 14',
+  guides: 'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 4a3.5 3.5 0 0 1 0 7M18 14a5 5 0 0 1 4 5v2',
   close: 'M6 6l12 12M18 6L6 18'
 }
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -39,9 +40,21 @@ const views = [
   ['upper', 'Portrait']
 ] as const
 
+// These four packaged Gaussian heads have matching animated rigs. Never accept a URL here.
+const portraits = [
+  ['orb:jane', 'Jane'],
+  ['orb:john', 'John'],
+  ['orb:sasha', 'Sasha'],
+  ['orb:jack', 'Jack']
+] as const
+
 export function SpatialGuide({
   scene,
   host,
+  selectedModel,
+  tourHost,
+  chooseGuide,
+  busy,
   playback,
   talk,
   scripted,
@@ -52,6 +65,10 @@ export function SpatialGuide({
   scene: SceneSpec
   /** The avatar's name. */
   host: string
+  selectedModel: string
+  tourHost?: string
+  chooseGuide: (source: string) => void
+  busy?: boolean
   playback?: TourPlayback
   talk?: JuneTalk
   scripted: boolean
@@ -60,14 +77,25 @@ export function SpatialGuide({
   ask: (text: string) => void
 }) {
   const [help, setHelp] = useState(false)
+  const [picking, setPicking] = useState(false)
   const stop = playback?.action === 'Stop'
+  const locked = busy || stop || (talk && talk.stage !== 'idle')
+  const preview = portraits.some(([source]) => source === selectedModel)
+  const select = (source: string) => {
+    if (locked) return
+    if (source !== selectedModel) {
+      chooseGuide(source)
+      changeView(source === scene.host ? 'room' : 'upper')
+    }
+    setPicking(false)
+  }
   return (
     <section className="vision-guide" aria-label={`${host}’s tour`}>
       <header>
         <div>
           <strong>{scene.title ?? scene.label}</strong>
           <span>
-            {host} · {scripted ? 'Recorded tour' : 'Model chat'}
+            {host} · {scripted ? (preview ? 'Scripted tour' : 'Recorded tour') : 'Model chat'}
           </span>
         </div>
         <button
@@ -84,6 +112,24 @@ export function SpatialGuide({
         <p>Look at a button, then touch your thumb and index finger together. You can also point and click.</p>
         <p>Choose a topic to hear {host}. Use Chat to read past replies.</p>
       </div>
+      {scene.host && tourHost && (
+        <>
+          <button aria-expanded={picking} aria-controls="vision-guides" onClick={() => setPicking(!picking)}>
+            <Icon name={picking ? 'close' : 'guides'} />
+            {picking ? 'Close guides' : 'Switch guide'}
+          </button>
+          <div id="vision-guides" role="group" aria-label="Guides in this window" hidden={!picking}>
+            {portraits.map(([source, name]) => (
+              <button key={source} disabled={locked} aria-pressed={source === selectedModel} onClick={() => select(source)}>
+                {name}
+              </button>
+            ))}
+            <button disabled={locked} aria-pressed={scene.host === selectedModel} onClick={() => select(scene.host!)}>
+              {tourHost} · Tour host
+            </button>
+          </div>
+        </>
+      )}
       <div className="vision-options" role="group" aria-label="Camera framing">
         {views.map(([id, name]) => (
           <button key={id} onClick={() => changeView(id)} aria-pressed={framing === id}>

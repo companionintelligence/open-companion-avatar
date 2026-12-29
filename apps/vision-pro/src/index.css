@@ -39,6 +39,12 @@ html.is-spatial {
   display: grid;
   gap: 12px;
 }
+#vision-guides:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+#vision-guides button:last-child { grid-column: 1 / -1; }
 .vision-guide header, .vision-options, .vision-topics {
   display: flex;
   align-items: stretch;
