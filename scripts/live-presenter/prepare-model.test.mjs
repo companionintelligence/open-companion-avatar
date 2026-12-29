@@ -41,3 +41,9 @@ test('transport failure neither blocks future starts nor retries automatically',
   assert.equal(calls, 1)
   assert.equal(await prepare(), true)
 })
+
+test('the background preparation deadline covers a cold worker load', async (t) => {
+  const timeout = t.mock.method(AbortSignal, 'timeout')
+  assert.equal(await setup(() => receipt())(), true)
+  assert.deepEqual(timeout.mock.calls.map((call) => call.arguments[0]), [45_000])
+})

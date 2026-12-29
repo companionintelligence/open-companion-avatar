@@ -13,7 +13,7 @@ import { AvatarModel } from './avatar/AvatarModel'
 import { setAvatarShadows } from './avatar/avatarShadows'
 import { AvatarState, useNobodyHere, useSelectedModel } from './avatar/avatarState'
 import { guessAvatarHead, type HeadView } from './avatar/headLocate'
-import { isOrbAvatarSource, floatsWithoutBody } from './avatar/orb/orbCatalog'
+import { isOrbAvatarSource, floatsWithoutBody, neuralBodyFor } from './avatar/orb/orbCatalog'
 import { AvatarLightingRig } from '../avatar/AvatarLightingRig'
 import { isNativeShell } from '../../config/nativeShell'
 import { resolveAvatarScale } from '../avatar/avatarSizing'
@@ -119,6 +119,19 @@ const SceneContent = ({
   // A scene's own light would be wrong in the visitor's room, which nothing here can match. Plain light, a little
   // below a studio's, is right most often.
   const inMachineRoom = scene.id === 'datacenter-1970s' && !real && !outing
+  // A new Gaussian portrait needs both its entire rig and a shader. Give the
+  // first frame priority over drawing the machine room. Never remove a room
+  // that's already displayed, or delay a headset, a tour or a second visitor.
+  const canDeferRoom = inMachineRoom && !inXR && !sceneConfig.liveCast && !sceneConfig.diorama && !!neuralBodyFor(selected)
+  const [deferRoom, setDeferRoom] = useState(canDeferRoom)
+  const showRoom = useMemo(() => () => setDeferRoom(false), [])
+  useEffect(() => {
+    if (!deferRoom) return
+    if (!canDeferRoom) return showRoom()
+    // A missing model must never leave the visitor without a room.
+    const fallback = setTimeout(showRoom, 1400)
+    return () => clearTimeout(fallback)
+  }, [canDeferRoom, deferRoom, showRoom])
   const [rigScale, iblIntensity] = real ? [0.7, 0.32] : [look.rigScale, look.iblIntensity]
   const lightRef = useRef<THREE.DirectionalLight>(null)
   const shadowRef = useRef<THREE.Mesh>(null)
@@ -306,7 +319,9 @@ const SceneContent = ({
             location that does not come leaves the way back to the first one open. */}
         <EnvironmentBoundary key={outing ? 'away' : 'home'} fallback={null}>
           <Suspense fallback={null}>
-            {outing ? <Field scene={outing}/> : <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />}
+            {outing ? <Field scene={outing}/> : !(deferRoom && canDeferRoom) && (
+              <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />
+            )}
           </Suspense>
         </EnvironmentBoundary>
         {!real && hasJourney(scene) && sceneConfig.finishes?.some(Boolean) && (
@@ -379,6 +394,7 @@ const SceneContent = ({
                 ttsService={ttsService}
                 onHeadLocated={frameHead}
                 onToonShaded={setIsToon}
+                onRevealed={deferRoom ? showRoom : undefined}
                 cameraDistance={cameraDistance}
                 cameraTargetDrop={cameraTargetDrop}
                 // Spatialise the voice only in a room, or for somebody in a headset.

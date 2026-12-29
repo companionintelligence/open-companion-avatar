@@ -153,6 +153,7 @@ interface AvatarModelProps {
   onHeadLocated?: (target: [number, number, number], position: [number, number, number]) => void
   /** Told whether the avatar is drawn like a cartoon, whose flat colours need another light. */
   onToonShaded?: (toon: boolean) => void
+  onRevealed?: () => void
   /** Metres to park the camera in front of the located head bone. Default 0.5 — the bust
    *  framing the studio viewport has always used. Environments that need the room in shot
    *  pass a wider value; see the comment at the call site. */
@@ -261,6 +262,7 @@ const AvatarModelComponent = ({
   ttsService,
   onHeadLocated,
   onToonShaded,
+  onRevealed,
   cameraDistance = 0.5,
   cameraTargetDrop = 0,
   spatialAudio = false,
@@ -485,6 +487,12 @@ const AvatarModelComponent = ({
       cancelAnimationFrame(raf)
     }
   }, [animationsEnabled, animationService, actions, mixer])
+
+  useEffect(() => {
+    if (!isAvatarVisible || !onRevealed) return
+    const frame = requestAnimationFrame(onRevealed)
+    return () => cancelAnimationFrame(frame)
+  }, [isAvatarVisible, onRevealed])
 
   // The other clips load once the avatar stands there, so that they do not hold it up
   useEffect(() => {
@@ -1120,10 +1128,18 @@ function showDefaultAvatar(source: string) {
   AvatarState.set((prev) => ({ ...prev, selectedModel: AVATAR_MODEL, failedModel: source }))
 }
 
-// The chosen avatar and the clip it stands with start to load with the app, not once the scene is ready for them. That needs
-// no look at the renderer: the canvas draws with WebGL unless the address asks for the other (see `rendererIsNodeBased`).
+// Bundled portraits share a body rig with the gallery. Start the body, its
+// idle clip and the two versioned Gaussian files together while the canvas
+// initializes. Only known presets are eligible. Local imports stay local.
 const { selectedModel: firstModel } = AvatarState.get()
-if (!isOrbAvatarSource(firstModel) && !requestsWebGPU()) {
-  useLoader.preload(GLTFLoader, firstModel, setUpLoader)
-  void loadClipFile(getIdleClip(catalogOf(firstModel)).path)
+const firstHead = headRequests.get(firstModel)
+const firstBody = firstHead ? neuralBodyFor(firstModel) : !isOrbAvatarSource(firstModel) ? firstModel : undefined
+if (firstBody && !requestsWebGPU()) {
+  useLoader.preload(GLTFLoader, firstBody, setUpLoader)
+  void loadClipFile(getIdleClip(catalogOf(firstBody)).path)
+  if (firstHead) {
+    useLoader.preload(THREE.FileLoader, firstHead, (loader) => loader.setResponseType('arraybuffer'))
+    // A failed prefetch must leave the normal Suspense boundary in charge.
+    void import('./orb/bodies/NeuralHead').catch(() => {})
+  }
 }

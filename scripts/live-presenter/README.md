@@ -27,7 +27,18 @@ The [native relay and adaptive controller](transport/README.md) let a private Fl
 
 For a startup test, measure launch to usable controls separately from the end of a spoken question to the first audible reply. Document whether the browser, speech workers, renderer and language model were already running. A new client session alone cannot establish the time to load the model. Measure the first displayed picture against playback time as well as the arrival time at the bridge.
 
+Measure a fresh browser separately with `PORT=5173 node apps/web/qa/portrait-start.mjs`.
+This opt-in check launches a new Chromium for each portrait, blocks outside requests
+and writes, verifies both asset hashes and waits for the room download. It measures the
+animation frame after the first large Gaussian draw. The default two-second budget
+includes browser startup. This measures neither a headset display nor speech.
+
 ## Prepare the hosted model during launch
+
+A cold 35B worker took 24.3 seconds just to load in one trial. Background model
+and public-guide preparation each allow 45 seconds. They are alternative requests.
+Never await either on the microphone, renderer or first-turn path. A preparation
+deadline is independent of the live response budget.
 
 After a visitor has opted into a hosted session, the trusted gateway can start [model preparation](prepare-model.mjs) alongside speech recognition and synthesis. Create one function per authenticated grant. The callback owns the HTTPS origin, the inference-only credential, the fixed pool path and the abort signal. Bind the allowed worker names and requested context to server settings. Keep all of them out of the browser.
 
