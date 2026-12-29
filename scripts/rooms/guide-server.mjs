@@ -182,7 +182,14 @@ const server = createServer(async (req, res) => {
     console.log(JSON.stringify({ at: new Date(), room, native, ...audit }))
   } catch (e) {
     console.error('Turn unavailable', e.name)
-    if (res.headersSent) return res.end()
+    if (res.destroyed || res.writableEnded) return
+    if (res.headersSent) {
+      // The first clause already went out. Fail the browser turn explicitly.
+      // The native NDJSON reader uses a missing terminal row for interruption.
+      if (res.getHeader('Content-Type') === 'text/event-stream')
+        return res.end('data: {"type":"error","message":"No verified tour reply"}\n\n')
+      return res.end()
+    }
     finish(e instanceof RangeError || e instanceof SyntaxError ? 400 : 503, {
       error: 'No verified tour reply'
     })

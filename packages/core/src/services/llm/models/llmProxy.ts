@@ -137,6 +137,7 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
+    let completed = false
     const stop = () => { void reader.cancel().catch(() => {}) }
     requestSignal.addEventListener('abort', stop, { once: true })
     try {
@@ -170,6 +171,7 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
               setThinking?.(false)
               return { success: false, error: new Error(event.message || 'proxy error') }
             } else if (event.type === 'done') {
+              completed = true
               break readStream
             }
           }
@@ -184,6 +186,12 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
       controller.abort()
       setThinking?.(false)
       return { success: false, error: new Error('interrupted') }
+    }
+    // The museum verifies the last token before sending done. A connection can
+    // close after a spoken clause. Other proxies may still end their turn at EOF.
+    if (!completed && response.headers?.has('X-Museum-Source')) {
+      setThinking?.(false)
+      return { success: false, error: new Error('Incomplete museum reply') }
     }
     updateMessages?.(userMessage, fullResponse)
     setThinking?.(false)
