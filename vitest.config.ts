@@ -139,7 +139,10 @@ export default defineConfig({
           name: 'scripts',
           environment: 'node',
           globals: true,
-          include: ['scripts/**/*.test.mjs']
+          include: ['scripts/**/*.test.mjs'],
+          // The presenter uses node:test subtests and cleanup hooks. The root
+          // test commands run those files separately with Node before Vitest.
+          exclude: ['scripts/live-presenter/**/*.test.mjs']
         }
       },
       {

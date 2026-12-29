@@ -1,8 +1,9 @@
 # Testing — companion-avatar
 
-This repo has two independent test systems. **Vitest** (unit and component tests) is what the
-`Test` workflow runs when somebody starts it. **Playwright** (in the second half of this file)
-is a separate suite in a real browser, which you run on your own machine.
+The [root test command](package.json) runs the [live presenter tests](scripts/live-presenter/host.test.mjs)
+with Node's test runner, then runs the Vitest unit and component projects. Use
+`pnpm run test:presenter` for just the presenter and WebRTC tests. Playwright
+runs separately in a real browser. See the second half of this file.
 
 ## Vitest — Unit & Component Tests
 
@@ -22,7 +23,7 @@ determine how it runs.
 | `web-dom` | jsdom | `apps/web/src/**/*.dom.test.{ts,tsx}` | The web app with its real agent, and a stand-in for the 3D scene, the server, the microphone and the browser's voice |
 | `vision-dom` | jsdom | `apps/vision-pro/tests/*.dom.test.tsx` | The page on Apple Vision Pro |
 | `vanilla-node` | node | `apps/vanilla-client/src/**/*.node.test.js` | The agent and the panels of the vanilla client |
-| `scripts` | node | `scripts/**/*.test.mjs` | Repo tooling under `scripts/` (plain `.mjs`, no TS project of its own) |
+| `scripts` | node | `scripts/**/*.test.mjs` | Repo tooling under `scripts/`, excluding the Node suites in `scripts/live-presenter/` |
 | `nginx-node` | node | `nginx/**/*.node.test.ts` | Container entrypoint that renders `/config.json` (test shells out through `sh`) |
 
 ### Filename convention
@@ -41,7 +42,7 @@ or with the wrong suffix simply won't be picked up by any project.
 ### Running it
 
 ```bash
-pnpm test           # vitest run — single pass across every project (the `Test` workflow runs the same)
+pnpm test           # Node presenter tests and every Vitest project
 pnpm test:watch     # vitest — interactive watch mode
 pnpm test:coverage  # vitest run --coverage
 ```
