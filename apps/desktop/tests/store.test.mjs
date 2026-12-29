@@ -47,6 +47,13 @@ test('desktop assets include every June clip, every recorded line, legal files a
   write('assets/environments/bay07-02.glb')
   write('assets/environments/bay07.wav')
   write('credits/react-ai-voice-avatar.txt')
+  const portraits = ['jack', 'jane', 'john', 'sasha'].flatMap(name => [
+    'assets/avatars/drawn/gaussian-01/' + name + '.splat',
+    'assets/avatars/drawn/gaussian-02/' + name + '.face'
+  ])
+  const neuralFiles = [...portraits, 'credits/gsplat-talkinghead.txt']
+  const original = file => readFileSync(join(root, file.startsWith('credits/') ? 'apps/web/public' : '', file))
+  for (const file of neuralFiles) write(file, original(file))
   write('assets/avatars/rocketbox/Female_Adult_07.hd.glb')
   write('assets/animations/rocketbox/rocketbox-anims-female.glb')
   for (let i = 0; i < 11; i++) write('assets/environments/bay07/june-' + String(i).padStart(2,'0') + '.mp3')
@@ -55,6 +62,18 @@ test('desktop assets include every June clip, every recorded line, legal files a
   write('LICENSE.txt', 'PolyForm')
   write('main.js', 'http://localhost:11434')
   assert.equal(verify(dir, dir).tourClips, 11)
+  for (const file of neuralFiles) {
+    rmSync(join(dir, file))
+    assert.throws(() => verify(dir, dir), new RegExp('Missing native asset ' + file))
+    write(file, original(file))
+  }
+  // The previous John model had exactly the same length as its replacement.
+  const john = 'assets/avatars/drawn/gaussian-01/john.splat'
+  const stale = original(john)
+  stale[16] ^= 1
+  write(john, stale)
+  assert.throws(() => verify(dir, dir), /Stale native asset .*john\.splat/)
+  write(john, original(john))
   for (const host of ['june', 'maya', 'theo', 'iris', 'felix']) {
     const line = hostLines.find(file => file.startsWith('assets/voices/' + host + '/'))
     rmSync(join(dir, line))

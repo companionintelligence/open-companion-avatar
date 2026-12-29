@@ -5,6 +5,14 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const tables = fileURLToPath(new URL('../../../packages/core/src/services/tts/recorded/', import.meta.url))
+const root = fileURLToPath(new URL('../../../', import.meta.url))
+const neuralAssets = [
+  'credits/gsplat-talkinghead.txt',
+  ...['jack', 'jane', 'john', 'sasha'].flatMap(name => [
+    `assets/avatars/drawn/gaussian-01/${name}.splat`,
+    `assets/avatars/drawn/gaussian-02/${name}.face`
+  ])
+]
 /** Every file the hosts' own lines are recorded in, from the tables the app plays them by. */
 export const hostLines = readdirSync(tables).flatMap(file =>
   JSON.parse(readFileSync(join(tables, file), 'utf8')).map(({ url }) => url.slice(1)))
@@ -15,6 +23,7 @@ export function verifyAssets(dist, expected = '') {
     'assets/environments/bay07-02.glb',
     'assets/environments/bay07.wav',
     'credits/react-ai-voice-avatar.txt',
+    ...neuralAssets,
     'assets/avatars/rocketbox/Female_Adult_07.hd.glb',
     'assets/animations/rocketbox/rocketbox-anims-female.glb',
     ...Array.from({length: 11}, (_, i) => 'assets/environments/bay07/june-' + String(i).padStart(2, '0') + '.mp3'),
@@ -23,6 +32,11 @@ export function verifyAssets(dist, expected = '') {
   for (const file of required) {
     const p = join(dist, file)
     if (!existsSync(p) || !statSync(p).isFile() || !statSync(p).size) throw new Error('Missing native asset ' + file)
+  }
+  // The cached point cloud and its motion data must match this build, even across same-size revisions.
+  for (const file of neuralAssets) {
+    const original = join(root, file.startsWith('credits/') ? 'apps/web/public' : '', file)
+    if (!readFileSync(join(dist, file)).equals(readFileSync(original))) throw new Error('Stale native asset ' + file)
   }
   for (const helper of ['test.js', 'rename.sh']) {
     if (existsSync(join(dist, 'assets/animations', helper))) throw new Error('Unexpected animation helper ' + helper)
