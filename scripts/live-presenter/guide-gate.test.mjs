@@ -3,10 +3,16 @@ import assert from 'node:assert/strict'
 import {guideGate} from './guide-gate.mjs'
 import {homeGuide} from './home-guide.mjs'
 
+function deferred() {
+  let resolve
+  const promise = new Promise(done => { resolve = done })
+  return { promise, resolve }
+}
+
 test('the first microphone submission waits for verified public context', async () => {
  const gate=guideGate()
  assert.equal(await gate.ready(),false)
- const barrier=Promise.withResolvers()
+ const barrier=deferred()
  gate.start(()=>barrier.promise)
  let forwarded=0
  const speech=gate.ready().then(ok=>{if(ok)forwarded++})
@@ -24,7 +30,7 @@ test('a failed, replaced or aborted session cannot reuse a pending preparation',
    await gate.start(()=>proof)
    assert.equal(await gate.ready(),false)
  }
- const barrier=Promise.withResolvers()
+ const barrier=deferred()
  gate.start(()=>barrier.promise)
  const first=gate.ready()
  await gate.start(()=>{throw Error('transport')})
@@ -44,7 +50,7 @@ test('the public scene is a fixture and no private read is implied', () => {
 
 test('disconnect invalidates a verified guide and any in-flight approval', async () => {
   const gate = guideGate()
-  const pending = Promise.withResolvers()
+  const pending = deferred()
   gate.start(() => pending.promise)
   const allowed = gate.ready()
   gate.clear()

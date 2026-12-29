@@ -27,7 +27,7 @@
     "test:tour": "node scripts/check-tour.mjs",
     "test:tour-mic": "node scripts/check-tour-mic.mjs",
     "test:portrait": "node --test scripts/neural-face/portrait/*.test.cjs",
-    "test:presenter": "node --test --test-concurrency=1 \"scripts/live-presenter/**/*.test.mjs\"",
+    "test:presenter": "node scripts/live-presenter/run-tests.mjs",
     "test": "pnpm run test:presenter && vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
