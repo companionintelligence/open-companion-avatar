@@ -79,6 +79,7 @@ for (const [name, phone] of Object.entries({
     const [all, scene] = [page.locator('#root'), page.locator('canvas').first()]
     const message = page.getByRole('textbox', { name: 'Message' })
     const log = page.getByRole('region', { name: 'Chat log' })
+    await page.getByRole('button', { name: 'Show Chat' }).tap()
     await expect(log).toBeVisible()
 
     const { height, top } = phone.beside
@@ -107,7 +108,7 @@ test('a chat opened beside the keyboard is still open without it', async ({ page
   await likeAnIPhone(page, IN_SAFARI)
   await open(page)
   const log = page.getByRole('region', { name: 'Chat log' })
-  await page.getByRole('button', { name: 'Hide Chat' }).tap()
+  await expect(page.getByRole('button', { name: 'Show Chat' })).toBeVisible()
   await page.getByRole('textbox', { name: 'Message' }).tap()
   await see(page, IN_SAFARI.beside)
   await page.getByRole('button', { name: 'Show Chat' }).tap()

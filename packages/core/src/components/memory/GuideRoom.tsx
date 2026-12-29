@@ -498,45 +498,63 @@ export default function GuideRoom({
         {!voice.live && voice.status && <p role="status">{voice.status}</p>}
         {setup && !voice.live && (
           <div className="talk-setup" role="group" aria-label="Set up voice chat">
-            <p>
-              After each reply the mic opens again.{' '}
-              {dialogue
-                ? 'Memory automatically saves each final transcript and reply.'
-                : 'Final transcripts and replies appear automatically in this tab.'}{' '}
-              Audio stays on this device. Speech recognition can make mistakes. To review before sending, use the mic
-              beside your message when available.
-            </p>
-            <p>Start with “June”, “Oscar” or “Iris” to switch guides. Say “stop listening” to end.</p>
-            {!voice.recognitionReady && (
-              <p>
-                Local recognition is unavailable.{' '}
-                {voice.offersRecognition ? 'Download it below or type instead.' : 'You can type instead.'}
-              </p>
+            {!voice.recognitionReady && !voice.offersRecognition ? (
+              <>
+                <p>On-device speech recognition is unavailable. You can still type to your guide.</p>
+                <button
+                  type="button"
+                  disabled={writing || interpreting}
+                  onClick={() => {
+                    setSetup(false)
+                    input.current?.focus()
+                  }}
+                >
+                  Type a question
+                </button>
+              </>
+            ) : (
+              <>
+                <p>
+                  After each reply the mic opens again.{' '}
+                  {dialogue
+                    ? 'Memory automatically saves each final transcript and reply.'
+                    : 'Final transcripts and replies appear automatically in this tab.'}{' '}
+                  Audio stays on this device. Speech recognition can make mistakes. To review before sending, use the mic
+                  beside your message when available.
+                </p>
+                <p>Start with “June”, “Oscar” or “Iris” to switch guides. Say “stop listening” to end.</p>
+                {!voice.recognitionReady && (
+                  <p>
+                    Local recognition is unavailable.{' '}
+                    {voice.offersRecognition ? 'Download it below or type instead.' : 'You can type instead.'}
+                  </p>
+                )}
+                {!voice.playbackReady && (
+                  <p>
+                    No local English voice. Install a device voice
+                    {voice.offersVoices ? ' or choose downloadable voices below' : ''}.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="talk-send"
+                  disabled={
+                    blocked ||
+                    !!draft ||
+                    voice.dictating ||
+                    !!voice.download ||
+                    !voice.recognitionReady ||
+                    !voice.playbackReady
+                  }
+                  onClick={() => {
+                    void voice.start()
+                    stage.current?.scrollIntoView?.({ block: 'center' })
+                  }}
+                >
+                  <Mic size={16} /> Start voice chat
+                </button>
+              </>
             )}
-            {!voice.playbackReady && (
-              <p>
-                No local English voice. Install a device voice
-                {voice.offersVoices ? ' or choose downloadable voices below' : ''}.
-              </p>
-            )}
-            <button
-              type="button"
-              className="talk-send"
-              disabled={
-                blocked ||
-                !!draft ||
-                voice.dictating ||
-                !!voice.download ||
-                !voice.recognitionReady ||
-                !voice.playbackReady
-              }
-              onClick={() => {
-                void voice.start()
-                stage.current?.scrollIntoView?.({ block: 'center' })
-              }}
-            >
-              <Mic size={16} /> Start voice chat
-            </button>
             {voice.offersRecognition && (
               <div>
                 {voice.download ? (

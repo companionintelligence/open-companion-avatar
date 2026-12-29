@@ -468,19 +468,16 @@ export class PortalAccountSession implements BearerTokenSource {
 
   /** The Portal refused the refresh token: both tokens are dropped, and the page says why. */
   private endSession(message: string): void {
-    const profile = this.tokens?.profile ?? null;
     this.clearSession();
-    this.publish({ ...INITIAL_STATE, status: "expired", profile, message });
+    this.publish({ ...INITIAL_STATE, status: "expired", message });
   }
 
   /** A sign-in this build cannot renew has run out: the behaviour every build had before renewal. */
   private expire(): void {
-    const profile = this.tokens?.profile ?? null;
     this.clearSession();
     this.publish({
       ...INITIAL_STATE,
       status: "expired",
-      profile,
       message: SIGN_IN_EXPIRED,
     });
   }

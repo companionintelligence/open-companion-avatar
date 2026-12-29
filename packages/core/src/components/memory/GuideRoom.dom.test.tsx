@@ -232,6 +232,22 @@ it('never speaks a saved answer if stopped while waiting for Memory', async () =
   expect(synth.speak).not.toHaveBeenCalled()
 })
 
+it('offers a direct typing fallback when on-device recognition and downloads are unavailable', async () => {
+  vi.stubGlobal('SpeechRecognition', undefined)
+  await open()
+  click('Voice chat')
+  expect(screen.queryByRole('button', { name: 'Start voice chat' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Download speech recognition' })).toBeNull()
+  click('Type a question')
+  const input = screen.getByRole('textbox', { name: 'Message your guide' })
+  expect(document.activeElement).toBe(input)
+  fireEvent.change(input, { target: { value: 'Where is the lamp?' } })
+  click('Send message')
+  await screen.findByText('Saved in Memory')
+  expect(openMicrophones).toHaveLength(0)
+  expect(loadOfflineSpeech).not.toHaveBeenCalled()
+})
+
 it('loads recognition only on request, primes on the next tap and tears down the model on pagehide', async () => {
   vi.stubGlobal('SpeechRecognition', undefined)
   vi.mocked(supportsOfflineSpeech).mockReturnValue(true)
