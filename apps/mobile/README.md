@@ -9,6 +9,38 @@ The Apple bundle ID and Android application ID are `com.companionintelligence.av
 
 ## Android
 
+### Studio on an Android XR emulator
+
+Use [the panel check](../web/qa/android-xr.mjs) with a disposable Android XR emulator and a
+local QA WebView that reports the Android XR platform in its user agent. The
+[renderer tests](../../packages/core/src/components/scene/rendering/RendererConfig.node.test.ts)
+cover its initial graphics settings. The [manifest tests](tests/native-config.test.mjs) check
+touchscreen eligibility. Verify immersive head tracking and controller input separately.
+
+From the repository root, build the web app. Use synthetic `face.mp4` and `body.mp4` clips
+and the matching 67-channel June export from [the offline fit](../../scripts/turntable/FITTING.md).
+Keep inputs outside the checkout. Start the test server in a separate terminal.
+
+```sh
+INPUT="$HOME/PrivateAvatar/inputs" MODEL="$HOME/PrivateAvatar/first/export/avatar.glb" \
+  PORT=52988 node apps/web/qa/android-xr.mjs
+```
+
+For an isolated `XR_Glasses` AVD use four cores, 4096 MiB of RAM, host GPU, read-only storage,
+no snapshots and no cameras. Wait for boot completion and WebView initialization before launching
+the QA host. Verify the emulator name before forwarding the test port.
+
+```sh
+test "$(adb -s "$XR_SERIAL" emu avd name | head -1 | tr -d '\r')" = XR_Glasses &&
+  adb -s "$XR_SERIAL" reverse --no-rebind tcp:52988 tcp:52988
+```
+
+Open `http://127.0.0.1:52988/?studio=1&qa=xr` in that isolated WebView. The test supplies files
+directly and checks seven steps through room entry. Watch the panel for visual problems. Use
+`adb -s "$XR_SERIAL" emu screenrecord start` with a private output path for a recording, then
+`adb -s "$XR_SERIAL" emu screenrecord stop`. Remove only the test forwarding rule with
+`adb -s "$XR_SERIAL" reverse --remove tcp:52988` after the check.
+
 ### Build
 
 ```bash
