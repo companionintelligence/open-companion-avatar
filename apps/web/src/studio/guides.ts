@@ -1,9 +1,9 @@
 import { filesHandler, saveToFiles } from './iosExport'
-import { CAST, characterFor, type Character, type Performance } from '@ci-avatar/core/services/studio'
+import { characterById, type Character, type Performance } from '@ci-avatar/core/services/studio'
 import { bodies, limit, parsePack, readShelf, type Body, type Pack } from './format'
 
 export function base(id: Body): Character {
-  const actor = id.startsWith('neural-') ? characterFor('orb:' + id.slice(7)) : CAST.find((c) => c.id === id)
+  const actor = characterById(id)
   if (!actor) throw Error('Unknown Studio character.')
   return actor
 }

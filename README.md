@@ -59,7 +59,7 @@ Where configured, **Settings → Share error codes** lets you opt in to sending 
 
 ## Companion Avatar Studio
 
-In the Marketplace web app, open **Gallery → People → Avatar Studio** or add `?studio=1` to your local app URL. Build a guide, audition speech and movement, inspect a rig and share a settings pack. Try Nora for an interview rehearsal or Miles for dinner planning. Creating a private photo or scan portrait uses a separate offline step.
+In the Marketplace web app, open **Gallery → Avatars → Avatar Studio** or add `?studio=1` to your local app URL. Build a guide, audition speech and movement, inspect a rig and share a settings pack. Try Nora for an interview rehearsal or Miles for dinner planning. Creating a private photo or scan portrait uses a separate offline step.
 
 [Create a guide](docs/AVATAR-STUDIO.md) · [Prepare a portrait](docs/STUDIO-WORKER.md) · [Publish a guide to your installation](docs/STUDIO-PUBLISHING.md)
 
@@ -73,15 +73,17 @@ In the Marketplace web app, open **Gallery → People → Avatar Studio** or add
 
 Most scenes have a host. The machine room has computers from 1956 to 1982, and the studio is a plain backdrop with room to walk. Ask the avatar to walk with you, show you round, sit down or give you a high five. [docs/SCENES.md](docs/SCENES.md) lists the scenes and what you can say in them. A [test](packages/core/src/services/stage/scenesDoc.node.test.ts) compares that list with the code.
 
+**Try the Maine Coon.** Choose **Gallery → Avatars → Animals** or open `/?animal=maine-coon` on a local web build. Tap the cat or its tree to play. Open **Move → Tricks** for **Act cute**, **Sleep**, **Wake up**, **Walk** and **Run**. You can also type “Go to sleep” or say “Run around” with the microphone enabled. Under **Avatar Studio**, filter appearances by **Animals** to change the name, role or voice and save your guide. The [animal rig notes](assets/README.md#animal-guides) cover adding another skeleton.
+
 **Ask about the room.** In this build, open `/?portrait=john` for the machine room or `/?env=retrofutura` for Bay 07. Open **Chat**, choose a question in **Room guide** and look for the exhibit name below the answer. Once the room has loaded, the [guide works offline](tests/room-guide.spec.ts). Return to **Room guide** for another topic. The [guide tests](packages/core/src/services/llm/roomFacts.dom.test.ts) check that these exchanges stay out of model history. Your speech settings still apply if you enable a separate voice service.
 
 **Neural portraits and scenes.** Open the [Gaussian workshop](https://opencompanion.org/?env=gaussian-workshop).
-Open [Two voices](https://opencompanion.org/?duet=1) from **Gallery → People** to cast two presenters, play a conversation and export the scene with both voices. You can also [load your own script and audio](docs/DUET.md) in the browser.
+Open [Two voices](https://opencompanion.org/?duet=1) from **Gallery → Avatars** to cast two presenters, play a conversation and export the scene with both voices. You can also [load your own script and audio](docs/DUET.md) in the browser.
 
 In **Settings → Avatar** search for “neural” to try Jack, Jane, John or Sasha. Ask “Show me the drill” to walk to the bench. In the machine room, try “Grab the spare reel” and “Put it on the tape shelf”. [Body and motion checks](packages/core/src/components/scene/avatar/neuralBodyFit.node.test.ts) cover the four built-in rigs. In Studio you can also open a local Gaussian scene. [Import a portrait](docs/GSPLAT-ASSETS.md) or
 [compare rendering options](docs/NEURAL-RENDERING.md).
 
-**Gallery**, in the corner of the page and in Settings, has a page each for the people, their moves, their voices, the scenes and things to say ([tests](packages/core/src/components/gallery/Gallery.dom.test.tsx)). An address opens it too: `?gallery`, or `?gallery=people`, `moves`, `voices`, `scenes` or `say`.
+**Gallery**, in the corner of the page and in Settings, has a page each for the avatars, their moves, their voices, the scenes and things to say ([tests](packages/core/src/components/gallery/Gallery.dom.test.tsx)). An address opens it too: `?gallery`, or `?gallery=people`, `moves`, `voices`, `scenes` or `say`.
 
 The phone and desktop apps open in June's room the first time, and later in the scene they were left in, unless you have chosen another character since. A web page opens the scene that its address names, or else the machine room ([tests](packages/core/src/components/scene/environment/scenes/openScene.dom.test.ts)).
 
@@ -201,7 +203,7 @@ In a room with a host, the chat starts folded away and the words appear as capti
 
 ### The gallery
 
-People, moves, voices, scenes and things to say, each on a page of its own.
+Avatars, moves, voices, scenes and things to say, each on a page of its own.
 
 ![The gallery, open at the scenes](docs/media/gallery.webp)
 

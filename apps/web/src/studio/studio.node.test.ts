@@ -5,7 +5,7 @@ import { characterFor, StudioPerformance } from '@ci-avatar/core/services/studio
 import { rolePrompt } from '../../../../packages/core/src/services/llm/config/guide'
 import { bodies, looks, outfitCount, parsePack, portablePack, readShelf, readPackFile, styles } from './format'
 import { base, initial, perform, start } from './guides'
-import { inspect, issues } from './inspect'
+import { inspect, issues, pawCount } from './inspect'
 const catalog = JSON.parse(readFileSync(new URL('../../public/studio/catalog.json', import.meta.url), 'utf8'))
 afterEach(() => StudioPerformance.set({}))
 describe('portable guides', () => {
@@ -28,6 +28,17 @@ describe('portable guides', () => {
       expect(initial(perform(p).character.source)).toMatchObject({ body: id, outfit })
     }
   })
+  it('exports a cat guide by reference without granting rights to the model', () => {
+    const p = parsePack({ ...start('maine-coon'), name: 'Ginger', voice: 'june' })
+    const pack = portablePack(p)
+    expect(pack.assets).toHaveLength(1)
+    expect(pack.assets[0].rights).toContain('CC0-1.0')
+    expect(pack.assets[0].rights).not.toContain('Rocketbox')
+    const loaded = perform(readPackFile(JSON.stringify(pack)))
+    expect(loaded.character.source).toBe('/assets/avatars/maine-coon-cat-rigged.glb')
+    expect(initial(loaded.character.source, loaded)).toEqual(p)
+  })
+
   it('only applies the reviewed role on its own body and restores it on reopen', () => {
     const p = parsePack({
       ...start('neural-jane'),
@@ -88,6 +99,16 @@ function blob(scene: unknown) {
   return new Blob([words, raw.padEnd(n)])
 }
 describe('audition', () => {
+  it('identifies the supplied animal skeleton in a local GLB inspection', async () => {
+    const file = new URL('../../../../assets/avatars/maine-coon-cat-rigged.glb', import.meta.url)
+    const cat = await inspect(new Blob([new Uint8Array(readFileSync(file))]))
+    expect(cat.quadruped).toBe(true)
+    expect(pawCount(cat.slots)).toBe(4)
+    expect(cat.slots).toContain('jaw')
+    expect(pawCount(['frontFootL', 'frontFootR', 'rearFootL', 'rearFootR'])).toBe(4)
+    expect(pawCount(['leftHand', 'rightHand', 'leftFoot', 'rightFoot'])).toBe(0)
+  })
+
   it('resolves an explicit humanoid binding and reports missing slots', async () => {
     const result = await inspect(
       blob({

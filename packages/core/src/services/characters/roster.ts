@@ -1,3 +1,4 @@
+import { ANIMAL_CHARACTERS } from '../../components/scene/avatar/animalCatalog'
 import { AvatarOptions } from '../../components/scene/avatar/AvatarOptions'
 import { CC0_AVATAR_SOURCES } from '../../components/scene/avatar/cc0Avatars'
 import { ORB_AVATAR_OPTIONS, orbDesignFor } from '../../components/scene/avatar/orb/orbCatalog'
@@ -47,6 +48,10 @@ const isDrawn = ({ source }: Choice) => source.endsWith('.vrm') && source !== Av
 /** Every avatar there is to choose, each once, in the groups the settings show them in. */
 export const ROSTER: readonly Shelf[] = [
   { title: 'People', avatars: cast },
+  {
+    title: 'Animals',
+    avatars: ANIMAL_CHARACTERS.map(({ source, name, role }) => ({ source, name, note: role }))
+  },
   { title: 'Neural heads', avatars: drawn.filter(neural).map((choice) => ({
     ...choice, note: characterFor(choice.source)?.role ?? 'Gaussian portrait'
   })) },

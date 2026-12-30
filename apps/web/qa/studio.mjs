@@ -77,7 +77,8 @@ try {
   await pick('#studio-name').waitFor()
   await page.waitForFunction(
     () =>
-      document.querySelectorAll('.as-portraits img').length === 16 &&
+      document.querySelectorAll('.as-portraits img').length === 17 &&
+      !!document.querySelector('.as-portraits [data-body="maine-coon"] img') &&
       [...document.querySelectorAll('.as-portraits img')].every((i) => i.naturalWidth)
   )
   await tab('check')
@@ -160,7 +161,7 @@ try {
     .first()
     .click()
   if (!(await page.getByText('Avatar Studio', { exact: true }).isVisible()))
-    await page.getByText('People', { exact: true }).first().click()
+    await page.getByRole('tab', { name: 'Avatars' }).click()
   await page.getByText('Avatar Studio', { exact: true }).click()
   await pick('#studio-name').waitFor()
   assert.equal(await pick('#studio-name').inputValue(), 'Ada')

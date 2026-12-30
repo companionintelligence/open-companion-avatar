@@ -17,7 +17,7 @@ const shots = {
 }
 
 /** Keep the original room camera, including its landscape offset, as the source of truth. */
-export function composeView(view: CameraView, shot: Framing, shift: number, museum = false): CameraView {
+export function composeView(view: CameraView, shot: Framing, shift: number, museum = false, animal = false): CameraView {
   const [x, y, z] = view.target
   if (shot === 'room') return shift ? { ...view, target: [x + shift, y, z] } : view
 
@@ -27,6 +27,22 @@ export function composeView(view: CameraView, shot: Framing, shift: number, muse
   const dz = cz - z
   const depth = Math.hypot(dx, dz)
   if (depth < 0.001 || headY <= 0) return view
+  if (animal) {
+    // The Maine Coon's eyes sit below the camera and forward of its chest.
+    // The room eye is 64 cm high. Scale the Studio crops with the model.
+    const size = headY / 0.64
+    const [back, eye, aim] = {
+      full: [1.58, 0.58, 0.345],
+      mid: [1.19, 0.54, 0.38],
+      upper: [0.83, 0.515, 0.414],
+      head: [0.56, 0.488, 0.466]
+    }[shot]
+    const radius = size * back * (shift === 0 ? 1.1 : 1)
+    return {
+      position: [x + dx / depth * radius, eye * size, z + dz / depth * radius],
+      target: [x, aim * size, z]
+    }
+  }
   const portrait = shift === 0
   // Keep the guide clear of the museum controls. In landscape compose to their right.
   // On phones they span the screen, so instead leave more room above the crown.

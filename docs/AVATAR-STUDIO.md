@@ -1,6 +1,6 @@
 # Companion Avatar Studio
 
-Open **Gallery → People → Avatar Studio** in the Marketplace web app, or append `?studio=1` to its base address. Finish the first-visit screen if it appears. Author in a browser window before entering XR. The app uses the same stage, animated bodies, speech service, model settings and conversation as the room.
+Open **Gallery → Avatars → Avatar Studio** in the Marketplace web app, or append `?studio=1` to its base address. Finish the first-visit screen if it appears. Author in a browser window before entering XR. The app uses the same stage, animated bodies, speech service, model settings and conversation as the room.
 
 ## Make an interview coach
 
@@ -12,11 +12,18 @@ Open **Gallery → People → Avatar Studio** in the Marketplace web app, or app
 
 Connected chat uses the configured model and endpoint. Scripted experiences keep their authored answers. A preset selects the closest voice supported by the configured engine. Device voices, locales and availability vary. A speech sample can send its fixed line to the configured speech service. Studio never needs the microphone to edit a guide.
 
+## Make an animal guide
+
+Choose **Animals** in the appearance filter and select **Maine Coon**. Set a name, role and voice. In **Audition**, choose **Full body** and check all four paws as the cat walks. Try **Act cute**, **Sleep** and **Wake up**. The cat uses its own animation clips. Its jaw can move with speech, but its eyes are painted into the texture and stay open during sleep.
+
+Choose **Use guide** to bring the cat into the room. In a solo machine room with space for the cat tree, tap the hanging toy or the cat to play. For another species, follow the [animal rig notes](../assets/README.md#animal-guides).
+
 ## What the checks mean
 
 | Check | What it measures | Follow-up |
 | --- | --- | --- |
-| Live rig | The loaded body’s resolved upper-body joints and expression mappings | Missing head, neck or arm slots need a humanoid map or renamed bones. Inspect actual motion separately. |
+| Animal rig | Mapped paws and presence of a jaw joint | Verify the gait and ground contact in Full body view. |
+| Human rig | The loaded body’s resolved upper-body joints and expression mappings | Missing head, neck or arm slots need a humanoid map or renamed bones. Inspect actual motion separately. |
 | Local GLB or VRM | Header, joint bindings and named expressions read from the embedded glTF JSON | This is a preflight check. It does not install or execute the model, fetch external resources or guarantee a good pose. The file limit is 128 MiB and the JSON limit is 4 MiB. |
 | Bundled Gaussian portrait | Actual point count and motion fields containing nonzero displacement | Check speech, blink and gaze in motion. A nonzero channel can still have poor alignment. |
 | Voice | Playback and timing from the active speech adapter | A device may supply word boundaries only. See [voice timing](VOICE-PIPELINE.md) for stream formats and limitations. |

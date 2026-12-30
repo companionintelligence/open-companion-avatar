@@ -13,6 +13,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 import { mixSpeech } from '../../../services/face/neuralSpeech'
 import { guideFor, guideMouth, GuideVisemes } from '../../../services/face/guideSpeech'
+import { AnimalAvatar } from './AnimalAvatar'
+import { isAnimalAvatar } from './animalCatalog'
 import { StudioRig } from '../../../services/studio/session'
 import { characterFor } from '../../../services/characters/characters'
 import { AvatarOptions, isFeminineAvatar, isRocketboxAvatar, JUNE } from './AvatarOptions'
@@ -147,7 +149,7 @@ const isVrmSource = (model: string): boolean => model.toLowerCase().endsWith('.v
 const catalogOf = (model: string): Record<string, AnimationClip> =>
   getAvatarCatalog(isVrmSource(model), isFeminineAvatar(model), isRocketboxAvatar(model))
 
-interface AvatarModelProps {
+export interface AvatarModelProps {
   visemeService?: ReturnType<typeof useVisemeService>
   emoteService?: ReturnType<typeof useEmoteService>
   animationService?: ReturnType<typeof useAnimationService>
@@ -1100,7 +1102,9 @@ export const AvatarModel = (props: AvatarModelProps) => {
   useEffect(() => holdModel(model, () => useLoader.clear(GLTFLoader, model)), [model])
   // Choosing one again tries again.
   if (nobody) return null
-  const avatar = <AvatarModelMemo {...props} />
+  const avatar = isAnimalAvatar(selectedModel)
+    ? <AnimalAvatar {...props} source={selectedModel} />
+    : <AvatarModelMemo {...props} />
   return (
     <AvatarBoundary key={selectedModel} source={selectedModel} onFail={showDefaultAvatar}>
       {isOrbAvatarSource(selectedModel) && !bodySource ? (
@@ -1143,7 +1147,7 @@ const firstHead = headRequests.get(firstModel)
 const firstBody = firstHead ? neuralBodyFor(firstModel) : !isOrbAvatarSource(firstModel) ? firstModel : undefined
 if (firstBody && !requestsWebGPU()) {
   useLoader.preload(GLTFLoader, firstBody, setUpLoader)
-  void loadClipFile(getIdleClip(catalogOf(firstBody)).path)
+  if (!isAnimalAvatar(firstBody)) void loadClipFile(getIdleClip(catalogOf(firstBody)).path)
   if (firstHead) {
     useLoader.preload(THREE.FileLoader, firstHead, (loader) => loader.setResponseType('arraybuffer'))
     // A failed prefetch must leave the normal Suspense boundary in charge.

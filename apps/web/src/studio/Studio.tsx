@@ -11,6 +11,7 @@ import {
   Hand,
   Import,
   Library,
+  PawPrint,
   PersonStanding,
   Play,
   ScanFace,
@@ -21,7 +22,7 @@ import {
   Waypoints,
   WandSparkles
 } from 'lucide-react'
-import { direct, sceneFor, PersonalitySettingsState, PERSONALITY_OPTIONS, StageState } from '@ci-avatar/core'
+import { direct, isAnimalAvatar, sceneFor, PersonalitySettingsState, PERSONALITY_OPTIONS, StageState } from '@ci-avatar/core'
 import {
   AvatarState,
   commandsFor,
@@ -102,13 +103,14 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
   const [avatar] = useSimpleStore(AvatarState)
   const [stage] = useSimpleStore(StageState)
   const [rig] = useSimpleStore(StudioRig)
-  const room = commandsFor(sceneFor('datacenter-1970s').stage, stage)
-  const grab = room.show.find((item) => item.id.startsWith(stage.carrying ? 'place-' : 'grab-'))
-  const point = room.show.find((item) => item.id.startsWith('show-'))
-  const [view, setView] = useState<'all' | 'neural' | 'outfits'>('all')
+  const [view, setView] = useState<'all' | 'neural' | 'animals' | 'outfits'>('all')
   const body = base(draft.body)
   const role = useMemo(() => perform(draft), [draft])
   const source = local ?? role.character.source
+  const animal = isAnimalAvatar(source)
+  const room = commandsFor(sceneFor('datacenter-1970s').stage, { ...stage, animal })
+  const grab = room.show.find((item) => item.id.startsWith(stage.carrying ? 'place-' : 'grab-'))
+  const point = room.show.find((item) => item.id.startsWith('show-'))
   const panel = useRef<HTMLDivElement>(null)
   const title = useRef<HTMLButtonElement>(null)
   const job = useRef(0)
@@ -351,7 +353,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
             [
               ['head', 'Face', ScanFace],
               ['upper', 'Portrait', Users],
-              ['full', 'Full body', PersonStanding]
+              ['full', 'Full body', animal ? PawPrint : PersonStanding]
             ] as const
           ).map(([k, label, Icon]) => (
             <button key={k} aria-pressed={crop === k} onClick={() => setCrop(k)}>
@@ -425,15 +427,18 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                 >
                   <option value="all">All guides</option>
                   <option value="neural">Neural heads</option>
+                  <option value="animals">Animals</option>
                   <option value="outfits">With outfits</option>
                 </select>
               </div>
               <div className="as-portraits">
                 {bodies
-                  .filter(
-                    (id) =>
-                      view === 'all' || (view === 'neural' ? id.startsWith('neural-') : !!base(id).outfits)
-                  )
+                  .filter((id) => {
+                    if (view === 'animals') return isAnimalAvatar(sourceFor(id))
+                    if (view === 'neural') return id.startsWith('neural-')
+                    if (view === 'outfits') return !!base(id).outfits
+                    return true
+                  })
                   .map((id) => (
                     <button key={id} data-body={id} aria-pressed={draft.body === id} onClick={() => choose(id)}>
                       <img src={portraitOf(sourceFor(id))} alt="" />
@@ -536,20 +541,33 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
             <>
               <Header title="Audition" />
               <div className="as-actions">
-                <button onClick={() => direct({ do: 'perform', move: 'wave' })} disabled={!stage.ready}>
-                  <Hand size={17} />
-                  Wave
-                </button>
-                <button
-                  onClick={() => {
-                    setCrop('full')
-                    direct({ do: 'stroll' })
-                  }}
-                  disabled={!stage.ready}
-                >
-                  <Waypoints size={17} />
-                  Walk
-                </button>
+                {animal ? (
+                  <>
+                    <button disabled={!stage.ready} onClick={() => direct({ do: 'face' })}>
+                      Look at me
+                    </button>
+                    <button disabled={!stage.ready} onClick={() => direct({ do: 'turn', side: 'left', degrees: 50 })}>
+                      Turn
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button onClick={() => direct({ do: 'perform', move: 'wave' })} disabled={!stage.ready}>
+                      <Hand size={17} />
+                      Wave
+                    </button>
+                    <button
+                      onClick={() => {
+                        setCrop('full')
+                        direct({ do: 'stroll' })
+                      }}
+                      disabled={!stage.ready}
+                    >
+                      <Waypoints size={17} />
+                      Walk
+                    </button>
+                  </>
+                )}
                 <button
                   onClick={() => {
                     stop()
@@ -561,41 +579,58 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                 </button>
               </div>
               <div className="as-trials">
-                <button disabled={!stage.ready} onClick={() => direct({ do: 'face' })}>
-                  Look at me
-                </button>
-                <button disabled={!stage.ready} onClick={() => direct({ do: 'feel', feeling: 'happy' })}>
-                  Smile
-                </button>
-                <button disabled={!stage.ready} onClick={() => direct({ do: 'feel', feeling: 'surprised' })}>
-                  Surprise
-                </button>
-                <button
-                  disabled={!stage.ready}
-                  onClick={() => direct({ do: 'turn', side: 'left', degrees: 50 })}
-                >
-                  Turn
-                </button>
-                <button
-                  disabled={!stage.ready || !point}
-                  title={point?.say}
-                  onClick={() => {
-                    setCrop('full')
-                    if (point) direct(point.actions)
-                  }}
-                >
-                  Point
-                </button>
-                <button
-                  disabled={!stage.ready || !grab}
-                  title={grab?.say}
-                  onClick={() => {
-                    setCrop('full')
-                    if (grab) direct(grab.actions)
-                  }}
-                >
-                  {stage.carrying ? 'Place' : 'Grab'}
-                </button>
+                {animal ? (
+                  [...room.gestures, ...room.walk.filter(({ id }) => id === 'come')].map((move) => (
+                    <button
+                      key={move.id}
+                      disabled={!stage.ready || !stage.animal}
+                      onClick={() => {
+                        setCrop('full')
+                        direct(move.actions)
+                      }}
+                    >
+                      {move.label}
+                    </button>
+                  ))
+                ) : (
+                  <>
+                    <button disabled={!stage.ready} onClick={() => direct({ do: 'face' })}>
+                      Look at me
+                    </button>
+                    <button disabled={!stage.ready} onClick={() => direct({ do: 'feel', feeling: 'happy' })}>
+                      Smile
+                    </button>
+                    <button disabled={!stage.ready} onClick={() => direct({ do: 'feel', feeling: 'surprised' })}>
+                      Surprise
+                    </button>
+                    <button
+                      disabled={!stage.ready}
+                      onClick={() => direct({ do: 'turn', side: 'left', degrees: 50 })}
+                    >
+                      Turn
+                    </button>
+                    <button
+                      disabled={!stage.ready || !point}
+                      title={point?.say}
+                      onClick={() => {
+                        setCrop('full')
+                        if (point) direct(point.actions)
+                      }}
+                    >
+                      Point
+                    </button>
+                    <button
+                      disabled={!stage.ready || !grab}
+                      title={grab?.say}
+                      onClick={() => {
+                        setCrop('full')
+                        if (grab) direct(grab.actions)
+                      }}
+                    >
+                      {stage.carrying ? 'Place' : 'Grab'}
+                    </button>
+                  </>
+                )}
               </div>
               <p className="as-status" data-busy={stage.busy} role="status">
                 {stage.ready ? stage.text || 'Ready for movement' : 'Preparing the scene…'}

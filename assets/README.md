@@ -49,6 +49,16 @@ a new name, and the old name an entry in `REPLACED_MODELS`
 ([`avatarState.ts`](../packages/core/src/components/scene/avatar/avatarState.ts)). [`docs/avatar.md`](../docs/avatar.md) says
 which scripts rebuilt the avatars that are here.
 
+## Animal guides
+
+A bundled animal pairs a character in [animalCatalog.ts](../packages/core/src/components/scene/avatar/animalCatalog.ts) with a skinned model and an entry in `avatars/portraits-02/`. The supplied Maine Coon uses its own idle, act-cute, sleep, walk and run clips. The app clones the skeleton so each instance has independent playback. The cat's jaw follows available speech amplitude, with an approximate pulse during system speech. Its eyes are painted and have no eyelid controls.
+
+For a different skeleton, supply a matching [rig profile](../packages/core/src/components/scene/avatar/animalRig.ts) and check bone names after glTF loading, forward axis, stride, contact height and camera framing. Only catalogued animal sources select this path. A custom GLB URL still follows the existing importer. Add the Studio body ID and reference to `apps/web/src/studio/format.ts` and `scripts/studio/index-assets.mjs`, then rebuild the fingerprints. The guide export references the model by hash.
+
+The tree is room furniture. In single-guide virtual rooms with enough flat floor, [placement](../packages/core/src/components/scene/environment/treePlacement.ts) checks clearance and adds its footprint to a copy of the route map. It stays out of passthrough AR and shared casts. The hanging toy swings when tapped. The cat walks around the base and stays on the floor.
+
+Run `node scripts/pack-assets.mjs web vision-pro` and `node scripts/studio/index-assets.mjs --check` from the repository root. With the local production build served on a loopback port, run `PORT=4173 node apps/web/qa/animals.mjs` using that port. Set `ARTIFACTS` to a directory to keep desktop and mobile viewport screenshots.
+
 ## Changing the machine room
 
 `environments/machine-room-02.glb` and its small version for phones are built from the models in `props/`, in Blender.

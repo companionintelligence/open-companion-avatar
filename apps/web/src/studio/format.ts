@@ -6,6 +6,7 @@ export const bodies = [
   'neural-john',
   'neural-sasha',
   'neural-jack',
+  'maine-coon',
   'maya',
   'iris',
   'theo',
@@ -111,9 +112,11 @@ export function portablePack(input: Pack) {
     assets: paths[p.body][p.outfit].map((ref) => ({
       ref,
       sha256: fingerprints[ref],
-      rights: ref.endsWith('.glb')
+      rights: ref.startsWith('/assets/avatars/rocketbox/')
         ? 'Microsoft Rocketbox (MIT), ch-bas conversion, Companion rebuild'
-        : 'Companion bundled portrait. Separate likeness permission required for reuse.'
+        : ref.endsWith('.glb')
+          ? 'Maine Coon by grab3d.com (CC0-1.0 per GLB metadata). This pack references the bundled model.'
+          : 'Companion bundled portrait. Separate likeness permission required for reuse.'
     }))
   }
 }

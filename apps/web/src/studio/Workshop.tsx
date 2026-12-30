@@ -1,13 +1,18 @@
 import { useEffect, useState, useRef } from 'react'
-import { detectFacialTier } from '@ci-avatar/core'
+import { detectFacialTier, isAnimalAvatar } from '@ci-avatar/core'
 import { headRequests, importHeads, localHeads } from '@ci-avatar/core/services/studio'
 import { Download, FileScan, Import } from 'lucide-react'
 import type { Job } from './prepare'
 import { download, downloadFile } from './guides'
-import { inspect, issues } from './inspect'
+import { inspect, issues, pawCount } from './inspect'
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'Cannot read these files.')
 type Rig = { source: string; slots: string[]; tier: string; channels: number; shapes: number }
+function describeAnimal(slots: string[]) {
+  const paws = pawCount(slots)
+  const jaw = slots.includes('jaw') ? 'Jaw joint detected.' : 'No jaw joint detected.'
+  return `Animal rig · ${paws} of 4 paws mapped. ${jaw}`
+}
 function describe(slots: string[]) {
   const missing = issues(slots)
   return (
@@ -30,6 +35,7 @@ export function Checks({ source, rig }: { source: string; rig: Rig }) {
   const [report, show] = useState('')
   const [file, set] = useState('')
   const match = source === rig.source
+  const animal = isAnimalAvatar(source)
   useEffect(() => {
     show('')
     const files = headRequests.get(source)
@@ -54,7 +60,11 @@ export function Checks({ source, rig }: { source: string; rig: Rig }) {
   async function check(blob: File) {
     set('Reading file header…')
     try {
-      const { names, slots, vrm, shapes } = await inspect(blob)
+      const { names, slots, vrm, shapes, quadruped } = await inspect(blob)
+      if (quadruped) {
+        set(describeAnimal(slots))
+        return
+      }
       set(
         describe(slots) +
           ' Face · ' +
@@ -73,21 +83,20 @@ export function Checks({ source, rig }: { source: string; rig: Rig }) {
     <>
       <div className="as-review" aria-live="polite">
         <strong>Live rig</strong>
-        <p>{match ? describe(rig.slots) : 'Waiting for the body to load…'}</p>
         <p>
-          {headRequests.has(source)
-            ? report || 'Checking portrait motion…'
-            : match
-              ? 'Face · ' + rig.tier + ' · ' + rig.channels + ' channels'
-              : ''}
+          {match ? (animal ? describeAnimal(rig.slots) : describe(rig.slots)) : 'Waiting for the body to load…'}
         </p>
-        {match && !headRequests.has(source) && (
-          <p>
-            {rig.shapes} of 15 speech shapes mapped.{' '}
-            {rig.shapes === 0 ? 'Add visemes or an expression map for lip movement.' : ''}
-          </p>
+        {headRequests.has(source) && <p>{report || 'Checking portrait motion…'}</p>}
+        {match && !animal && !headRequests.has(source) && (
+          <>
+            <p>Face · {rig.tier} · {rig.channels} channels</p>
+            <p>
+              {rig.shapes} of 15 speech shapes mapped.{' '}
+              {rig.shapes === 0 ? 'Add visemes or an expression map for lip movement.' : ''}
+            </p>
+          </>
         )}
-        {match && !!issues(rig.slots).length && (
+        {match && !animal && !!issues(rig.slots).length && (
           <p>Map missing joints to humanoid bones in the source model, then re-export.</p>
         )}
       </div>

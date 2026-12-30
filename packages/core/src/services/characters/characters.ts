@@ -1,4 +1,5 @@
 import { performing } from '../studio/session'
+import { ANIMAL_CHARACTERS } from '../../components/scene/avatar/animalCatalog'
 import { AvatarOptions } from '../../components/scene/avatar/AvatarOptions'
 import { CC0_AVATAR_SOURCES } from '../../components/scene/avatar/cc0Avatars'
 import { ORB_AVATAR_OPTIONS } from '../../components/scene/avatar/orb/orbCatalog'
@@ -288,8 +289,10 @@ const presenters: readonly Character[] = [
   }
 ]
 
+const allCharacters = [...CAST, ...presenters, ...ANIMAL_CHARACTERS]
+export const characterById = (id: string) => allCharacters.find((character) => character.id === id)
 const bySource = new Map(
-  [...CAST, ...presenters].flatMap((character) =>
+  allCharacters.flatMap((character) =>
     [character, ...(character.outfits ?? [])].map(({ source }) => [source, character] as const)
   )
 )

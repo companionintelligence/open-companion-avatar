@@ -9,6 +9,9 @@ import type { useAnimationService } from '../../services/animation/useAnimationS
 import type { useEmoteService } from '../../services/emote/useEmoteService'
 import type { useVisemeService } from '../../services/visemes/useVisemeService'
 import type { useTTSService } from '../../services/tts/ttsService'
+import { isAnimalAvatar } from './avatar/animalCatalog'
+import { CatTree } from './environment/CatTree'
+import { placeCatTree } from './environment/treePlacement'
 import { AvatarModel } from './avatar/AvatarModel'
 import { setAvatarShadows } from './avatar/avatarShadows'
 import { AvatarState, useNobodyHere, useSelectedModel } from './avatar/avatarState'
@@ -107,7 +110,12 @@ const SceneContent = ({
   const isPortrait = viewportSize.height > viewportSize.width
   const selected = useSelectedModel()
   const outing = !real && sceneConfig.outing
-  const scene = outing || sceneFor(sceneConfig.environment)
+  const venue = outing || sceneFor(sceneConfig.environment)
+  const animal = isAnimalAvatar(selected)
+  // Don't add virtual obstacles to sensed floors, guided outings or multiplayer blocking.
+  const withTree = animal && !real && !outing && !sceneConfig.liveCast && !sceneConfig.diorama && !venue.floorHeight
+  const tree = useMemo(() => withTree ? placeCatTree(venue.stage) : undefined, [venue.stage, withTree])
+  const scene = useMemo(() => tree ? { ...venue, stage: tree.stage } : venue, [venue, tree])
   // On a phone lying on its side the logo covers a quarter of the picture, and the face has to stay below it. A scene
   // with a console shows no logo.
   const isShort = !isPortrait && !scene.guide && viewportSize.height < 500
@@ -169,7 +177,7 @@ const SceneContent = ({
   }, [watchingStory, aspect, start, sceneConfig.liveCast, world, outing])
   const { frameHead, recenter, headHeight } = useCameraFraming(
     inXR ? null : camera, controlsRef, worldGroupRef, standIn, sceneConfig.bayFraming,
-    isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble, scene.id.startsWith('museum-')
+    isPortrait ? 0 : animal ? (tree && tree.x > start.x ? 0.11 : -0.11) : (look.shift ?? 0), onlooker, ensemble, scene.id.startsWith('museum-'), animal
   )
   useWorldTravel(inXR ? undefined : world, recenter, controlsRef)
 
@@ -205,8 +213,8 @@ const SceneContent = ({
   // Here and not in the stage, which is hidden while a character loads, and that is no reason to clear it. Nor to
   // miss an order: what there is here to ask for is known before the character is there.
   useLayoutEffect(() => {
-    enterStage(scene.stage)
-  }, [scene.stage])
+    enterStage(scene.stage, animal)
+  }, [scene.stage, animal])
   useLayoutEffect(() => leaveStage, [])
   const nobody = useNobodyHere()
   useLayoutEffect(() => {
@@ -366,13 +374,18 @@ const SceneContent = ({
             </Suspense>
           </EnvironmentBoundary>
         )}
+        {tree && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}><CatTree place={tree} floor={0} /></Suspense>
+          </EnvironmentBoundary>
+        )}
         <Suspense fallback={null}>
           <Stage
             scene={scene}
             life={life}
             inXR={inXR}
             portrait={isPortrait}
-            guideRoom={!!scene.guide && isPortrait && !inXR && !sceneConfig.liveCast && (sceneConfig.bayFraming ?? 'room') === 'room'}
+            guideRoom={(animal || !!scene.guide) && isPortrait && !inXR && !sceneConfig.liveCast && (sceneConfig.bayFraming ?? 'room') === 'room'}
             watchingStory={watchingStory}
             liveCast={sceneConfig.liveCast}
             touch={sceneConfig.touch}

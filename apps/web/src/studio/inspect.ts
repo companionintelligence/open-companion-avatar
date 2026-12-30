@@ -6,6 +6,13 @@ import {
   VRM_HUMAN_BONES
 } from '@ci-avatar/engine'
 
+// Recognize the cat's four paw bindings in unmodified glTF headers and after
+// GLTFLoader sanitizes bone names. This only affects local rig diagnostics.
+export function pawCount(slots: string[]) {
+  const feet = new Set(slots.map((slot) => slot.replace(/[._-]/g, '').toLowerCase()))
+  return ['frontfootl', 'frontfootr', 'rearfootl', 'rearfootr'].filter((slot) => feet.has(slot)).length
+}
+
 type HumanMap = Record<string, { node: number }>
 type Scene = {
   asset?: { version: string }
@@ -46,6 +53,8 @@ export async function inspect(file: Blob) {
       return { name: nodes[i].name || '', isBone: true }
     })
     if (!bones.length) throw error
+    const boneNames = bones.map(({ name }) => name)
+    const quadruped = pawCount(boneNames) === 4 && !scene.extensions?.VRMC_vrm && !scene.extensions?.VRM
     const v1 = scene.extensions?.VRMC_vrm,
       v0 = scene.extensions?.VRM
     const map: HumanMap =
@@ -74,7 +83,13 @@ export async function inspect(file: Blob) {
       }
     ])
     const shapes = Object.keys(VISEME_TO_ARKIT).filter((id) => rig.has('viseme:' + id)).length
-    return { slots, names: names.map(canonicalMorphName), shapes, vrm: !!(v1 || v0) }
+    return {
+      slots: quadruped ? boneNames : slots,
+      quadruped,
+      names: names.map(canonicalMorphName),
+      shapes,
+      vrm: !!(v1 || v0)
+    }
   } catch {
     throw error
   }

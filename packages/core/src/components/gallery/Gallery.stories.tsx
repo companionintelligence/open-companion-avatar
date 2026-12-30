@@ -164,7 +164,7 @@ export const OnAPhone: Story = {
 export const TabsWithTheKeyboard: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await userEvent.click(await canvas.findByRole('tab', { name: 'People' }))
+    await userEvent.click(await canvas.findByRole('tab', { name: 'Avatars' }))
     await userEvent.keyboard('{ArrowRight}{ArrowRight}')
     await expect(canvas.getByRole('tab', { name: 'Voices' })).toHaveFocus()
     await expect(canvas.getByRole('tabpanel', { name: 'Voices' })).toBeInTheDocument()

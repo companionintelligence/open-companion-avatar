@@ -69,6 +69,7 @@ const ALSO = {
   avatars: [
     'packages/core/src/components/scene/avatar/orb/bodies/HologramBody.tsx',
     'packages/core/src/components/scene/avatar/orb/bodies/headFiles.ts',
+    'packages/core/src/components/scene/avatar/animalCatalog.ts',
     'packages/core/src/components/scene/avatar/rocketboxLibrary.ts'
   ],
   environments: ['packages/core/src/components/scene/environment', 'packages/core/src/services/llm/config/bay07.ts']

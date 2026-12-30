@@ -2,6 +2,7 @@
 // This script never ingests operator files or local portraits.
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { ANIMAL_CHARACTERS } from '../../packages/core/src/components/scene/avatar/animalCatalog.ts'
 
 const root = new URL('../../', import.meta.url)
 const file = new URL('apps/web/src/studio/fingerprints.ts', root)
@@ -39,7 +40,8 @@ for (const [, id, splat, face] of pairs.matchAll(/\['orb:(\w+)', \['([^']+)', '(
     ?.match(/return AvatarOptions\['([^']+)'\]/)?.[1]
   mapping['neural-' + id] = [[asset(name), splat, face]]
 }
-if (Object.keys(mapping).length !== 16) throw Error('Verify Studio registry after cast edits')
+for (const { id, source } of ANIMAL_CHARACTERS) mapping[id] = [[source]]
+if (Object.keys(mapping).length !== 16 + ANIMAL_CHARACTERS.length) throw Error('Verify Studio registry after cast edits')
 const hashes = {}
 for (const item of new Set(Object.values(mapping).flat(2))) {
   const data = readFileSync(new URL(item.slice(1), root))

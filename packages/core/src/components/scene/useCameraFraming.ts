@@ -64,7 +64,8 @@ export function useCameraFraming(
   flatShiftX = 0,
   onlooker?: Onlooker,
   ensemble?: CameraView,
-  museum = false
+  museum = false,
+  animal = false
 ) {
   const standIn = useMemo(() => ({ target: cameraTarget, position: cameraPosition }), [cameraTarget, cameraPosition])
   const [headView, setView] = useState<(CameraView & { glide?: Glide }) | null>(null)
@@ -76,8 +77,8 @@ export function useCameraFraming(
   const shot = camera && headViewRef.current ? bayFraming : 'room'
   const shift = camera ? flatShiftX : 0
   const { position, target } = useMemo(
-    () => ensemble && shot === 'room' ? ensemble : composeView(view, shot, shift, museum),
-    [ensemble, view, shot, shift, museum]
+    () => ensemble && shot === 'room' ? ensemble : composeView(view, shot, shift, museum, animal),
+    [ensemble, view, shot, shift, museum, animal]
   )
   const previous = useRef<{ camera: THREE.Camera; shot: Framing; view: CameraView } | null>(null)
   /** The page's own angle of view, degrees. */

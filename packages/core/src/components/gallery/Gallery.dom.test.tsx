@@ -59,7 +59,7 @@ describe('opening and closing', () => {
     // On a phone it hides the message box, so it says who is answering before it is all there.
     expect(screen.getByRole('region', { name: 'Gallery' })).toHaveTextContent(/No AI or person is answering|You are/)
     // The focus comes after the panel, in an effect, so on a busy computer the tab can be there without it for a moment.
-    const people = await screen.findByRole('tab', { name: 'People' })
+    const people = await screen.findByRole('tab', { name: 'Avatars' })
     await waitFor(() => expect(people).toHaveFocus())
 
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
@@ -140,12 +140,12 @@ describe('opening and closing', () => {
 
   it('moves between its sections with the arrow keys', async () => {
     show('people')
-    fireEvent.keyDown(await screen.findByRole('tab', { name: 'People' }), { key: 'ArrowLeft' })
+    fireEvent.keyDown(await screen.findByRole('tab', { name: 'Avatars' }), { key: 'ArrowLeft' })
     expect(selected()).toHaveTextContent('Things to say')
     expect(selected()).toHaveFocus()
     expect(screen.getByRole('tabpanel', { name: 'Things to say' })).toBeInTheDocument()
     fireEvent.keyDown(selected(), { key: 'ArrowRight' })
-    expect(selected()).toHaveTextContent('People')
+    expect(selected()).toHaveTextContent('Avatars')
   })
 
   it('grows and shrinks by its grip', async () => {
@@ -231,6 +231,14 @@ it('says so where nobody can be shown, and offers no orders', async () => {
 })
 
 describe('voices', () => {
+  it('lets the animal on screen speak its own introduction', async () => {
+    setSelectedAvatarModel('/assets/avatars/maine-coon-cat-rigged.glb')
+    show('voices')
+    await screen.findByRole('tablist')
+    press('Hear Maine Coon')
+    expect(actions.speak.mock.calls.join(' ')).toContain('I’m Maine Coon, a curious cat')
+  })
+
   it('are heard from the avatar itself when that is who is on screen', async () => {
     show('voices')
     await screen.findByRole('tablist')

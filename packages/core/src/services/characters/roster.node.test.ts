@@ -2,12 +2,13 @@ import { readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
+import { ANIMAL_AVATAR_OPTIONS, isAnimalAvatar } from '../../components/scene/avatar/animalCatalog'
 import { AvatarOptions } from '../../components/scene/avatar/AvatarOptions'
 import { CC0_AVATAR_SOURCES } from '../../components/scene/avatar/cc0Avatars'
 import { ORB_AVATAR_OPTIONS } from '../../components/scene/avatar/orb/orbCatalog'
 import { CAST, ROSTER, characterFor, portraitOf } from '.'
 
-const own = [...Object.values(AvatarOptions), ...Object.values(ORB_AVATAR_OPTIONS)]
+const own = [...Object.values(AvatarOptions), ...Object.values(ORB_AVATAR_OPTIONS), ...Object.values(ANIMAL_AVATAR_OPTIONS)]
 const online = Object.values(CC0_AVATAR_SOURCES)
 
 describe('the avatars to choose from', () => {
@@ -18,6 +19,18 @@ describe('the avatars to choose from', () => {
     expect(clothes.sort()).toEqual(
       CAST.flatMap(({ outfits = [] }) => outfits.slice(1).map((each) => each.source)).sort()
     )
+  })
+
+  it('classifies only catalog animals and keeps them on their own shelf', () => {
+    const source = ANIMAL_AVATAR_OPTIONS['Maine Coon']
+    expect(ROSTER.find(({ title }) => title === 'Animals')?.avatars).toContainEqual({
+      source, name: 'Maine Coon', note: 'Curious cat'
+    })
+    expect(characterFor(source)?.id).toBe('maine-coon')
+    expect(isAnimalAvatar(source)).toBe(true)
+    expect(isAnimalAvatar(AvatarOptions.Aria)).toBe(false)
+    expect(isAnimalAvatar('https://example.org' + source)).toBe(false)
+    expect(isAnimalAvatar(null)).toBe(false)
   })
 
   it('shows the renamed people and no retired model or remote preset', () => {

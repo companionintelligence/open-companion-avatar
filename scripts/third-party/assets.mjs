@@ -83,6 +83,19 @@ const SYNTHETIC =
 
 export const ASSET_GROUPS = [
   {
+    title: 'Maine Coon and cat tree',
+    author: 'grab3d',
+    source: 'Supplied GLBs. Node metadata names grab3d.com and the Cozy Pet Supplies Kit for the tree.',
+    license: 'CC0-1.0 (embedded asset metadata)',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    credit: 'Rigged Maine Coon and cat tree by grab3d.',
+    notes: [
+      'Both models carry the CC0-1.0 tag in their node extras. They were added after the 2026-11-14 decision.',
+      'The cat uses lossless meshopt packing and runtime pose corrections. Its Gallery portrait is a render of the walk clip.'
+    ],
+    files: ['avatars/maine-coon-cat-rigged.glb', 'environments/cat-tree.glb']
+  },
+  {
     title: 'Ready Player Me avatars',
     author: 'Ready Player Me',
     source: 'Made with the Ready Player Me Avatar Creator (https://readyplayer.me) for Companion Intelligence',

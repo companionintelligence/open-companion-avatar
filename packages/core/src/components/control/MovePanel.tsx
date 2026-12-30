@@ -140,7 +140,7 @@ export function MovePanel({ name, stage, open, onOpenChange }: MovePanelProps) {
                 tabIndex={key === current ? 0 : -1}
                 onClick={() => setTab(key)}
               >
-                {titles[key]}
+                {status.animal && key === 'gestures' ? 'Tricks' : titles[key]}
               </button>
             ))}
           </div>

@@ -220,7 +220,7 @@ export function StageTouch({ stage, inXR, headHeight, floorHeight, touch }: Stag
  * placed. One that `floats` does not bend for a seat.
  */
 export function AvatarTouch({ floats, touch }: { floats: boolean; touch?: TouchDrive }) {
-  const [{ ready, seated }] = useSimpleStore(StageState) as [StageStatus, unknown]
+  const [{ ready, seated, animal }] = useSimpleStore(StageState) as [StageStatus, unknown]
   const [{ state }] = useSimpleStore(RealRoomState) as [RealRoomStatus, unknown]
   const [over, setOver] = useState(false)
   useCursor(over)
@@ -235,6 +235,7 @@ export function AvatarTouch({ floats, touch }: { floats: boolean; touch?: TouchD
         event.stopPropagation()
         if (wasDrag(event)) return
         if (touch?.select) touch.select(0)
+        else if (animal) direct({ do: 'perform', move: 'pose' })
         else greet()
       }}
       onPointerOver={(event) => {
@@ -243,7 +244,11 @@ export function AvatarTouch({ floats, touch }: { floats: boolean; touch?: TouchD
       }}
       onPointerOut={() => setOver(false)}
     >
-      {bent ? (
+      {animal ? (
+        <mesh position-y={0.3}>
+          <boxGeometry args={[0.36, 0.6, 0.68]} />
+        </mesh>
+      ) : bent ? (
         <>
           <mesh position={[0, 0.88, -seatDepth]}>
             <cylinderGeometry args={[0.24, 0.24, 0.92, 12]} />

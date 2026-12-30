@@ -99,6 +99,11 @@ export const paths: Record<string, string[][]> = {
       "/assets/avatars/drawn/gaussian-01/sasha.splat",
       "/assets/avatars/drawn/gaussian-02/sasha.face"
     ]
+  ],
+  "maine-coon": [
+    [
+      "/assets/avatars/maine-coon-cat-rigged.glb"
+    ]
   ]
 }
 export const fingerprints: Record<string, string> = {
@@ -125,5 +130,6 @@ export const fingerprints: Record<string, string> = {
   "/assets/avatars/drawn/gaussian-01/john.splat": "67f139025896bd1cf111b8f4f23d1757bb707603c593e975bb3d500a347ec993",
   "/assets/avatars/drawn/gaussian-02/john.face": "d86c2d637183d47b8bf0edcc8eab387a0a09ee4a5b94977d640b74bb45dbb668",
   "/assets/avatars/drawn/gaussian-01/sasha.splat": "8364260d456840d80f332b25bb833e7b9030e3befc763b071163b5e10c41a9b8",
-  "/assets/avatars/drawn/gaussian-02/sasha.face": "29fc0b9b0ef5cadf7a031486a67a0dd890156c0dd87e951b5b59445b260b2582"
+  "/assets/avatars/drawn/gaussian-02/sasha.face": "29fc0b9b0ef5cadf7a031486a67a0dd890156c0dd87e951b5b59445b260b2582",
+  "/assets/avatars/maine-coon-cat-rigged.glb": "7ff24ed9ae79e59a70d16c2afbc72d92d6d85219faca3ae20eaf9929ee569b2c"
 }

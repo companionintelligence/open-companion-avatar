@@ -1,5 +1,5 @@
 export { StudioPerformance, StudioRig, type Performance, type Light } from './session'
-export { characterFor, CAST, portraitOf, ROSTER, type Character } from '../characters'
+export { characterFor, characterById, CAST, portraitOf, ROSTER, type Character } from '../characters'
 export { AvatarState, setSelectedAvatarModel } from '../../components/scene/avatar/avatarState'
 export { closeGallery } from '../../components/gallery/galleryState'
 export { localHeads, importHeads, readExpressions } from '../../components/scene/splats/localHeads'

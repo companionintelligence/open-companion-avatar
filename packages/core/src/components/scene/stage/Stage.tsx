@@ -28,6 +28,7 @@ import {
 import { detailView, MuseumView } from '../environment/scenes/museumView'
 import { playClap } from '../../../services/stage/clap'
 import { setEars, setVoicePosition } from '../../../services/tts/audioGraph'
+import { isAnimalAvatar } from '../avatar/animalCatalog'
 import { AvatarState, nobodyHere } from '../avatar/avatarState'
 import { floatsWithoutBody } from '../avatar/orb/orbCatalog'
 import { avatarName, type SceneSpec } from '../environment/scenes'
@@ -132,6 +133,7 @@ export function Stage({
   const phone = useXR((state) => state.session?.interactionMode === 'screen-space')
   const [avatar] = useSimpleStore(AvatarState)
   const { selectedModel } = avatar
+  const animal = isAnimalAvatar(selectedModel)
   const calm = useMemo(() => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'), [])
   useArrowKeys()
 
@@ -154,7 +156,7 @@ export function Stage({
   }), [])
   useLayoutEffect(() => {
     const here = real ? director.stage : stage
-    enterStage(here)
+    enterStage(here, animal)
     onlooker.reset()
     following.current = undefined
     fitted.current = 1
@@ -168,7 +170,7 @@ export function Stage({
     mover.current?.rotation.set(0, here.start.yaw, 0)
     mover.current?.scale.setScalar(sight.size)
     mover.current?.updateWorldMatrix(true, true)
-  }, [stage, selectedModel, inXR, real, life, onlooker])
+  }, [stage, selectedModel, inXR, real, life, onlooker, animal])
 
   // While another character is on its way this one is only hidden, and nobody is there to take an order. The new
   // one has the size that was asked for and, in the visitor's own room, the place where the last one stood.
@@ -234,7 +236,7 @@ export function Stage({
   const order = useRef<Action | 'steer'>(undefined)
   const heading = useRef(Math.PI)
   const lens = useMemo(() => new GuideLens(), [])
-  useLayoutEffect(() => () => lens.clear(), [lens, guideRoom, scene.id])
+  useLayoutEffect(() => () => lens.clear(), [lens, guideRoom, scene.id, animal, inXR, watchingStory, liveCast])
   const scratch = useRef({
     stage: new Matrix4(),
     eye: new Vector3(),
@@ -342,6 +344,7 @@ export function Stage({
     body.rotation.y = yaw + (freeToTurn ? listeningTurn.current : 0)
     body.scale.setScalar(sight.size)
     setStageStatus({
+      animal,
       ready: here,
       text: director.status,
       busy: director.busy || director.steering,
@@ -404,10 +407,13 @@ export function Stage({
     const glance = (scratch.glanced += dt) > glances
     if (glance) {
       scratch.glanced = 0
-      scratch.free = uncovered(picture, guideRoom)
+      scratch.free = uncovered(picture, guideRoom, animal)
     }
-    if (guideRoom) {
-      lens.frame(camera as PerspectiveCamera, scratch.shown.set(now.x, head, now.z),
+    if (guideRoom || (animal && !watchingStory && !liveCast)) {
+      // A sleeping cat lies on the floor. Centre the visible body, not a
+      // human eye line, in the space above Chat and the command strip.
+      const focusY = animal ? now.y + 0.31 * sight.size : head
+      lens.frame(camera as PerspectiveCamera, scratch.shown.set(now.x, focusY, now.z),
         scratch.free.guideY, dt, !!less, onlooker.taken || !!manual)
     }
     const { showing, posture } = director
@@ -505,7 +511,7 @@ export function Stage({
         landmark: real || watchingStory || manual ? undefined : look.landmark,
         top: Math.min(clear[portrait ? 'portrait' : 'landscape'], scratch.free.top),
         right: scratch.free.right,
-        near: away * scale,
+        near: (animal ? 1.35 : away) * scale,
         far: watchingStory ? farthest + 2 : Math.max(other ? 7 : 4.2, away * 1.45) * scale,
         floor: floor || undefined,
         over: scratch.over,
@@ -525,7 +531,7 @@ export function Stage({
     // view or the avatar came closer, is not pulled in.
     if (glance) scratch.far = off + retreat(world.current, camera.position, back, farthest - off)
     view.maxDistance = Math.max(scratch.far, off)
-    view.minDistance = look.closest ?? 1
+    view.minDistance = animal ? 0.45 : look.closest ?? 1
     // Where the view has to stay over the floor and under the ceiling, that decides.
     const { held } = onlooker
     if (held) {
@@ -552,7 +558,9 @@ export function Stage({
       </>}
       {!scene.room && !real && <StudioFloor always={inXR} />}
       <group ref={mover} name={avatarName}>
-        {(scene.softShadow || real) && <FootShadow faint={real} deep={!real && scene.softShadow === 'deep'} />}
+        {animal ? (
+          <group scale={[0.51, 0.75, 0.89]}><FootShadow faint={real} /></group>
+        ) : (scene.softShadow || real) && <FootShadow faint={real} deep={!real && scene.softShadow === 'deep'} />}
         {/* A headset's rays are cast every frame, and a skinned body is far too much to cast them at. */}
         <group pointerEvents={inXR ? 'none' : undefined}>{children}</group>
         <AvatarTouch floats={floats} touch={touch} />

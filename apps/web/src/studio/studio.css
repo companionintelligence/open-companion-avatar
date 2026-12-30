@@ -137,7 +137,7 @@
   transform: translateX(-50%);
   bottom: calc(20px + env(safe-area-inset-bottom));
   background: #081c22e8;
-  backdrop-filter: blur(12px);
+  backdrop-filter: var(--xr-rail-filter);
   padding: 5px;
   gap: 2px;
   border: 1px solid #b1ffed44;
