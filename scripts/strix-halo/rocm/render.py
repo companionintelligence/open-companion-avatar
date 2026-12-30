@@ -87,6 +87,9 @@ def clip(model, src, dest, opt, first_clip):
     warm = costs[1:] or costs
     emit(
         frames=total,
+        reuse_motion=opt.reuse_motion,
+        fused_rope=opt.fused_rope,
+        trim_decode=opt.trim_decode,
         side=model.side,
         steps=model.steps,
         block=model.block,
@@ -105,17 +108,21 @@ def clip(model, src, dest, opt, first_clip):
 
 def options():
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--reference-cache", type=Path, help="Existing private 0700 portrait cache")
     cli.add_argument("--models", type=Path, default=Path("models"))
     cli.add_argument("--portrait", type=Path, required=True)
     cli.add_argument("--side", type=int, default=384)
     cli.add_argument("--steps", type=int, choices=[2, 4], default=4)
-    cli.add_argument("--block", type=int, choices=[8, 16, 24], default=24)
+    cli.add_argument("--block", type=int, choices=[8, 16, 24, 32], default=24)
     cli.add_argument("--seed", type=int, default=71)
     cli.add_argument("--history", type=int, default=200)
     cli.add_argument("--look", type=int, choices=range(9), default=4)
     cli.add_argument("--chunks", type=int, default=0)
     cli.add_argument("--crop", type=int, default=78)
     cli.add_argument("--cpu-audio", action="store_true")
+    cli.add_argument("--trim-decode", action="store_true", help="Decode one context latent instead of two")
+    cli.add_argument("--reuse-motion", action="store_true", help="Carry two motion latents across blocks")
+    cli.add_argument("--fused-rope", action="store_true", help="Use the pinned Triton operator on HIP")
     cli.add_argument(
         "--input", type=Path, nargs=2, metavar=("SPEECH_WAV", "VIDEO_MP4"), action="append", required=True
     )
@@ -137,12 +144,20 @@ def main():
     torch.backends.cuda.enable_flash_sdp(False)
     torch.backends.cuda.enable_mem_efficient_sdp(False)
     torch.backends.cuda.allow_fp16_bf16_reduction_math_sdp(True)
-    model = Lite(opt.models, torch.bfloat16, cpu_audio=opt.cpu_audio)
+    model = Lite(
+        opt.models,
+        torch.bfloat16,
+        cpu_audio=opt.cpu_audio,
+        reference_cache=opt.reference_cache,
+        reuse_motion=opt.reuse_motion,
+        fused_rope=opt.fused_rope,
+        trim_decode=opt.trim_decode,
+    )
     torch.cuda.synchronize()
     emit(model_ready_ms=elapsed(started))
     model.prepare(opt.portrait, opt.side, opt.block, opt.steps, opt.seed, opt.crop)
     torch.cuda.synchronize()
-    emit(ready_ms=elapsed(started))
+    emit(ready_ms=elapsed(started), reference_cache_hit=model.reference_cache_hit)
     for i, (src, dest) in enumerate(opt.input):
         clip(model, src, dest, opt, i == 0)
 

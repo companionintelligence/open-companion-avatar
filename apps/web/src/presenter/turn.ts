@@ -26,7 +26,9 @@ export class PictureTurn {
   private recoverAt = 0
   private stalls = 0
   private readonly voiceFirst: boolean
-  constructor(hasVideo: boolean, voiceFirst = false) {
+  private readonly shortBlocks: boolean
+  constructor(hasVideo: boolean, voiceFirst = false, shortBlocks = false) {
+    this.shortBlocks = shortBlocks
     this.voiceFirst = voiceFirst
     this.mode = hasVideo ? 'pending' : 'gaussian'
   }
@@ -55,7 +57,20 @@ export class PictureTurn {
     // the initial handover with 400 ms left in the queue, but never weaken
     // the recovery reserve after starvation.
     const canJoin = this.voiceFirst && !this.stalls && available >= 40
-    const reserve = complete ? (this.stalls || this.voiceFirst ? 8 : 1) : canJoin ? 10 : catchingUp ? 8 : 12
+    // A late 16-frame Halo stream can stay just below a 12-frame reserve
+    // for most of an answer. Permit its first handoff after a half block.
+    // Wait for a second burst when the first one has little time left.
+    // Once a stall occurs, standard recovery thresholds still apply.
+    const opening = this.shortBlocks && !this.voiceFirst && !this.stalls
+    const reserve = complete
+      ? this.stalls || this.voiceFirst || opening
+        ? 8
+        : 1
+      : canJoin || (opening && available < 24)
+        ? 10
+        : catchingUp || opening
+          ? 8
+          : 12
     if (this.mode === 'joining' && target >= this.recoverAt && available - target >= reserve) {
       this.mode = 'video'
     }

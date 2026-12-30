@@ -4,6 +4,7 @@ import { dirname, isAbsolute } from 'node:path'
 import { once } from 'node:events'
 import { WebSocketServer } from 'ws'
 import { rendererBridge } from './bridge.mjs'
+import { supervisedRenderer } from './resident.mjs'
 import { attach } from './session.mjs'
 import { prepareVoice, waitForVoice } from './startup.mjs'
 import { localModel } from './qwen.mjs'
@@ -41,19 +42,23 @@ async function synthesize(text, signal) {
 function report(metrics) {
   if (env.HALO_METRICS === '1') console.log(JSON.stringify(metrics))
 }
-let listener
+let listener, renderer
 function shutdown() {
   // Calling close unlinks the Unix socket. Existing upgraded clients exit with this process.
   listener?.close()
+  renderer?.close()
   process.exit(0)
 }
 async function start() {
+  if (env.HALO_RESIDENT === '1' && (!env.HALO_LISTEN_SOCKET || !env.HALO_RENDERER))
+    throw Error('Resident mode requires an owner-only socket and renderer')
   const deadline = AbortSignal.timeout(60000)
   // Keep torch imports and GPU initialization off the critical voice path.
   // The bridge starts synchronously before the first allowed connection.
-  let renderer
   const voice = prepareVoice({ llm, asr, tts, synthesize, urgentReply }, deadline).then((profile) => {
-    renderer = rendererBridge()
+    renderer = env.HALO_RESIDENT === '1'
+      ? supervisedRenderer(env.HALO_RENDERER, report)
+      : rendererBridge()
     return profile
   })
   const prefetch = env.HALO_PAGE_OVERLAP === '1'

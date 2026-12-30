@@ -165,3 +165,24 @@ test('voice priority does not flash the second block just before a gap without w
   expect(stream.tick(57, 67)).toBe(false)
   expect(stream.tick(66, 74)).toBe(true)
 })
+
+test('balanced Halo joins 16-frame bursts without waiting for a nearly full block', () => {
+  const stream = new PictureTurn(true, false, true)
+  expect(stream.choose(0, true)).toBe('joining')
+  expect(stream.tick(8, 16)).toBe(false)
+  expect(stream.tick(23, 30)).toBe(false)
+  expect(stream.tick(24, 32)).toBe(true)
+  expect(stream.tick(34, 32)).toBe(false)
+  expect(stream.tick(40, 48)).toBe(false)
+  expect(stream.tick(45, 53)).toBe(false)
+  expect(stream.tick(46, 54)).toBe(true)
+})
+
+test('a late Halo handoff skips a brief flash at the end of speech', () => {
+  const stream = new PictureTurn(true, false, true)
+  stream.choose(0, true)
+  expect(stream.tick(109, 113, true)).toBe(false)
+  const fast = new PictureTurn(true, false, true)
+  fast.choose(0, true)
+  expect(fast.tick(6, 16)).toBe(true)
+})

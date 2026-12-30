@@ -5,7 +5,7 @@ import io
 import json
 import unittest
 
-from stream import Turns
+from stream import FrameWriter, Turns
 
 
 class StreamTest(unittest.TestCase):
@@ -26,6 +26,32 @@ class StreamTest(unittest.TestCase):
         _, data, offset, frames, final = self.q.next()
         self.assertEqual((offset, frames, final), (32, 5, True))
         self.assertEqual(data[-52 * 1920 :], signal.ljust(52 * 1920, b"\0"))
+
+    def test_writer_preserves_time_and_drops_a_cancelled_block(self):
+        packets = []
+
+        def save(**packet):
+            packets.append(packet)
+
+        output = FrameWriter(self.q, save, 83, lambda x, q: (x, q))
+        output.put("one", 24, [1, 2])
+        output.write(*output.pending.get_nowait())
+        output.write("one", 26, None)
+        self.assertEqual([p["event"] for p in packets], ["frame", "frame", "end"])
+        self.assertEqual(packets[0]["jpeg"], (1, 83))
+        self.assertEqual(packets[1]["pts_ms"], 1000)
+        self.assertEqual(packets[2]["frames"], 26)
+        self.packet("start", uid="two")
+        output.write("one", 26, [3])
+        output.write("one", 27, None)
+        self.assertEqual(len(packets), 3)
+
+    def test_interrupted_during_encode_never_emits_a_late_packet(self):
+        def encode(*_):
+            self.packet("cancel")
+
+        output = FrameWriter(self.q, lambda **_: self.fail("stale frame"), 74, encode)
+        output.write("one", 0, [1, 2])
 
     def test_partial_frames_round_up(self):
         self.packet("audio", b"x" * 1922)

@@ -270,3 +270,91 @@ test('disconnect before warmup and explicit flash opt-out suppress unsolicited r
     )
   }
 })
+
+test('a resident keeps speech available across a failed launch and a crashed renderer', async (t) => {
+  const { supervisedRenderer } = await import('./resident.mjs')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let attempts = 0, updates = 0, starts = 0, notify, lost
+  const renderer = supervisedRenderer(path, () => {}, (_, __, close) => {
+    attempts++
+    if (attempts === 1) return
+    lost = close
+    return {
+      ready: false,
+      idle: jpeg,
+      onWarm(fn) {
+        notify = () => {
+          this.ready = true
+          fn()
+        }
+      },
+      start() { starts++ },
+      close
+    }
+  })
+  const unsubscribe = renderer.onWarm(() => assert.fail('stale connection'))
+  unsubscribe()
+  renderer.onWarm(() => updates++)
+  assert.equal(renderer.ready, false)
+  t.mock.timers.tick(3000)
+  notify()
+  assert.equal(updates, 1)
+  assert.equal(renderer.ready, true)
+  assert.equal(renderer.idle, jpeg)
+  renderer.start('first')
+  lost()
+  renderer.start('offline')
+  assert.equal(renderer.ready, false)
+  assert.equal(renderer.idle, undefined)
+  t.mock.timers.tick(3000)
+  notify()
+  assert.equal(attempts, 3)
+  assert.equal(starts, 1)
+  assert.equal(updates, 1)
+  renderer.close()
+  t.mock.timers.tick(60000)
+  assert.equal(attempts, 3)
+  assert.equal(renderer.ready, false)
+})
+
+test('a resident shutdown clears retries and pending warm callbacks', async (t) => {
+  const { supervisedRenderer } = await import('./resident.mjs')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let attempts = 0
+  const renderer = supervisedRenderer(path, () => {}, () => { attempts++ })
+  renderer.onWarm(() => assert.fail('no remaining caller'))
+  renderer.close()
+  t.mock.timers.tick(60000)
+  assert.equal(attempts, 1)
+})
+
+test('a partially padded final block can complete after the nominal audio wall clock', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  // 2.646 seconds at 24 kHz. Frame numbers 64..66 share a 16-frame block.
+  const h = fixture(t, { samples: 31746 })
+  h.receive(warm)
+  const { id } = h.reserve()
+  await h.ask()
+  t.mock.timers.tick(2250)
+  h.receive(...Array.from({ length: 64 }, (_, i) => picture(id, i)))
+  t.mock.timers.tick(580)
+  assert.equal(h.renderer.ready, false)
+  h.receive(picture(id, 64), picture(id, 65), picture(id, 66), end(id, 67))
+  assert.deepEqual(h.packets.at(-1), end(id, 67))
+  assert.equal(h.renderer.ready, true)
+})
+
+test('a stalled last block has only one bounded extension and cannot leak frames', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = fixture(t, { samples: 9600 })
+  h.receive(warm)
+  const { id } = h.reserve()
+  await h.ask()
+  h.receive(...Array.from({ length: 16 }, (_, i) => picture(id, i)))
+  t.mock.timers.tick(900)
+  t.mock.timers.tick(500)
+  assert.equal(h.renderer.ready, true)
+  assert.deepEqual(h.commands.at(-1), { op: 'cancel', id })
+  h.receive(picture(id, 16))
+  assert.deepEqual(h.packets.at(-1), end(id, 16))
+})

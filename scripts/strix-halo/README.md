@@ -27,7 +27,7 @@ pnpm start:halo
 
 Open [Sasha](http://127.0.0.1:54747/?presenter=sasha&latency=voice) when the service prints its URL. Select **Ask a question** and then **Send question**, or **Hands free** to detect end of speech automatically. Use headphones. Select **Mic off** to stop continuous capture. Try asking why the tape archive has teal walls, then request a design brief with the source. The design note is a fictional example. Close the tab to clear session history. Stop the service with Control-C.
 
-See [startup tuning and measurements](STARTUP.md) for optional page preloading and speech timing.
+See [startup tuning and measurements](STARTUP.md) for optional page preloading and speech timing. The [resident mode guide](rocm/RESIDENT.md) covers the private 512 × 512 worker and recovery tests.
 
 ## Private configuration
 

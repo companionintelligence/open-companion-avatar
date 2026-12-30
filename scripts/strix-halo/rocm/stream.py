@@ -7,6 +7,7 @@ import os
 import sys
 import threading
 from pathlib import Path
+from queue import Queue
 
 
 # Keep third-party progress reports out of the protocol.
@@ -24,12 +25,19 @@ def start():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--models", type=Path, required=True)
     cli.add_argument("--portrait", type=Path, required=True)
+    cli.add_argument("--reference-cache", type=Path)
     cli.add_argument("--side", type=int, choices=(320, 352, 384, 416, 448, 512), default=384)
-    cli.add_argument("--block", type=int, choices=(8, 16, 24), default=16)
+    cli.add_argument("--block", type=int, choices=(8, 16, 24, 32), default=16)
     cli.add_argument("--steps", type=int, choices=(2, 4), default=2)
     cli.add_argument("--crop", type=int, default=78)
     cli.add_argument("--seed", type=int, default=71)
     cli.add_argument("--jpeg-quality", type=int, default=74)
+    cli.add_argument(
+        "--detail", action="store_true", help="Apply moderate edge contrast before JPEG encoding"
+    )
+    cli.add_argument("--trim-decode", action="store_true")
+    cli.add_argument("--reuse-motion", action="store_true")
+    cli.add_argument("--fused-rope", action="store_true")
     args = cli.parse_args()
     if not 50 <= args.jpeg_quality <= 95:
         cli.error("Expected JPEG quality between 50 and 95")
@@ -50,12 +58,32 @@ def start():
     import soxr
 
     with torch.inference_mode():
-        model = Lite(args.models, torch.bfloat16, cpu_audio=False)
+        model = Lite(
+            args.models,
+            torch.bfloat16,
+            cpu_audio=False,
+            reuse_motion=args.reuse_motion,
+            fused_rope=args.fused_rope,
+            trim_decode=args.trim_decode,
+            reference_cache=args.reference_cache,
+        )
         model.prepare(args.portrait, args.side, args.block, args.steps, args.seed, args.crop)
+        if args.reference_cache:
+            print(
+                "Reference cache", "hit" if model.reference_cache_hit else "miss", file=sys.stderr, flush=True
+            )
         # Run the exact shape once before marking the worker available.
         initial = model.infer(np.zeros(200 * HOP, dtype=np.float32), 4, lambda _: None)
-        send(event="warm", jpeg=jpeg(initial[0], args.jpeg_quality))
+
+        def encode(frame, quality):
+            return jpeg(frame, quality, args.detail)
+
+        send(event="warm", jpeg=encode(initial[0], args.jpeg_quality))
         queue = Turns(args.block)
+        # Keep JPEG and pipe writes off the GPU launch thread. Only one
+        # pending block can wait behind the current encoder, even on a slow link.
+        frames = FrameWriter(queue, send, args.jpeg_quality, encode)
+        threading.Thread(target=frames.run, daemon=True).start()
         reader = threading.Thread(target=queue.read, args=(sys.stdin.buffer,), daemon=True)
         reader.start()
         previous = None
@@ -69,29 +97,64 @@ def start():
                 audio = soxr.resample(wave, 24000, 16000)
 
                 def publish(rgb, uid=uid, count=count, offset=offset, final=final):
-                    for i, frame in enumerate(rgb[:count]):
-                        if not queue.active(uid):
-                            return False
-                        send(
-                            event="frame",
-                            id=uid,
-                            seq=offset + i,
-                            pts_ms=40 * (offset + i),
-                            jpeg=jpeg(frame, args.jpeg_quality),
-                        )
+                    if queue.active(uid):
+                        frames.put(uid, offset, rgb[:count])
                     return not final and queue.active(uid)
 
                 model.infer(audio, 4, lambda _: None, publish)
             if final and queue.active(uid):
-                send(event="end", id=uid, frames=offset + count)
+                frames.put(uid, offset + count, None)
 
 
-def jpeg(rgb, quality=74):
+def jpeg(rgb, quality=74, detail=False):
     from PIL import Image
 
     buf = io.BytesIO()
-    Image.fromarray(rgb).save(buf, format="JPEG", quality=quality)
+    image = Image.fromarray(rgb)
+    if detail:
+        from PIL import ImageFilter
+
+        # Reinforce existing edges around lips, lashes and hair without
+        # accentuating small changes in otherwise flat skin between frames.
+        image = image.filter(ImageFilter.UnsharpMask(radius=1.2, percent=54, threshold=4))
+    image.save(buf, format="JPEG", quality=quality)
     return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+class FrameWriter:
+    """FIFO for complete RGB blocks. End follows the last actual image."""
+
+    def __init__(self, turns, send, quality, encode=jpeg):
+        self.turns = turns
+        self.send = send
+        self.quality = quality
+        self.encode = encode
+        self.pending = Queue(maxsize=1)
+
+    def put(self, uid, offset, frames):
+        self.pending.put((uid, offset, frames))
+
+    def write(self, uid, offset, frames):
+        if frames is None:
+            if self.turns.active(uid):
+                self.send(event="end", id=uid, frames=offset)
+            return
+        for seq, frame in enumerate(frames, offset):
+            if not self.turns.active(uid):
+                return
+            payload = self.encode(frame, self.quality)
+            if not self.turns.active(uid):
+                return
+            self.send(event="frame", id=uid, seq=seq, pts_ms=40 * seq, jpeg=payload)
+
+    def run(self):
+        try:
+            while True:
+                self.write(*self.pending.get())
+        finally:
+            # The parent detects EOF, releases the voice turn and can restart
+            # the failed process. A dead consumer must never wedge inference.
+            os._exit(1)
 
 
 class Turns:

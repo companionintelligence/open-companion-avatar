@@ -275,7 +275,7 @@ export class PresenterSession {
     if (p.event === 'ready') {
       if (!p.id || this.id || this.waiting) throw Error()
       this.id = p.id
-      this.video = new PictureTurn(p.renderer !== 'gaussian', this.voiceFirst)
+      this.video = new PictureTurn(p.renderer !== 'gaussian', this.voiceFirst, this.hotJoin)
       if (this.pending) {
         const pcm = this.pending
         this.pending = undefined
@@ -297,7 +297,7 @@ export class PresenterSession {
         !this.framesIn &&
         !this.complete
       ) {
-        this.video = new PictureTurn(true, this.voiceFirst)
+        this.video = new PictureTurn(true, this.voiceFirst, this.hotJoin)
         this.rendered = false
       }
       return

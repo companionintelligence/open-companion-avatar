@@ -15,7 +15,7 @@ function jpeg(value) {
   )
 }
 
-export function rendererBridge(path = process.env.HALO_RENDERER, launch = spawn) {
+export function rendererBridge(path = process.env.HALO_RENDERER, launch = spawn, onClose = () => {}) {
   if (!path || !isAbsolute(path)) return
   let child
   try {
@@ -46,6 +46,7 @@ export function rendererBridge(path = process.env.HALO_RENDERER, launch = spawn)
       child.once('exit', () => clearTimeout(timer))
     }
     turn?.finish()
+    onClose()
   }
 
   function write(packet) {
@@ -76,9 +77,16 @@ export function rendererBridge(path = process.env.HALO_RENDERER, launch = spawn)
       if (cancel && !write({ op: 'cancel', id })) close()
       if (notify) done(count)
     }
-    function arm(ms) {
+    function arm(ms, tail = false) {
       clearTimeout(timer)
-      timer = setTimeout(() => finish(true), ms).unref()
+      timer = setTimeout(() => {
+        // The last few frames cost a whole GPU block. Release a missing
+        // stream immediately, but let a started stream finish one partial
+        // block within the buffered audio lead. Never delay speech for it.
+        const missing = Math.ceil(samples / 960) - count
+        if (tail && count > 0 && missing > 0 && missing < 16) return arm(400)
+        finish(true)
+      }, ms).unref()
     }
     const ticket = {
       finish,
@@ -109,7 +117,7 @@ export function rendererBridge(path = process.env.HALO_RENDERER, launch = spawn)
         if (!write({ op: 'end', id })) return finish(true)
         // The client may already be listening by playback end. Free it to
         // reserve its next microphone even if the GPU never finishes.
-        arm(Math.max(1, Math.ceil(until - performance.now()) + 50))
+        arm(Math.max(1, Math.ceil(until - performance.now()) + 50), true)
       },
       cancel() {
         finish(true, false)
