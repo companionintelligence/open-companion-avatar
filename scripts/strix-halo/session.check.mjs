@@ -1,0 +1,284 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { test } from 'node:test'
+import { setImmediate as flush } from 'node:timers/promises'
+import { urgentReply } from '../../packages/core/src/services/llm/config/urgentReply.ts'
+import { attach, persona } from './session.mjs'
+
+const first = 'What is in the archive?'
+const second = 'What do the reels do?'
+const boot = { op: 'boot', name: 'sasha' }
+const clip = { bytes: Buffer.alloc(480, 5), timings: { visemes: ['aa'] } }
+
+// The socket and all three workers stay in process. A single event-loop tick
+// drains the promise chains unless a test deliberately holds a worker open.
+function fixture({
+  questions = [first, second],
+  model = () => ['Tape drives.', 'Watch the reels.'],
+  synthesize = () => clip,
+  recognize = () => questions.shift()
+} = {}) {
+  const ws = new EventEmitter()
+  const packets = [],
+    prompts = [],
+    reports = [],
+    signals = []
+  ws.readyState = 1
+  ws.bufferedAmount = 0
+  ws.send = (data) => packets.push(JSON.parse(data))
+  ws.close = (code, reason) => {
+    ws.readyState = 3
+    ws.closed = { code, reason }
+    ws.emit('close')
+  }
+  attach(ws, {
+    recognize,
+    synthesize,
+    answer(messages, signal) {
+      prompts.push(messages)
+      signals.push(signal)
+      return model(messages, signal)
+    },
+    report: (row) => reports.push(row)
+  })
+  const control = (msg) => ws.emit('message', Buffer.from(JSON.stringify(msg)), false)
+  const audio = (size = 8000) => ws.emit('message', Buffer.alloc(size), true)
+  const begin = (op = boot) => {
+    control(op)
+    const ready = packets.at(-1)
+    assert.equal(ready?.event, 'ready')
+    assert.equal(ready.renderer, 'gaussian')
+    assert.ok(ready.id)
+    return ready.id
+  }
+  return {
+    ws,
+    packets,
+    prompts,
+    reports,
+    signals,
+    control,
+    audio,
+    begin,
+    next: () => begin({ op: 'next' }),
+    events: () => packets.map((p) => p.event)
+  }
+}
+
+test('streams timed 24 kHz PCM in order and retains the complete reply for a follow-up', async () => {
+  const s = fixture()
+  const id = s.begin()
+  s.audio()
+  await flush()
+  assert.deepEqual(s.events(), ['intro', 'ready', 'heard', 'speech', 'speech', 'end', 'spoken'])
+  assert.equal(s.packets[0].canInterrupt, true)
+  assert.ok(s.packets.slice(1).every((row) => row.id === id))
+  assert.equal(s.packets[2].text, first)
+  for (const [seq, row] of s.packets.slice(3, 5).entries()) {
+    assert.equal(row.seq, seq)
+    assert.equal(row.offset, seq * 240)
+    assert.equal(row.rate, 24000)
+    assert.deepEqual(row.timings, clip.timings)
+    assert.deepEqual(Buffer.from(row.pcm, 'base64'), clip.bytes)
+  }
+  assert.equal(s.reports[0].phrases, 2)
+  assert.equal(s.reports[0].localSafety, false)
+  assert.notEqual(s.next(), id)
+  s.audio()
+  await flush()
+  assert.deepEqual(s.prompts[1], [
+    { role: 'system', content: persona },
+    { role: 'user', content: first },
+    { role: 'assistant', content: 'Tape drives. Watch the reels.' },
+    { role: 'user', content: second }
+  ])
+  assert.equal(s.packets.at(-1).event, 'spoken')
+})
+
+test('interrupt while generating aborts the model and drops even a late, uncancellable phrase', async () => {
+  const gate = Promise.withResolvers()
+  const s = fixture({
+    async *model(messages) {
+      if (messages.at(-1).content === first) {
+        yield 'First sentence.'
+        await gate.promise
+        yield 'Stale sentence.'
+      } else yield 'New answer.'
+    }
+  })
+  const id = s.begin()
+  s.audio()
+  await flush()
+  assert.equal(s.packets.at(-1).event, 'speech')
+  s.control({ op: 'interrupt', id, heardSamples: 239 })
+  assert.equal(s.signals[0].aborted, true)
+  assert.deepEqual(s.packets.at(-1), { event: 'interrupted', id })
+  const next = s.next()
+  s.audio()
+  gate.resolve()
+  await flush()
+  assert.deepEqual(s.events().slice(4), ['interrupted', 'ready', 'heard', 'speech', 'end', 'spoken'])
+  assert.ok(s.packets.slice(5).every((row) => row.id === next))
+  assert.equal(s.packets.at(-3).text, 'New answer.')
+  assert.equal(s.prompts[1][2].content, '[Interrupted by visitor]')
+  assert.equal(s.reports.length, 1)
+})
+
+test('interrupt after spoken keeps only phrases actually heard, once', async () => {
+  const s = fixture()
+  const id = s.begin()
+  s.audio()
+  await flush()
+  assert.equal(s.packets.at(-1).event, 'spoken')
+  s.control({ op: 'interrupt', id, heardSamples: 300 })
+  assert.deepEqual(s.packets.at(-1), { event: 'interrupted', id })
+  s.next()
+  s.audio()
+  await flush()
+  assert.deepEqual(s.prompts[1].slice(1), [
+    { role: 'user', content: first },
+    { role: 'assistant', content: 'Tape drives. [Interrupted by visitor]' },
+    { role: 'user', content: second }
+  ])
+})
+
+test('an urgent turn uses the local reply and never reaches the model or later history', async () => {
+  const urgent = 'I was stabbed'
+  const s = fixture({ questions: [urgent, second] })
+  s.begin()
+  s.audio()
+  await flush()
+  assert.equal(s.prompts.length, 0)
+  assert.equal(s.reports[0].localSafety, true)
+  assert.equal(s.packets.find((row) => row.event === 'speech').text, urgentReply(urgent).response)
+  s.next()
+  s.audio()
+  await flush()
+  assert.deepEqual(s.prompts, [
+    [
+      { role: 'system', content: persona },
+      { role: 'user', content: second }
+    ]
+  ])
+})
+
+test('closing during synthesis aborts playback and discards delayed speech', async () => {
+  const speech = Promise.withResolvers()
+  const s = fixture({ synthesize: () => speech.promise })
+  s.begin()
+  s.audio()
+  await flush()
+  s.ws.emit('close')
+  assert.equal(s.signals[0].aborted, true)
+  speech.resolve(clip)
+  await flush()
+  assert.deepEqual(s.events(), ['intro', 'ready', 'heard'])
+  assert.deepEqual(s.reports, [])
+})
+
+for (const [name, action] of [
+  ['audio before boot', (s) => s.audio()],
+  [
+    'duplicate boot',
+    (s) => {
+      s.begin()
+      s.control(boot)
+    }
+  ],
+  [
+    'next before audio',
+    (s) => {
+      s.begin()
+      s.control({ op: 'next' })
+    }
+  ],
+  [
+    'two simultaneous utterances',
+    (s) => {
+      s.begin()
+      s.audio()
+      s.audio()
+    }
+  ],
+  [
+    'a stale interruption',
+    (s) => {
+      s.begin()
+      s.audio()
+      s.control({ op: 'interrupt', id: 'wrong', heardSamples: 0 })
+    }
+  ],
+  [
+    'negative playback position',
+    (s) => {
+      const id = s.begin()
+      s.audio()
+      s.control({ op: 'interrupt', id, heardSamples: -1 })
+    }
+  ],
+  ['malformed JSON', (s) => s.ws.emit('message', Buffer.from('{'), false)],
+  ['oversized control', (s) => s.control({ ...boot, extra: 'x'.repeat(1024) })],
+  ...[7998, 8001, 640002].map((size) => [
+    `invalid PCM length ${size}`,
+    (s) => {
+      s.begin()
+      s.audio(size)
+    }
+  ])
+]) {
+  test('rejects ' + name + ' and ignores subsequent packets', async () => {
+    const s = fixture()
+    action(s)
+    assert.deepEqual(s.ws.closed, {
+      code: 1011,
+      reason: 'Presenter unavailable'
+    })
+    const count = s.packets.length
+    s.control(boot)
+    s.audio()
+    await flush()
+    assert.equal(s.packets.length, count)
+    assert.equal(s.prompts.length, 0)
+  })
+}
+
+for (const [name, options] of [
+  ['blank transcript', { recognize: () => '   ' }],
+  ['oversized transcript', { recognize: () => 'x'.repeat(801) }],
+  ['empty answer', { model: () => [] }],
+  ['missing visemes', { synthesize: () => ({ ...clip, timings: { visemes: [] } }) }],
+  ['odd PCM byte count', { synthesize: () => ({ ...clip, bytes: Buffer.alloc(3) }) }]
+]) {
+  test('rejects ' + name + ' without emitting speech', async () => {
+    const s = fixture(options)
+    s.begin()
+    s.audio()
+    await flush()
+    assert.deepEqual(s.ws.closed, {
+      code: 1011,
+      reason: 'Presenter unavailable'
+    })
+    assert.ok(!s.events().includes('speech'))
+    assert.deepEqual(s.reports, [])
+  })
+}
+
+test('a silent clip prompts a local retry without altering the last exchange', async () => {
+  const s = fixture({ questions: [first, null, second] })
+  s.begin()
+  s.audio()
+  await flush()
+  s.next()
+  s.audio()
+  await flush()
+  assert.equal(s.packets.at(-1).event, 'spoken')
+  assert.match(s.packets.at(-3).text, /try again/)
+  assert.equal(s.prompts.length, 1)
+  s.next()
+  s.audio()
+  await flush()
+  assert.deepEqual(
+    s.prompts[1].slice(1).map((m) => m.content),
+    [first, 'Tape drives. Watch the reels.', second]
+  )
+})

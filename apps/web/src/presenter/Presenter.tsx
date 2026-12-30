@@ -26,8 +26,9 @@ function fadeToPortrait(live: HTMLCanvasElement | null, layer: HTMLCanvasElement
 }
 
 export function Presenter({ actor }: { actor: string }) {
-  const id = actorName(actor)
-  const voiceFirst = new URLSearchParams(location.search).get('latency') === 'voice'
+  const halo = Boolean(document.head.querySelector('meta[name="avatar-strix-halo"][content="sasha"]'))
+  const id = actorName(halo ? 'sasha' : actor)
+  const voiceFirst = halo || new URLSearchParams(location.search).get('latency') === 'voice'
   const source = 'orb:' + id
   const route = presenterRoute()
   const worker = document.head.querySelector('meta[name="avatar-recognition"][content="private-worker"]')
@@ -123,16 +124,22 @@ export function Presenter({ actor }: { actor: string }) {
           <ArrowLeft size={21} />
           <img src="/assets/ci-logo-white-banner.svg" alt="Companion Intelligence" />
         </a>
-        <nav aria-label="Presenters">
-          {actors.map((key) => (
-            <a key={key} aria-current={key === id ? 'page' : undefined} href={'/?presenter=' + key + (voiceFirst ? '&latency=voice' : '')}>
-              {title(key)}
-            </a>
-          ))}
-        </nav>
-        <button aria-pressed={compare} onClick={() => setCompare(!compare)}>
-          <Columns2 size={18} /> Compare
-        </button>
+        {halo ? (
+          <div className="pr-halo">Strix Halo <span>Qwen4 · Kokoro</span></div>
+        ) : (
+          <>
+            <nav aria-label="Presenters">
+              {actors.map((key) => (
+                <a key={key} aria-current={key === id ? 'page' : undefined} href={'/?presenter=' + key + (voiceFirst ? '&latency=voice' : '')}>
+                  {title(key)}
+                </a>
+              ))}
+            </nav>
+            <button aria-pressed={compare} onClick={() => setCompare(!compare)}>
+              <Columns2 size={18} /> Compare
+            </button>
+          </>
+        )}
       </header>
       <div className={'pr-views' + (compare ? ' pr-split' : '')}>
         <div className="pr-local" data-visible={(!video && !resting) || compare}>
@@ -141,7 +148,7 @@ export function Presenter({ actor }: { actor: string }) {
               <PresenterRoom source={source} session={session} onReady={setMoving} />
             </Suspense>
           )}
-          <span>Gaussian · Local</span>
+          <span>{halo ? 'Sasha · AI presenter' : 'Gaussian · Local'}</span>
         </div>
         <div className="pr-video" data-visible={video || resting || compare}>
           <canvas ref={live} hidden={!video} aria-label="FlashHead video" />
@@ -238,8 +245,10 @@ export function Presenter({ actor }: { actor: string }) {
             : 'Ask to record and send manually. Hands free keeps the mic open and sends speech automatically, including during replies.'}{' '}
           Unsent recordings expire after 19 seconds.{' '}
           {worker ? 'Audio goes to your private speech server.' : 'Audio goes to the local speech service.'}{' '}
-          {route === 'dedicated' ? 'The dedicated worker' : 'The Hub'} receives text and the video renderer
-          receives the AI voice.
+          {halo
+            ? 'Speech and Qwen4 run on the Strix Halo. Your browser animates Sasha.'
+            : (route === 'dedicated' ? 'The dedicated worker' : 'The Hub') +
+              ' receives text and the video renderer receives the AI voice.'}
         </p>
       </footer>
     </main>

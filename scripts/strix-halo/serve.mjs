@@ -1,0 +1,92 @@
+// Private single-user Strix Halo presenter. Run on the same host as the models.
+import { readFileSync, lstatSync } from 'node:fs'
+import { dirname, isAbsolute } from 'node:path'
+import { once } from 'node:events'
+import { WebSocketServer } from 'ws'
+import { attach } from './session.mjs'
+import { localModel } from './qwen.mjs'
+import { run } from '../live-presenter/host.mjs'
+import { museumSpeech } from '../rooms/speechPool.mjs'
+import { startWorker } from '../live-stories/speechWorkers.mjs'
+import { timedSpeech } from '../live-stories/timedSpeech.mjs'
+import { urgentReply } from '../../packages/core/src/services/llm/config/urgentReply.ts'
+
+process.umask(0o077)
+const env = process.env
+const port = Number(env.HALO_PORT || 54747)
+const host = '127.0.0.1:' + port
+const origin = 'http://' + host
+const cpu = readFileSync('/proc/cpuinfo', 'utf8').match(/^model name\s*:\s*(.+)$/m)?.[1] ?? ''
+if (!/AMD RYZEN AI MAX/i.test(cpu)) throw Error('Expected a Strix Halo APU on Linux')
+if (!env.AVATAR_MUSEUM_SPEECH_SOCKET && !env.AVATAR_TTS_PYTHON)
+  throw Error('Configure a Kokoro worker or an owner-only speech socket')
+const llm = localModel({
+  socketPath: env.HALO_OLLAMA_SOCKET,
+  port: Number(env.HALO_OLLAMA_PORT || 11434)
+})
+const asr = startWorker('asr', () => process.exit(1), process.env, true)
+const tts = env.AVATAR_MUSEUM_SPEECH_SOCKET
+  ? museumSpeech()
+  : startWorker('tts', () => process.exit(1), process.env, true)
+
+async function recognize(bytes, signal) {
+  const result = await asr.call({ pcm: bytes.toString('base64'), retry_silence: true }, signal)
+  return result.no_speech === true ? null : result.text
+}
+async function synthesize(text, signal) {
+  return timedSpeech(await tts.call({ text, voice: 'bf_emma' }, signal))
+}
+function report(metrics) {
+  if (env.HALO_METRICS === '1') console.log(JSON.stringify(metrics))
+}
+let listener
+function shutdown() {
+  // Calling close unlinks the Unix socket. Existing upgraded clients exit with this process.
+  listener?.close()
+  process.exit(0)
+}
+async function start() {
+  const deadline = AbortSignal.timeout(60000)
+  const [profile] = await Promise.all([llm.resident(deadline), asr.ready, tts.ready])
+  urgentReply('Hello.')
+  await synthesize('Welcome to the museum.', deadline)
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 640000,
+    perMessageDeflate: false
+  })
+  wss.on('connection', (ws) => {
+    if (wss.clients.size > 1) return ws.close(1013, 'Studio in use')
+    attach(ws, { recognize, synthesize, answer: llm.answer, report })
+  })
+  const socket = env.HALO_LISTEN_SOCKET
+  if (socket) {
+    const dir = lstatSync(dirname(socket))
+    if (!isAbsolute(socket) || !dir.isDirectory() || dir.uid !== process.getuid() || dir.mode & 0o077)
+      throw Error('Expected a private directory for the SSH socket')
+  }
+  const server = run({
+    port,
+    host,
+    origin,
+    wss,
+    inference: 'dedicated',
+    recognition: 'private-worker',
+    strixHalo: true,
+    socket
+  })
+  listener = server
+  await once(server, 'listening')
+  report({ cpu, ...profile })
+  console.log(origin + '/?presenter=sasha&latency=voice')
+}
+for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(name, shutdown)
+// Optional lifetime tied to the launcher. Close only our own workers.
+if (env.HALO_STDIN === '1') {
+  process.stdin.on('end', shutdown)
+  process.stdin.resume()
+}
+start().catch((error) => {
+  console.error('Check local Qwen4, speech workers and presenter build.', error.message)
+  process.exit(1)
+})

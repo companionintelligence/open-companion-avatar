@@ -271,3 +271,19 @@
     white-space: normal;
   }
 }
+
+.presenter .pr-halo {
+  margin-inline-start: auto;
+  color: var(--mint);
+  font-size: 15px;
+  font-weight: 700;
+  padding-inline: 12px;
+}
+.presenter .pr-halo span {
+  margin-inline-start: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+@media (max-width: 580px) {
+  .presenter .pr-halo span { display: none; }
+}

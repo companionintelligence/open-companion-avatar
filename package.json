@@ -27,6 +27,9 @@
     "test:tour": "node scripts/check-tour.mjs",
     "test:tour-mic": "node scripts/check-tour-mic.mjs",
     "test:portrait": "node --test scripts/neural-face/portrait/*.test.cjs",
+    "build:halo": "pnpm --filter @ci-avatar/web build && pnpm --filter @ci-avatar/web exec vite build --config vite.presenter.config.ts",
+    "start:halo": "node scripts/strix-halo/serve.mjs",
+    "test:halo": "node --test scripts/strix-halo/qwen.check.mjs scripts/strix-halo/session.check.mjs",
     "test:presenter": "node scripts/live-presenter/run-tests.mjs",
     "test": "pnpm run test:presenter && vitest run",
     "test:watch": "vitest",
@@ -77,7 +80,8 @@
     "storybook": "10.6.9",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.65.0",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "ws": "8.23.0"
   },
   "packageManager": "pnpm@10.28.2",
   "engines": {

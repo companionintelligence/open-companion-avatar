@@ -50,7 +50,7 @@ function asset(root, route) {
 }
 
 export function run(
-  { origin, host, wss, port, inference = 'pool', recognition = 'local' },
+  { origin, host, wss, port, inference = 'pool', recognition = 'local', strixHalo = false, socket },
   directory = dist,
 ) {
   if (
@@ -64,8 +64,10 @@ export function run(
   if (inference !== 'pool' && inference !== 'dedicated') throw Error('Unexpected presenter route')
   if (recognition !== 'local' && recognition !== 'private-worker')
     throw Error('Unexpected recognition route')
+  if (strixHalo && inference !== 'dedicated') throw Error('Halo expects local inference')
   const markers =
     marker +
+    (strixHalo ? '<meta name="avatar-strix-halo" content="sasha">' : '') +
     (inference === 'dedicated' ? '<meta name="avatar-inference" content="dedicated">' : '') +
     (recognition === 'private-worker' ? '<meta name="avatar-recognition" content="private-worker">' : '')
   const root = realpathSync(directory)
@@ -146,6 +148,7 @@ export function run(
       return socket.destroy()
     wss.handleUpgrade(req, socket, head, (device) => wss.emit('connection', device, req))
   })
-  server.listen(port, '127.0.0.1', () => console.log('Running', origin))
+  if (socket && strixHalo) server.listen(socket)
+  else server.listen(port, '127.0.0.1', () => console.log('Running', origin))
   return server
 }

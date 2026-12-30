@@ -2,6 +2,8 @@
 
 This optional mode pairs a locally rendered Gaussian avatar with a live portrait stream. The web app owns the microphone, audio timeline and display. A separate, trusted session service owns speech recognition, inference, synthesis and any GPU connection. This folder supplies the web host, **not a model server**. The static deployment needs no session service.
 
+For an AMD workstation, the [Strix Halo profile](../strix-halo/README.md) runs local speech and Qwen4 with Sasha rendered in the browser. It includes an optional SparkLive paired viewer adapter.
+
 ## Connect a private service
 
 1. Run `pnpm --filter @ci-avatar/web build` at the repository root. For the private studio, follow it with `pnpm --filter @ci-avatar/web exec vite build --config vite.presenter.config.ts`. That optional build adds a [separate entry](../../apps/web/src/presenter/main.tsx) with the [room loaded after the voice controls](../../apps/web/src/presenter/Presenter.tsx). Rebuild it after each normal web build.

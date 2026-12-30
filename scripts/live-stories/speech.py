@@ -15,12 +15,16 @@ os.environ.update(HF_HUB_OFFLINE="1", TOKENIZERS_PARALLELISM="false")
 def recognizer():
     from faster_whisper import WhisperModel
     device = os.getenv("AVATAR_ASR_DEVICE", "cpu")
-    engine = WhisperModel("base.en", device=device, compute_type="float16" if device == "mps" else "int8",
+    engine = WhisperModel(os.getenv("AVATAR_ASR_MODEL_DIR") or "base.en", device=device, compute_type="float16" if device == "mps" else "int8",
                           cpu_threads=5, local_files_only=True)
 
     def recognize(req):
         audio = np.frombuffer(base64.b64decode(req["pcm"], validate=True), dtype="<i2").astype(np.float32) / 32768
-        if not 4000 <= len(audio) <= 16_000 * 20 or np.max(np.abs(audio)) < 0.005:
+        if not 4000 <= len(audio) <= 16_000 * 20:
+            raise ValueError("Expected speech")
+        if np.max(np.abs(audio)) < 0.005:
+            if req.get("retry_silence") is True:
+                return {"no_speech": True}
             raise ValueError("Expected speech")
         segments, _ = engine.transcribe(audio, language="en", beam_size=1, best_of=1, temperature=0,
                                         condition_on_previous_text=False, without_timestamps=True,
@@ -28,6 +32,8 @@ def recognizer():
                                         chunk_length=min(24, len(audio)//16000+2))
         text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.85).strip()
         if not text:
+            if req.get("retry_silence") is True:
+                return {"no_speech": True}
             raise ValueError("No speech")
         return {"text": text}
 

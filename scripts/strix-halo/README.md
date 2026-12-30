@@ -1,0 +1,47 @@
+# Sasha on AMD Strix Halo
+
+A private, single-user Companion Avatar profile for Linux Ryzen AI Max. The computer runs speech recognition, Qwen4 and speech synthesis. The browser renders Sasha in Bay 07 and animates her from phoneme timings on the playback clock. This leaves the GPU available for the language model. No CUDA, hosted inference key or Hub session is needed.
+
+[SparkLive](https://github.com/Enntity/sparklive/tree/75f8d0e3bb5104e380178ce6b2abd376ca667d62) inspired the calling experience and supplied the reference packet layout. The optional [paired adapter](paired/README.md) implements one receive-only output format. The application uses Companion's own presenter and conversation protocol. It does not implement SparkLive's studio, photo generation, camera vision, neural portrait video engine, WebRTC gateway or model packs.
+
+## Prepare the machine
+
+Use a private Linux account, a recent browser with GPU acceleration, Node 22.18+ with native TypeScript stripping, the repository's pnpm version and the full asset checkout. Use local models and voices you have permission to run. The repository license and third-party asset terms still apply.
+
+1. Run local Ollama with AMD GPU support. Preload the exact tag `qwen4:35b-a3b` at a context of at least 4096 tokens. An existing local variant with a lowercase alphanumeric or hyphen suffix can be selected with `AVATAR_QWEN_MODEL`. The service checks the local model list at startup and around each generation. It refuses to start if reported GPU allocation is below the model size. It never pulls weights, starts another model server or selects another provider.
+2. Prepare an offline Python interpreter with NumPy and faster-whisper. Cache the English base model or point `AVATAR_ASR_MODEL_DIR` at its local CTranslate2 directory. Recognition defaults to CPU int8.
+3. Prepare an interpreter with NumPy, PyTorch, Kokoro and the English text front end. Cache Kokoro-82M and the voices af_heart, am_michael, bf_emma and bm_george for [the speech worker](../live-stories/speech.py). Sasha uses bf_emma. Leave the room-only and June-only modes unset. Alternatively set `AVATAR_MUSEUM_SPEECH_SOCKET` to an existing owner-only [speech service](../rooms/speechPool.mjs) supporting bf_emma and timed phonemes. This takes precedence over the TTS interpreter.
+
+## Run from the repository root
+
+Replace paths with existing private interpreters. The normal web build runs first so the separate presenter entry can share its assets.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build:halo
+export AVATAR_ASR_PYTHON=/path/to/asr/bin/python
+export AVATAR_ASR_MODEL_DIR=/path/to/faster-whisper-base.en
+export AVATAR_TTS_PYTHON=/path/to/kokoro/bin/python
+pnpm start:halo
+```
+
+Open [Sasha](http://127.0.0.1:54747/?presenter=sasha&latency=voice) when the service prints its URL. Select **Ask a question** and then **Send question**, or **Hands free** to detect end of speech automatically. Use headphones. Select **Mic off** to stop continuous capture. Try asking why the tape archive has teal walls, then request a design brief with the source. The design note is a fictional example. Close the tab to clear session history. Stop the service with Control-C.
+
+## Private configuration
+
+* `HALO_OLLAMA_PORT` defaults to 11434 on IPv4 loopback. An absolute owner-only Unix socket in `HALO_OLLAMA_SOCKET` takes precedence and requests persistent residency on that dedicated instance.
+* `HALO_PORT` defaults to 54747. Host and Origin checks require the corresponding 127.0.0.1 URL. The service accepts one conversation at a time. It has no user authentication. Keep it private. Do not expose either listener on a public network or share the account.
+* For a remote browser, set `HALO_LISTEN_SOCKET` to an unused absolute socket path inside a private directory owned by the service account. Forward the same local port to that socket with SSH, for example `ssh -N -L 127.0.0.1:54747:/absolute/private/ui.sock my-halo`. Setting `HALO_STDIN=1` ties service lifetime to an open input pipe for a supervised launcher.
+* `HALO_METRICS=1` prints platform and model details at startup plus stage timings and a local safety flag for each completed reply. Treat these logs as private. The service keeps up to four exchanges in RAM. Interrupted replies contribute only completed phrases. Local safety responses and silence retries stay out of the next prompt. No microphone clips or transcripts are saved by this profile.
+
+## Verify
+
+```sh
+pnpm test:halo
+pnpm test:presenter
+pnpm exec vitest run scripts/rooms/speechPool.test.mjs apps/web/src/presenter --maxWorkers=2
+cd scripts/strix-halo/paired
+uv run test_paired.py -v
+```
+
+The automated checks use fixtures. For a hardware check, verify the expected model and GPU allocation, ask two separate questions, interrupt one answer, then leave a silent turn and ask again. Check the spoken answers, captions and microphone state. Measure end of visitor speech to first audible reply on the client. Server `firstAudioMs` starts after the input arrives and excludes endpoint detection, transport and playback. Report cold startup, first conversation with resident weights and repeat turns separately.
