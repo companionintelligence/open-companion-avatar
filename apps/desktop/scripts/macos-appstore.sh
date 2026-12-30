@@ -192,6 +192,7 @@ const entitlements = [
   ] : []),
   '<key>com.apple.security.network.client</key><true/>',
   '<key>com.apple.security.device.audio-input</key><true/>',
+  '<key>com.apple.security.files.user-selected.read-write</key><true/>',
   '</dict></plist>'
 ].join('\n') + '\n';
 writeFileSync(entitlementsPath, entitlements);
@@ -214,7 +215,7 @@ NODE
 
 plutil -lint "$GENERATED_ENTITLEMENTS" >/dev/null
 if [ "$STORE_ONLY" -eq 1 ]; then
-  echo "macos-appstore: sandbox, network and microphone only."
+  echo "macos-appstore: sandbox, network, microphone and user-selected file access only."
 fi
 if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "macos-appstore: preflight OK for $BUNDLE_ID. Matching app and installer identities are present."
@@ -291,11 +292,12 @@ SIGNED_AUDIO_INPUT="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.devi
 [ "$SIGNED_NETWORK_CLIENT" = "true" ] || die "the signed app does not have its required outbound network entitlement."
 [ "$SIGNED_AUDIO_INPUT" = "true" ] || die "the signed app does not have its required microphone entitlement."
 
+[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.files.user-selected.read-write' "$SIGNED_ENTITLEMENTS" 2>/dev/null || true)" = "true" ] || die "missing user-selected file access."
 if [ "$STORE_ONLY" -eq 1 ]; then
   [ ! -e "$APP/Contents/embedded.provisionprofile" ] || die "unexpected profile in store-only build."
   plutil -convert json -o - "$SIGNED_ENTITLEMENTS" | node -e '
     const entitlements = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-    const allowed = ["com.apple.security.app-sandbox", "com.apple.security.network.client", "com.apple.security.device.audio-input"];
+    const allowed = ["com.apple.security.app-sandbox", "com.apple.security.network.client", "com.apple.security.device.audio-input", "com.apple.security.files.user-selected.read-write"];
     if (Object.keys(entitlements).some(key => !allowed.includes(key))) throw Error("Unexpected signed entitlement. Use a matching provisioning profile.");
   '
 else

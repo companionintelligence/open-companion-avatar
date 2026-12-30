@@ -1,7 +1,7 @@
 //! Companion Avatar desktop shell.
 //!
 //! A native window around the web app that `apps/web` builds (`frontendDist`, embedded at
-//! compile time). The shell's one native behaviour is where links go. In an app window a
+//! compile time). The shell handles file exports and links. In an app window a
 //! plain link to another site would replace the app with that page and leave no way back,
 //! while a `target="_blank"` link or `window.open` went nowhere: with no handler set, the
 //! webview drops the new-window request. So anything that is not one of the app's own pages
@@ -58,6 +58,66 @@ fn stays_private(url: &Url) -> bool {
     matches!(url.scheme(), "tel" | "sms") || url.host_str() == Some("findahelpline.com")
 }
 
+// The desktop webview has no default download UI. Ask AppKit for a
+// user-selected destination, passing the blob directly to WebKit. This
+// avoids sending large local portraits or movies through Tauri IPC.
+#[cfg(target_os = "macos")]
+fn save_export(url: &Url, destination: &mut std::path::PathBuf) -> bool {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSModalResponseOK, NSSavePanel};
+    use objc2_foundation::NSString;
+    let Some(name) = destination.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    if !is_local_export(url, name) {
+        return false;
+    }
+    let Some(main) = MainThreadMarker::new() else {
+        return false;
+    };
+    let panel = NSSavePanel::savePanel(main);
+    panel.setNameFieldStringValue(&NSString::from_str(name));
+    if panel.runModal() != NSModalResponseOK {
+        return false;
+    }
+    let Some(path) = panel.URL().and_then(|url| url.to_file_path()) else {
+        return false;
+    };
+    if !path.is_absolute() {
+        return false;
+    }
+    *destination = path;
+    true
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn is_local_export(url: &Url, filename: &str) -> bool {
+    // WKWebView may serialize a custom scheme's blob origin as null.
+    let local = url.as_str().starts_with("blob:tauri://localhost/")
+        || url.as_str().starts_with("blob:null/")
+        || url.as_str().starts_with("data:application/json;charset=utf-8,");
+    local && !filename.contains(['/', '\\'])
+        && !filename.chars().any(char::is_control)
+        && matches!(
+            filename.rsplit_once('.').map(|(_, ext)| ext),
+            Some("json" | "zip" | "mp4" | "webm")
+        )
+}
+
+#[test]
+fn studio_only_suggests_local_exports() {
+    let blob = Url::parse("blob:tauri://localhost/abc").unwrap();
+    for name in ["guide.companion.json", "portrait-job.zip", "job.json", "companion-duet.mp4"] {
+        assert!(is_local_export(&blob, name));
+    }
+    for url in ["https://example.org/run", "blob:https://example.org/abc", "blob:tauri://localhost.example.com/abc", "data:text/html,test"] {
+        assert!(!is_local_export(&Url::parse(url).unwrap(), "guide.companion.json"));
+    }
+    for name in ["../job.json", "app.app", "file.command", "hide\nme.json"] {
+        assert!(!is_local_export(&blob, name));
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         // The Rust handlers below open every link out of the app. The plugin's own click script
@@ -89,7 +149,7 @@ fn main() {
 
             let nav_app = handle.clone();
             let popup_app = handle.clone();
-            WebviewWindowBuilder::from_config(&handle, &config)?
+            let builder = WebviewWindowBuilder::from_config(&handle, &config)?
                 .on_navigation(move |url| allow_navigation(&nav_app, url, dev_url.as_ref()))
                 // A target="_blank" link, a modifier-click or `window.open`: never a second app
                 // window. A web link goes to the browser, the same as a plain click.
@@ -98,8 +158,15 @@ fn main() {
                         open_in_browser(&popup_app, &url);
                     }
                     NewWindowResponse::Deny
-                })
-                .build()?;
+                });
+            #[cfg(target_os = "macos")]
+            let builder = builder.on_download(|_, event| match event {
+                tauri::webview::DownloadEvent::Requested { url, destination } => {
+                    save_export(&url, destination)
+                }
+                _ => true,
+            });
+            builder.build()?;
             Ok(())
         })
         .run(tauri::generate_context!())
