@@ -376,3 +376,18 @@ test('a last 16-frame block already in progress gets one complete compute window
   assert.deepEqual(h.packets.at(-1), end(id, 32))
   assert.equal(h.renderer.ready, true)
 })
+
+test('a progressing penultimate block can catch up within the same single grace period', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = fixture(t, { samples: 23040 })
+  h.receive(warm)
+  const { id } = h.reserve()
+  await h.ask()
+  t.mock.timers.tick(1800)
+  h.receive(...Array.from({ length: 16 }, (_, i) => picture(id, i)))
+  t.mock.timers.tick(220)
+  assert.equal(h.renderer.ready, false)
+  h.receive(...Array.from({ length: 32 }, (_, i) => picture(id, i + 16)), end(id, 48))
+  assert.deepEqual(h.packets.at(-1), end(id, 48))
+  assert.equal(h.renderer.ready, true)
+})

@@ -1232,3 +1232,67 @@ test('an early resident burst keeps a four-frame reserve without rescheduling la
   expect(s.starts[1]).toBeCloseTo(1.465)
   s.session.close()
 })
+
+test.each([false, true])('a cached portrait covers the blink reserve (interrupt %s)', async (interrupt) => {
+  const s = warmingStudio(true, true, false)
+  const drawImage = vi.fn()
+  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+  Object.defineProperty(s.portrait, 'getContext', { value: () => ({ drawImage: vi.fn() }) })
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512, close: vi.fn() }))
+  s.ready('both')
+  s.socket.receive(idle)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(s.state()?.idle).toBe(true)
+  await s.submit()
+  vi.advanceTimersByTime(650)
+  s.socket.receive({ ...phrase, rendering: true })
+  vi.advanceTimersByTime(555)
+  for (const seq of [0, 1, 2]) {
+    s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: seq * 40, jpeg: 'AQ==' })
+  }
+  await vi.advanceTimersByTimeAsync(110)
+  expect(s.starts[0]).toBeCloseTo(1.365)
+  expect(drawImage).not.toHaveBeenCalled()
+  expect(s.state()?.video).toBe(false)
+  if (interrupt) s.session.interrupt()
+  await vi.advanceTimersByTimeAsync(40)
+  expect(drawImage).toHaveBeenCalledTimes(interrupt ? 0 : 1)
+  expect(s.state()?.video).toBe(!interrupt)
+  s.session.close()
+})
+
+test.each([true, false])('a split opening burst has one bounded wait (cancel %s)', async (cancel) => {
+  const s = warmingStudio(true, true, false)
+  const drawImage = vi.fn()
+  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512, close: vi.fn() }))
+  s.ready('both')
+  await s.submit()
+  const picture = (seq: number) =>
+    s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: seq * 40, jpeg: 'AQ==' })
+  // Observed split during the Mac follow-up. The third JPEG arrives
+  // 302 ms after the second one, within the first pair's playback window.
+  vi.advanceTimersByTime(579)
+  s.socket.receive({ ...phrase, rendering: true })
+  vi.advanceTimersByTime(590)
+  picture(0)
+  await vi.advanceTimersByTimeAsync(19)
+  picture(1)
+  await vi.advanceTimersByTimeAsync(99)
+  expect(s.starts).toEqual([])
+  if (cancel) s.session.interrupt()
+  await vi.advanceTimersByTimeAsync(1)
+  if (cancel) {
+    await vi.advanceTimersByTimeAsync(500)
+    expect(s.starts).toEqual([])
+    expect(drawImage).not.toHaveBeenCalled()
+  } else {
+    expect(s.starts[0]).toBeCloseTo(1.448)
+    await vi.advanceTimersByTimeAsync(202)
+    picture(2)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(s.starts).toHaveLength(1)
+    expect(s.state()?.video).toBe(true)
+  }
+  s.session.close()
+})

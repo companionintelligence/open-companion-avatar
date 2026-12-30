@@ -2,6 +2,8 @@
 
 import io
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -87,6 +89,21 @@ class NativeTests(unittest.TestCase):
         model.child = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(bytes(SIZE)))
         model.infer(np.zeros(SAMPLES, dtype=np.float32), 4, lambda _: None)
         self.assertEqual(model.child.stdin.getvalue()[0], 33)
+
+    def test_watchdog_interrupts_stalled_read_and_write(self):
+        for prelude in ("", "sys.stdin.buffer.read(512001); "):
+            model = NativeWorker(Path("unused"), Path("unused"))
+            model.timeout = 0.2
+            model.child = subprocess.Popen(
+                [sys.executable, "-c", f"import sys,time; {prelude}time.sleep(8)"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            )
+            try:
+                with self.assertRaises((TimeoutError, BrokenPipeError)):
+                    model.infer(np.zeros(SAMPLES, dtype=np.float32), 4, lambda _: None)
+                self.assertLess(model.child.wait(timeout=1), 0)
+            finally:
+                model.__exit__()
 
     def test_no_shared_executables(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -3,7 +3,7 @@ import gateURL from './handsFree.worklet.ts?worker&url'
 import { createJohnEnhancer } from './johnEnhancer'
 import { ENDPOINT_MS, HALO_ENDPOINT_MS } from './voiceGate'
 import { opening, pictureAt } from './clock'
-import { MAX_WAIT, PictureTurn, openingExtension, videoLead, type ActorName } from './turn'
+import { MAX_WAIT, PictureTurn, manualTailMs, openingExtension, videoLead, type ActorName } from './turn'
 
 export type Phase = 'Connecting' | 'Ready' | 'Opening mic' | 'Listening' | 'Thinking' | 'Speaking' | 'Offline'
 export type State = {
@@ -103,6 +103,7 @@ export class PresenterSession {
   private interrupted?: { id: string; frames: number; ack: boolean; spoken: boolean; ended: boolean }
   private lastRetired = ''
   private release = 0
+  private openingPair = 0
   private readonly voiceFirst: boolean
   private videoCutoff = 0
   private deadline = 0
@@ -463,9 +464,17 @@ export class PresenterSession {
     // A contiguous pair establishes a real, moving opening. Near the
     // deadline use that pair immediately, even if a third JPEG is delayed.
     const pairReady = this.buffered >= 2 && this.videoCutoff - performance.now() <= 150
-    if (!this.queue.length || this.video.choose(this.buffered, expired || pairReady, decoded) === 'pending')
+    if (!this.queue.length) return
+    if (this.video.choose(this.buffered, expired || pairReady, decoded) === 'pending') {
+      // A split JPEG burst can strand the third image for hundreds of
+      // milliseconds. Start with two after a short grace period. The 160 ms
+      // reserve plus two real frames covers a further 240 ms of jitter.
+      if (this.hotJoin && !this.voiceFirst && this.buffered === 2 && !this.openingPair) {
+        this.openingPair = window.setTimeout(() => this.play(true), 100)
+      }
       return
-    clearTimeout(this.release)
+    }
+    this.cancelOpening()
     while (this.queue.length) {
       const p = this.queue.shift()!
       const raw = new Int16Array(bytes(p.pcm).buffer)
@@ -477,12 +486,7 @@ export class PresenterSession {
       source.buffer = audio
       source.connect(this.analyser)
       if (!this.line.length) {
-        // Paint frame zero and expose the canvas before setting the audio
-        // clock. A delayed first animation callback must not skip the opening.
-        if (this.video.mode === 'video') this.draw(0)
         if (this.video.mode === 'video') {
-          this.update({ video: true })
-          if (this.disposed) return
           // Keep up to four frames of jitter reserve. A slow first burst
           // spends that reserve as it arrives, under the same audio cutoff.
           const lead = Math.max(
@@ -490,9 +494,15 @@ export class PresenterSession {
             videoLead(raw.length, !this.complete && !this.queue.length),
           )
           // A short first phrase must not spend its 150 ms reserve twice.
-          // Retain at least one frame of visible preroll before speech.
+          // A cached portrait can cover the reserve. Exposing a partially
+          // closed eyelid for the whole wait stretches the first blink.
           const available = 0.045 + Math.max(0, this.videoCutoff - performance.now()) / 1000
-          this.until = ctx.currentTime + Math.min(lead, available)
+          const reserve = Math.min(lead, available)
+          this.until = ctx.currentTime + reserve
+          if (!this.hotJoin || this.voiceFirst || !this.current.idle || reserve <= 0.045) {
+            this.openPicture()
+            if (this.disposed) return
+          }
         } else this.until = ctx.currentTime + 0.025
         this.requestPaint()
       }
@@ -524,9 +534,26 @@ export class PresenterSession {
       this.tick()
     }, 20)
   }
+  private openPicture() {
+    this.draw(0)
+    if (this.video.mode === 'video') this.update({ video: true })
+  }
   private tick = () => {
     clearTimeout(this.backup)
     if (this.disposed) return
+    // Use the existing cancellable paint loop. If this callback is late,
+    // let the audio clock choose the live frame instead of replaying zero.
+    const start = this.line[0]?.start
+    if (
+      this.previous < 0 &&
+      this.video.mode === 'video' &&
+      start !== undefined &&
+      this.context.currentTime >= start - 0.03 &&
+      this.context.currentTime < start
+    ) {
+      this.openPicture()
+      if (this.disposed) return
+    }
     const c = this.cue()
     if (c) {
       const elapsed = 1000 * (c.offset + this.context.currentTime - c.start)
@@ -563,8 +590,13 @@ export class PresenterSession {
     }
     this.requestPaint()
   }
-  private stopAudio() {
+  private cancelOpening() {
     clearTimeout(this.release)
+    clearTimeout(this.openingPair)
+    this.openingPair = 0
+  }
+  private stopAudio() {
+    this.cancelOpening()
     clearTimeout(this.backup)
     cancelAnimationFrame(this.animate)
     for (const source of this.sources) {
@@ -692,8 +724,10 @@ export class PresenterSession {
           this.update({ error: 'Ask a question between one and nineteen seconds long.' })
           return
         }
-        if (!handsFree) this.releaseMic()
-        else {
+        if (!handsFree) {
+          if (this.hotJoin && !this.voiceFirst) this.videoCutoff -= manualTailMs(data)
+          this.releaseMic()
+        } else {
           if (this.current.phase !== 'Listening') return
           clearTimeout(this.micTimer)
           this.startThinking(true)

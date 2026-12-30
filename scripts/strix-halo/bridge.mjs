@@ -69,6 +69,7 @@ export function rendererBridge(path = process.env.HALO_RENDERER, launch = spawn,
     let samples = 0
     let until = 0
     let ended = false
+    let progressed = 0
     let timer
     function finish(cancel = false, notify = true) {
       if (turn !== ticket) return
@@ -80,13 +81,14 @@ export function rendererBridge(path = process.env.HALO_RENDERER, launch = spawn,
     function arm(ms, tail = false) {
       clearTimeout(timer)
       timer = setTimeout(() => {
-        // The last few frames cost a whole GPU block. Release a missing
-        // stream immediately, but let a started stream finish one partial
-        // block within the buffered audio lead. Never delay speech for it.
+        // A renderer can be one block behind and still finish inside the
+        // client's buffered lead. Give a penultimate block the same single
+        // grace period only if pictures have advanced since speech ended.
         const missing = Math.ceil(samples / 960) - count
         // An in-flight 16-frame tail has a 640 ms compute budget plus
         // one 160 ms transport margin. Never extend a missing first frame.
-        if (tail && count > 0 && missing > 0 && missing <= 16) return arm(800)
+        if (tail && count > 0 && missing > 0 &&
+            (missing <= 16 || (missing <= 32 && count >= 16 && count > progressed))) return arm(800)
         finish(true)
       }, ms).unref()
     }
@@ -116,6 +118,7 @@ export function rendererBridge(path = process.env.HALO_RENDERER, launch = spawn,
       end() {
         if (turn !== ticket || ended) return
         ended = true
+        progressed = count
         if (!write({ op: 'end', id })) return finish(true)
         // The client may already be listening by playback end. Free it to
         // reserve its next microphone even if the GPU never finishes.

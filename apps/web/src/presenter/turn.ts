@@ -21,10 +21,29 @@ export function openingExtension(remainingMs: number, outputSeconds: number) {
 export function videoLead(samples: number, waitingForSpeech: boolean) {
   return waitingForSpeech && samples < (36 * 24000) / 25 ? 0.15 : 0.045
 }
+// A manual send can trail the last spoken word. Count quiet time beyond
+// the normal button allowance against the *video* wait only. Leave PCM and
+// the hands-free detector untouched. Never infer an endpoint from silence alone.
+export function manualTailMs(pcm: Int16Array) {
+  const window = 160 // 10 ms at 16 kHz
+  const limit = Math.min(60, Math.floor(pcm.length / window))
+  let quiet = 0
+  for (; quiet < limit; quiet++) {
+    let power = 0
+    const end = pcm.length - quiet * window
+    for (let j = end - window; j < end; j++) power += pcm[j] * pcm[j]
+    if (power > window * 300 ** 2) return Math.min(400, Math.max(0, quiet * 10 - 140))
+  }
+  return 0
+}
+
 export class PictureTurn {
   mode: 'pending' | 'gaussian' | 'video' | 'joining'
   private recoverAt = 0
   private stalls = 0
+  private lastBurst = 0
+  private lastLead = 0
+  private gaining = 0
   private readonly voiceFirst: boolean
   private readonly shortBlocks: boolean
   constructor(hasVideo: boolean, voiceFirst = false, shortBlocks = false) {
@@ -41,6 +60,19 @@ export class PictureTurn {
     return this.mode
   }
   tick(target: number, available: number, complete = false) {
+    const balanced = this.shortBlocks && !this.voiceFirst
+    // A 16-frame burst arriving every 14–15 ticks can stay just below
+    // the normal handoff watermark for a long time. Require two successive
+    // improvements from distinct complete bursts, not individual decodes.
+    if (balanced && this.mode === 'joining' && !complete && available >= this.lastBurst + 16) {
+      const burst = available - (available % 16)
+      const lead = burst - target
+      this.gaining = this.lastBurst && lead > this.lastLead ? this.gaining + 1 : 0
+      this.lastLead = lead
+      this.lastBurst = burst
+    }
+    // A packet 45–50 ms late can still paint in order within the clock's
+    // two-frame correction window. Do not switch rigs for that split burst.
     // Allow the local rig at least 240 ms before returning to live video.
     // If a late but contiguous half-block can cover the next 320 ms,
     // skip waiting for the next burst. Use the larger reserve on a repeat
@@ -49,6 +81,7 @@ export class PictureTurn {
       this.mode = 'joining'
       this.recoverAt = target + 6
       this.stalls++
+      this.lastBurst = this.gaining = 0
     }
     const catchingUp = this.stalls === 1 && target >= this.recoverAt + 6
     // A voice-first turn often starts on the local face. Do not replace
@@ -65,15 +98,18 @@ export class PictureTurn {
     // A pair decoded during the first audio interval can still start at
     // frame zero. This cannot revive an interrupted or starved sequence.
     if (opening && this.mode === 'joining' && target === 0 && available >= 2) this.mode = 'video'
+    const recovering = balanced && this.stalls <= 1 && this.gaining >= 2 && this.lastLead >= 6
     const reserve = complete
       ? this.stalls || this.voiceFirst || opening
         ? 8
         : 1
-      : canJoin || (opening && available < 24)
-        ? 10
-        : catchingUp || opening
-          ? 8
-          : 12
+      : recovering
+        ? 6
+        : canJoin || (opening && available < 24)
+          ? 10
+          : catchingUp || opening
+            ? 8
+            : 12
     if (this.mode === 'joining' && target >= this.recoverAt && available - target >= reserve) {
       this.mode = 'video'
     }

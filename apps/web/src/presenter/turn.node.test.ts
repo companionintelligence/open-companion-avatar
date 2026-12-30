@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { PictureTurn, actorName, videoLead } from './turn'
+import { PictureTurn, actorName, manualTailMs, videoLead } from './turn'
 import { opening, pictureAt } from './clock'
 test('no GPU on the first turn, warm GPU on the next', () => {
   const a = new PictureTurn(false)
@@ -201,4 +201,59 @@ test('only a balanced Halo pair can recover the very first audio interval', () =
   const late = new PictureTurn(true, false, true)
   late.choose(0, true)
   expect(late.tick(1, 2)).toBe(false)
+})
+
+test('balanced playback covers a sustained stall and rejoins a steadily gaining stream', () => {
+  const stream = new PictureTurn(true, false, true)
+  stream.choose(16)
+  expect(stream.tick(16, 16)).toBe(true)
+  expect(stream.tick(18, 16)).toBe(false)
+  expect(stream.tick(29, 32)).toBe(false)
+  expect(stream.tick(44, 48)).toBe(false)
+  expect(stream.tick(56, 63)).toBe(false)
+  expect(stream.tick(58, 64)).toBe(true)
+  // Repeated starvation still requires the larger reserve.
+  expect(stream.tick(66, 64)).toBe(false)
+  for (const [target, count] of [
+    [77, 80],
+    [92, 96],
+    [106, 112],
+  ]) {
+    expect(stream.tick(target, count)).toBe(false)
+  }
+  expect(stream.tick(116, 128)).toBe(true)
+})
+
+test('uneven Halo bursts cannot use the reduced handoff reserve', () => {
+  const stream = new PictureTurn(true, false, true)
+  stream.choose(0, true)
+  expect(stream.tick(11, 16)).toBe(false)
+  expect(stream.tick(28, 32)).toBe(false)
+  expect(stream.tick(42, 48)).toBe(false)
+  expect(stream.tick(56, 64)).toBe(true)
+})
+
+test('a delayed manual send spends the excess silence on video buffering only', () => {
+  const input = new Int16Array(16000)
+  expect(manualTailMs(input)).toBe(0)
+  input.fill(3000, 0, 16000 - 390 * 16)
+  expect(manualTailMs(input)).toBe(250)
+  input.fill(-1000, 16000 - 140 * 16, 16000)
+  expect(manualTailMs(input)).toBe(0)
+})
+
+test.each([2, 32])('a split burst at frame %i stays on the neural rig and catches up', (count) => {
+  const stream = new PictureTurn(true, false, true)
+  stream.choose(count, true)
+  let previous = count - 1
+  const shown: number[] = []
+  for (const delta of [0, 20, 40, 50, 70, 90, 110, 130]) {
+    const elapsed = count * 40 + delta
+    const available = delta < 50 ? count : count + 1 + Math.floor((delta - 50) / 12)
+    expect(stream.tick(Math.floor(elapsed / 40), available)).toBe(true)
+    const index = pictureAt(elapsed, available, [], [], previous)
+    if (index !== previous) shown.push(index)
+    previous = index
+  }
+  expect(shown).toEqual([count, count + 1, count + 2, count + 3])
 })
