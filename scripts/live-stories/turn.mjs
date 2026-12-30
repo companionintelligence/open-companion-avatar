@@ -221,7 +221,7 @@ export async function* pool(input, signal) {
   yield* rows(res.body)
 }
 
-export async function* clauses(stream, expected) {
+export async function* clauses(stream, expected, immediate = false) {
   let verified = false,
     buffer = '',
     ended = false,
@@ -236,7 +236,7 @@ export async function* clauses(stream, expected) {
     if (!verified || ended || row.model !== model || row.error || row.done_reason === 'length')
       throw Error('Invalid or truncated model reply')
     buffer += row.message?.content || ''
-    const { phrases, rest } = partition(buffer, row.done, !hasText)
+    const { phrases, rest } = partition(buffer, row.done, !hasText, immediate)
     for (const text of phrases) {
       hasText = true
       yield { text }

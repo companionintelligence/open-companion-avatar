@@ -287,3 +287,13 @@
 @media (max-width: 580px) {
   .presenter .pr-halo span { display: none; }
 }
+
+.presenter[data-neural] .pr-video canvas {
+  object-fit: contain;
+}
+.presenter[data-neural] .pr-halo {
+  margin-inline: auto;
+}
+@media (max-width: 760px) {
+  .presenter[data-neural] .pr-halo { display: none; }
+}

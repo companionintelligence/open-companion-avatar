@@ -1,8 +1,8 @@
 # Sasha on AMD Strix Halo
 
-A private, single-user Companion Avatar profile for Linux Ryzen AI Max. The computer runs speech recognition, Qwen4 and speech synthesis. The browser renders Sasha in Bay 07 and animates her from phoneme timings on the playback clock. This leaves the GPU available for the language model. No CUDA, hosted inference key or Hub session is needed.
+A private, single-user Companion Avatar profile for Linux Ryzen AI Max. The computer runs speech recognition, Qwen4 and speech synthesis. The browser renders Sasha in Bay 07 and animates her from phoneme timings on the playback clock. Running the Gaussian view alone leaves the GPU available for the language model. The optional [ROCm renderer](rocm/README.md) shares the GPU with Qwen4 and streams FlashHead Lite frames to the same browser. No CUDA, hosted inference key or Hub session is needed.
 
-[SparkLive](https://github.com/Enntity/sparklive/tree/75f8d0e3bb5104e380178ce6b2abd376ca667d62) inspired the calling experience and supplied the reference packet layout. The optional [paired adapter](paired/README.md) implements one receive-only output format. The application uses Companion's own presenter and conversation protocol. It does not implement SparkLive's studio, photo generation, camera vision, neural portrait video engine, WebRTC gateway or model packs.
+[SparkLive](https://github.com/Enntity/sparklive/tree/75f8d0e3bb5104e380178ce6b2abd376ca667d62) inspired the calling experience and supplied the reference packet layout. The optional [paired adapter](paired/README.md) implements one receive-only output format. The application uses Companion's presenter and conversation protocol, with a separate native implementation of SoulX-FlashHead Lite. SparkLive's studio, photo generation, camera vision, CUDA engine, WebRTC gateway and model packs remain outside this profile.
 
 ## Prepare the machine
 
@@ -27,6 +27,8 @@ pnpm start:halo
 
 Open [Sasha](http://127.0.0.1:54747/?presenter=sasha&latency=voice) when the service prints its URL. Select **Ask a question** and then **Send question**, or **Hands free** to detect end of speech automatically. Use headphones. Select **Mic off** to stop continuous capture. Try asking why the tape archive has teal walls, then request a design brief with the source. The design note is a fictional example. Close the tab to clear session history. Stop the service with Control-C.
 
+See [startup tuning and measurements](STARTUP.md) for optional page preloading and speech timing.
+
 ## Private configuration
 
 * `HALO_OLLAMA_PORT` defaults to 11434 on IPv4 loopback. An absolute owner-only Unix socket in `HALO_OLLAMA_SOCKET` takes precedence and requests persistent residency on that dedicated instance.
@@ -38,6 +40,7 @@ Open [Sasha](http://127.0.0.1:54747/?presenter=sasha&latency=voice) when the ser
 
 ```sh
 pnpm test:halo
+python3 -B scripts/strix-halo/rocm/test_stream.py
 pnpm test:presenter
 pnpm exec vitest run scripts/rooms/speechPool.test.mjs apps/web/src/presenter --maxWorkers=2
 cd scripts/strix-halo/paired

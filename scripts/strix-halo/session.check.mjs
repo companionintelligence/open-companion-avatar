@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { setImmediate as flush } from 'node:timers/promises'
 import { urgentReply } from '../../packages/core/src/services/llm/config/urgentReply.ts'
 import { attach, persona } from './session.mjs'
+import { prepareVoice, waitForVoice } from './startup.mjs'
 
 const first = 'What is in the archive?'
 const second = 'What do the reels do?'
@@ -281,4 +282,86 @@ test('a silent clip prompts a local retry without altering the last exchange', a
     s.prompts[1].slice(1).map((m) => m.content),
     [first, 'Tape drives. Watch the reels.', second]
   )
+})
+
+test('Halo primes voice and safety while recognition loads, then waits for both workers', async () => {
+  const recognition = Promise.withResolvers()
+  const speech = Promise.withResolvers()
+  const model = Promise.withResolvers()
+  const events = []
+  const signal = new AbortController().signal
+  const profile = { model: 'test' }
+  const ready = prepareVoice(
+    {
+      asr: { ready: recognition.promise },
+      tts: { ready: Promise.resolve() },
+      llm: {
+        resident: (s) => {
+          assert.equal(s, signal)
+          return model.promise
+        }
+      },
+      synthesize(text, s) {
+        assert.equal(s, signal)
+        assert.equal(text, 'Welcome to the museum.')
+        events.push('voice')
+        return speech.promise
+      },
+      urgentReply: () => events.push('safety')
+    },
+    signal
+  ).then((result) => {
+    events.push('ready')
+    return result
+  })
+  await flush()
+  assert.deepEqual(events, ['safety'])
+  model.resolve(profile)
+  await flush()
+  assert.deepEqual(events, ['safety', 'voice'])
+  speech.resolve()
+  await flush()
+  assert.deepEqual(events, ['safety', 'voice'])
+  recognition.resolve()
+  assert.equal(await ready, profile)
+  assert.deepEqual(events, ['safety', 'voice', 'ready'])
+})
+
+for (const failure of ['model', 'asr', 'tts', 'voice', 'safety', 'expired']) {
+  test('startup stays closed when a dependency fails: ' + failure, async () => {
+    const controller = new AbortController()
+    function step(which) {
+      if (failure === which) throw Error(failure)
+    }
+    if (failure === 'expired') controller.abort(Error(failure))
+    await assert.rejects(
+      prepareVoice(
+        {
+          asr: { ready: Promise.resolve().then(() => step('asr')) },
+          tts: { ready: Promise.resolve().then(() => step('tts')) },
+          llm: { resident: async () => step('model') },
+          synthesize: () => step('voice'),
+          urgentReply: () => step('safety')
+        },
+        controller.signal
+      ),
+      new RegExp(failure)
+    )
+  })
+}
+
+test('optional early page loading gates conversational upgrades on all voice dependencies', async () => {
+  for (const ok of [true, false]) {
+    const boot = Promise.withResolvers()
+    const decisions = []
+    const verify = waitForVoice(boot.promise)
+    assert.equal(verify.length, 2)
+    verify({}, (...args) => decisions.push(args))
+    await flush()
+    assert.deepEqual(decisions, [])
+    if (ok) boot.resolve()
+    else boot.reject(Error('unavailable'))
+    await flush()
+    assert.deepEqual(decisions, [ok ? [true] : [false, 503]])
+  }
 })

@@ -3,7 +3,9 @@ import { readFileSync, lstatSync } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
 import { once } from 'node:events'
 import { WebSocketServer } from 'ws'
+import { rendererBridge } from './bridge.mjs'
 import { attach } from './session.mjs'
+import { prepareVoice, waitForVoice } from './startup.mjs'
 import { localModel } from './qwen.mjs'
 import { run } from '../live-presenter/host.mjs'
 import { museumSpeech } from '../rooms/speechPool.mjs'
@@ -47,17 +49,24 @@ function shutdown() {
 }
 async function start() {
   const deadline = AbortSignal.timeout(60000)
-  const [profile] = await Promise.all([llm.resident(deadline), asr.ready, tts.ready])
-  urgentReply('Hello.')
-  await synthesize('Welcome to the museum.', deadline)
+  // Keep torch imports and GPU initialization off the critical voice path.
+  // The bridge starts synchronously before the first allowed connection.
+  let renderer
+  const voice = prepareVoice({ llm, asr, tts, synthesize, urgentReply }, deadline).then((profile) => {
+    renderer = rendererBridge()
+    return profile
+  })
+  const prefetch = env.HALO_PAGE_OVERLAP === '1'
+  if (!prefetch) await voice
   const wss = new WebSocketServer({
     noServer: true,
+    verifyClient: waitForVoice(voice),
     maxPayload: 640000,
     perMessageDeflate: false
   })
   wss.on('connection', (ws) => {
     if (wss.clients.size > 1) return ws.close(1013, 'Studio in use')
-    attach(ws, { recognize, synthesize, answer: llm.answer, report })
+    attach(ws, { recognize, synthesize, answer: llm.answer, report, renderer })
   })
   const socket = env.HALO_LISTEN_SOCKET
   if (socket) {
@@ -73,12 +82,17 @@ async function start() {
     inference: 'dedicated',
     recognition: 'private-worker',
     strixHalo: true,
+    neural: Boolean(env.HALO_RENDERER),
     socket
   })
   listener = server
-  await once(server, 'listening')
+  const url = origin + '/?presenter=sasha&latency=' + (env.HALO_RENDERER ? 'balanced' : 'voice')
+  const serving = once(server, 'listening').then(() => {
+    if (prefetch) console.log('HALO_PAGE ' + url)
+  })
+  const [profile] = await Promise.all([voice, serving])
   report({ cpu, ...profile })
-  console.log(origin + '/?presenter=sasha&latency=voice')
+  console.log(url)
 }
 for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(name, shutdown)
 // Optional lifetime tied to the launcher. Close only our own workers.
@@ -87,6 +101,7 @@ if (env.HALO_STDIN === '1') {
   process.stdin.resume()
 }
 start().catch((error) => {
+  listener?.close()
   console.error('Check local Qwen4, speech workers and presenter build.', error.message)
   process.exit(1)
 })

@@ -61,6 +61,10 @@ export function presenterRoute(): 'pool' | 'dedicated' {
 
 export class PresenterSession {
   private readonly route = presenterRoute()
+  private readonly hotJoin = Boolean(
+    document.head.querySelector('meta[name="avatar-strix-halo"][content="sasha"]') &&
+      document.head.querySelector('meta[name="avatar-neural"][content="rocm"]'),
+  )
   private socket: WebSocket
   private context: AudioContext
   private analyser: AnalyserNode
@@ -143,6 +147,7 @@ export class PresenterSession {
           run: 'private-' + crypto.randomUUID(),
           flash: true,
           progressive: true,
+          ...(this.hotJoin ? { hotJoin: true } : {}),
         }),
       )
     this.socket.onmessage = (e) => {
@@ -278,6 +283,25 @@ export class PresenterSession {
       } else this.ready()
       return
     }
+    if (p.event === 'renderer-ready') {
+      // The upgrade can cross outgoing mic audio in transit. Preserve the
+      // current reservation, recording and all voice deadlines in either case.
+      if (
+        this.hotJoin &&
+        this.id &&
+        p.id === this.id &&
+        p.renderer === 'both' &&
+        this.video.mode === 'gaussian' &&
+        !this.samples &&
+        !this.queue.length &&
+        !this.framesIn &&
+        !this.complete
+      ) {
+        this.video = new PictureTurn(true, this.voiceFirst)
+        this.rendered = false
+      }
+      return
+    }
     if (p.event === 'idle') {
       void this.cachePortrait(p)
       return
@@ -359,7 +383,10 @@ export class PresenterSession {
         const remaining = () => Math.max(0, this.videoCutoff - performance.now())
         if (!remaining()) return this.play(true)
         const ctx = this.context
-        this.videoCutoff += openingExtension(remaining(), (ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0))
+        // The AMD worker can join mid-reply. Preserve a margin for speech
+        // detection and display/capture jitter even on a long first GPU block.
+        if (!this.hotJoin)
+          this.videoCutoff += openingExtension(remaining(), (ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0))
         this.release = window.setTimeout(() => {
           // A split burst can get one extension, within the same deadline.
           const grace = this.buffered ? Math.min(200, remaining()) : 0
@@ -678,7 +705,8 @@ export class PresenterSession {
   private startThinking(handsFree: boolean) {
     // Leave room for the audio queue, the output device and turn detection.
     // The local head can speak first and yield to the stream once it catches up.
-    this.videoCutoff = this.voiceFirst ? 0 : performance.now() + 1600 - (handsFree ? ENDPOINT_MS : 0)
+    const budget = this.hotJoin ? 1530 : 1600
+    this.videoCutoff = this.voiceFirst ? 0 : performance.now() + budget - (handsFree ? ENDPOINT_MS : 0)
     this.update({ phase: 'Thinking' })
     this.arm()
   }

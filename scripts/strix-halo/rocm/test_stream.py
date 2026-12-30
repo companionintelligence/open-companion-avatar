@@ -1,0 +1,66 @@
+"""Deterministic checks for the live packet clock. No model or GPU needed."""
+
+import base64
+import io
+import json
+import unittest
+
+from stream import Turns
+
+
+class StreamTest(unittest.TestCase):
+    def setUp(self):
+        self.q = Turns(16)
+        self.packet("start")
+
+    def packet(self, op, pcm=b"", uid="one"):
+        self.q.feed({"op": op, "id": uid, "pcm": base64.b64encode(pcm).decode()})
+
+    def test_complete_blocks_keep_their_history_and_lookahead(self):
+        signal = b"".join(bytes([n]) * 1920 for n in range(1, 38))
+        self.packet("audio", signal[: 20 * 1920])
+        self.assertEqual(self.q.next(), ("one", signal[: 20 * 1920].rjust(384000, b"\0"), 0, 16, False))
+        self.packet("audio", signal[20 * 1920 :])
+        self.packet("end")
+        self.assertEqual(self.q.next(), ("one", signal[: 36 * 1920].rjust(384000, b"\0"), 16, 16, False))
+        _, data, offset, frames, final = self.q.next()
+        self.assertEqual((offset, frames, final), (32, 5, True))
+        self.assertEqual(data[-52 * 1920 :], signal.ljust(52 * 1920, b"\0"))
+
+    def test_partial_frames_round_up(self):
+        self.packet("audio", b"x" * 1922)
+        self.packet("end")
+        self.assertEqual(self.q.next()[2:], (0, 2, True))
+
+    def test_cancel_drops_queued_audio_and_stale_inputs(self):
+        self.packet("audio", b"y" * 48000)
+        self.packet("cancel")
+        self.assertFalse(self.q.active("one"))
+        self.packet("start", uid="two")
+        self.packet("audio", b"a" * 1200)
+        self.packet("audio", b"b" * 1200, uid="two")
+        self.packet("end", uid="two")
+        uid, data, *rest = self.q.next()
+        self.assertEqual((uid, rest), ("two", [0, 1, True]))
+        self.assertEqual(set(data), {0, ord("b")})
+
+    def test_rejects_broken_pcm_and_oversize(self):
+        for data in (b"", b"x", bytes(60 * 48000 + 2)):
+            with self.assertRaises(ValueError):
+                self.packet("audio", data)
+
+    def test_no_second_end_or_audio_after_end(self):
+        self.packet("end")
+        self.assertEqual(self.q.next()[2:], (0, 0, True))
+        for op in ("end", "audio"):
+            with self.assertRaises(ValueError):
+                self.packet(op, b"b" * 1200)
+
+    def test_eof_discards_the_current_turn(self):
+        self.q.read(io.BytesIO(json.dumps({"op": "start", "id": "other"}).encode() + b"\n"))
+        self.assertIsNone(self.q.next())
+        self.assertFalse(self.q.active("other"))
+
+
+if __name__ == "__main__":
+    unittest.main()

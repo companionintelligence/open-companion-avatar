@@ -109,7 +109,7 @@ export function localModel({ socketPath, port = 11434 } = {}) {
     resident,
     async *answer(messages, signal) {
       let count = 0
-      for await (const part of clauses(stream(messages, signal), served)) {
+      for await (const part of clauses(stream(messages, signal), served, true)) {
         if (part.meta) continue
         count += part.text.length
         if (count > 640 || part.text.length > 320 || /[<>]/.test(part.text)) throw Error('Invalid answer')

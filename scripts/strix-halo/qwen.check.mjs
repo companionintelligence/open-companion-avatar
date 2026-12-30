@@ -64,3 +64,13 @@ test('cannot finish on a different context, truncated response or wrong worker o
     await assert.rejects(ask())
   }
 })
+
+test('Sasha can speak an opening phrase as soon as the connector arrives in full', async (t) => {
+  const stream = ['Agents draft briefs ', 'from', ' authorized sources.', ' Cite them.'].map((content) => ({
+    model,
+    message: { content },
+    done: false
+  }))
+  const { ask } = await studio(t, [gpu, gpu], [...stream, finish])
+  assert.deepEqual(await ask(), ['Agents draft briefs', 'from authorized sources.', 'Cite them.'])
+})

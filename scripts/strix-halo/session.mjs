@@ -10,9 +10,11 @@ const cancelled = () => Error('Closed presenter turn')
 
 // A turn remains interruptible after its final packet until the visitor opens the next turn.
 // Only the portion that played to completion may enter the next prompt.
-export function attach(ws, { recognize, answer, synthesize, report = () => {} }) {
+export function attach(ws, { recognize, answer, synthesize, renderer, report = () => {} }) {
   let current,
-    closed = false
+    unsubscribe,
+    closed = false,
+    allowVideo = true
   const history = []
   function send(packet) {
     if (closed || ws.readyState !== 1 || ws.bufferedAmount > 4000000) throw cancelled()
@@ -20,6 +22,8 @@ export function attach(ws, { recognize, answer, synthesize, report = () => {} })
   }
   function close() {
     closed = true
+    unsubscribe?.()
+    current?.video?.cancel()
     current?.controller.abort()
     history.length = 0
   }
@@ -34,14 +38,58 @@ export function attach(ws, { recognize, answer, synthesize, report = () => {} })
     if (history.length > 8) history.splice(0, 2)
   }
   function reserve() {
+    current?.video?.cancel()
     const id = randomUUID()
     current = {
       id,
       state: 'ready',
+      flash: allowVideo && renderer?.ready,
       playback: new ReplyPlayback(id),
       controller: new AbortController()
     }
-    send({ event: 'ready', id, renderer: 'gaussian' })
+    send({ event: 'ready', id, renderer: current.flash ? 'both' : 'gaussian' })
+    if (current.flash) sendIdle(id)
+  }
+  function sendIdle(id) {
+    if (renderer.idle && ws.bufferedAmount < 1000000)
+      send({ event: 'idle', id, seq: 0, pts_ms: 0, jpeg: renderer.idle })
+  }
+  function hotJoin() {
+    // Upgrade an unused reservation only. Never change renderers after the
+    // visitor audio arrives, including during ASR, speech or interruption.
+    if (closed || current.state !== 'ready' || current.flash || !renderer.ready) return
+    try {
+      current.flash = true
+      send({ event: 'renderer-ready', id: current.id, renderer: 'both' })
+      sendIdle(current.id)
+    } catch {
+      fail()
+    }
+  }
+  function startVideo(turn) {
+    if (!turn.flash || turn.safety || !turn.question) return
+    const live = () => !closed && current === turn && !turn.controller.signal.aborted
+    return renderer.start(
+      turn.id,
+      (frame) => {
+        // Shed pictures before pressure can displace any speech or control packet.
+        if (!live() || ws.bufferedAmount > 1000000) return false
+        try {
+          send(frame)
+          return true
+        } catch {
+          return false
+        }
+      },
+      (frames) => {
+        if (!live()) return
+        try {
+          send({ event: 'end', id: turn.id, frames })
+        } catch {
+          fail()
+        }
+      }
+    )
   }
   async function speak(turn, audio) {
     const { id, controller } = turn
@@ -85,6 +133,7 @@ export function attach(ws, { recognize, answer, synthesize, report = () => {} })
         !turn.playback.record(text, offset, samples)
       )
         throw Error('Invalid speech')
+      const pcm = bytes.toString('base64')
       send({
         event: 'speech',
         id,
@@ -93,9 +142,11 @@ export function attach(ws, { recognize, answer, synthesize, report = () => {} })
         offset,
         rate: 24000,
         timings,
-        pcm: bytes.toString('base64')
+        pcm
       })
       firstAudioMs ??= time()
+      if (seq === 1) turn.video = startVideo(turn)
+      turn.video?.audio(pcm, samples)
       offset += samples
       words.push(text)
     }
@@ -103,7 +154,8 @@ export function attach(ws, { recognize, answer, synthesize, report = () => {} })
     if (!seq) throw Error('Empty response')
     turn.text = words.join(' ')
     turn.state = 'sent'
-    send({ event: 'end', id, frames: 0 })
+    if (turn.video) turn.video.end()
+    else send({ event: 'end', id, frames: 0 })
     send({ event: 'spoken', id })
     report({
       asrMs,
@@ -131,14 +183,17 @@ export function attach(ws, { recognize, answer, synthesize, report = () => {} })
       if (data.length > 1024) throw Error('Invalid control')
       const msg = JSON.parse(data.toString())
       if (msg.op === 'boot' && !current && msg.name === 'sasha') {
+        allowVideo = msg.flash !== false
         send({ event: 'intro', via: 'dedicated', canInterrupt: true })
         reserve()
+        if (allowVideo && msg.hotJoin === true && !current.flash) unsubscribe = renderer?.onWarm(hotJoin)
       } else if (
         msg.op === 'interrupt' &&
         current &&
         current.state !== 'ready' &&
         current.playback.interrupt(msg)
       ) {
+        current.video?.cancel()
         current.controller.abort()
         current.state = 'cut'
         const { ack, history: text } = current.playback.finish()

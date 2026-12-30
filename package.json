@@ -29,7 +29,7 @@
     "test:portrait": "node --test scripts/neural-face/portrait/*.test.cjs",
     "build:halo": "pnpm --filter @ci-avatar/web build && pnpm --filter @ci-avatar/web exec vite build --config vite.presenter.config.ts",
     "start:halo": "node scripts/strix-halo/serve.mjs",
-    "test:halo": "node --test scripts/strix-halo/qwen.check.mjs scripts/strix-halo/session.check.mjs",
+    "test:halo": "node --test scripts/strix-halo/qwen.check.mjs scripts/strix-halo/session.check.mjs scripts/strix-halo/bridge.check.mjs",
     "test:presenter": "node scripts/live-presenter/run-tests.mjs",
     "test": "pnpm run test:presenter && vitest run",
     "test:watch": "vitest",

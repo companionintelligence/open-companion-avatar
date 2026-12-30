@@ -50,7 +50,7 @@ function asset(root, route) {
 }
 
 export function run(
-  { origin, host, wss, port, inference = 'pool', recognition = 'local', strixHalo = false, socket },
+  { origin, host, wss, port, inference = 'pool', recognition = 'local', strixHalo = false, neural = false, socket },
   directory = dist,
 ) {
   if (
@@ -68,6 +68,7 @@ export function run(
   const markers =
     marker +
     (strixHalo ? '<meta name="avatar-strix-halo" content="sasha">' : '') +
+    (strixHalo && neural ? '<meta name="avatar-neural" content="rocm">' : '') +
     (inference === 'dedicated' ? '<meta name="avatar-inference" content="dedicated">' : '') +
     (recognition === 'private-worker' ? '<meta name="avatar-recognition" content="private-worker">' : '')
   const root = realpathSync(directory)

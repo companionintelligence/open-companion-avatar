@@ -28,7 +28,8 @@ function fadeToPortrait(live: HTMLCanvasElement | null, layer: HTMLCanvasElement
 export function Presenter({ actor }: { actor: string }) {
   const halo = Boolean(document.head.querySelector('meta[name="avatar-strix-halo"][content="sasha"]'))
   const id = actorName(halo ? 'sasha' : actor)
-  const voiceFirst = halo || new URLSearchParams(location.search).get('latency') === 'voice'
+  const neural = halo && Boolean(document.head.querySelector('meta[name="avatar-neural"][content="rocm"]'))
+  const voiceFirst = (halo && !neural) || new URLSearchParams(location.search).get('latency') === 'voice'
   const source = 'orb:' + id
   const route = presenterRoute()
   const worker = document.head.querySelector('meta[name="avatar-recognition"][content="private-worker"]')
@@ -36,7 +37,7 @@ export function Presenter({ actor }: { actor: string }) {
   const portrait = useRef<HTMLCanvasElement>(null)
   const ending = useRef<HTMLCanvasElement>(null)
   const [session, setSession] = useState<PresenterSession>()
-  const [compare, setCompare] = useState(false)
+  const [compare, setCompare] = useState(neural)
   const [moving, setMoving] = useState<PresenterSession>()
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   useEffect(() => {
@@ -93,15 +94,17 @@ export function Presenter({ actor }: { actor: string }) {
       leave()
     }
   }, [id, voiceFirst])
-  // Give the socket, AudioContext and the first tap a clear main thread.
+  // Let Ready paint and mic setup finish before mounting the heavy Three scene.
+  // The private Halo profile starts the room sooner after its voice handshake.
   // Once joined, keep the room mounted through all subsequent turns.
   const [room, setRoom] = useState<PresenterSession>()
   const connected = phase !== 'Connecting' && phase !== 'Offline'
+  const canMount = connected && (!halo || phase !== 'Opening mic')
   useEffect(() => {
-    if (!session || !connected) return
-    const timer = window.setTimeout(() => setRoom(session), 550)
+    if (!session || room === session || !canMount) return
+    const timer = window.setTimeout(() => setRoom(session), halo ? 175 : 550)
     return () => window.clearTimeout(timer)
-  }, [session, connected])
+  }, [session, room, canMount, halo])
   const listening = phase === 'Listening'
   const cancellable = listening || phase === 'Opening mic'
   const interrupt = phase === 'Speaking' || phase === 'Thinking'
@@ -113,6 +116,7 @@ export function Presenter({ actor }: { actor: string }) {
   return (
     <main
       className="presenter"
+      data-neural={neural || undefined}
       data-phase={phase}
       data-priority={voiceFirst ? 'voice' : 'picture'}
       data-renderer={video ? 'both' : 'gaussian'}
@@ -125,7 +129,14 @@ export function Presenter({ actor }: { actor: string }) {
           <img src="/assets/ci-logo-white-banner.svg" alt="Companion Intelligence" />
         </a>
         {halo ? (
-          <div className="pr-halo">Strix Halo <span>Qwen4 · Kokoro</span></div>
+          <>
+            <div className="pr-halo">Strix Halo <span>Qwen4 · Kokoro</span></div>
+            {neural && (
+              <button aria-pressed={compare} onClick={() => setCompare(!compare)}>
+                <Columns2 size={18} /> Compare
+              </button>
+            )}
+          </>
         ) : (
           <>
             <nav aria-label="Presenters">
@@ -148,7 +159,7 @@ export function Presenter({ actor }: { actor: string }) {
               <PresenterRoom source={source} session={session} onReady={setMoving} />
             </Suspense>
           )}
-          <span>{halo ? 'Sasha · AI presenter' : 'Gaussian · Local'}</span>
+          <span>{halo && !neural ? 'Sasha · AI presenter' : 'Gaussian · Local'}</span>
         </div>
         <div className="pr-video" data-visible={video || resting || compare}>
           <canvas ref={live} hidden={!video} aria-label="FlashHead video" />
@@ -172,7 +183,7 @@ export function Presenter({ actor }: { actor: string }) {
               </p>
             </div>
           )}
-          {video && <span>FlashHead · Live</span>}
+          {video && <span>{neural ? 'FlashHead Lite · ROCm' : 'FlashHead · Live'}</span>}
         </div>
       </div>
       <footer>
@@ -245,10 +256,12 @@ export function Presenter({ actor }: { actor: string }) {
             : 'Ask to record and send manually. Hands free keeps the mic open and sends speech automatically, including during replies.'}{' '}
           Unsent recordings expire after 19 seconds.{' '}
           {worker ? 'Audio goes to your private speech server.' : 'Audio goes to the local speech service.'}{' '}
-          {halo
-            ? 'Speech and Qwen4 run on the Strix Halo. Your browser animates Sasha.'
-            : (route === 'dedicated' ? 'The dedicated worker' : 'The Hub') +
-              ' receives text and the video renderer receives the AI voice.'}
+          {neural
+            ? 'Qwen4, speech and FlashHead Lite run on the Strix Halo. The local avatar can speak while video loads.'
+            : halo
+              ? 'Speech and Qwen4 run on the Strix Halo. Your browser animates Sasha.'
+              : (route === 'dedicated' ? 'The dedicated worker' : 'The Hub') +
+                ' receives text and the video renderer receives the AI voice.'}
         </p>
       </footer>
     </main>

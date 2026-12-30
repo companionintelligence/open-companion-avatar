@@ -1,0 +1,22 @@
+# Starting the Strix Halo voice service
+
+The app checks local GPU residency, loads a fresh speech recognizer, initializes the local safety rules and warms Kokoro. Recognition runs in a separate process. The service starts the first Kokoro phrase as soon as the local model and voice worker are verified. It waits for every dependency before accepting a conversation. This preserves the model check and safety handling on the first turn.
+
+## Browser startup
+
+By default the service opens the listener after preparation. Set `HALO_PAGE_OVERLAP=1` to let a private launcher fetch assets while the recognizer starts. The launcher must keep the connection alive after opening the page.
+
+1. Wait for a line beginning with `HALO_PAGE ` followed by the expected loopback URL. Verify the host and port against the intended instance. The page can start downloading at this point.
+2. The WebSocket upgrade waits for the dependency checks. A failed or cancelled startup rejects it. Never treat the page marker as a ready voice service.
+3. The service prints the plain loopback URL after the warm-up succeeds. For browser readiness, also wait for the presenter to reach its Ready phase. Obtain user consent before turning on the microphone.
+
+A supplied `HALO_RENDERER` selects the balanced presenter URL. To limit CPU and disk contention, the service starts the optional renderer after voice initialization. The Halo UI lets the controls paint before it mounts the 3D room. The first question can use the Gaussian avatar during neural warm-up. Without it the page selects voice-first delivery. The language model can yield the opening phrase once it reaches an unambiguous spoken boundary. This uses the existing speech partition rules. The prompt text, user audio and generated reply stay private.
+
+## Measuring a run
+
+* Measure from launcher process start to the plain URL, then to browser Ready. Time browser start separately if the browser was closed. For hands-free calls, also capture the transition to Listening.
+* Replay a real utterance at 16 kHz. Use a shared audio clock for the last voiced input sample and the first voiced reply sample. Include endpoint detection and network time. A browser audio graph excludes physical speaker and microphone delays.
+* Use `HALO_METRICS=1` to diagnose stage latency. All three counters start when the service receives the complete utterance. Subtract `asrMs` from `firstPhraseMs` for initial language generation and `firstPhraseMs` from `firstAudioMs` for synthesis. The server counter excludes endpoint detection and playback.
+* Repeat first turns and follow-ups with and without a competing render. Report all outliers. A fresh application start with model weights already loaded is distinct from loading those weights after a reboot.
+
+Run `pnpm test:halo` and `pnpm exec vitest run scripts/live-stories/turn.test.mjs scripts/live-stories/room.test.mjs` at the repository root.

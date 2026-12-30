@@ -1055,3 +1055,115 @@ test.each([false, true])('voice priority releases the first phrase before video 
   expect(s.starts).toHaveLength(1)
   s.session.close()
 })
+
+function warmingStudio(halo = true, neural = true, voiceFirst = true) {
+  const host = document.createElement('meta')
+  host.name = 'avatar-strix-halo'
+  host.content = 'sasha'
+  const worker = document.createElement('meta')
+  worker.name = 'avatar-neural'
+  worker.content = 'rocm'
+  if (halo) document.head.append(host)
+  if (neural) document.head.append(worker)
+  try {
+    return studio(voiceFirst)
+  } finally {
+    host.remove()
+    worker.remove()
+  }
+}
+
+const upgrade = { event: 'renderer-ready', id: 'one', renderer: 'both' }
+const idle = { event: 'idle', id: 'one', seq: 0, pts_ms: 0, jpeg: 'AQ==' }
+
+test.each([
+  [false, false],
+  [true, false],
+  [false, true],
+])('no renderer upgrade on ordinary clients (Halo %s, ROCm %s)', async (halo, neural) => {
+  const s = warmingStudio(halo, neural)
+  expect(s.controls()[0]).not.toHaveProperty('hotJoin')
+  s.ready()
+  const decode = vi.fn()
+  vi.stubGlobal('createImageBitmap', decode)
+  s.socket.receive(upgrade)
+  s.socket.receive(idle)
+  await s.submit()
+  s.socket.receive(phrase)
+  expect(s.starts).toEqual([0.025])
+  expect(decode).not.toHaveBeenCalled()
+  s.session.close()
+})
+
+test.each(['ready', 'listening', 'crossed send'])(
+  'a warm renderer joins the first reservation while %s without resetting the microphone or clock',
+  async (when) => {
+    const s = warmingStudio()
+    expect(s.controls()[0]).toHaveProperty('hotJoin', true)
+    const drawImage = vi.fn()
+    const still = vi.fn()
+    Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+    Object.defineProperty(s.portrait, 'getContext', { value: () => ({ drawImage: still }) })
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 64, height: 64, close: vi.fn() }))
+    s.ready()
+    if (when === 'ready') s.socket.receive(upgrade)
+    await s.session.listen()
+    if (when === 'listening') s.socket.receive(upgrade)
+    expect(s.state()?.phase).toBe('Listening')
+    if (when !== 'crossed send') {
+      s.socket.receive(idle)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(still).toHaveBeenCalledOnce()
+    }
+    s.session.sendMic()
+    s.inputs[0].port.onmessage({ data: new Int16Array(16000) })
+    if (when === 'crossed send') s.socket.receive(upgrade)
+    expect(s.packets()).toHaveLength(1)
+    expect(s.controls()).toHaveLength(1)
+    expect(s.state()?.phase).toBe('Thinking')
+    s.socket.receive({ ...phrase, pcm: btoa('\0'.repeat(24000)) })
+    expect(s.starts).toEqual([0.025])
+    for (let seq = 0; seq < 12; seq++)
+      s.socket.receive({ ...idle, event: 'frame', seq, pts_ms: seq * 40 })
+    await vi.advanceTimersByTimeAsync(40)
+    expect(s.state()).toMatchObject({ phase: 'Speaking', video: true })
+    expect(drawImage).toHaveBeenCalled()
+    expect(s.starts).toHaveLength(1)
+    s.session.close()
+  },
+)
+
+test('stale or mid-playback upgrades cannot delay a Gaussian reply or lock the next microphone', async () => {
+  const s = warmingStudio()
+  s.ready()
+  const decode = vi.fn()
+  vi.stubGlobal('createImageBitmap', decode)
+  s.socket.receive({ ...upgrade, id: 'other' })
+  s.socket.receive(idle)
+  await s.submit()
+  s.socket.receive(phrase)
+  s.socket.receive(upgrade)
+  s.socket.receive(idle)
+  s.socket.receive({ event: 'spoken' })
+  await vi.advanceTimersByTimeAsync(150)
+  expect(s.starts).toEqual([0.025])
+  expect(s.state()?.phase).toBe('Ready')
+  expect(decode).not.toHaveBeenCalled()
+  await s.session.listen()
+  expect(s.controls().at(-1)).toEqual({ op: 'next' })
+  s.session.close()
+})
+
+test('a slow Halo opening block cannot extend the balanced voice deadline', async () => {
+  const s = warmingStudio(true, true, false)
+  s.ready('both')
+  await s.submit()
+  vi.advanceTimersByTime(1080)
+  s.socket.receive(phrase)
+  vi.advanceTimersByTime(449)
+  expect(s.starts).toEqual([])
+  vi.advanceTimersByTime(1)
+  expect(s.starts[0]).toBeCloseTo(1.555)
+  expect(s.state()?.video).toBe(false)
+  s.session.close()
+})

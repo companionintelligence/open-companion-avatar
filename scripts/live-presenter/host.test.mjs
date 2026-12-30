@@ -188,7 +188,7 @@ test('the Halo SSH socket serves the marked presenter only to its loopback host'
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const socket = join(dir, 'studio.sock')
   const host = '127.0.0.1:54747'
-  const options = { port: 54747, host, origin: 'http://' + host, strixHalo: true, socket }
+  const options = { port: 54747, host, origin: 'http://' + host, strixHalo: true, neural: true, socket }
   assert.throws(() => run(options, dir), /local inference/)
   writeFileSync(join(dir, 'index.html'), '<head></head>home')
   writeFileSync(join(dir, 'presenter.html'), '<head></head>studio')
@@ -209,6 +209,7 @@ test('the Halo SSH socket serves the marked presenter only to its loopback host'
   })
   const { code, html } = await read(host)
   assert.equal(code, 200)
+  assert.match(html, /avatar-neural" content="rocm"/)
   assert.match(html, /avatar-strix-halo" content="sasha"/)
   assert.match(html, /avatar-recognition" content="private-worker"/)
   assert.match(html, /avatar-inference" content="dedicated"/)
