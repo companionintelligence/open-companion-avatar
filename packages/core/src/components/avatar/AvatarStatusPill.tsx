@@ -175,6 +175,7 @@ export function AvatarStatusPill({
         <button
           type="button"
           aria-label={atRest ? label : 'Stop'}
+          data-voice-gesture={atRest || undefined}
           onClick={atRest ? onPillClick : onStopClick}
           style={{
             position: 'absolute',

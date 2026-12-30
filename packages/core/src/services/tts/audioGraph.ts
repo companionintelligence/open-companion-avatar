@@ -202,9 +202,9 @@ export async function resumeAudioGraph(): Promise<void> {
 const GESTURES = ['touchend', 'click', 'keydown']
 
 /** Calls `wake` on every tap and key press until it has worked: a browser does not take each of them for a gesture. */
-function onGesturesUntilAwake(wake: () => boolean | Promise<boolean>): () => void {
-  const attempt = async () => {
-    if (await wake()) stop()
+function onGesturesUntilAwake(wake: (event: Event) => boolean | Promise<boolean>): () => void {
+  const attempt = async (event: Event) => {
+    if (await wake(event)) stop()
   }
   const stop = () => GESTURES.forEach((type) => window.removeEventListener(type, attempt, true))
   GESTURES.forEach((type) => window.addEventListener(type, attempt, true))
@@ -238,9 +238,16 @@ const wakeBrowserVoice = () => {
  * Wakes the sound and the browser's own voice on the first tap or key press. Safari on iPhone keeps a page silent until
  * it asks for them inside one, and a reply comes too late for that. Returns what stops the waiting.
  */
-export function wakeAudioOnFirstGesture({ browserVoice = true } = {}): () => void {
+export function wakeAudioOnFirstGesture({ browserVoice = true, conversationOnly = false } = {}): () => void {
   const stops = [onGesturesUntilAwake(wakeSound)]
-  if (browserVoice) stops.push(onGesturesUntilAwake(wakeBrowserVoice))
+  if (browserVoice) {
+    stops.push(onGesturesUntilAwake((event) => {
+      // A guide can be applied and then edited again without a conversation.
+      if (conversationOnly && !(event.target instanceof Element && event.target.closest('[data-voice-gesture]')))
+        return false
+      return wakeBrowserVoice()
+    }))
+  }
   return () => stops.forEach((stop) => stop())
 }
 

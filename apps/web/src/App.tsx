@@ -277,12 +277,13 @@ export const App = () => {
     [actor, studio, scene, selectedModel, sessionState, appState.autoSubmitEnabled, appState.bargeInEnabled, appState.microphone, llmSettings, ttsSettings, sttSettings]
   )
 
-  // In WKWebView even an empty utterance can block the UI while iOS starts
-  // its speech service. Recorded tours only need Web Audio. Arm device speech
-  // on the next gesture if the visitor switches to a synthesized voice.
+  // A Studio preview swaps the recorded tour for a browser voice. Starting
+  // speech for an unrelated tap (e.g. choosing a portrait) can block WKWebView.
+  // Web Audio remains available, and the explicit sample button speaks directly.
   const browserVoice = location.protocol !== 'capacitor:' ||
-    (agentConfig.tts.mode === 'browser' && !agentConfig.tts.recordings)
-  useEffect(() => wakeAudioOnFirstGesture({ browserVoice }), [browserVoice])
+    (!studio && agentConfig.tts.mode === 'browser' && !agentConfig.tts.recordings)
+  const conversationOnly = location.protocol === 'capacitor:' && !!actor
+  useEffect(() => wakeAudioOnFirstGesture({ browserVoice, conversationOnly }), [browserVoice, conversationOnly])
 
   // The mic is asked for only when voice input is turned on. When it cannot be had, the setting goes off,
   // so the Mic button does not read on while nothing is listening, and a notice says why. Turning it on
@@ -541,7 +542,7 @@ export const App = () => {
             onReport={handleReport}
           />
         </div>
-        <div className="composer">
+        <div className="composer" data-voice-gesture>
           <ChatOverlay config={appState} agent={agent} />
         </div>
         <div className="controls">
