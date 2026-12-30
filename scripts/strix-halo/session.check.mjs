@@ -365,3 +365,29 @@ test('optional early page loading gates conversational upgrades on all voice dep
     assert.deepEqual(decisions, [ok ? [true] : [false, 503]])
   }
 })
+
+test('an exhibit receives a timed answer without pretending to hear speech', async () => {
+  const s = fixture({ recognize: () => assert.fail('no microphone for a selection') })
+  const id = s.begin()
+  assert.equal(s.packets[0].exhibits, true)
+  s.control({ op: 'exhibit', id, target: 'tape' })
+  await flush()
+  assert.deepEqual(s.events(), ['intro', 'ready', 'speech', 'speech', 'end', 'spoken'])
+  assert.match(s.prompts[0].at(-1).content, /tape reel/)
+  const again = s.next()
+  s.control({ op: 'exhibit', id: again, target: 'console' })
+  await flush()
+  assert.equal(s.prompts[1][2].content, 'Tape drives. Watch the reels.')
+  assert.match(s.prompts[1].at(-1).content, /console/)
+})
+
+test('rejects unknown, stale and repeated exhibit selections', () => {
+  for (const failure of ['unknown', 'stale', 'busy']) {
+    const s = fixture()
+    const id = s.begin()
+    if (failure === 'busy') s.control({ op: 'exhibit', id, target: 'console' })
+    s.control({ op: 'exhibit', id: failure === 'stale' ? 'old' : id,
+      target: failure === 'unknown' ? '__proto__' : 'tape' })
+    assert.equal(s.ws.readyState, 3)
+  }
+})

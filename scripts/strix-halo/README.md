@@ -29,6 +29,17 @@ Open [Sasha](http://127.0.0.1:54747/?presenter=sasha&latency=voice) when the ser
 
 See [startup tuning and measurements](STARTUP.md) for optional page preloading and speech timing. The [resident mode guide](rocm/RESIDENT.md) covers the private 512 × 512 worker and recovery tests.
 
+## Holo and Flat
+
+Start from the private Sasha launcher and select **Holo** or **Flat** in the header. The matching query parameters are `mode=holo` and `mode=flat`. Omit the parameter for Studio. The [presentation lifecycle tests](../../apps/web/src/presenter/usePresence.dom.test.ts) cover switching views and leaving the headset. The [session tests](../../apps/web/src/presenter/session.dom.test.ts) cover the audio clock, interruptions and the private routing restrictions.
+
+* **Holo** places a full-height guide on the preview floor in Bay 07. Select a nearby floor spot, adjust Scale or reset placement. The [framing tests](../../apps/web/src/presenter/presenceFraming.node.test.ts) cover framing and size limits.
+* **Flat** frames the same guide behind a standing desk. **Compare** puts the optional neural portrait beside the 3D view. The portrait is a frontal video. Only the rig supplies articulated arms and a spatial body. The [director tests](../../apps/web/src/presenter/director.node.test.ts) exercise both gesture sets, word timing, cancellation and reduced motion.
+* **Console** and **Reel** direct the guide's attention. On the supporting Strix Halo service, enable **Voice tour** and choose either while Ready for an explanation. The [server tests](session.check.mjs) exercise two fixed exhibit IDs, interruption and conversation history. The service receives the selected ID and looks up a fixed question. The controls do not capture audio or send room geometry.
+* **Enter AR** appears with an immersive AR runtime. Use an approved private loopback connection on the viewing device. Keep the server bound to loopback. Select with a controller trigger or pinch. Aim at nearby clear floor to reposition, use Reset to place the guide ahead, or switch between Holo and the floating Flat panel. Talk and Send use the microphone. Stop or squeeze to interrupt. Exit releases the microphone. See the [floor ray tests](../../apps/web/src/presenter/spatialInput.node.test.ts) and [XR session tests](../../apps/web/src/presenter/usePresence.dom.test.ts). This view uses local floor space within a single session. It does not scan obstacles or persist a room map.
+
+The director uses the current speech phrase and its word timings to coordinate gaze, gesture and posture. An object reference takes priority over a generic emphasis beat. Timing comes from the playing audio, so a late frame cannot enqueue another gesture. The [director](../../apps/web/src/presenter/director.ts) is a local implementation inspired by the [YiMu project](https://github.com/YiMu-VidGen/YiMu). It uses no YiMu model files.
+
 ## Private configuration
 
 * `HALO_OLLAMA_PORT` defaults to 11434 on IPv4 loopback. An absolute owner-only Unix socket in `HALO_OLLAMA_SOCKET` takes precedence and requests persistent residency on that dedicated instance.

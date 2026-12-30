@@ -7,3 +7,5 @@ export { turnToFront } from '../scene/avatar/headLocate'
 export { duetSources, rehearsals } from '../../services/tts/duet'
 export { recordingOf, type LineTimings } from '../../services/tts/recordings'
 export { characterFor, type Character } from '../../services/characters'
+
+export { createContactRig, loadContactGestures } from '../scene/environment/live/contactRig'

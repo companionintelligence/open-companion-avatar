@@ -272,28 +272,123 @@
   }
 }
 
-.presenter .pr-halo {
-  margin-inline-start: auto;
-  color: var(--mint);
-  font-size: 15px;
-  font-weight: 700;
-  padding-inline: 12px;
-}
-.presenter .pr-halo span {
-  margin-inline-start: 12px;
-  color: var(--muted);
-  font-weight: 400;
-}
-@media (max-width: 580px) {
-  .presenter .pr-halo span { display: none; }
-}
-
 .presenter[data-neural] .pr-video canvas {
   object-fit: contain;
 }
-.presenter[data-neural] .pr-halo {
-  margin-inline: auto;
+.presenter .pr-modes,
+.presenter .pr-tools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  background: #041417e8;
+  border: 1px solid #466264;
+  border-radius: 16px;
 }
-@media (max-width: 760px) {
-  .presenter[data-neural] .pr-halo { display: none; }
+.presenter .pr-modes button,
+.presenter .pr-tools button {
+  font-size: 14px;
+  gap: 6px;
+  padding: 0 13px;
+}
+.presenter .pr-modes button[aria-pressed='true'],
+.presenter .pr-enter {
+  background: var(--mint);
+  color: var(--ink);
+}
+.presenter .pr-tools {
+  max-width: calc(100% - 24px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.pr-tools label {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  gap: 8px;
+  padding-left: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pr-tools input {
+  width: 80px;
+  height: 34px;
+  accent-color: var(--mint);
+}
+.presenter header:has(nav) {
+  grid-template-columns: auto 1fr auto auto;
+  gap: 12px;
+}
+@media (max-width: 940px) {
+  .presenter header,
+  .presenter header:has(nav) {
+    grid-template-columns: 1fr auto;
+    padding: 8px 14px;
+    row-gap: 6px;
+  }
+  .presenter .pr-modes {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .presenter .pr-modes button {
+    flex: 1;
+    padding: 0 5px;
+  }
+  .presenter header nav {
+    grid-row: 3;
+    grid-column: 1/-1;
+    justify-content: center;
+  }
+  .presenter .pr-tools button {
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  .pr-tools input {
+    width: 60px;
+  }
+}
+
+/* Removing the controls during XR would resize the mirror mid-session. */
+.presenter .pr-tools[inert] {
+  visibility: hidden;
+}
+.presenter[data-immersive] .pr-local > span {
+  display: none;
+}
+.presenter:has(.pr-tools) {
+  grid-template-rows: auto minmax(240px, 1fr) auto auto;
+}
+.presenter .pr-tools {
+  position: static;
+  margin: 6px auto 0;
+  background: transparent;
+  border: 0;
+}
+.presenter .pr-tools button {
+  min-height: 40px;
+}
+.pr-tools label {
+  white-space: nowrap;
+}
+.presenter:has(.pr-tools) footer {
+  padding-top: 12px;
+  margin-top: 6px;
+}
+@media (max-width: 600px) {
+  .presenter .pr-tools {
+    column-gap: 0;
+    row-gap: 0;
+    margin-top: 0;
+  }
+  .presenter .pr-tools button {
+    font-size: 13px;
+    padding: 0 6px;
+  }
+  .pr-tools label {
+    font-size: 13px;
+    gap: 5px;
+    padding-left: 3px;
+  }
+  .presenter:has(.pr-tools) footer {
+    margin-top: 0;
+  }
 }

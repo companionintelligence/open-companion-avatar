@@ -6,6 +6,7 @@ import { opening, pictureAt } from './clock'
 import { MAX_WAIT, PictureTurn, manualTailMs, openingExtension, videoLead, type ActorName } from './turn'
 
 export type Phase = 'Connecting' | 'Ready' | 'Opening mic' | 'Listening' | 'Thinking' | 'Speaking' | 'Offline'
+type Exhibit = 'tape' | 'console'
 export type State = {
   handsFree?: boolean
   phase: Phase
@@ -32,6 +33,7 @@ type Line = {
 type Packet = Speech & {
   event: string
   id: string
+  exhibits?: boolean
   canInterrupt?: boolean
   renderer?: string
   rendering?: boolean
@@ -76,6 +78,10 @@ export class PresenterSession {
   private portrait?: HTMLCanvasElement
   private id = ''
   private primed = false
+  private supportsExhibits = false
+  get exhibits() {
+    return this.supportsExhibits
+  }
   private sent = false
   private waiting = false
   private drain?: { id: string; frames: number }
@@ -93,7 +99,8 @@ export class PresenterSession {
   private samples = 0
   private previous = -1
   private paintedAt = 0
-  private animate = 0
+  private animate?: number
+  private xrClock?: Pick<XRSession, 'requestAnimationFrame' | 'cancelAnimationFrame'>
   private backup = 0
   private retired = 0
   private until = 0
@@ -247,6 +254,7 @@ export class PresenterSession {
     if (p.event === 'intro') {
       if (this.primed || p.via !== this.route) throw Error()
       this.interruptible = p.canInterrupt === true
+      this.supportsExhibits = p.exhibits === true
       this.primed = true
       this.ready()
       return
@@ -279,9 +287,9 @@ export class PresenterSession {
       this.id = p.id
       this.video = new PictureTurn(p.renderer !== 'gaussian', this.voiceFirst, this.hotJoin)
       if (this.pending) {
-        const pcm = this.pending
+        const input = this.pending
         this.pending = undefined
-        this.send(pcm)
+        this.send(input)
       } else this.ready()
       return
     }
@@ -522,15 +530,33 @@ export class PresenterSession {
       this.arm()
     }
   }
+  // A headset can suspend window animations while it owns the display.
+  // Transfer the pending frame without restarting speech or its audio clock.
+  setXRClock(clock: typeof this.xrClock) {
+    if (this.disposed || this.xrClock === clock) return
+    const pending = this.animate !== undefined
+    this.cancelPaint()
+    this.xrClock = clock
+    if (pending) this.requestPaint()
+  }
+  private cancelPaint() {
+    clearTimeout(this.backup)
+    if (this.animate === undefined) return
+    if (this.xrClock) this.xrClock.cancelAnimationFrame(this.animate)
+    else cancelAnimationFrame(this.animate)
+    this.animate = undefined
+  }
   private requestPaint() {
-    this.animate = requestAnimationFrame(this.tick)
+    this.animate = this.xrClock
+      ? this.xrClock.requestAnimationFrame(this.tick)
+      : requestAnimationFrame(this.tick)
     // A busy 3D view can slow rAF below the stream's 25 Hz. Give each
     // foreground paint one deadline. The audio clock still selects the
     // image and draw() suppresses repeats.
     if (this.video.mode === 'gaussian' || document.hidden) return
     this.backup = window.setTimeout(() => {
       if (this.disposed || document.hidden) return
-      cancelAnimationFrame(this.animate)
+      this.cancelPaint()
       this.tick()
     }, 20)
   }
@@ -539,6 +565,7 @@ export class PresenterSession {
     if (this.video.mode === 'video') this.update({ video: true })
   }
   private tick = () => {
+    this.animate = undefined
     clearTimeout(this.backup)
     if (this.disposed) return
     // Use the existing cancellable paint loop. If this callback is late,
@@ -597,8 +624,7 @@ export class PresenterSession {
   }
   private stopAudio() {
     this.cancelOpening()
-    clearTimeout(this.backup)
-    cancelAnimationFrame(this.animate)
+    this.cancelPaint()
     for (const source of this.sources) {
       source.onended = null
       source.stop()
@@ -782,16 +808,32 @@ export class PresenterSession {
     this.socket.send(JSON.stringify({ op: 'next' }))
     this.waiting = false
   }
-  private send(pcm: Int16Array) {
+  explain(target: Exhibit) {
+    if (!this.exhibits || this.disposed || this.phase !== 'Ready') return
+    try {
+      // Resume from this click and use the same reservation, audio clock,
+      // interruption and playback path as voice. Never request mic access.
+      void this.context.resume().catch(() => this.fail())
+      this.startThinking(false)
+      this.update({ caption: target === 'tape' ? 'The tape reel' : 'The operator console', error: '' })
+      this.reserve()
+      this.send(target)
+    } catch {
+      this.fail()
+    }
+  }
+  private send(input: Int16Array | Exhibit) {
     if (!this.id) {
-      this.pending = pcm
+      this.pending = input
       return
     }
     this.sent = true
     this.rendered = this.video.mode === 'gaussian'
-    this.socket.send(pcm)
+    this.socket.send(typeof input === 'string'
+      ? JSON.stringify({ op: 'exhibit', id: this.id, target: input })
+      : input)
   }
-  private pending?: Int16Array
+  private pending?: Int16Array | Exhibit
   private releaseMic() {
     clearTimeout(this.micTimer)
     this.mic?.getTracks().forEach((t) => t.stop())

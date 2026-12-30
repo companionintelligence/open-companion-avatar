@@ -6,6 +6,12 @@ import { urgentReply } from '../../packages/core/src/services/llm/config/urgentR
 export const persona =
   homeGuide.replace('You are June', 'You are Sasha') +
   ' The visitor is talking to you on an AMD Strix Halo computer. Never claim to see or hear anything beyond the transcript.'
+// Only these scene IDs can become prompts. A selection is not a microphone
+// transcript. Never send room geometry, arbitrary mesh names or camera input.
+const exhibits = new Map([
+  ['tape', 'Explain how a magnetic tape reel stores records. Mention the reel.'],
+  ['console', 'Explain how an operator used a computer console. Mention the console.']
+])
 const cancelled = () => Error('Closed presenter turn')
 
 // A turn remains interruptible after its final packet until the visitor opens the next turn.
@@ -91,7 +97,7 @@ export function attach(ws, { recognize, answer, synthesize, renderer, report = (
       }
     )
   }
-  async function speak(turn, audio) {
+  async function speak(turn, audio, exhibit) {
     const { id, controller } = turn
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25000)])
     const start = performance.now()
@@ -100,14 +106,14 @@ export function attach(ws, { recognize, answer, synthesize, renderer, report = (
       signal.throwIfAborted()
       if (current !== turn || closed) throw cancelled()
     }
-    const transcript = await recognize(audio, signal)
+    const transcript = exhibit ?? await recognize(audio, signal)
     const silence = transcript === null
     const question = silence ? '' : transcript.trim()
     check()
     if ((!silence && !question) || question.length > 800) throw Error('Invalid transcript')
     turn.question = question
     const asrMs = time()
-    if (!silence) send({ event: 'heard', id, text: question })
+    if (!silence && !exhibit) send({ event: 'heard', id, text: question })
     const safe = urgentReply(question)
     turn.safety = Boolean(safe)
     const messages = [{ role: 'system', content: persona }, ...history, { role: 'user', content: question }]
@@ -185,9 +191,18 @@ export function attach(ws, { recognize, answer, synthesize, renderer, report = (
       const msg = JSON.parse(data.toString())
       if (msg.op === 'boot' && !current && msg.name === 'sasha') {
         allowVideo = msg.flash !== false
-        send({ event: 'intro', via: 'dedicated', canInterrupt: true })
+        send({ event: 'intro', via: 'dedicated', canInterrupt: true, exhibits: true })
         reserve()
         if (allowVideo && msg.hotJoin === true && !current.flash) unsubscribe = renderer?.onWarm(hotJoin)
+      } else if (
+        msg.op === 'exhibit' && current?.state === 'ready' &&
+        current.id === msg.id && exhibits.has(msg.target)
+      ) {
+        const turn = current
+        turn.state = 'working'
+        void speak(turn, undefined, exhibits.get(msg.target)).catch(() => {
+          if (turn === current && !turn.controller.signal.aborted) fail()
+        })
       } else if (
         msg.op === 'interrupt' &&
         current &&
