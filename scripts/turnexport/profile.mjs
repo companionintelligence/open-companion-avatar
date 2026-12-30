@@ -104,6 +104,14 @@ export function fitField({ height, fit }) {
   const headZ = clamp(headX + ratio(fit.faceDepthRatio, 1.22, 0.12), -0.14, 0.14)
   const jaw = ratio(fit.jawWidthRatio, 0.71, 0.12)
   const pupils = ratio(fit.eyeDistanceRatio, 0.435, 0.1)
+  // The default quick fit has no residual mouth solve. Use the manually
+  // registered neutral June reference only here and on the multiview path.
+  // The linear GNM fit already solves both of these measurements.
+  const marked = fit.method === 'silhouette+manual' || fit.method === 'silhouette+manual+turntable-gnm'
+  if (marked && ![fit.eyeRowRatio, fit.lipRowRatio, fit.lipWidthRatio].every(Number.isFinite))
+    throw Error('Missing or invalid manual mouth measurements')
+  const mouthWidth = marked ? ratio(fit.lipWidthRatio, 0.285, 0.12) : 0
+  const mouthLift = marked ? clamp((0.293 - (fit.lipRowRatio - fit.eyeRowRatio)) * 0.222, -0.003, 0.003) : 0
   // Keep the crown and soles at the requested extents after changing head length.
   const scale = height / (1.722 + 0.222 * headY + 0.001)
   return ([x, y, z]) => {
@@ -121,8 +129,14 @@ export function fitField({ height, fit }) {
     const face = head * ramp(-0.045, 0.01, z)
     const cheeks = face * ramp(1.488, 1.53, y) * (1 - ramp(1.55, 1.595, y))
     const eyes = face * ramp(1.568, 1.598, y) * (1 - ramp(1.631, 1.665, y)) * (1 - ramp(0.045, 0.069, a))
-    const width = x * (1 + headX * head + jaw * cheeks + pupils * eyes) + Math.sign(x) * Math.min(a, 0.178) * breadth
-    const up = y + 0.001 + head * headY * (y - 1.5) + (y - 1.657) * tailDelta
+    const mouth = marked
+      ? face * ramp(0.01, 0.04, z) * ramp(1.512, 1.536, y) * (1 - ramp(1.554, 1.581, y)) * (1 - ramp(0.026, 0.05, a))
+      : 0
+    const width =
+      mouth * clamp(x * mouthWidth, -0.003, 0.003) +
+      x * (1 + headX * head + jaw * cheeks + pupils * eyes) +
+      Math.sign(x) * Math.min(a, 0.178) * breadth
+    const up = mouth * mouthLift + y + 0.001 + head * headY * (y - 1.5) + (y - 1.657) * tailDelta
     const forward = z + (z + 0.04) * (headZ * head + 0.38 * breadth) + 0.5 * Math.min(z + 0.149, 0) * tailDelta
     const d = offsets?.(x, y, z)
     return d

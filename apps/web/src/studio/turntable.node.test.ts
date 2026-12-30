@@ -89,3 +89,44 @@ describe('Studio local model preview', () => {
     await expect(privateModel(paired(true, true))).rejects.toThrow(/Embed/)
   })
 })
+
+describe('Private front-frame corrections', () => {
+  const frame = new Blob([Uint8Array.of(255, 216, 255, 217)], { type: 'image/jpeg' })
+  const points: [number, number][] = [
+    [0.4, 0.35],
+    [0.6, 0.35],
+    [0.42, 0.55],
+    [0.58, 0.55],
+    [0.5, 0.69]
+  ]
+  const registration = { frame, points, width: 1080, height: 1440, seconds: 0.32 }
+  it('pins only the selected JPEG, its dimensions, digest, time and normalized marks', async () => {
+    const withExtra = { ...registration, raw: 'discard' }
+    const file = await turntableArchive({ ...capture, registration: withExtra })
+    const entries = unzipSync(new Uint8Array(await file.arrayBuffer()))
+    expect(Object.keys(entries)).toEqual(['job.json', 'face.mov', 'body.webm', 'front.jpg'])
+    expect(entries['front.jpg']).toEqual(new Uint8Array(await frame.arrayBuffer()))
+    const { createHash } = await import('node:crypto')
+    expect(JSON.parse(strFromU8(entries['job.json'])).registration).toEqual({
+      points,
+      width: 1080,
+      height: 1440,
+      seconds: 0.32,
+      sha256: createHash('sha256').update(entries['front.jpg']).digest('hex')
+    })
+  })
+  it.each([
+    { width: 2000 },
+    { seconds: Infinity },
+    { frame: new Blob(['not a JPEG']) },
+    { points: points.slice(1) },
+    { points: points.map(([x, y]) => [1 - x, y]) },
+    { points: points.map(([x, y]) => [x, 1 - y]) },
+    { points: [[NaN, 0.35], ...points.slice(1)] },
+    { points: [points[0], points[1], points[3], points[2], points[4]] }
+  ])('rejects inconsistent corrections before creating an archive', async (edit) => {
+    await expect(
+      turntableArchive({ ...capture, registration: { ...registration, ...edit } as typeof registration })
+    ).rejects.toThrow()
+  })
+})
