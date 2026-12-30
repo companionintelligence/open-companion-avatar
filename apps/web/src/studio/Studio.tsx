@@ -36,6 +36,8 @@ import {
   commandsFor,
   StudioPerformance,
   StudioRig,
+  StudioPortrait,
+  TURNTABLE_RIG,
   hearVoice,
   portraitOf,
   type Performance
@@ -53,6 +55,8 @@ import {
 } from './format'
 import { Checks, Workshop } from './Workshop'
 import { CreateYourself } from './CreateYourself'
+import { FoundryPanel } from './portrait/Panel'
+import type { Overlay } from './portrait/controller'
 import './studio.css'
 
 type Crop = 'full' | 'head' | 'upper'
@@ -100,9 +104,11 @@ const cached = () => {
 export default function Studio({ close, stop, speaking, voiceMode, onPreview, crop, setCrop }: Props) {
   const [before] = useState(() => ({
     avatar: AvatarState.get(),
+    portrait: StudioPortrait.get().current as Overlay | undefined,
     manner: PersonalitySettingsState.get(),
     role: StudioPerformance.get().current
   }))
+  const [priorControls] = useState(() => before.portrait && { ...before.portrait.controls })
   const [draft, setDraft] = useState(() => initial(before.avatar.selectedModel, before.role))
   const [tab, go] = useState<Tab>('look')
   const [feedback, say] = useState('')
@@ -117,7 +123,8 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
   const [unavailable, setUnavailable] = useState(false)
   const [deleting, askDelete] = useState<number | null>(null)
   const [review, setReview] = useState(false)
-  const [capture, mode] = useState<'portrait' | 'turn'>('portrait')
+  const [loadingHead, setLoadingHead] = useState(false)
+  const [capture, mode] = useState<'portrait' | 'turn' | 'foundry'>('portrait')
   const [local, setLocal] = useState<string | undefined>(() =>
     before.avatar.selectedModel.startsWith('blob:') ? before.avatar.selectedModel : undefined
   )
@@ -128,6 +135,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     activeUrl.current = undefined
   }
   function tryModel(url: string, message: string) {
+    replacePortrait()
     releasePreview()
     activeUrl.current = url
     change('check')
@@ -147,6 +155,19 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     return next
   }, [draft, local])
   const source = local ?? role.character.source
+  const [overlay] = useSimpleStore(StudioPortrait)
+  const portrait = overlay.current?.source === source ? (overlay.current as Overlay) : undefined
+  function replacePortrait(next?: Overlay) {
+    const previous = StudioPortrait.get().current
+    if (previous === next) return
+    StudioPortrait.set({ current: next })
+    if (previous !== before.portrait) previous?.release()
+  }
+  function foundry() {
+    mode('foundry')
+    change('build')
+    setCrop('head')
+  }
   const animal = animalId(source)
   const room = commandsFor(sceneFor('datacenter-1970s').stage, { ...stage, animal })
   const grab = room.show.find((item) => item.id.startsWith(stage.carrying ? 'place-' : 'grab-'))
@@ -179,6 +200,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     notice('')
   }
   function open(p: Pack, i: number | null = null, external = false) {
+    replacePortrait()
     releasePreview()
     setDraft(p)
     setLocal(undefined)
@@ -192,6 +214,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     )
   }
   function choose(id: Body) {
+    replacePortrait()
     releasePreview()
     setLocal(undefined)
     const seed = start(id)
@@ -251,6 +274,13 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
         change('look')
         throw Error('Check the settings below before using this guide.')
       }
+      if (apply && portrait && portrait.getStatus() !== 'Attached')
+        throw Error('Wait for the head to attach, or remove it before continuing.')
+      const next = apply ? portrait : before.portrait
+      if (!apply && next && priorControls) Object.assign(next.controls, priorControls)
+      if (next) Object.assign(next.controls, {pose:'Live',viseme:undefined})
+      replacePortrait(next)
+      if (next !== before.portrait) before.portrait?.release()
       job.current++
       stop()
       direct({ do: apply && privateBody ? 'home' : 'stop' })
@@ -272,7 +302,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     tryAction(() => {
       if (review) throw Error('Review this pack in Character before saving it.')
       if (!items) throw Error('Storage is unavailable. Export a pack instead.')
-      if (local) throw Error('Local models stay in this session. Keep your original files.')
+      if (local || portrait) throw Error('Local models stay in this session. Keep your original files.')
       const p = parsePack(draft)
       const next = items.slice()
       const slot = copy || index === null ? next.length : index
@@ -384,18 +414,19 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
           <ChevronLeft size={20} />
         </button>
         <h1>Avatar Studio</h1>
-        <button id="studio-save" disabled={!!local} onClick={() => save()}>
+        <button id="studio-save" disabled={!!local || !!portrait} onClick={() => save()}>
           <FolderOpen size={16} />
           Save
         </button>
-        <button id="studio-use" className="as-primary" onClick={() => leave(true)}>
-          {privateBody ? 'Use model' : local ? 'Use portrait' : 'Use guide'} <Check size={16} />
+        <button id="studio-use" className="as-primary" disabled={loadingHead} onClick={() => leave(true)}>
+          {portrait ? 'Use portrait' : privateBody ? 'Use model' : local ? 'Use portrait' : 'Use guide'}{' '}
+          <Check size={16} />
         </button>
       </header>
       <div className="as-overlay">
         <div className="as-caption">
           <span>{privateBody ? 'Local model' : local ? 'Local portrait' : draft.name || body.name}</span>
-          <small>{local ? 'Session only' : draft.role}</small>
+          <small>{local || portrait ? 'Session only' : draft.role}</small>
         </div>
         <div className="as-camera" aria-label="Framing">
           {(
@@ -441,6 +472,10 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
               >
                 <ScanFace size={18} />
                 Create yourself
+              </button>
+              <button data-foundry-open="" className="as-next" onClick={foundry}>
+                <ScanLine size={18} />
+                Fit a 3D head
               </button>
               <Header title="Your guide">
                 <button onClick={() => open(start('june'))}>New guide</button>
@@ -725,7 +760,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                 <Play size={17} />
                 {speaking ? 'Stop sample' : 'Test mouth movement'}
               </button>
-              <Checks source={source} rig={rig} />
+              <Checks source={source} rig={rig} foundry={!!portrait} />
             </>
           )}
           {tab === 'build' && (
@@ -738,12 +773,32 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                   <ScanFace size={16} />
                   Create yourself
                 </button>
+                <button aria-pressed={capture === 'foundry'} onClick={foundry}>
+                  Foundry
+                </button>
               </div>
-              {capture === 'turn' ? (
+              {capture === 'foundry' ? (
+                <FoundryPanel
+                  key={source}
+                  source={source}
+                  overlay={portrait}
+                  supported={local ? local.endsWith(TURNTABLE_RIG) : draft.body === 'june'}
+                  useJune={() => choose('june')}
+                  onBusy={setLoadingHead}
+                  setOverlay={replacePortrait}
+                  play={play}
+                  speaking={speaking}
+                  wave={() => {
+                    setCrop('upper')
+                    direct({ do: 'perform', move: 'wave' })
+                  }}
+                />
+              ) : capture === 'turn' ? (
                 <CreateYourself audition={tryModel} />
               ) : (
                 <Workshop
                   onSelect={(selected) => {
+                    replacePortrait()
                     setCrop('upper')
                     setLocal(selected)
                   }}
@@ -754,13 +809,13 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
           {tab === 'library' && (
             <>
               <Header title="Guide library">
-                <button disabled={!!local} onClick={() => save(true)}>
+                <button disabled={!!local || !!portrait} onClick={() => save(true)}>
                   <Copy size={16} />
                   Save a copy
                 </button>
               </Header>
               <div className="as-actions">
-                <button disabled={!!local} onClick={() => packFile(draft)}>
+                <button disabled={!!local || !!portrait} onClick={() => packFile(draft)}>
                   <Download size={16} />
                   Export pack
                 </button>

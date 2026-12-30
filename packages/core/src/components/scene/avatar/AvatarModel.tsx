@@ -15,6 +15,7 @@ import { mixSpeech } from '../../../services/face/neuralSpeech'
 import { guideFor, guideMouth, GuideVisemes } from '../../../services/face/guideSpeech'
 import { AnimalAvatar } from './AnimalAvatar'
 import { isAnimalAvatar } from './animalCatalog'
+import { StudioPortrait, type PortraitBinding } from '../../../services/studio/portrait'
 import { StudioRig } from '../../../services/studio/session'
 import { characterFor } from '../../../services/characters/characters'
 import { AvatarOptions, isFeminineAvatar, isRocketboxAvatar, JUNE } from './AvatarOptions'
@@ -1045,7 +1046,23 @@ const AvatarModelComponent = ({
     [animationService, emoteService, avatarCatalog, idleClip, staged]
   )
 
-  useJuneHair(avatarScene, source)
+  // Fit only after the original face compositor has bound its own joints and
+  // morphs. Remove the overlay before a rig rebind can traverse its children.
+  const [portrait] = useSimpleStore(StudioPortrait)
+  const overlay = portrait.current?.source === source ? portrait.current : undefined
+  const fitted = useRef<PortraitBinding | null>(null)
+  useJuneHair(overlay ? undefined : avatarScene, source)
+  useEffect(() => {
+    if (!overlay || !avatarScene) return
+    const binding = overlay.bind(avatarScene)
+    if (renderer.shadowMap?.enabled) setAvatarShadows(avatarScene, selfShadows)
+    fitted.current = binding
+    return () => {
+      binding.dispose()
+      fitted.current = null
+    }
+  }, [overlay, avatarScene, source, visemesEnabled, emotesEnabled, visemeService, emoteService, isVRM, vrm, viewerCamera, renderer, actions, selfShadows])
+  useFrame((_, dt) => fitted.current?.frame(dt, !!reducedMotion?.matches))
 
   const avatar = (
     <primitive

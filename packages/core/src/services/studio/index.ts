@@ -7,3 +7,4 @@ export { headRequests } from '../../components/scene/avatar/orb/bodies/headFiles
 export { commandsFor } from '../stage/stageCommands'
 export { hearVoice } from '../tts/hearVoice'
 export { TURNTABLE_RIG } from '../face/guideSpeech'
+export { StudioPortrait, type PortraitOverlay, type PortraitBinding } from './portrait'

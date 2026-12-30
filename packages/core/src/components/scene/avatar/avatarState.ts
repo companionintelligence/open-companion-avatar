@@ -50,7 +50,13 @@ function linkedAvatar(): string | undefined {
 }
 
 function readSelectedModel(): string {
-  const fallback = typeof window === 'undefined' ? AvatarOptions.Greg : AvatarOptions['Rocketbox Male 07']
+  // Studio starts with June when no personal guide is selected. Fetching the
+  // room default first forces a second body, animation set and shader warmup.
+  const fallback = typeof window === 'undefined'
+    ? AvatarOptions.Greg
+    : new URLSearchParams(window.location?.search).get('studio') === '1'
+      ? AvatarOptions['Rocketbox Female 07']
+      : AvatarOptions['Rocketbox Male 07']
   try {
     const value = typeof localStorage === 'undefined' ? null : localStorage.getItem(AVATAR_SELECTION_STORAGE_KEY)
     const stored = value?.trim() || fallback

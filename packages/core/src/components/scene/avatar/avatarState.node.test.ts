@@ -79,3 +79,12 @@ it('keeps local portraits session-only even if an old selection points at a miss
   expect(AvatarState.get().selectedModel).toBe('orb:local-1')
   expect(setItem).not.toHaveBeenCalled()
 })
+
+it('starts Studio on June without preloading a different room host or overriding a saved choice', async () => {
+  const location = { pathname: '/', search: '?studio=1', hash: '' }
+  vi.stubGlobal('window', { location })
+  expect(await startingSelection(null)).toBe(AvatarOptions['Rocketbox Female 07'])
+  expect(await startingSelection(AvatarOptions.Aria)).toBe(AvatarOptions.Aria)
+  location.search = ''
+  expect(await startingSelection(null)).toBe(AvatarOptions['Rocketbox Male 07'])
+})

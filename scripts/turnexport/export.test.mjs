@@ -127,7 +127,9 @@ test('garment and ponytail changes follow the capture silhouette without stretch
 
 test('a matching lit cheek preserves the original albedo, including the neck seam', async () => {
   const pixel = Buffer.from([218, 168, 142, 255])
-  const tile = await sharp(pixel, { raw: { width: 1, height: 1, channels: 4 } }).png().toBuffer()
+  const tile = await sharp(pixel, { raw: { width: 1, height: 1, channels: 4 } })
+    .png()
+    .toBuffer()
   const images = ['f007_head_color', 'f007_body_color'].map((name) => ({ name, bufferView: 0 }))
   const source = { json: { images }, views: [tile] }
   async function samples(skin) {
@@ -139,4 +141,29 @@ test('a matching lit cheek preserves the original albedo, including the neck sea
   expect(head).toEqual(collar)
   expect(head[0]).toBeLessThan(pixel[0])
   expect(head[3]).toBe(255)
+})
+
+test('manual mouth marks deform the front lip region only and never duplicate the linear fit', () => {
+  const height = 1.723
+  const fit = { method: 'silhouette+manual', eyeRowRatio: 0.5, lipWidthRatio: 0.285, lipRowRatio: 0.793 }
+  const base = fitField({ height, fit: {} })
+  const unchanged = fitField({ height, fit })
+  const corner = [0.02293, 1.54533, 0.04554]
+  expect(unchanged(corner)).toEqual(base(corner))
+  const moved = { ...fit, lipWidthRatio: 0.285 + 6 / 512, lipRowRatio: 0.793 + 6 / 512 }
+  const warp = fitField({ height, fit: moved })
+  expect(warp(corner)[0]).toBeGreaterThan(base(corner)[0])
+  expect(warp(corner)[1]).toBeLessThan(base(corner)[1])
+  for (const p of [
+    [0, 1.6121, 0.045],
+    [0.03, 1.543, -0.04],
+    [0, 1, 0.045]
+  ])
+    expect(warp(p)).toEqual(base(p))
+  const extreme = fitField({ height, fit: { ...fit, lipWidthRatio: 1, lipRowRatio: 1 } })
+  expect(Math.abs(extreme(corner)[0] - base(corner)[0])).toBeLessThanOrEqual(0.003)
+  expect(Math.abs(extreme(corner)[1] - base(corner)[1])).toBeCloseTo(0.003, 6)
+  for (const method of ['silhouette+vision', 'silhouette+manual+gnm-linear'])
+    expect(fitField({ height, fit: { ...moved, method } })(corner)).toEqual(base(corner))
+  expect(() => fitField({ height, fit: { ...fit, lipWidthRatio: NaN } })).toThrow(/mouth/)
 })

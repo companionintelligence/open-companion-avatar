@@ -12,7 +12,8 @@ import {
 } from 'lucide-react'
 import { TURNTABLE_RIG } from '@ci-avatar/core/services/studio'
 import { downloadFile } from './guides'
-import { extension, type Capture } from './turntable'
+import { FaceRegistration } from './FaceRegistration'
+import { extension, type Capture, type Registration } from './turntable'
 import { privateModel } from './privateModel'
 
 const describe = (e: unknown) => (e instanceof Error ? e.message : 'Could not open the file.')
@@ -123,6 +124,8 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
   const [recording, record] = useState<Part>()
   const [clips, setClips] = useState<Partial<Record<Part, Clip>>>({})
   const urls = useRef(new Set<string>())
+  const [registration, setRegistration] = useState<Registration>()
+  const [editing, edit] = useState(false)
   const [height, measure] = useState('172')
   const [override, colorize] = useState(false)
   const [hairColor, hair] = useState('#492e21')
@@ -146,6 +149,7 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
   const steps = useRef<HTMLDivElement>(null)
   function select(i: number) {
     record(undefined)
+    edit(false)
     setStep(i)
     fail('')
     const panel = steps.current?.closest('.as-form')
@@ -153,6 +157,7 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
   }
   function clear(part: Part) {
     mark(false)
+    if (part === 'face') setRegistration(undefined)
     const url = clips[part]?.url
     if (url) {
       URL.revokeObjectURL(url)
@@ -192,6 +197,7 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
     const job: Capture = {
       face: clips.face.file,
       body: clips.body.file,
+      registration,
       heightMeters: Number(height) / 100,
       consent,
       ...(override ? { hairColor, outfitColor } : {})
@@ -235,8 +241,7 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
       const { file, rocket, dropped, fitted } = await privateModel(input)
       if (ticket !== seq.current) return
       const src =
-        URL.createObjectURL(file) +
-        (fitted ? TURNTABLE_RIG : rocket ? '#/rocketbox/guide.glb' : '#guide.glb')
+        URL.createObjectURL(file) + (fitted ? TURNTABLE_RIG : rocket ? '#/rocketbox/guide.glb' : '#guide.glb')
       audition(src, 'Local model · Session only.' + (dropped ? ' Showing the close mesh only.' : ''))
     } catch (e) {
       if (ticket === seq.current) fail(describe(e))
@@ -357,9 +362,56 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
           </p>
         </>
       )}
-      {step === 1 && (
+      {step === 1 && editing && clips.face && (
+        <FaceRegistration
+          src={clips.face.url}
+          initial={registration}
+          cancel={() => select(1)}
+          apply={(value) => {
+            setRegistration(value)
+            mark(false)
+            select(1)
+          }}
+        />
+      )}
+      {step === 1 && !editing && (
         <>
           <h2>Match your proportions</h2>
+          <div className="as-review">
+            <strong>
+              {registration
+                ? '5 face marks · ' + registration.seconds.toFixed(2) + ' s'
+                : 'Automatic face fit'}
+            </strong>
+            <p>
+              {registration
+                ? 'Your private ZIP includes the selected frame and marks.'
+                : 'For a closer fit, choose a front view and mark the pupils, mouth and chin.'}
+            </p>
+            <div className="as-actions">
+              <button
+                disabled={busy}
+                onClick={() => {
+                  fail('')
+                  edit(true)
+                }}
+              >
+                <ScanFace size={16} />
+                {registration ? 'Edit face marks' : 'Adjust face marks'}
+              </button>
+              {registration && (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setRegistration(undefined)
+                    mark(false)
+                  }}
+                >
+                  Use automatic fit
+                </button>
+              )}
+            </div>
+          </div>
           <label>
             Height in centimeters
             <input

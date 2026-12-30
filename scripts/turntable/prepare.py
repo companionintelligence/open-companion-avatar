@@ -1,6 +1,7 @@
 """Extract an adult's private turntable job and fit the existing Companion rig."""
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -21,6 +22,58 @@ MAX_BYTES = 96 * 1024 * 1024
 
 def number(value, minimum, maximum):
     return type(value) in (int, float) and minimum <= value <= maximum
+
+
+def level_marks(marks, size):
+    """Map source pixels to the same coordinate frame as PIL's rotated crop."""
+    eyes = np.asarray(sorted([np.mean(marks[k], axis=0) for k in ("left", "right")],
+                             key=lambda p: p[0])) * size
+    middle = eyes.mean(axis=0)
+    dx, dy = eyes[1] - eyes[0]
+    theta = math.atan2(dy, dx)
+    c, s = math.cos(theta), math.sin(theta)
+
+    def rotate(points):
+        pixels = np.asarray(points) * size
+        return (pixels - middle) @ np.array([[c, -s], [s, c]]) + middle
+
+    chin = rotate(marks["jaw"])[:, 1].max()
+    lips = rotate(marks["lips"]) if marks.get("lips") else None
+    return middle, math.degrees(theta), float(np.hypot(dx, dy)), chin, lips
+
+
+def registration_marks(points):
+    return {"left": points[:1], "right": points[1:2], "lips": points[2:4], "jaw": points[4:]}
+
+
+def check_registration(root, job):
+    path = root / "front.jpg"
+    if "registration" not in job:
+        if path.exists() or path.is_symlink():
+            raise ValueError("Unexpected registration image.")
+        return
+    reg = job["registration"]
+    if (not isinstance(reg, dict) or path.is_symlink() or not path.is_file()
+            or not 0 < path.stat().st_size <= 4 * 1024 * 1024
+            or not number(reg.get("seconds"), 0, 60)
+            or not all(type(reg.get(k)) is int and 128 <= reg[k] <= 1440 for k in ("width", "height"))
+            or hashlib.sha256(path.read_bytes()).hexdigest() != reg.get("sha256")):
+        raise ValueError("The selected frame is missing or changed. Save a fresh ZIP.")
+    with Image.open(path, formats=["JPEG"]) as image:
+        if image.size != (reg["width"], reg["height"]) or image.getexif().get(274, 1) != 1:
+            raise ValueError("The selected frame size or orientation changed.")
+        size = image.size
+    points = reg.get("points")
+    if (not isinstance(points, list) or len(points) != 5
+            or not all(isinstance(p, list) and len(p) == 2 and all(number(x, 0, 1) for x in p)
+                       for p in points)):
+        raise ValueError("Mark both pupils, both mouth corners and the chin.")
+    middle, roll, distance, chin, lips = level_marks(registration_marks(points), size)
+    if (points[0][0] >= points[1][0] or abs(roll) > 30 or not 0.1 < distance / size[0] < 0.58
+            or not 0.2 * distance < lips[1, 0] - lips[0, 0] < 1.35 * distance
+            or not middle[1] < min(lips[:, 1]) <= max(lips[:, 1]) < chin <= size[1]
+            or abs(lips[1, 1] - lips[0, 1]) > distance * 0.35):
+        raise ValueError("Check the order and position of the face marks.")
 
 
 def load_job(root):
@@ -50,6 +103,7 @@ def load_job(root):
             raise ValueError(f"Missing, linked or oversized {key} video.")
     if (root / job["body"]).samefile(root / job["face"]):
         raise ValueError("Choose two different clips.")
+    check_registration(root, job)
     return job
 
 
@@ -232,20 +286,25 @@ def estimate(images, directory, job, projected=None):
     y0 = int(occupied[0])
     y1 = min(face.height, y0 + round(face.height * 0.59))
     center = face.width / 2
-    marks = projected or landmarks(directory / "face-0.jpg")
+    manual = job.get("registration")
+    marks = (registration_marks(manual["points"]) if manual else
+             projected or landmarks(directory / "face-0.jpg"))
     eyes = None
     if marks:
-        points = [np.mean(marks[k], axis=0) for k in ("left", "right")]
-        eyes = np.array(sorted(points, key=lambda p: p[0])) * face.size
-        chin = max(p[1] for p in marks["jaw"]) * face.height
-        if not (
-            0.29 < (chin - y0) / face.height < 0.93 and 0.1 < (eyes[1, 0] - eyes[0, 0]) / face.width < 0.58
-        ):
-            eyes = None
-        else:
-            y1 = round(chin)
-            center = eyes[:, 0].mean()
+        middle, angle, distance, chin, lip = level_marks(marks, face.size)
+        if abs(angle) <= 30 and 0.1 < distance / face.width < 0.58:
+            leveled = Image.fromarray(outline).rotate(angle, center=tuple(middle))
+            rows = np.flatnonzero(np.asarray(leveled).sum(axis=1) > face.width * 0.07)
+            if rows.size and 0.29 < (chin - rows[0]) / face.height < 0.93 and chin <= face.height:
+                eyes = middle
+                center = middle[0]
+                y0, y1 = int(rows[0]), round(chin)
+                outline = np.asarray(leveled)
+                face = face.rotate(angle, center=tuple(middle), resample=Image.Resampling.BICUBIC,
+                                   fillcolor=face.getpixel((0, 0)))
     if eyes is None:
+        if manual:
+            raise ValueError("Check the chin and face outline or use a clearer front frame.")
         warnings.append(
             "No reliable eye landmarks. Using silhouette proportions without portrait projection."
         )
@@ -277,7 +336,8 @@ def estimate(images, directory, job, projected=None):
         ),
         "pantsColor": rgb_at(body, cx - 0.05 * tall, top + 0.57 * tall, 0.02 * tall),
         "warnings": warnings,
-        "method": "silhouette" if eyes is None else "silhouette+projection" if projected else "silhouette+vision",
+        "method": ("silhouette" if eyes is None else "silhouette+manual" if manual else
+                   "silhouette+projection" if projected else "silhouette+vision"),
     }
     # Estimate the fitted garment width independently from hands and sleeves.
     for name, fraction in (("waistWidthM", 0.39), ("hipWidthM", 0.46)):
@@ -301,19 +361,14 @@ def estimate(images, directory, job, projected=None):
         metrics["tailLengthRatio"] = round(min(0.60, sum(extra) / 2), 4)
     if "outfitColor" in job:
         metrics["outfitColor"] = job["outfitColor"]
-    # Rotate about the pupil midpoint before extracting a square portrait.
     if eyes is not None:
-        middle = eyes.mean(axis=0)
-        angle = math.degrees(math.atan2(*np.diff(eyes, axis=0)[0][::-1]))
-        face = face.rotate(angle, center=tuple(middle), resample=Image.Resampling.BICUBIC)
-        half = np.linalg.norm(eyes[1] - eyes[0]) / 2
+        half = distance / 2
         metrics["eyeRowRatio"] = round(float((middle[1] - y0) / head_px), 5)
         metrics["pupils"] = [
             [round(0.5 + float(x) / head_px, 5), metrics["eyeRowRatio"]] for x in (-half, half)
         ]
         metrics["eyeDistanceRatio"] = round(float(np.clip(2 * half / width, 0.32, 0.52)), 4)
-        if marks.get("lips"):
-            lip = np.asarray(marks["lips"]) * face.size
+        if lip is not None:
             metrics["lipWidthRatio"] = round(float(np.ptp(lip[:, 0]) / width), 5)
             metrics["lipRowRatio"] = round(float((lip[:, 1].mean() - y0) / head_px), 5)
     left = round(center - head_px / 2)
@@ -434,6 +489,18 @@ def prepare(root, options):
         angles = {}
         for key in CLIPS:
             angles.update(extract(root / job[key], directory, key))
+        if "registration" in job:
+            # Use the exact browser-decoded pixels, including in the optional multiview fit.
+            # All views share a single camera scale (including the focal length).
+            # Video and canvas resampling may differ by one rounding pixel.
+            reference = angles["face", 0]
+            reg = job["registration"]
+            if abs(reg["width"] - reference.width) > 1 or abs(reg["height"] - reference.height) > 1:
+                raise ValueError("The selected frame does not match the face clip. Save a fresh ZIP.")
+            chosen = directory / "face-0.jpg"
+            shutil.copyfile(root / "front.jpg", chosen)
+            with Image.open(chosen, formats=["JPEG"]) as image:
+                angles["face", 0] = image.convert("RGB")
         metrics = estimate(angles, directory, job)
         if options.gnm_source or options.gnm_model:
             from turntable_gnm import refine, upstream

@@ -11,21 +11,22 @@ from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 HERE = Path(__file__).resolve().parent
 LIMIT = 96 * 1024 * 1024
+FRAME_LIMIT = 4 * 1024 * 1024
 
 
 def extract(archive, folder):
-    if not archive.is_file() or archive.stat().st_size > LIMIT * 2 + 65536:
+    if not archive.is_file() or archive.stat().st_size > LIMIT * 2 + FRAME_LIMIT + 65536:
         raise ValueError("Choose the private ZIP exported by Avatar Studio.")
     with ZipFile(archive) as source:
         entries = source.infolist()
         names = sorted(entry.filename for entry in entries)
-        if len(names) != 3 or names[-1] != "job.json" or not all(
+        if names[2:] not in (["job.json"], ["front.jpg", "job.json"]) or not all(
             re.fullmatch(kind + r"\.(mp4|mov|webm)", name)
             for kind, name in zip(("body", "face"), names)
         ):
-            raise ValueError("Expected one body clip, one face clip and job.json.")
+            raise ValueError("Expected a body clip, face clip, optional front.jpg and job.json.")
         for entry in entries:
-            cap = 8192 if entry.filename == "job.json" else LIMIT
+            cap = {"job.json": 8192, "front.jpg": FRAME_LIMIT}.get(entry.filename, LIMIT)
             if (entry.compress_type != ZIP_STORED or not 0 < entry.file_size <= cap
                     or entry.compress_size != entry.file_size or entry.flag_bits & 1):
                 raise ValueError("Use the original Studio ZIP without recompressing it.")
