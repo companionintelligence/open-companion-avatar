@@ -2,6 +2,7 @@
 /** Loopback companion for a private simulation. No client ever receives pool credentials. */
 import { randomUUID } from 'node:crypto'
 import { museumSpeech } from './speechPool.mjs'
+import { guideStartup } from './guideStartup.mjs'
 import { preparePool } from './preparePool.mjs'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -9,14 +10,13 @@ import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dedicated } from './dedicated.mjs'
 import { voiceGuide } from './liveVoice.mjs'
-import { guideModel, makeGuide, spoken, inference } from './guide.mjs'
+import { guideModel, makeGuide, spoken, inference, museumPool } from './guide.mjs'
 
 const port = Number(process.env.AVATAR_MUSEUM_PORT || 53967)
 const host = '127.0.0.1:' + port
 const origin = 'http://' + host
 const dist = fileURLToPath(new URL('../../apps/web/dist', import.meta.url))
 const { rooms } = JSON.parse(readFileSync(process.argv[2], 'utf8'))
-const turn = makeGuide(rooms)
 const voice = 'bf_emma'
 const localSlot = process.env.AVATAR_MUSEUM_DEDICATED_SOCKET
 const warmPool = process.env.AVATAR_MUSEUM_WARM_POOL === '1'
@@ -25,20 +25,33 @@ if (startRoom !== undefined && !warmPool) throw Error('Start room requires pool 
 if (warmPool && (localSlot || process.env.AVATAR_MUSEUM_RELAY === '1'))
   throw Error('Pool preparation requires the direct HTTPS Hub configuration')
 
+// In early scene mode only the shell and public assets can load while the
+// workers start. Keep local safety replies ahead of every inference gate.
+const early = process.env.AVATAR_MUSEUM_EARLY_SCENE === '1'
 const tts = museumSpeech()
+const startup = guideStartup(
+  tts.ready,
+  warmPool && preparePool({ signal: AbortSignal.timeout(early ? 45_000 : 15_000), rooms, startRoom })
+)
+const ask = localSlot ? dedicated(localSlot) : museumPool
+const turn = makeGuide(rooms, async (messages, session, signal) => {
+  await startup.wait(signal)
+  return inference(messages, session, signal)
+})
+const streamVoice = voiceGuide(rooms, {
+  speak,
+  async *ask(input, signal) {
+    await startup.wait(signal)
+    yield* ask(input, signal)
+  }
+})
 async function speak(text, signal) {
   if (typeof text !== 'string' || !text.trim() || text.length > 320) throw RangeError('Unsupported utterance')
+  await startup.wait(signal)
   return spoken(await tts.call({ voice, text }, signal))
 }
-
-// Only an explicitly configured Hub receives the one synthetic preparation
-// request. No visitor can connect until both readiness checks complete.
-const ready = Promise.all([
-  tts.ready,
-  warmPool && preparePool({ signal: AbortSignal.timeout(15_000), rooms, startRoom })
-])
-const streamVoice = voiceGuide(rooms, { speak, ask: localSlot ? dedicated(localSlot) : undefined })
-await ready
+if (!early) await startup.ready
+else startup.ready.catch(() => console.error('Museum startup failed. Check the configured speech and Hub services.'))
 
 const types = {
   '.html': 'text/html',
@@ -105,10 +118,15 @@ const server = createServer(async (req, res) => {
       if (path === '/api/health') {
         if (req.headers['sec-fetch-site'] !== 'same-origin' || !givenRoom(req.headers.referer))
           return finish(403, {})
-        await inference([{ role: 'user', content: 'Reply with just ready.' }], randomUUID(), signal)
+        // An authenticated startup probe already verifies the route. Reuse
+        // it only for a check that arrived while startup was in flight.
+        const overlap = warmPool && startup.state === 'starting'
+        await startup.wait(signal)
+        if (!overlap) await inference([{ role: 'user', content: 'Reply with just ready.' }], randomUUID(), signal)
         return finish(200, { reachable: true, status: 'ok' })
       }
       if (path === '/health') {
+        if (startup.state !== 'ready') return finish(503, { status: startup.state })
         await tts.health?.(signal)
         return finish(200, { speech: 'ready', expected: guideModel })
       }

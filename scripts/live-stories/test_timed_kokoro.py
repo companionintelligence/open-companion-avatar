@@ -3,6 +3,8 @@ import base64
 import json
 import tempfile
 import unittest
+from concurrent.futures import Future
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from types import SimpleNamespace as Stub
 from unittest.mock import Mock, patch
@@ -26,18 +28,20 @@ class JuneTests(unittest.TestCase):
         self.session.run.return_value = np.full(3000, .1), np.array([.9, 1.1, 2.1, 1.0])
         self.packaged = Mock(return_value=True)
         en = Stub(spacy=Stub(util=Stub(is_package=self.packaged)), G2P=lambda **kw: lambda s: (s, []))
-        misaki = Stub(en=en, espeak=Stub(EspeakFallback=Mock()))
+        self.early = Mock(return_value=lambda text: (text[::-1], None))
+        misaki = Stub(en=en, espeak=Stub(EspeakFallback=Mock(), EspeakG2P=self.early))
         ort = Stub(SessionOptions=Mock(), InferenceSession=Mock(return_value=self.session))
         self.modules = patch.dict("sys.modules", onnxruntime=ort, misaki=misaki)
         self.modules.start()
         self.addCleanup(self.modules.stop)
-        self.directory = patch.dict("os.environ", AVATAR_JUNE_ONNX_DIR=str(root))
+        self.directory = patch.dict("os.environ", AVATAR_JUNE_ONNX_DIR=str(root), AVATAR_JUNE_FAST_G2P="0")
         self.directory.start()
         self.addCleanup(self.directory.stop)
         self.phrase = dict(text="ab", voice="bf_emma")
 
     def test_first_inference_is_the_real_request_and_keeps_the_clock(self):
         synth = speech.synthesizer()
+        self.early.assert_not_called()
         self.session.run.assert_not_called()
         row = synth(self.phrase)
         args = self.session.run.call_args.args[1]
@@ -46,6 +50,38 @@ class JuneTests(unittest.TestCase):
         self.assertEqual(row["ipa"], [[.025, "a", .025], [.05, "b", .05]])
         self.assertEqual(len(base64.b64decode(row["pcm"])), 6000)
         self.assertEqual(row["rate"], 24000)
+
+    @patch.dict("os.environ", AVATAR_JUNE_FAST_G2P="1")
+    @patch("importlib.metadata.version", return_value="3.8")
+    def test_progressive_switches_only_between_phrases_and_preserves_the_clock(self, version):
+        loading = Future()
+        with patch("timed_kokoro._background_english", return_value=loading):
+            synth = speech.synthesizer()
+        version.assert_called_with("en_core_web_sm")
+        self.early.assert_called_once_with("en-gb")
+        self.session.run.assert_not_called()
+        first = synth(self.phrase)
+        self.assertEqual(first["ipa"], [[.025, "b", .025], [.05, "a", .05]])
+        self.assertEqual(self.session.run.call_args.args[1]["input_ids"].tolist(), [[0, 2, 1, 0]])
+        loading.set_result(lambda text: (text, []))
+        second = synth(self.phrase)
+        self.assertEqual(second["ipa"], [[.025, "a", .025], [.05, "b", .05]])
+        self.assertEqual(len(first["pcm"]), len(second["pcm"]))
+        self.assertEqual(self.session.run.call_count, 2)
+
+    @patch.dict("os.environ", AVATAR_JUNE_FAST_G2P="1")
+    def test_progressive_never_silently_loses_the_dictionary(self):
+        with patch("importlib.metadata.version", side_effect=PackageNotFoundError):
+            with self.assertRaisesRegex(RuntimeError, "offline"):
+                speech.synthesizer()
+        self.early.assert_not_called()
+        failed = Future()
+        failed.set_exception(RuntimeError("dictionary load failed"))
+        with patch("importlib.metadata.version", return_value="3.8"), \
+                patch("timed_kokoro._background_english", return_value=failed):
+            with self.assertRaisesRegex(RuntimeError, "dictionary load failed"):
+                speech.synthesizer()(self.phrase)
+        self.session.run.assert_not_called()
 
     def test_no_voice_switch_or_incomplete_clip(self):
         synth = speech.synthesizer()

@@ -11,10 +11,10 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { request } from 'node:http'
+import { createServer, request } from 'node:http'
 import { readWorkerLine, serialSpeech } from '../live-stories/speechWorkers.mjs'
 import { spoken } from './guide.mjs'
-import { museumSpeech, pairedSpeech, serveSpeechPool } from './speechPool.mjs'
+import { configuredSpeech, museumSpeech, pairedSpeech, serveSpeechPool } from './speechPool.mjs'
 
 const pcm = Buffer.from(new Int16Array(12000).fill(2000, 0, 9600).buffer).toString('base64')
 const clip = {
@@ -31,6 +31,7 @@ const unix = test.skipIf(typeof process.getuid !== 'function')
 let dir, path, server, spare
 
 beforeEach(() => {
+  vi.stubEnv('AVATAR_MUSEUM_EARLY_SCENE', undefined)
   dir = mkdtempSync(join(tmpdir(), 'museum-'))
   chmodSync(dir, 0o700)
   path = join(dir, 'june.sock')
@@ -144,6 +145,81 @@ unix('speech service refuses malformed, silent or failed startup before binding'
   await expect(serveSpeechPool(path, () => ({ ready: Promise.reject(Error('failed')) }))).rejects.toThrow()
 })
 
+unix('early startup waits for a concurrent pool without replaying speech or later probes', async () => {
+  vi.stubEnv('AVATAR_MUSEUM_EARLY_SCENE', '1')
+  const client = museumSpeech(path)
+  const ready = expect(client.ready).resolves.toBeUndefined()
+  const call = vi.fn(async () => clip)
+  server = await serveSpeechPool(path, () => ({ ready: Promise.resolve(), call }))
+  await ready
+  expect(call).toHaveBeenCalledTimes(1) // only the service's own preflight
+  expect(await client.call(phrase, timed())).toEqual(clip)
+  expect(call).toHaveBeenCalledTimes(2)
+  await stop()
+  await expect(client.health()).rejects.toThrow()
+  await expect(client.call(phrase, timed())).rejects.toThrow()
+})
+
+unix('early startup waits for owner-only bind permissions before connecting', async () => {
+  await serve()
+  const received = vi.fn()
+  server.on('request', received)
+  chmodSync(path, 0o700)
+  vi.stubEnv('AVATAR_MUSEUM_EARLY_SCENE', '1')
+  const ready = expect(museumSpeech(path).ready).resolves.toBeUndefined()
+  expect(received).not.toHaveBeenCalled()
+  chmodSync(path, 0o600)
+  await ready
+  expect(received).toHaveBeenCalledTimes(1)
+})
+
+unix('early startup rejects unsafe paths and invalid health replies without retry', async () => {
+  vi.stubEnv('AVATAR_MUSEUM_EARLY_SCENE', '1')
+  chmodSync(dir, 0o750)
+  await expect(museumSpeech(path).ready).rejects.toThrow()
+  chmodSync(dir, 0o700)
+  writeFileSync(path, 'not a socket')
+  await expect(museumSpeech(path).ready).rejects.toThrow()
+  rmSync(path)
+  const received = vi.fn((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': 2 })
+    res.end('{}')
+  })
+  server = createServer(received)
+  await new Promise((resolve) => server.listen(path, resolve))
+  chmodSync(path, 0o660)
+  await expect(museumSpeech(path).ready).rejects.toThrow()
+  expect(received).not.toHaveBeenCalled()
+  chmodSync(path, 0o600)
+  await expect(museumSpeech(path).ready).rejects.toThrow()
+  expect(received).toHaveBeenCalledTimes(1)
+})
+
+unix('early startup has a bounded wait for an absent pool', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.stubEnv('AVATAR_MUSEUM_EARLY_SCENE', '1')
+    const expired = expect(museumSpeech(path).ready).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(45_000)
+    await expired
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+unix('a late spare can win startup but cannot become an alias for a second submission', async () => {
+  vi.stubEnv('AVATAR_MUSEUM_EARLY_SCENE', '1')
+  const backup = join(dir, 'spare.sock')
+  const client = museumSpeech(path, backup)
+  const ready = expect(client.ready).resolves.toBeUndefined()
+  const call = vi.fn(async () => clip)
+  server = await serveSpeechPool(backup, () => ({ ready: Promise.resolve(), call }))
+  await ready
+  symlinkSync(backup, path)
+  await expect(client.call(phrase, timed())).rejects.toThrow()
+  expect(call).toHaveBeenCalledTimes(1)
+})
+
 unix('request size, voice and operation restrictions apply even to a raw socket client', async () => {
   const call = vi.fn(async () => clip)
   const client = await serve(call)
@@ -185,6 +261,84 @@ unix('a valid spare wins over malformed IPA, and worker environments contain no 
   expect(start).toHaveBeenCalledTimes(2)
   expect(primary).toHaveBeenCalledOnce()
   expect(backup).toHaveBeenCalledOnce()
+})
+
+test('the unconfigured pool keeps both workers and ignores inherited private options', async () => {
+  vi.stubEnv('AVATAR_MUSEUM_SPEECH_MODE', undefined)
+  vi.stubEnv('AVATAR_JUNE_FAST_G2P', '1')
+  const start = vi.fn(() => ({ ready: Promise.resolve(), call: async () => clip }))
+  await configuredSpeech(start).ready
+  expect(start).toHaveBeenCalledTimes(2)
+  for (const [, , env, guarded] of start.mock.calls) {
+    expect(guarded).toBe(true)
+    expect(env).not.toHaveProperty('AVATAR_JUNE_FAST_G2P')
+  }
+})
+
+test('direct progressive startup spends the first synthesis on the visitor and checks its timings', async () => {
+  vi.stubEnv('AVATAR_MUSEUM_SPEECH_SOCKET', undefined)
+  vi.stubEnv('AVATAR_MUSEUM_SPEECH_BACKUP_SOCKET', undefined)
+  vi.stubEnv('AVATAR_MUSEUM_SPEECH_MODE', 'progressive')
+  vi.stubEnv('AVATAR_JUNE_ONNX_DIR', dir)
+  vi.stubEnv('AVATAR_HUB_INFERENCE_KEY', 'fixture-secret')
+  const call = vi.fn(async () => clip)
+  const start = vi.fn(() => ({ ready: Promise.resolve(), call }))
+  const client = museumSpeech(undefined, undefined, start)
+  await client.ready
+  expect(start).toHaveBeenCalledOnce()
+  expect(start.mock.calls[0][2].AVATAR_JUNE_FAST_G2P).toBe('1')
+  expect(Object.values(start.mock.calls[0][2])).not.toContain('fixture-secret')
+  expect(call).not.toHaveBeenCalled()
+  expect(await client.call(phrase, timed())).toEqual(clip)
+  expect(call).toHaveBeenCalledOnce()
+  expect(call.mock.calls[0][0]).toEqual(phrase)
+  call.mockResolvedValueOnce({ ...clip, ipa: [[0, 'x', -1]] })
+  await expect(client.call(phrase, timed())).rejects.toThrow()
+})
+
+unix.each(['single', 'progressive'])(
+  '%s starts one guarded worker and keeps the socket contract',
+  async (mode) => {
+    vi.stubEnv('AVATAR_MUSEUM_SPEECH_MODE', mode)
+    vi.stubEnv('AVATAR_JUNE_ONNX_DIR', dir)
+    vi.stubEnv('AVATAR_JUNE_FAST_G2P', 'fixture-secret')
+    vi.stubEnv('AVATAR_HUB_INFERENCE_KEY', 'fixture-secret')
+    vi.stubEnv('HF_TOKEN', 'fixture-secret')
+    const call = vi.fn(async () => clip)
+    const start = vi.fn(() => ({ ready: Promise.resolve(), call }))
+    server = await serveSpeechPool(path, () => configuredSpeech(start))
+    expect(start).toHaveBeenCalledTimes(1)
+    const [kind, , env, guarded] = start.mock.calls[0]
+    expect(kind).toBe('tts')
+    expect(guarded).toBe(true)
+    expect(env.HF_HUB_OFFLINE).toBe('1')
+    expect(env.AVATAR_JUNE_ONNX_DIR).toBe(dir)
+    expect(env.AVATAR_JUNE_FAST_G2P).toBe(mode === 'progressive' ? '1' : undefined)
+    expect(env).not.toHaveProperty('AVATAR_MUSEUM_SPEECH_MODE')
+    expect(Object.values(env)).not.toContain('fixture-secret')
+    const client = museumSpeech(path)
+    await client.ready
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(await client.call(phrase, timed())).toEqual(clip)
+    call.mockResolvedValueOnce({ ...clip, ipa: [[0, 'x', -1]] })
+    await expect(client.call(phrase, timed())).rejects.toThrow()
+    expect(await client.call(phrase, timed())).toEqual(clip)
+    expect(call).toHaveBeenCalledTimes(4)
+  }
+)
+
+test('unsupported modes and missing single-worker model paths fail before starting Python', () => {
+  const start = vi.fn()
+  for (const [mode, directory] of [
+    ['unsupported', dir],
+    ['single', undefined],
+    ['progressive', 'relative/path']
+  ]) {
+    vi.stubEnv('AVATAR_MUSEUM_SPEECH_MODE', mode)
+    vi.stubEnv('AVATAR_JUNE_ONNX_DIR', directory)
+    expect(() => configuredSpeech(start)).toThrow()
+  }
+  expect(start).not.toHaveBeenCalled()
 })
 
 unix('overload stays bounded, disconnect cancels work, and later speech uses a fresh reply', async () => {
