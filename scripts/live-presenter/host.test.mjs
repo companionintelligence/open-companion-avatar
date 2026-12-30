@@ -6,6 +6,7 @@ import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { gunzipSync } from 'node:zlib'
 import { run } from './host.mjs'
 
 test('rejects non-loopback or inconsistent supplied hosts before reading files', () => {
@@ -214,5 +215,33 @@ test('the Halo SSH socket serves the marked presenter only to its loopback host'
   assert.match(html, /avatar-recognition" content="private-worker"/)
   assert.match(html, /avatar-inference" content="dedicated"/)
   assert.match(html, /studio$/)
+  const script = Buffer.from('const room = true;'.repeat(7000))
+  mkdirSync(join(dir, 'assets', 'presenter'), { recursive: true })
+  writeFileSync(join(dir, 'assets', 'presenter', 'room.js'), script)
+  const bundle = (coding, method = 'GET') => new Promise((resolve, reject) => {
+    request({
+      socketPath: socket, path: '/assets/presenter/room.js', method,
+      headers: { Host: host, 'Accept-Encoding': coding }, agent: false,
+    }, (res) => {
+      const chunks = []
+      res.on('data', (part) => chunks.push(part))
+      res.on('end', () => resolve({ headers: res.headers, data: Buffer.concat(chunks) }))
+      res.on('error', reject)
+    }).on('error', reject).end()
+  })
+  const zipped = await bundle('br, gzip, deflate')
+  assert.equal(zipped.headers['content-encoding'], 'gzip')
+  assert.equal(zipped.headers.vary, 'Accept-Encoding')
+  assert.ok(zipped.data.length < script.length)
+  assert.deepEqual(gunzipSync(zipped.data), script)
+  const head = await bundle('gzip', 'HEAD')
+  assert.equal(head.headers['content-length'], undefined)
+  assert.equal(head.data.length, 0)
+  for (const coding of ['identity', 'gzip;q=0, br']) {
+    const plain = await bundle(coding)
+    assert.deepEqual(plain.data, script)
+    assert.equal(plain.headers['content-encoding'], undefined)
+    assert.equal(Number(plain.headers['content-length']), script.length)
+  }
   assert.equal((await read('remote.invalid')).code, 403)
 })

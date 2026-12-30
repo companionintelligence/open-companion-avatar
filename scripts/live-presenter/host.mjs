@@ -1,5 +1,7 @@
 // Private presenter adapter. The built web app and its public deployment stay unchanged.
 import { createServer } from 'node:http'
+import { pipeline } from 'node:stream'
+import { createGzip } from 'node:zlib'
 import { createReadStream, readFileSync, realpathSync, statSync } from 'node:fs'
 import { extname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -127,12 +129,23 @@ export function run(
       }
       if (route === '/session' || route === '/presenter.html' || route.endsWith('.map')) return deny(404)
       const file = asset(root, route)
-      res.writeHead(200, {
-        'Content-Type': types[extname(file).toLowerCase()] ?? 'application/octet-stream',
-        'Content-Length': statSync(file).size,
-      })
+      const size = statSync(file).size
+      const ext = extname(file).toLowerCase()
+      const headers = { 'Content-Type': types[ext] ?? 'application/octet-stream' }
+      // The large, static room module traverses an SSH tunnel. Compress
+      // only this build's JavaScript. Never mix live content into it.
+      const compressible =
+        strixHalo && ext === '.js' && route.startsWith('/assets/presenter/') && size >= 65536
+      if (compressible) res.setHeader('Vary', 'Accept-Encoding')
+      const gzip = compressible && req.headers['accept-encoding']?.split(',').some(
+        (token) => token.trim().toLowerCase() === 'gzip',
+      )
+      if (gzip) res.setHeader('Content-Encoding', 'gzip')
+      else res.setHeader('Content-Length', size)
+      res.writeHead(200, headers)
       if (req.method === 'HEAD') return res.end()
       const stream = createReadStream(file, { highWaterMark: 512 * 1024 })
+      if (gzip) return pipeline(stream, createGzip({ level: 1 }), res, () => {})
       res.once('close', () => stream.destroy())
       stream.on('error', () => res.destroy()).pipe(res)
     } catch {

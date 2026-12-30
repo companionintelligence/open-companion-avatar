@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import sys
 import time
 import wave
 from pathlib import Path
@@ -10,10 +11,31 @@ from pathlib import Path
 started = time.perf_counter()
 os.environ.update(HF_HUB_OFFLINE="1", TOKENIZERS_PARALLELISM="false")
 os.umask(0o077)
+profile = None
+if __name__ == "__main__" and "--profile-cold" in sys.argv[1:]:
+    from cold_profile import ColdProfile
+
+    profile = ColdProfile.launch()
+
 import numpy as np
+
+if profile:
+    profile.mark("numpy")
+pending = None
+if __name__ == "__main__" and "--fast-load" in sys.argv[1:] and not {"--help", "-h"}.intersection(sys.argv):
+    from fastload import prepare
+
+    early = argparse.ArgumentParser(add_help=False)
+    early.add_argument("--models", type=Path, default=Path("models"))
+    pending = prepare(early.parse_known_args()[0].models)
 import torch
 
+if profile:
+    profile.mark("torch")
 from lite import FPS, HOP, PREFIX, RATE, Lite, gpu
+
+if profile:
+    profile.mark("lite")
 
 
 def read(path):
@@ -58,9 +80,14 @@ def clip(model, src, dest, opt, first_clip):
         for i in range(count):
             start = time.perf_counter()
             timings = {}
+            cold = profile if first_clip and i == 0 else None
+            if cold:
+                cold.mark("clip_setup")
 
-            def clock(name, start=start, timings=timings):
+            def clock(name, start=start, timings=timings, cold=cold):
                 torch.cuda.synchronize()
+                if cold and name in ("audio", "dit", "decode", "rgb"):
+                    cold.mark(name)
                 timings[name] = round(elapsed(start) - sum(timings.values()), 2)
 
             index = i * model.block
@@ -73,6 +100,8 @@ def clip(model, src, dest, opt, first_clip):
                 emit(first_frame_clip_ms=elapsed(first), std=round(float(rgb[0].std()), 3), **timing)
                 if rgb[0].std() < 1:
                     raise ValueError("Blank frame")
+                if cold:
+                    emit(cold_start=cold.report(model.side, model.block, model.reference_cache_hit))
             for j, pixels in enumerate(rgb[: total - index]):
                 frame = av.VideoFrame.from_ndarray(pixels, format="rgb24")
                 frame.pts = index + j
@@ -108,7 +137,22 @@ def clip(model, src, dest, opt, first_clip):
 
 def options():
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument(
+        "--profile-cold",
+        action="store_true",
+        help="Time a fresh renderer from Python launch to its first generated RGB block, before encoding",
+    )
+    cli.add_argument(
+        "--require-cold",
+        action="store_true",
+        help="Fail after rendering unless --profile-cold beats 2 s at 512 with an uncached portrait",
+    )
     cli.add_argument("--reference-cache", type=Path, help="Existing private 0700 portrait cache")
+    cli.add_argument(
+        "--fast-load",
+        action="store_true",
+        help="Stage verified float32 checkpoints during imports, using about 4 GiB of host RAM",
+    )
     cli.add_argument("--models", type=Path, default=Path("models"))
     cli.add_argument("--portrait", type=Path, required=True)
     cli.add_argument("--side", type=int, default=384)
@@ -127,6 +171,12 @@ def options():
         "--input", type=Path, nargs=2, metavar=("SPEECH_WAV", "VIDEO_MP4"), action="append", required=True
     )
     a = cli.parse_args()
+    if a.fast_load and pending is None:
+        cli.error("Use the full --fast-load flag to begin checkpoint loading before torch imports")
+    if a.profile_cold and not profile:
+        cli.error("Use the full --profile-cold flag to launch a fresh renderer")
+    if a.require_cold and (not a.profile_cold or a.reference_cache or a.side != 512):
+        cli.error("--require-cold needs --profile-cold --side 512 and no --reference-cache")
     if not 60 <= a.crop <= 100:
         cli.error("Crop must be a percentage from 60 to 100")
     if a.side % 32 or not 192 <= a.side <= 512:
@@ -144,9 +194,12 @@ def main():
     torch.backends.cuda.enable_flash_sdp(False)
     torch.backends.cuda.enable_mem_efficient_sdp(False)
     torch.backends.cuda.allow_fp16_bf16_reduction_math_sdp(True)
+    if profile:
+        profile.mark("gpu_init")
     model = Lite(
         opt.models,
         torch.bfloat16,
+        pending=pending,
         cpu_audio=opt.cpu_audio,
         reference_cache=opt.reference_cache,
         reuse_motion=opt.reuse_motion,
@@ -154,12 +207,21 @@ def main():
         trim_decode=opt.trim_decode,
     )
     torch.cuda.synchronize()
+    if profile:
+        profile.mark("models")
     emit(model_ready_ms=elapsed(started))
     model.prepare(opt.portrait, opt.side, opt.block, opt.steps, opt.seed, opt.crop)
     torch.cuda.synchronize()
+    if profile:
+        profile.mark("portrait")
     emit(ready_ms=elapsed(started), reference_cache_hit=model.reference_cache_hit)
     for i, (src, dest) in enumerate(opt.input):
         clip(model, src, dest, opt, i == 0)
+    if (
+        opt.require_cold
+        and not profile.report(opt.side, opt.block, model.reference_cache_hit)["uncached_512_pass"]
+    ):
+        raise SystemExit("Cold renderer missed its 2 s deadline")
 
 
 if __name__ == "__main__":

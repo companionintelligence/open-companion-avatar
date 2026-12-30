@@ -62,6 +62,9 @@ export class PictureTurn {
     // Wait for a second burst when the first one has little time left.
     // Once a stall occurs, standard recovery thresholds still apply.
     const opening = this.shortBlocks && !this.voiceFirst && !this.stalls
+    // A pair decoded during the first audio interval can still start at
+    // frame zero. This cannot revive an interrupted or starved sequence.
+    if (opening && this.mode === 'joining' && target === 0 && available >= 2) this.mode = 'video'
     const reserve = complete
       ? this.stalls || this.voiceFirst || opening
         ? 8

@@ -1,7 +1,7 @@
 import type { LineTimings } from '@ci-avatar/core/components/duet'
 import gateURL from './handsFree.worklet.ts?worker&url'
 import { createJohnEnhancer } from './johnEnhancer'
-import { ENDPOINT_MS } from './voiceGate'
+import { ENDPOINT_MS, HALO_ENDPOINT_MS } from './voiceGate'
 import { opening, pictureAt } from './clock'
 import { MAX_WAIT, PictureTurn, openingExtension, videoLead, type ActorName } from './turn'
 
@@ -34,6 +34,7 @@ type Packet = Speech & {
   id: string
   canInterrupt?: boolean
   renderer?: string
+  rendering?: boolean
   via?: string
   jpeg: string
   pts_ms: number
@@ -63,7 +64,7 @@ export class PresenterSession {
   private readonly route = presenterRoute()
   private readonly hotJoin = Boolean(
     document.head.querySelector('meta[name="avatar-strix-halo"][content="sasha"]') &&
-      document.head.querySelector('meta[name="avatar-neural"][content="rocm"]'),
+    document.head.querySelector('meta[name="avatar-neural"][content="rocm"]'),
   )
   private socket: WebSocket
   private context: AudioContext
@@ -385,14 +386,23 @@ export class PresenterSession {
         const ctx = this.context
         // The AMD worker can join mid-reply. Preserve a margin for speech
         // detection and display/capture jitter even on a long first GPU block.
-        if (!this.hotJoin)
+        if (this.hotJoin && p.rendering === true) {
+          // A resident worker has accepted this reply. Allow a split burst
+          // within the turn budget, charging the actual output latency.
+          const extra = this.current.handsFree ? 240 : 120
+          const output = (ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0)
+          this.videoCutoff += Math.max(0, extra - Math.max(0, 1000 * output - 25))
+        } else if (!this.hotJoin)
           this.videoCutoff += openingExtension(remaining(), (ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0))
-        this.release = window.setTimeout(() => {
-          // A split burst can get one extension, within the same deadline.
-          const grace = this.buffered ? Math.min(200, remaining()) : 0
-          if (grace) this.release = window.setTimeout(() => this.play(true), grace)
-          else this.play(true)
-        }, Math.min(MAX_WAIT, remaining()))
+        this.release = window.setTimeout(
+          () => {
+            // A split burst can get one extension, within the same deadline.
+            const grace = this.buffered ? Math.min(200, remaining()) : 0
+            if (grace) this.release = window.setTimeout(() => this.play(true), grace)
+            else this.play(true)
+          },
+          Math.min(MAX_WAIT, remaining()),
+        )
       }
       this.play()
       return
@@ -453,7 +463,8 @@ export class PresenterSession {
     // A contiguous pair establishes a real, moving opening. Near the
     // deadline use that pair immediately, even if a third JPEG is delayed.
     const pairReady = this.buffered >= 2 && this.videoCutoff - performance.now() <= 150
-    if (!this.queue.length || this.video.choose(this.buffered, expired || pairReady, decoded) === 'pending') return
+    if (!this.queue.length || this.video.choose(this.buffered, expired || pairReady, decoded) === 'pending')
+      return
     clearTimeout(this.release)
     while (this.queue.length) {
       const p = this.queue.shift()!
@@ -472,7 +483,12 @@ export class PresenterSession {
         if (this.video.mode === 'video') {
           this.update({ video: true })
           if (this.disposed) return
-          const lead = videoLead(raw.length, !this.complete && !this.queue.length)
+          // Keep up to four frames of jitter reserve. A slow first burst
+          // spends that reserve as it arrives, under the same audio cutoff.
+          const lead = Math.max(
+            this.hotJoin && !this.voiceFirst ? 0.16 : 0,
+            videoLead(raw.length, !this.complete && !this.queue.length),
+          )
           // A short first phrase must not spend its 150 ms reserve twice.
           // Retain at least one frame of visible preroll before speech.
           const available = 0.045 + Math.max(0, this.videoCutoff - performance.now()) / 1000
@@ -640,6 +656,7 @@ export class PresenterSession {
       const node = (this.node = new AudioWorkletNode(
         capture,
         handsFree ? 'presenter-hands-free' : 'story-mic',
+        handsFree && this.hotJoin && !this.voiceFirst ? { processorOptions: { halo: true } } : undefined,
       ))
       const input = capture.createMediaStreamSource(stream)
       input.connect(node)
@@ -706,7 +723,8 @@ export class PresenterSession {
     // Leave room for the audio queue, the output device and turn detection.
     // The local head can speak first and yield to the stream once it catches up.
     const budget = this.hotJoin ? 1530 : 1600
-    this.videoCutoff = this.voiceFirst ? 0 : performance.now() + budget - (handsFree ? ENDPOINT_MS : 0)
+    const endpoint = this.hotJoin ? HALO_ENDPOINT_MS : ENDPOINT_MS
+    this.videoCutoff = this.voiceFirst ? 0 : performance.now() + budget - (handsFree ? endpoint : 0)
     this.update({ phase: 'Thinking' })
     this.arm()
   }

@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { WebSocketServer } from 'ws'
 import { rendererBridge } from './bridge.mjs'
 import { supervisedRenderer } from './resident.mjs'
-import { attach } from './session.mjs'
+import { attach, persona } from './session.mjs'
 import { prepareVoice, waitForVoice } from './startup.mjs'
 import { localModel } from './qwen.mjs'
 import { run } from '../live-presenter/host.mjs'
@@ -53,14 +53,21 @@ async function start() {
   if (env.HALO_RESIDENT === '1' && (!env.HALO_LISTEN_SOCKET || !env.HALO_RENDERER))
     throw Error('Resident mode requires an owner-only socket and renderer')
   const deadline = AbortSignal.timeout(60000)
-  // Keep torch imports and GPU initialization off the critical voice path.
-  // The bridge starts synchronously before the first allowed connection.
+  // Start model imports alongside the independent speech processes. Voice
+  // readiness still gates every WebSocket connection, even on a cache hit.
+  const resident = env.HALO_RESIDENT === '1'
+  if (resident) renderer = supervisedRenderer(env.HALO_RENDERER, report)
   const voice = prepareVoice({ llm, asr, tts, synthesize, urgentReply }, deadline).then((profile) => {
-    renderer = env.HALO_RESIDENT === '1'
-      ? supervisedRenderer(env.HALO_RENDERER, report)
-      : rendererBridge()
+    if (!resident) renderer = rendererBridge()
     return profile
   })
+  // The private system prompt contains no visitor history. Pre-fill just
+  // that prefix while the renderer loads. Never hold the mic for this hint.
+  if (resident && env.HALO_OLLAMA_SOCKET)
+    void llm.prime(persona, AbortSignal.timeout(3000)).then(
+      () => report({ prefix: 'ready' }),
+      () => report({ prefix: 'skipped' })
+    )
   const prefetch = env.HALO_PAGE_OVERLAP === '1'
   if (!prefetch) await voice
   const wss = new WebSocketServer({
@@ -107,6 +114,7 @@ if (env.HALO_STDIN === '1') {
 }
 start().catch((error) => {
   listener?.close()
+  renderer?.close()
   console.error('Check local Qwen4, speech workers and presenter build.', error.message)
   process.exit(1)
 })

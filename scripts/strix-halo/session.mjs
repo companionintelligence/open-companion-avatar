@@ -134,8 +134,11 @@ export function attach(ws, { recognize, answer, synthesize, renderer, report = (
       )
         throw Error('Invalid speech')
       const pcm = bytes.toString('base64')
+      if (seq === 0) turn.video = startVideo(turn)
+      turn.video?.audio(pcm, samples)
       send({
         event: 'speech',
+        ...(turn.video && seq === 0 ? { rendering: true } : {}),
         id,
         seq: seq++,
         text,
@@ -145,8 +148,6 @@ export function attach(ws, { recognize, answer, synthesize, renderer, report = (
         pcm
       })
       firstAudioMs ??= time()
-      if (seq === 1) turn.video = startVideo(turn)
-      turn.video?.audio(pcm, samples)
       offset += samples
       words.push(text)
     }

@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 from queue import Queue
 
@@ -18,11 +19,8 @@ def start():
     os.environ.update(HF_HUB_OFFLINE="1", TOKENIZERS_PARALLELISM="false")
     import argparse
 
-    import torch
-
-    from lite import HOP, Lite, gpu
-
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--fast-load", action="store_true", help="Stage F32 safetensors during imports")
     cli.add_argument("--models", type=Path, required=True)
     cli.add_argument("--portrait", type=Path, required=True)
     cli.add_argument("--reference-cache", type=Path)
@@ -35,14 +33,36 @@ def start():
     cli.add_argument(
         "--detail", action="store_true", help="Apply moderate edge contrast before JPEG encoding"
     )
+    cli.add_argument(
+        "--blink-guard", action="store_true", help="Restore eyelid detail for the calibrated 512 portrait"
+    )
+    cli.add_argument(
+        "--timings", action="store_true", help="Report only block durations and frame counts on stderr"
+    )
     cli.add_argument("--trim-decode", action="store_true")
     cli.add_argument("--reuse-motion", action="store_true")
     cli.add_argument("--fused-rope", action="store_true")
     args = cli.parse_args()
+    guard = None
+    if args.blink_guard:
+        if args.side != 512 or args.crop != 78:
+            cli.error("Blink guard requires a calibrated 512 portrait at 78 percent crop")
+        from blink import BlinkGuard
+
+        guard = BlinkGuard()
     if not 50 <= args.jpeg_quality <= 95:
         cli.error("Expected JPEG quality between 50 and 95")
     if not 60 <= args.crop <= 100:
         cli.error("Expected a crop percentage of 60 to 100")
+
+    pending = None
+    if args.fast_load:
+        from fastload import prepare
+
+        pending = prepare(args.models)
+    import torch
+
+    from lite import HOP, Lite, gpu
 
     def send(**packet):
         data = memoryview(json.dumps(packet, separators=(",", ":")).encode() + b"\n")
@@ -62,6 +82,7 @@ def start():
             args.models,
             torch.bfloat16,
             cpu_audio=False,
+            pending=pending,
             reuse_motion=args.reuse_motion,
             fused_rope=args.fused_rope,
             trim_decode=args.trim_decode,
@@ -82,7 +103,7 @@ def start():
         queue = Turns(args.block)
         # Keep JPEG and pipe writes off the GPU launch thread. Only one
         # pending block can wait behind the current encoder, even on a slow link.
-        frames = FrameWriter(queue, send, args.jpeg_quality, encode)
+        frames = FrameWriter(queue, send, args.jpeg_quality, encode, guard)
         threading.Thread(target=frames.run, daemon=True).start()
         reader = threading.Thread(target=queue.read, args=(sys.stdin.buffer,), daemon=True)
         reader.start()
@@ -93,6 +114,7 @@ def start():
                 model.reset()
                 previous = uid
             if count:
+                before = time.monotonic()
                 wave = np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768
                 audio = soxr.resample(wave, 24000, 16000)
 
@@ -102,6 +124,11 @@ def start():
                     return not final and queue.active(uid)
 
                 model.infer(audio, 4, lambda _: None, publish)
+                if args.timings:
+                    elapsed = round((time.monotonic() - before) * 1000, 2)
+                    print(
+                        json.dumps({"offset": offset, "frames": count, "renderMs": elapsed}), file=sys.stderr
+                    )
             if final and queue.active(uid):
                 frames.put(uid, offset + count, None)
 
@@ -124,11 +151,12 @@ def jpeg(rgb, quality=74, detail=False):
 class FrameWriter:
     """FIFO for complete RGB blocks. End follows the last actual image."""
 
-    def __init__(self, turns, send, quality, encode=jpeg):
+    def __init__(self, turns, send, quality, encode=jpeg, guard=None):
         self.turns = turns
         self.send = send
         self.quality = quality
         self.encode = encode
+        self.guard = guard
         self.pending = Queue(maxsize=1)
 
     def put(self, uid, offset, frames):
@@ -142,6 +170,12 @@ class FrameWriter:
         for seq, frame in enumerate(frames, offset):
             if not self.turns.active(uid):
                 return
+            if self.guard is not None:
+                # Only the writer owns the state. A queue flush never carries
+                # the preceding speaker's eyelids into the next answer.
+                if seq == 0:
+                    self.guard.reset()
+                frame = self.guard.process(frame)
             payload = self.encode(frame, self.quality)
             if not self.turns.active(uid):
                 return

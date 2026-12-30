@@ -46,6 +46,24 @@ class StreamTest(unittest.TestCase):
         output.write("one", 27, None)
         self.assertEqual(len(packets), 3)
 
+    def test_guard_is_sequential_and_resets_once_per_turn(self):
+        class Guard:
+            def reset(self):
+                self.n = 0
+
+            def process(self, frame):
+                self.n += 1
+                return self.n, frame
+
+        seen = []
+        output = FrameWriter(self.q, lambda **p: seen.append(p["jpeg"]), 84, lambda f, q: f, Guard())
+        output.write("one", 0, [10, 11])
+        output.write("one", 2, [12])
+        self.packet("start", uid="two")
+        output.write("one", 3, [13])
+        output.write("two", 0, [14])
+        self.assertEqual(seen, [(1, 10), (2, 11), (3, 12), (1, 14)])
+
     def test_interrupted_during_encode_never_emits_a_late_packet(self):
         def encode(*_):
             self.packet("cancel")

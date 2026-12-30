@@ -84,7 +84,9 @@ export function rendererBridge(path = process.env.HALO_RENDERER, launch = spawn,
         // stream immediately, but let a started stream finish one partial
         // block within the buffered audio lead. Never delay speech for it.
         const missing = Math.ceil(samples / 960) - count
-        if (tail && count > 0 && missing > 0 && missing < 16) return arm(400)
+        // An in-flight 16-frame tail has a 640 ms compute budget plus
+        // one 160 ms transport margin. Never extend a missing first frame.
+        if (tail && count > 0 && missing > 0 && missing <= 16) return arm(800)
         finish(true)
       }, ms).unref()
     }

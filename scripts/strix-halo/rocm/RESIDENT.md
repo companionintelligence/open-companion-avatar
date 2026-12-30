@@ -12,11 +12,33 @@ Complete the [base installation](README.md) first. The faster profile requires t
 
 * The pinned Triton operator fuses normalization and rotary position encoding. The GPU handles audio features. The renderer retains the last two motion latents for the following block. The live stream always starts a new answer from the reference.
 * The decoder skips eight context frames that would be discarded. This changes the context at the block boundary. Check blinking and head movement when selecting a portrait. For an alternate quality profile, remove `--trim-decode` and test `--block 24`. Resolutions refer to the generated RGB frames. No interpolation is involved.
-* `--detail` applies mild edge contrast before compression. The encoder works on a separate thread with a one-block queue. Cancellation prevents queued images from entering the next reply. The final few frames may need a full block of compute. A started stream missing fewer than 16 frames gets one bounded extension of 400 ms to finish. This leaves the speech deadline unchanged.
+* `--detail` applies mild edge contrast before compression. The encoder works on a separate thread with a one-block queue. Cancellation prevents queued images from entering the next reply. The final few frames may need a full block of compute. A started stream missing up to 16 frames gets one bounded extension of 800 ms to finish. This covers a full 640 ms block and 160 ms of transport. The bridge releases cancelled turns immediately. The extension does not hold audio playback.
+* For the front-facing Sasha reference only, add `--blink-guard`. The [guard](blink.py) is calibrated to the 512 × 512, 78% crop and tested at 16 frames per block. It needs a clear eye pair before correcting washed-out lids. It estimates the lash position from the current image and can reuse a recent eyebrow strip for a severe blink. No extra future frames are buffered. The filter resets on the first frame of each turn. Leave it off for other portraits. Compare normal gaze, closing, closed and opening lids by stepping the same footage with and without the filter.
+* For live benchmarks add `--timings` to the renderer. Each block emits its frame offset, useful frame count and elapsed milliseconds to standard error. These times cover the GPU and handoff to the encoder. They exclude the subsequent JPEG transfer and browser paint. A 16-frame block has a 640 ms display budget. A short final block still costs a full generation.
+
+The [microphone tests](../../../apps/web/src/presenter/voiceGate.node.test.ts) and [playback tests](../../../apps/web/src/presenter/session.dom.test.ts) exercise the private profile. The balanced Halo client ends a hands-free utterance after 344 ms of quiet. Other clients and voice-first mode keep 440 ms. The first speech packet tells the client if a renderer accepted the turn. Only then can the balanced client use additional opening time. The wait stays bounded by the turn deadline and the speech timeout. Up to four frames of preparation help absorb network and compute jitter. A contiguous pair that arrives during the first audio interval can still start at frame zero. After a stall the normal recovery reserve applies.
 
 The [browser playback tests](../../../apps/web/src/presenter/turn.node.test.ts) exercise a late handoff from Gaussian to 16-frame neural bursts, recovery after a stall and suppression of brief video flashes at the very end. The browser chooses an image using the current audio time and can skip incoming frames. Count the actual canvas draws when evaluating it.
 
 Use [the temporal tests](test_lite.py) with the renderer dependencies and [the stream tests](test_stream.py) with plain Python. Reproduce throughput with `render.py` using the same side, steps, block, crop and three compute switches. Leave off the two JPEG options for that H.264 benchmark. Compare useful frames divided by elapsed time against 25 FPS. Check that each 16-frame block stays below 640 ms. Include a separate warm-up input to expose the first-block cost.
+
+## Overlap weight loading
+
+For the pinned local FP32 Lite and LTX checkpoints on little-endian systems, `--fast-load` starts packing BF16 weights on the CPU while Python imports PyTorch. The renderer validates tensor ranges through safetensors, checks both source and rounded values and uses strict module loading. It does not create a second copy of the model on disk. Copy [fastload.py](fastload.py) and [slabs.py](slabs.py) with the worker. Use verified model files and keep the input directory stable throughout startup.
+
+Plan for roughly 4 GiB of temporary CPU buffers plus the GPU allocation, source reads and any concurrent models. The private machine profile enables this only when Linux reports at least 16 GiB available. The normal loader remains the default. Test both paths with the same inputs, fixed seed and frame count. Compare the output frame hashes and inspect startup stages before adopting it for other targets. Run `python -B -m unittest test_fastload test_lite test_blink test_stream test_cold_profile` in this folder with the runtime dependencies.
+
+## Measure cold starts
+
+Run this from the model directory with a private 16 kHz mono input. Deploy `cold_profile.py` beside `render.py`. Supply the source and output paths for the local installation.
+
+```sh
+python /path/to/render.py --profile-cold --require-cold --side 512 --block 16 \
+  --steps 2 --reuse-motion --trim-decode --fused-rope --chunks 2 \
+  --portrait guide.png --input test.wav first.mp4
+```
+
+See the [process-clock tests](test_cold_profile.py) and [weight staging tests](test_fastload.py). The parent starts the clock before spawning the renderer interpreter. The child records imports, GPU initialization, model loading, portrait preparation, audio features, diffusion, decoding and first RGB transfer. `--require-cold` exits unsuccessfully after writing the test clip if the result misses 2,000 ms, uses a cached portrait or has the wrong resolution. Omit it to compare slower profiles. Add `--fast-load` to time the parallel loader under the same conditions. Keep a cold launch separate from an already-running renderer or an existing session. OS file caches, Qwen4, the speech recognizer, Kokoro and the client are outside this measurement.
 
 ## Optional portrait cache
 

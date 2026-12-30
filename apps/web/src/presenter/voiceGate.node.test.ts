@@ -76,3 +76,21 @@ test('playback gate rejects a burst, strong broadband interference and low resid
   g.feed(0.04, 160)
   expect(g.events).toEqual([])
 })
+
+test('the private balanced gate retains a short pause and emits just once at 344 ms', () => {
+  const events: (Int16Array | string)[] = []
+  const gate = new VoiceGate((value) => events.push(value), true)
+  const feed = (level: number, chunks: number) => {
+    const frame = new Float32Array(128).fill(level)
+    for (let i = 0; i < chunks; i++) gate.process(frame)
+  }
+  feed(0.15, 40)
+  feed(0, 38)
+  feed(0.15, 22)
+  feed(0, 42)
+  expect(events).toEqual(['onset'])
+  feed(0, 20)
+  expect(events).toHaveLength(2)
+  expect(events[1]).toBeInstanceOf(Int16Array)
+  expect(events[1].length).toBe((40 + 38 + 22 + 10) * 128)
+})

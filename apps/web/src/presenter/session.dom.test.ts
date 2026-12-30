@@ -1167,3 +1167,68 @@ test('a slow Halo opening block cannot extend the balanced voice deadline', asyn
   expect(s.state()?.video).toBe(false)
   s.session.close()
 })
+
+test.each([
+  [false, 1650],
+  [true, 1426],
+] as const)(
+  'only a confirmed resident render may use the extra opening budget (hands-free %s)',
+  async (auto, cutoff) => {
+    const s = warmingStudio(true, true, false)
+    s.ready('both')
+    if (auto) {
+      await s.session.listen(true)
+      s.inputs[0].port.onmessage({ data: 'onset' })
+      s.inputs[0].port.onmessage({ data: new Int16Array(16000) })
+    } else await s.submit()
+    vi.advanceTimersByTime(900)
+    s.socket.receive({ ...phrase, rendering: true })
+    vi.advanceTimersByTime(cutoff - 901)
+    expect(s.starts).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(s.starts[0]).toBeCloseTo(cutoff / 1000 + 0.025)
+    expect(s.state()?.video).toBe(false)
+    s.session.close()
+  },
+)
+
+test('a late opening pair can still paint frame zero before the voice starts', async () => {
+  const s = warmingStudio(true, true, false)
+  const drawImage = vi.fn()
+  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512, close: vi.fn() }))
+  s.ready('both')
+  await s.submit()
+  vi.advanceTimersByTime(850)
+  s.socket.receive({ ...phrase, rendering: true })
+  vi.advanceTimersByTime(735)
+  for (const seq of [0, 1]) {
+    s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: seq * 40, jpeg: 'AQ==' })
+  }
+  await vi.advanceTimersByTimeAsync(0)
+  expect(drawImage).toHaveBeenCalledTimes(1)
+  expect(s.starts[0]).toBeCloseTo(1.695)
+  expect(s.state()?.video).toBe(true)
+  s.session.close()
+})
+
+test('an early resident burst keeps a four-frame reserve without rescheduling later phrases', async () => {
+  const s = warmingStudio(true, true, false)
+  const drawImage = vi.fn()
+  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512, close: vi.fn() }))
+  s.ready('both')
+  await s.submit()
+  vi.advanceTimersByTime(650)
+  s.socket.receive({ ...phrase, rendering: true })
+  vi.advanceTimersByTime(555)
+  for (const seq of [0, 1, 2]) {
+    s.socket.receive({ event: 'frame', id: 'one', seq, pts_ms: seq * 40, jpeg: 'AQ==' })
+  }
+  await vi.advanceTimersByTimeAsync(0)
+  expect(drawImage).toHaveBeenCalledTimes(1)
+  expect(s.starts[0]).toBeCloseTo(1.365)
+  s.socket.receive({ ...phrase, seq: 1, offset: 2400 })
+  expect(s.starts[1]).toBeCloseTo(1.465)
+  s.session.close()
+})

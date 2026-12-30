@@ -186,3 +186,19 @@ test('a late Halo handoff skips a brief flash at the end of speech', () => {
   fast.choose(0, true)
   expect(fast.tick(6, 16)).toBe(true)
 })
+
+test('only a balanced Halo pair can recover the very first audio interval', () => {
+  for (const [priority, short, allowed] of [
+    [false, true, true],
+    [true, true, false],
+    [false, false, false],
+  ] as const) {
+    const stream = new PictureTurn(true, priority, short)
+    expect(stream.choose(0, true)).toBe('joining')
+    expect(stream.tick(0, 1)).toBe(false)
+    expect(stream.tick(0, 2)).toBe(allowed)
+  }
+  const late = new PictureTurn(true, false, true)
+  late.choose(0, true)
+  expect(late.tick(1, 2)).toBe(false)
+})

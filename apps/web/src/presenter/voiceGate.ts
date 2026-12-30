@@ -1,4 +1,7 @@
 export const ENDPOINT_MS = 440
+// Only the dedicated, balanced presenter has a 16-frame video burst to
+// schedule. Allow short pauses inside a sentence before committing speech.
+export const HALO_ENDPOINT_MS = 344
 
 // Gate microphone samples inside the 16 kHz worklet. Only completed phrases
 // leave the processor. Use sample counts so stalled animation cannot extend a turn.
@@ -14,7 +17,9 @@ export class VoiceGate {
   private playing = false
   private readonly emit: (data: 'onset' | 'limit' | Int16Array) => void
 
-  constructor(emit: (data: 'onset' | 'limit' | Int16Array) => void) {
+  private readonly halo: boolean
+  constructor(emit: (data: 'onset' | 'limit' | Int16Array) => void, halo = false) {
+    this.halo = halo
     this.emit = emit
   }
   mode(mode: 'playing' | 'waiting' | 'listening' | 'clear') {
@@ -86,7 +91,7 @@ export class VoiceGate {
       if (this.quiet > 960) this.voiced = 0
     }
     if (this.active) {
-      if (this.quiet >= 16 * ENDPOINT_MS) this.finish()
+      if (this.quiet >= 16 * (this.halo ? HALO_ENDPOINT_MS : ENDPOINT_MS)) this.finish()
       return
     }
     this.near = this.playing && rms > Math.max(0.06, this.floor * 6) ? this.near + chunk.length : 0

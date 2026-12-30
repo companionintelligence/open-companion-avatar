@@ -74,7 +74,7 @@ def single_gpu_model(fused_rope=False):
     return mod
 
 
-def load_dit(folder, dtype, fused_rope=False):
+def load_dit(folder, dtype, fused_rope=False, *, staged=None):
     mod = single_gpu_model(fused_rope)
     cls = mod.WanModelAudioProject
     config = cls.load_config(str(folder))
@@ -82,7 +82,12 @@ def load_dit(folder, dtype, fused_rope=False):
     with torch.device("meta"):
         model = cls.from_config(config)
     model.freqs = mod.precompute_freqs_cis_3d(model.dim // config["num_heads"])
-    weights = load_file(folder / "diffusion_pytorch_model.safetensors")
+    if staged:
+        from slabs import load as load_slabs
+
+        weights = load_slabs(staged.result(), device="cuda")
+    else:
+        weights = load_file(folder / "diffusion_pytorch_model.safetensors")
     model.load_state_dict(weights, strict=True, assign=True)
     del weights
     return model.eval().requires_grad_(False).to(device="cuda", dtype=dtype)
@@ -210,6 +215,7 @@ class Lite:
         fused_rope=False,
         trim_decode=False,
         reference_cache=None,
+        pending=None,
     ):
         from flash_head.audio_analysis.wav2vec2 import Wav2Vec2Model
 
@@ -220,7 +226,14 @@ class Lite:
         self.reference_cache = reference_cache
         self.reference_cache_hit = False
         self.identity = _model_identity(base) if reference_cache is not None else None
-        self.vae = load_vae(base / "VAE_LTX", dtype)
+        if pending is None:
+            self.vae = load_vae(base / "VAE_LTX", dtype)
+        else:
+            import fastload
+
+            if dtype != torch.bfloat16:
+                raise ValueError("Expected BF16")
+            self.vae = fastload.load_vae(base / "VAE_LTX", pending[1])
         self.audio = (
             Wav2Vec2Model.from_pretrained(
                 str(root / "wav2vec2-base-960h"), local_files_only=True, use_safetensors=True
@@ -229,7 +242,7 @@ class Lite:
             .requires_grad_(False)
             .to("cpu" if cpu_audio else "cuda")
         )
-        self.dit = load_dit(base / "Model_Lite", dtype, fused_rope)
+        self.dit = load_dit(base / "Model_Lite", dtype, fused_rope, staged=pending[0] if pending else None)
         if tuple(self.dit.config.vae_stride) != (8, 32, 32):
             raise ValueError("Expected the Lite latent stride")
 

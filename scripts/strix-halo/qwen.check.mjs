@@ -34,6 +34,7 @@ async function studio(t, profiles, reply = [first, finish]) {
   const llm = localModel({ port: server.address().port })
   return {
     calls,
+    prime: () => llm.prime('Test guide', AbortSignal.timeout(4000)),
     ask: () => Array.fromAsync(llm.answer([{ role: 'user', content: 'Hi' }], AbortSignal.timeout(4000)))
   }
 }
@@ -73,4 +74,14 @@ test('Sasha can speak an opening phrase as soon as the connector arrives in full
   }))
   const { ask } = await studio(t, [gpu, gpu], [...stream, finish])
   assert.deepEqual(await ask(), ['Agents draft briefs', 'from authorized sources.', 'Cite them.'])
+})
+
+test('a one-token system prefill is discarded and does not relax reply validation', async (t) => {
+  const stop = { ...finish, done_reason: 'length' }
+  const { calls, prime, ask } = await studio(t, [gpu, gpu, gpu], [first, stop])
+  assert.equal(await prime(), undefined)
+  assert.deepEqual(calls[0].messages, [{ role: 'system', content: 'Test guide' }])
+  assert.equal(calls[0].options.num_predict, 1)
+  await assert.rejects(ask(), /Incomplete/)
+  assert.equal(calls[1].options.num_predict, 96)
 })

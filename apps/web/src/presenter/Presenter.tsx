@@ -5,7 +5,8 @@ import { PresenterSession, presenterRoute, type Phase, type State } from './sess
 import { actors, actorName } from './turn'
 import './presenter.css'
 
-const PresenterRoom = lazy(() => import('./PresenterRoom'))
+const loadRoom = () => import('./PresenterRoom')
+const PresenterRoom = lazy(loadRoom)
 
 const title = (id: string) => id[0].toUpperCase() + id.slice(1)
 const voices = { john: 'George', jane: 'Heart', jack: 'Michael', sasha: 'Emma' }
@@ -81,6 +82,9 @@ export function Presenter({ actor }: { actor: string }) {
       })
       return
     }
+    // Fetch the room while the private voice socket negotiates. Leave
+    // WebGL initialization behind the existing Ready and mic gates.
+    if (halo) void loadRoom().catch(() => {})
     setSession(stream)
     const hide = () => {
       if (document.hidden) stream.discard()
@@ -93,7 +97,7 @@ export function Presenter({ actor }: { actor: string }) {
       window.removeEventListener('pagehide', leave)
       leave()
     }
-  }, [id, voiceFirst])
+  }, [id, voiceFirst, halo])
   // Let Ready paint and mic setup finish before mounting the heavy Three scene.
   // The private Halo profile starts the room sooner after its voice handshake.
   // Once joined, keep the room mounted through all subsequent turns.

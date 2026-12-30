@@ -64,7 +64,7 @@ export function localModel({ socketPath, port = 11434 } = {}) {
     }
   }
 
-  async function* stream(messages, signal) {
+  async function* stream(messages, signal, prime = false) {
     // Match the resident context instead of creating a second, competing model runner.
     const before = await resident(signal)
     const res = await open('/api/chat', signal, {
@@ -73,7 +73,7 @@ export function localModel({ socketPath, port = 11434 } = {}) {
       stream: true,
       think: false,
       ...(socketPath ? { keep_alive: -1 } : {}),
-      options: { num_ctx: before.context, num_predict: 96, temperature: 0.25 }
+      options: { num_ctx: before.context, num_predict: prime ? 1 : 96, temperature: 0.25 }
     })
     try {
       yield {
@@ -90,7 +90,7 @@ export function localModel({ socketPath, port = 11434 } = {}) {
           row.meta ||
           row.error ||
           row.model !== model ||
-          (row.done && row.done_reason !== 'stop') ||
+          (row.done && row.done_reason !== 'stop' && !(prime && row.done_reason === 'length')) ||
           typeof row.message?.content !== 'string'
         )
           throw Error('Incomplete Qwen4 reply')
@@ -107,6 +107,15 @@ export function localModel({ socketPath, port = 11434 } = {}) {
 
   return {
     resident,
+    async prime(persona, signal) {
+      // Drain exactly one inference on the static prefix. Only the runner's
+      // KV cache can survive this call. No generated text is returned.
+      const messages = [{ role: 'system', content: persona }]
+      for await (const row of stream(messages, signal, true)) {
+        if (row.done) return
+      }
+      throw Error('Incomplete Qwen4 prefill')
+    },
     async *answer(messages, signal) {
       let count = 0
       for await (const part of clauses(stream(messages, signal), served, true)) {
