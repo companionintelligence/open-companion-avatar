@@ -36,12 +36,14 @@ try {
   const exceptions = []
   page.on('pageerror', (error) => exceptions.push(error.message))
   const unsupported = []
+  const bodies = new Set()
   await page.route('**/*', (r) => {
     const url = new URL(r.request().url())
     if (url.origin !== origin || r.request().method() !== 'GET') {
       unsupported.push(r.request().resourceType())
       return r.abort()
     }
+    if (url.pathname.startsWith('/assets/avatars/rocketbox/')) bodies.add(url.pathname)
     return r.continue()
   })
   const find = (selector) => page.locator(selector)
@@ -61,7 +63,7 @@ try {
   const intro = page.getByRole('button', { name: /^Continue/ }).first()
   await intro.or(find('#studio-name')).first().waitFor()
   if (await intro.isVisible()) await intro.click()
-  await find('[data-body=june]').click()
+  assert.equal(await find('[data-body=june]').getAttribute('aria-pressed'), 'true')
   if (MODEL) {
     await btn('Create yourself').click()
     await find('.tt-progress button').last().click()
@@ -132,6 +134,21 @@ try {
       basename(HEAD_GLB)
     ))
   )
+  // On a fresh direct entry, the gallery default should never be fetched.
+  // A returning Studio visitor should land on their selected body instead.
+  const june = '/assets/avatars/rocketbox/Female_Adult_07.hd.glb'
+  const maya = '/assets/avatars/rocketbox/Female_Adult_01.hd.glb'
+  assert(bodies.has(june))
+  assert(!bodies.has('/assets/avatars/rocketbox/Male_Adult_07.hd.glb'))
+  await page.evaluate((source) => localStorage.setItem('ci_avatar_selected_model', source), maya)
+  bodies.clear()
+  const saved = page.waitForResponse((response) => new URL(response.url()).pathname === maya)
+  await page.goto(origin + '/?studio=1', { waitUntil: 'domcontentloaded' })
+  await intro.or(find('#studio-name')).first().waitFor()
+  if (await intro.isVisible()) await intro.click()
+  assert.equal(await find('[data-body=maya]').getAttribute('aria-pressed'), 'true')
+  assert((await saved).ok())
+  assert(!bodies.has(june))
   assert.deepEqual(exceptions, [])
   assert.deepEqual(unsupported, [])
   console.log('Consent, bad pack, attach, expressions, audition, study, room, restore and reset passed.')
