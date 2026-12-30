@@ -115,7 +115,12 @@ const config = {
   llm: defaultLLMConfig
 }
 
-const Studio = lazy(() => import('./studio/Studio'))
+const loadStudio = () => import('./studio/Studio')
+const Studio = lazy(loadStudio)
+// A direct Studio entry can fetch its editor while onboarding is visible.
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('studio') === '1') {
+  void loadStudio().catch(() => {})
+}
 
 export const App = () => {
   const [editing, setEditing] = useState(() => new URLSearchParams(location.search).get('studio') === '1')

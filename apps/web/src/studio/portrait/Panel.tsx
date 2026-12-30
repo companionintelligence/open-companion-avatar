@@ -2,7 +2,28 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Download, Hand, Play, ScanFace, Upload, Wind } from 'lucide-react'
 import { downloadFile } from '../guides'
 import { createOverlay, poses, type Overlay } from './controller'
+import { portraitVisemes, type PortraitViseme } from './rig'
 import type { Detail } from './budget'
+
+// Standard speech cues are grouped by what is visible on the face. Give
+// each a pronounceable example instead of asking the artist to know rig IDs.
+const sounds: Record<PortraitViseme, [string, string]> = {
+  sil: ['Rest', 'Silence'],
+  PP: ['P B M', 'map'],
+  FF: ['F V', 'five'],
+  TH: ['TH', 'thin'],
+  DD: ['T D', 'day'],
+  kk: ['K G', 'key'],
+  CH: ['CH J', 'chair'],
+  SS: ['S Z', 'sun'],
+  nn: ['N L', 'no'],
+  RR: ['R', 'run'],
+  aa: ['AH', 'far'],
+  E: ['EH', 'bed'],
+  I: ['EE', 'see'],
+  O: ['OH', 'go'],
+  U: ['OO', 'moon']
+}
 
 interface Props {
   source: string
@@ -23,6 +44,11 @@ export function FoundryPanel(props: Props) {
   const [error, fail] = useState('')
   const ticket = useRef(0)
   const { onBusy } = props
+  useEffect(() => {
+    // The picker and consent usually take longer than the decoder module.
+    // Warm code only. Reading the files still requires an explicit selection.
+    if (props.supported && !props.overlay) void import('./pack').catch(() => {})
+  }, [props.supported, props.overlay])
   useEffect(() => {
     onBusy(busy)
     return () => onBusy(false)
@@ -123,6 +149,7 @@ function Fitting({ overlay, setOverlay, play, speaking, wave }: Props & { overla
     () => () => {
       // Test poses belong to the fitting panel. Never freeze the next audition.
       study.current?.abort()
+      controls.viseme = undefined
       controls.pose = 'Live'
     },
     [controls]
@@ -131,6 +158,7 @@ function Fitting({ overlay, setOverlay, play, speaking, wave }: Props & { overla
   const [exporting, setExporting] = useState(false)
   const [message, say] = useState('')
   function update(patch: Partial<typeof controls>) {
+    if (patch.pose) controls.viseme = undefined
     Object.assign(controls, patch)
     refresh({ ...controls })
   }
@@ -166,7 +194,7 @@ function Fitting({ overlay, setOverlay, play, speaking, wave }: Props & { overla
         {status}
       </p>
       <small>
-        {pack.quality === 'light' ? 'Mobile / XR' : 'Original'} ·{' '}
+        {pack.prepared ? 'Prepared for XR' : pack.quality === 'light' ? 'Mobile / XR' : 'Original'} ·{' '}
         {(pack.faces + pack.strands).toLocaleString()} triangles · Session only
       </small>
       {status === 'Attached' && (
@@ -177,14 +205,42 @@ function Fitting({ overlay, setOverlay, play, speaking, wave }: Props & { overla
               <button
                 key={pose}
                 data-portrait-pose={pose}
-                aria-pressed={state.pose === pose}
+                aria-pressed={!state.viseme && state.pose === pose}
                 onClick={() => update({ pose })}
               >
                 {pose}
               </button>
             ))}
           </div>
-          <small>Live follows the body’s gaze, blinks, smile and jaw. Speech uses jaw motion only.</small>
+          <small>
+            Live follows gaze, blinks and speech. Test a mouth shape below or play the voice sample.
+          </small>
+          <details
+            className="as-sounds"
+            onToggle={(e) => {
+              if (!e.currentTarget.open && controls.viseme) update({ pose: 'Live' })
+            }}
+          >
+            <summary>
+              Speech shapes <span>15</span>
+            </summary>
+            <div role="group" aria-label="Mouth shape examples">
+              {portraitVisemes.map((viseme) => (
+                <button
+                  key={viseme}
+                  data-viseme={viseme}
+                  aria-pressed={state.viseme === viseme}
+                  onClick={() =>
+                    update(state.viseme === viseme ? { pose: 'Live' } : { pose: 'Neutral', viseme })
+                  }
+                >
+                  {sounds[viseme][0]}
+                  <small>{sounds[viseme][1]}</small>
+                </button>
+              ))}
+            </div>
+            <small>Choose a sound to hold it. Tap it again to return to live speech.</small>
+          </details>
           <div className="as-actions">
             <button
               onClick={() => {

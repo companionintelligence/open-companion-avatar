@@ -88,6 +88,14 @@ try {
     await btn(pose).click()
     assert.equal(await btn(pose).getAttribute('aria-pressed'), 'true')
   }
+  await find('.as-sounds summary').click()
+  const cues = find('[data-viseme]')
+  assert.equal(await cues.count(), 15)
+  for (const button of await cues.all()) {
+    await button.click()
+    assert.equal(await button.getAttribute('aria-pressed'), 'true')
+    assert.equal(await find('[data-viseme][aria-pressed=true]').count(), 1)
+  }
   await btn('Audition').click()
   await page.getByText('Foundry V4', { exact: false }).waitFor()
   await btn('Wave').click()

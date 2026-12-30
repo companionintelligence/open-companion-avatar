@@ -12,7 +12,7 @@ import {
   Vector3
 } from 'three'
 import { describe, expect, it, vi } from 'vitest'
-import { attachPortrait } from './rig'
+import { attachPortrait, portraitVisemes } from './rig'
 
 function bone(parent: Object3D, name: string, x: number, y: number, z = 0) {
   const b = new Bone()
@@ -171,5 +171,137 @@ describe('Studio portrait attachment', () => {
     expect(head.parent).toBeNull()
     expect(face.visible).toBe(true)
     expect(skin.geometry).toBe(geometry)
+  })
+})
+
+// A synthetic V4 mouth section, in metres. Opposite lip edges can occupy
+// the same bind-space height and still need different movement.
+function speechPair() {
+  const models = pair()
+  const { skin, face, head } = models
+  const tongue = mesh(head, skin.skeleton, 'tongue', ['blink', 'smile', 'jaw'])
+  const teeth = mesh(head, skin.skeleton, 'teeth', ['blink', 'smile', 'jaw'])
+  const gums = mesh(head, skin.skeleton, 'gums', ['blink', 'smile', 'jaw'])
+  function relative(part: SkinnedMesh, xyz: number[], drop: number[]) {
+    const g = part.geometry
+    g.setAttribute('position', new Float32BufferAttribute(xyz, 3))
+    const zero = () => new Float32BufferAttribute(new Float32Array(xyz.length), 3)
+    g.morphTargetsRelative = true
+    g.morphAttributes.position = [
+      zero(),
+      zero(),
+      new Float32BufferAttribute(
+        drop.flatMap((y) => [0, y, 0]),
+        3
+      )
+    ]
+    g.morphAttributes.normal = [zero(), zero(), zero()]
+  }
+  relative(
+    skin,
+    [0, -0.031, 0.071, 0, -0.031, 0.071, 0.015, -0.031, 0.067, -0.015, -0.031, 0.067, 0, 0.04, 0.06],
+    [0, -0.018, -0.005, -0.005, 0]
+  )
+  relative(tongue, [0, -0.035, 0.059, 0, -0.03, 0.03, 0, -0.046, 0.06], [-0.013, -0.007, -0.013])
+  face.morphTargetDictionary = Object.fromEntries(
+    portraitVisemes.map((key, i) => ['AA_VI_' + i + '_' + (key === 'kk' ? 'KK' : key), i])
+  )
+  face.morphTargetInfluences = portraitVisemes.map(() => 0)
+  return { ...models, tongue, teeth, gums }
+}
+
+describe('Foundry speech', () => {
+  it('matches all 15 live input channels to distinct auditions and clears old articulation', () => {
+    const { body, head, face, skin, tongue } = speechPair()
+    const rig = attachPortrait(body, head)
+    const combined = () => [...skin.morphTargetInfluences!, ...tongue.morphTargetInfluences!]
+    const poses = new Set<string>()
+    for (const [i, viseme] of portraitVisemes.entries()) {
+      face.morphTargetInfluences!.fill(0)
+      face.morphTargetInfluences![i] = 1
+      rig.update()
+      const live = combined()
+      expect(live.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)).toBe(true)
+      poses.add(JSON.stringify(live))
+      face.morphTargetInfluences!.fill(0)
+      rig.update({ viseme, jaw: 0 })
+      expect(combined()).toEqual(live)
+      rig.update()
+      expect(combined().every((n) => n === 0)).toBe(true)
+    }
+    expect(poses.size).toBe(15)
+    rig.dispose()
+  })
+
+  it('distinguishes the upper and lower lips and confines movement to the mouth', () => {
+    const { body, head, skin, tongue } = speechPair()
+    const rig = attachPortrait(body, head)
+    const lip = (name: string) => skin.geometry.morphAttributes.position![skin.morphTargetDictionary![name]]
+    expect(lip('lipRound').getX(2)).toBeLessThan(0)
+    expect(lip('lipRound').getX(3)).toBeCloseTo(-lip('lipRound').getX(2))
+    expect(lip('lipRound').getZ(0)).toBeGreaterThan(0.004)
+    expect(lip('lipWide').getX(2)).toBeGreaterThan(0)
+    expect(lip('lipBite').getY(0)).toBeGreaterThan(lip('lipBite').getY(1))
+    expect(lip('lipBite').getZ(1)).toBeLessThan(0)
+    for (const name of ['lipRound', 'lipWide', 'lipSeal', 'lipBite']) {
+      expect(new Vector3().fromBufferAttribute(lip(name), 4).length()).toBe(0)
+    }
+    const tip = tongue.geometry.morphAttributes.position![tongue.morphTargetDictionary!.tongueTip]
+    expect(tip.getZ(0)).toBeGreaterThan(0.01)
+    expect(tip.getZ(1)).toBe(0)
+    expect(tip.getZ(2)).toBe(0)
+    rig.dispose()
+  })
+
+  it('keeps contact on mixed PP, then returns to the current vowel without delayed release', () => {
+    const { body, head, face, skin, tongue } = speechPair()
+    const rig = attachPortrait(body, head)
+    const value = (name: string) => skin.morphTargetInfluences![skin.morphTargetDictionary![name]]
+    face.morphTargetInfluences![portraitVisemes.indexOf('U')] = 0.75
+    face.morphTargetInfluences![portraitVisemes.indexOf('PP')] = 1
+    rig.update({ smile: 1 })
+    expect(value('jaw')).toBe(0)
+    expect(value('smile')).toBe(0)
+    expect(value('lipRound')).toBe(0)
+    expect(value('lipSeal')).toBe(1)
+    face.morphTargetInfluences![portraitVisemes.indexOf('PP')] = 0
+    rig.update()
+    expect(value('lipRound')).toBe(0.75)
+    rig.update({ jaw: 0 })
+    expect(value('lipRound')).toBe(0)
+    expect(tongue.morphTargetInfluences!.every((x) => x === 0)).toBe(true)
+    rig.update()
+    expect(value('lipRound')).toBe(0.75)
+    rig.dispose()
+  })
+
+  it('keeps source geometry and oral materials untouched across repeated attachments', () => {
+    const { head, body, skin, tongue, teeth, gums } = speechPair()
+    const sources = [skin, tongue, teeth, gums].map(
+      ({ geometry, material, morphTargetDictionary, morphTargetInfluences }) => ({
+        geometry,
+        material,
+        morphTargetDictionary,
+        morphTargetInfluences
+      })
+    )
+    for (let i = 0; i < 2; i++) {
+      const rig = attachPortrait(body, head)
+      expect(skin.geometry.morphAttributes.position).toHaveLength(7)
+      expect(skin.geometry.morphAttributes.normal).toHaveLength(7)
+      expect(tongue.geometry.morphAttributes.position).toHaveLength(6)
+      expect(tongue.material.color.r).toBeLessThan(teeth.material.color.r)
+      expect(gums.material.color.r).toBeLessThan(tongue.material.color.r)
+      rig.update({ viseme: 'TH' })
+      rig.dispose()
+      for (const [index, part] of [skin, tongue, teeth, gums].entries()) {
+        const src = sources[index]
+        expect(part.geometry).toBe(src.geometry)
+        expect(part.material).toBe(src.material)
+        expect(part.morphTargetDictionary).toBe(src.morphTargetDictionary)
+        expect(part.morphTargetInfluences).toBe(src.morphTargetInfluences)
+        expect(part.morphTargetInfluences!.every((x) => x === 0)).toBe(true)
+      }
+    }
   })
 })

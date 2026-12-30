@@ -94,7 +94,7 @@ export function Checks({ source, rig, foundry }: { source: string; rig: Rig; fou
         {match && foundry && (
           <>
             <p>Foundry V4 · Blink, smile, jaw and gaze</p>
-            <p>Speech animates the jaw. Lip shapes on the original body stay hidden.</p>
+            <p>15 speech cues drive the lips, jaw and tongue. The mouth shapes are generated from the face mesh.</p>
           </>
         )}
         {match && !animal && !foundry && !headRequests.has(source) && (

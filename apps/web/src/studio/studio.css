@@ -680,3 +680,34 @@
 }
 
 .as-form .as-foundry .as-actions, .as-form .tt-modes { flex-wrap: wrap; }
+
+.as-sounds {
+  padding: 10px 12px;
+  border: 1px solid #32555a;
+  border-radius: 10px;
+}
+.as-sounds summary {
+  cursor: pointer;
+  padding-block: 4px;
+}
+.as-sounds summary span {
+  float: right;
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+}
+.as-sounds [role='group'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 68px), 1fr));
+  gap: 6px;
+  margin-block: 10px;
+}
+.as-sounds [role='group'] button {
+  flex-direction: column;
+  gap: 0;
+  line-height: 1.25;
+  min-height: 54px;
+  padding: 6px 3px;
+}
+.as-sounds [aria-pressed='true'] small {
+  color: inherit;
+}

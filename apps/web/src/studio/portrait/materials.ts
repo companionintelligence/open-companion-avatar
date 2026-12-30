@@ -43,6 +43,11 @@ export function portraitMaterials(surfaces: SkinnedMesh[], options: PortraitOpti
       material.transparent = true
       material.depthWrite = false
       material.blending = AdditiveBlending
+    } else if (source.name === 'gums' || source.name === 'teeth' || source.name === 'tongue') {
+      // The mouth interior receives the same unoccluded room light as the face.
+      // Soften specular flashes inside the mouth, especially on wide vowels.
+      material.roughness = source.name === 'teeth' ? 0.6 : 0.74
+      material.color.multiplyScalar(source.name === 'teeth' ? 0.86 : source.name === 'tongue' ? 0.51 : 0.16)
     } else if (source.name === 'smile_folds') {
       material.transparent = true
       material.depthWrite = false

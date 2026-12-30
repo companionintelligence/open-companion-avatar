@@ -1,6 +1,6 @@
 import type { PortraitOverlay } from '@ci-avatar/core/services/studio'
 import { swingHair } from './hair'
-import { attachPortrait, type PortraitPose } from './rig'
+import { attachPortrait, type PortraitPose, type PortraitViseme } from './rig'
 import type { Pack } from './pack'
 
 export const poses = ['Live', 'Neutral', 'Blink', 'Smile', 'Jaw'] as const
@@ -14,7 +14,13 @@ export function createOverlay(source: string, pack: Pack) {
     state = text
     for (const notify of subscribers) notify()
   }
-  const controls = { pose: 'Live' as Pose, breeze: false, hair: true, quiet: false }
+  const controls = {
+    pose: 'Live' as Pose,
+    viseme: undefined as PortraitViseme | undefined,
+    breeze: false,
+    hair: true,
+    quiet: false
+  }
   let retired = false,
     mounted = false
   const overlay: PortraitOverlay = {
@@ -46,10 +52,11 @@ export function createOverlay(source: string, pack: Pack) {
               status('Attached')
             }
             const pose = controls.pose
+            sample.viseme = controls.viseme
             sample.blink = Number(pose === 'Blink')
             sample.smile = Number(pose === 'Smile')
             sample.jaw = pose === 'Jaw' ? 0.75 : 0
-            rig.update(pose === 'Live' ? undefined : sample)
+            rig.update(pose === 'Live' && !sample.viseme ? undefined : sample)
             if (pack.hair) pack.hair.visible = controls.hair
             if (controls.hair) motion?.frame(dt, reduced || controls.quiet, controls.breeze)
           },

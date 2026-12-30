@@ -54,14 +54,24 @@ The ZIP includes the selected frame and marks. The worker levels the image, mask
 1. In **Character**, choose June or preview a fitted Female 07 body from **Create yourself**. Choose **Fit a 3D head**, also available under **Capture → Foundry**.
 2. Choose **Mobile / XR** for reduced geometry or **Original** to inspect the full mesh on desktop. Confirm permission to use the files and the person's likeness.
 3. Select a self-contained V4 head such as `guide.glb`. Include optional `guide_hair.glb`, `skin_gain.txt` and `skin_orm.png` in the **same selection**. The companion hair must use the V4 swing rig and 32-pair ribbon layout. Each file has a 96 MiB limit. Embedded PNGs are limited to 4096 pixels on each side. Links to other assets are rejected.
-4. Wait for **Attached**. Switch between Neutral, Blink, Smile and Jaw. Choose **Live** for body-driven gaze and expression. **Test speech** uses your configured voice service for a fixed sample. The portrait files stay on the device. V4 opens and closes the jaw for speech. It does not expose individual phoneme shapes.
+4. Wait for **Attached**. Switch between Neutral, Blink, Smile and Jaw. Choose **Live** for body-driven gaze and expression. **Test speech** uses your configured voice service for a fixed sample. The portrait files stay on the device. In **Speech shapes**, select an example to hold its pose. Tap it again, collapse the section or switch to Audition to resume live motion. The [mouth controller](../apps/web/src/studio/portrait/phonemes.ts) adds lip rounding, widening, lower-lip contact, closure and tongue movement to the native jaw. It maps the full 15-cue viseme set, including silence. Sounds with the same visible articulation share a pose. Timing depends on which speech cues your voice service supplies. [Rig tests](../apps/web/src/studio/portrait/rig.node.test.ts) check the manual and live paths.
 5. Check **Hair**, **Motion** and **Breeze** during a wave and a turn. Moving shoulder, neck and skull volumes push the hair joints away from the body. These are approximations, and individual strands can still cross a collar. Reduced motion turns off secondary swing.
 6. **Save 16-view study** creates a PNG of four expressions at 0°, 38°, 80° and 180° with a fixed camera. Select **Study the opposite side in raking light** to inspect 0°, −38°, −65° and −90° with a side light. The study resets the hair to its rest pose and leaves live animation running.
 7. **Use portrait** keeps this head in the current session for walking, turning and speaking. **Remove head** restores the body’s face. Canceling Studio restores the previous selection. To save or export a reusable guide, remove the private head first. Reloading clears the portrait.
 
 This is a local file adapter for the [Character Foundry V4 export](https://github.com/1337hero/character-foundry/tree/e2a72082c264c4f8fb58740a47e88ab30107c7ef). It reads calibrated skin gains, applies the roughness map in Original, preserves corneal highlights and retargets the five sibling joints. It requires an existing fitted head. Two-video fitting continues to produce a separate rigged body. No upstream code, character files or checkpoints are bundled.
 
-**Mobile / XR** decimates the geometry while preserving the skin weights and expression deltas. It requests a 1024-pixel maximum texture dimension where the browser supports bitmap resizing. The client still reads the original files, so import memory and first-frame time differ from steady playback.
+### Prepare a smaller pack for XR
+
+**Mobile / XR** can simplify the original pair at import time. To avoid sending the large meshes and textures to the headset, prepare a second copy once on your workstation. Use Node 26 with the workspace dependencies installed. Select a new output directory outside the checkout. Keep both directories private.
+
+```sh
+node apps/web/qa/prepare-portrait.mjs "$HOME/PrivateAvatar/guide.glb" "$HOME/PrivateAvatar/xr-ready"
+```
+
+The converter looks for matching hair and calibration files beside the source. It preserves joints and facial deltas while reducing geometry and sizing embedded textures to at most 1024 pixels per side. Select the resulting files together in **Mobile / XR**. The **Prepared for XR** label confirms that the decoder skipped runtime simplification. To see the original geometry again, reopen the source files. See the [conversion tests](../scripts/avatars/prepare-portrait.test.mjs) and [browser acceptance test](../apps/web/qa/foundry.mjs).
+
+Direct Studio entry now starts with June when no guide has been selected, avoiding the initial load of a second character. [Selection tests](../packages/core/src/components/scene/avatar/avatarState.node.test.ts) cover existing choices and the standard room default. Measure time from page navigation and time from file selection separately. **Attached** follows a draw of the actual head, including its materials and motion rig.
 
 ## Test a fitted voice
 

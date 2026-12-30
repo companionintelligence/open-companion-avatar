@@ -8,15 +8,23 @@ import {
   type Object3D
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { lightRibbons, reduceHead, triangles, type Detail } from './budget'
-import { portraitHead } from './body'
+import { lightRibbons, reduceHead, triangles, type Detail } from './budget.ts'
+import { portraitHead } from './body.ts'
 
 const mib = 1024 * 1024
 function requirePack(test: unknown): asserts test {
   if (!test) throw Error('Choose a self-contained V4 GLB with embedded buffers and textures.')
 }
 
+// An offline-prepared pack contains the exact output of Mobile / XR reduction.
+// A marker alone is never sufficient to bypass the normal import limits.
+export const mobileProfile = 'companion.portrait.mobile.v1'
+
 export function checkGLB(bytes: ArrayBuffer) {
+  return inspectGLB(bytes).sizes
+}
+
+export function inspectGLB(bytes: ArrayBuffer) {
   requirePack(bytes.byteLength >= 28 && bytes.byteLength <= 96 * mib)
   const view = new DataView(bytes)
   const at = (i: number) => view.getUint32(i, true)
@@ -79,7 +87,19 @@ export function checkGLB(bytes: ArrayBuffer) {
     pixels += size.width * size.height
     requirePack(pixels <= 64 * mib)
   }
-  return dimensions
+  const prepared = meta.asset.extras?.companionProfile === mobileProfile
+  if (prepared) {
+    requirePack(bytes.byteLength <= 24 * mib && dimensions.every((d) => Math.max(d.width, d.height) <= 1024))
+    let indices = 0
+    for (const mesh of meta.meshes) {
+      requirePack(mesh.primitives?.length === 1)
+      const item = meta.accessors[mesh.primitives[0].indices]
+      requirePack(item?.type === 'SCALAR' && item.count % 3 === 0)
+      indices += item.count
+    }
+    requirePack(indices > 0 && indices <= 375000)
+  }
+  return { sizes: dimensions, prepared }
 }
 
 function checkPNG(view: DataView, i: number) {
@@ -134,7 +154,7 @@ function release(root?: Object3D) {
 
 async function model(file: File, quality: Detail) {
   const bytes = await file.arrayBuffer()
-  const sizes = checkGLB(bytes)
+  const { sizes, prepared } = inspectGLB(bytes)
   const loader = new GLTFLoader()
   // Decode down to the device budget before GPU upload. Keep the original
   // sampler, UV orientation and color assignments from the glTF loader.
@@ -156,16 +176,39 @@ async function model(file: File, quality: Detail) {
       }
     }))
   }
-  return (await loader.parseAsync(bytes, '')).scene
+  return { scene: (await loader.parseAsync(bytes, '')).scene, prepared }
 }
 
 export async function loadPack(files: File[], quality: Detail) {
   const selected = chooseFiles(files)
-  let head, hair, orm: Texture | undefined, skinGain: [number, number, number] | undefined
-  try {
-    head = await model(selected.head, quality)
+  type Scene = Awaited<ReturnType<typeof model>>['scene']
+  let head: Scene | undefined, hair: Scene | undefined
+  let orm: Texture | undefined, skinGain: [number, number, number] | undefined
+  let headPrepared = false,
+    hairPrepared = false
+  async function readHead() {
+    const item = await model(selected.head, quality)
+    head = item.scene
+    headPrepared = item.prepared
     portraitHead(head)
-    if (quality === 'light') await reduceHead(head)
+    if (!headPrepared && quality === 'light') await reduceHead(head)
+  }
+  async function readHair(file: File) {
+    const item = await model(file, quality)
+    hair = item.scene
+    hairPrepared = item.prepared
+  }
+  try {
+    // Overlap small prebuilt ribbons with texture decode, but don't retain two
+    // full-size raw packs at the same time. Settle both before cleanup on error.
+    if (selected.hair && selected.head.size + selected.hair.size <= 24 * mib) {
+      const pair = await Promise.allSettled([readHead(), readHair(selected.hair)])
+      for (const item of pair) if (item.status === 'rejected') throw item.reason
+    } else {
+      await readHead()
+      if (selected.hair) await readHair(selected.hair)
+    }
+    requirePack(head)
     if (selected.gains) {
       if (selected.gains.size > 256) throw Error('Invalid skin calibration file.')
       const values = (await selected.gains.text()).trim().split(',').map(Number)
@@ -184,8 +227,9 @@ export async function loadPack(files: File[], quality: Detail) {
         }
       }
     }
-    if (selected.hair) {
-      hair = await model(selected.hair, quality)
+    if (hair) {
+      const vertices = hairPrepared ? 22 : 64
+      const indices = hairPrepared ? 60 : 186
       let meshes = 0
       hair.traverse((n) => {
         if (!(n instanceof Mesh)) return
@@ -194,13 +238,14 @@ export async function loadPack(files: File[], quality: Detail) {
           !(n instanceof SkinnedMesh) ||
           !n.skeleton.bones.some((b) => /^swing_\d+_\d+$/.test(b.name)) ||
           !n.geometry.index ||
-          n.geometry.attributes.position.count % 64 !== 0 ||
-          n.geometry.index.count !== (n.geometry.attributes.position.count / 64) * 186
+          n.geometry.attributes.position.count % vertices !== 0 ||
+          n.geometry.index.count !== (n.geometry.attributes.position.count / vertices) * indices ||
+          (hairPrepared && n.geometry.attributes.position.count > 2100 * vertices)
         )
           throw Error('Unsupported V4 hair mesh.')
         meshes++
         n.material.alphaToCoverage = true
-        if (quality === 'light') {
+        if (!hairPrepared && quality === 'light') {
           const g = n.geometry
           n.geometry = lightRibbons(g)
           g.dispose()
@@ -216,6 +261,7 @@ export async function loadPack(files: File[], quality: Detail) {
       orm,
       skinGain,
       quality,
+      prepared: headPrepared && (!hair || hairPrepared),
       label: selected.head.name.slice(0, -4),
       faces: triangles(head),
       strands: triangles(hair),

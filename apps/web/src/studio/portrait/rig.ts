@@ -1,12 +1,15 @@
 import { Euler, Group, MathUtils, Matrix4, Object3D, Quaternion, SkinnedMesh } from 'three'
 import { fitPortrait, seatCollar, portraitBody, portraitHead, type Joint } from './body'
+import { mouthMixer, mouthShapes, type PortraitViseme } from './phonemes'
 import { portraitMaterials, type PortraitOptions } from './materials'
 
+export { portraitVisemes, type PortraitViseme } from './phonemes'
 export type { PortraitOptions } from './materials'
 export interface PortraitPose {
   blink?: number
   smile?: number
   jaw?: number
+  viseme?: PortraitViseme
   /** Radians. Positive X toward the portrait's local +X, positive Y toward the ceiling. */
   gazeX?: number
   gazeY?: number
@@ -32,17 +35,7 @@ function faceInputs(face: SkinnedMesh) {
   return {
     blink: () => Math.max(read('eyeblinkleft'), read('eyeblinkright')),
     smile: () => (read('mouthsmileleft') + read('mouthsmileright')) / 2,
-    jaw() {
-      // A V4 jaw approximates aperture only. There are no independent lip shapes.
-      const vowel =
-        0.79 * read('aa') + 0.33 * read('e') + 0.22 * read('i') + 0.55 * read('o') + 0.26 * read('u')
-      const consonant =
-        0.1 * read('ff') +
-        0.19 * (read('th') + read('dd') + read('kk') + read('ch')) +
-        0.11 * (read('ss') + read('nn')) +
-        0.21 * read('rr')
-      return Math.max(vowel + consonant, read('jawopen')) * (1 - Math.max(read('pp'), read('mouthclose')))
-    },
+    mouth: mouthMixer(read),
     x: () =>
       (read('eyelookoutleft') + read('eyelookinright') - read('eyelookinleft') - read('eyelookoutright')) *
       0.15,
@@ -96,6 +89,8 @@ export function attachPortrait(body: Object3D, head: Object3D, options: Portrait
     .multiplyMatrices(host.head.inverse, fit.transform)
     .decompose(anchor.position, anchor.quaternion, anchor.scale)
   const inputs = faceInputs(host.face)
+  const restoreCollar = seatCollar(portrait.skin)
+  const shapes = mouthShapes(portrait.skin, portrait.surfaces, portrait.left, portrait.right)
   const target = portrait.surfaces.flatMap((mesh) => {
     const values = mesh.morphTargetInfluences,
       names = mesh.morphTargetDictionary
@@ -106,15 +101,18 @@ export function attachPortrait(body: Object3D, head: Object3D, options: Portrait
   const trunk = follow(host.trunk, portrait.trunk, fit.transform, false)
   const left = follow(host.left, portrait.left, fit.transform, true)
   const right = follow(host.right, portrait.right, fit.transform, true)
-  const restoreCollar = seatCollar(portrait.skin)
   const materials = portraitMaterials(portrait.surfaces, options)
   const inverse = new Matrix4()
   let disposed = false
   const update = (pose?: PortraitPose) => {
     if (disposed) return
     const blink = clamp(pose?.blink ?? inputs.blink())
-    const smile = clamp(pose?.smile ?? inputs.smile())
-    const jaw = clamp(pose?.jaw ?? inputs.jaw())
+    const mouth = inputs.mouth(pose?.viseme, pose?.jaw)
+    const smile =
+      clamp(pose?.smile ?? inputs.smile()) *
+      (1 - Math.max(mouth.lipSeal, 0.85 * mouth.lipRound, 0.85 * mouth.lipBite))
+    const jaw = clamp(pose?.viseme ? mouth.jaw : (pose?.jaw ?? mouth.jaw))
+    shapes.apply(mouth)
     for (const part of target) {
       if (part.blink !== undefined) part.values[part.blink] = blink
       if (part.smile !== undefined) part.values[part.smile] = smile
@@ -146,6 +144,7 @@ export function attachPortrait(body: Object3D, head: Object3D, options: Portrait
       anchor.remove(head)
       anchor.removeFromParent()
       host.restore()
+      shapes.dispose()
       restoreCollar()
       materials.dispose()
       for (const part of target) {

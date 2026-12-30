@@ -278,7 +278,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
         throw Error('Wait for the head to attach, or remove it before continuing.')
       const next = apply ? portrait : before.portrait
       if (!apply && next && priorControls) Object.assign(next.controls, priorControls)
-      if (next) next.controls.pose = 'Live'
+      if (next) Object.assign(next.controls, {pose:'Live',viseme:undefined})
       replacePortrait(next)
       if (next !== before.portrait) before.portrait?.release()
       job.current++
