@@ -4,8 +4,8 @@
  * Streams from the same-origin BFF (`/api/chat`) which brokers to a
  * server-configured upstream (Ollama / OpenAI-compatible / CI-Server). The proxy
  * emits normalized SSE events `{"type":"chunk"|"done"|"error", ...}`; this reader
- * reassembles partial SSE lines across chunk boundaries and feeds content through
- * the same "breath" chunking as the direct-Ollama path for TTS.
+ * reassembles partial SSE lines, sends a complete opening sentence to speech as
+ * soon as possible and uses the ordinary breath splitter for the rest.
  *
  * A cancelled turn aborts the request, which cancels the upstream generation.
  */
@@ -14,7 +14,8 @@ import { askToSend, ConsentDeclinedError, consentApplies, serverDestination } fr
 import { linkSignals, readLatestInterrupt } from '../llmInterrupt'
 import type { LLMMessage, LLMParams, LLMResult } from '../llmTypes'
 import { hostedJune } from '../../../config/runtimeConfig'
-import { createBreathSplitter, hostedBreaths, MIN_BREATH_LENGTH } from './breathSplit'
+import { createBreathSplitter, hostedBreaths } from './breathSplit'
+import { proxyOpeningEnd } from './proxyOpening'
 
 // Match the gateway's history window before serializing. Bound escaped UTF-8
 // bytes as well, leaving room for the envelope within the 32 KiB request.
@@ -87,19 +88,23 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
 
     if (hosted) {
       for (const breath of hosted(fragment ?? '', finished)) emitBreath(breath)
+    } else if (fragment && fragmentCounter === 0) {
+      // Never pass an undecided opening to the normal splitter. It could
+      // mistake punctuation inside a decimal or a title for a boundary.
+      const end = proxyOpeningEnd(fullResponse)
+      if (end) {
+        emitBreath(fullResponse.slice(0, end))
+        if (end < fullResponse.length) splitter.push(fullResponse.slice(end))
+      }
     } else if (fragment) {
-      let breath = splitter.push(fragment)
-      // A server may emit the entire opening sentence as a single SSE event.
-      // Do not wait for a second punctuation mark or a remote stream close.
-      if (breath === null && fragmentCounter === 0 && fullResponse.length >= MIN_BREATH_LENGTH &&
-          /[.!?。！？]\s*$/u.test(fragment)) breath = splitter.finish()
+      const breath = splitter.push(fragment)
       if (breath !== null) emitBreath(breath)
     }
 
     if (finished) {
       // The buffered tail is the reply's last breath, so it is spoken before the final chunk.
-      const leftover = splitter.finish()
-      if (leftover !== null) emitBreath(leftover)
+      const leftover = !hosted && fragmentCounter === 0 ? fullResponse : splitter.finish()
+      if (leftover?.trim()) emitBreath(leftover)
 
       if (fullResponse.length && responseCallback) {
         responseCallback({
