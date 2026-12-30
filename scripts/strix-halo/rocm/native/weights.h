@@ -8,36 +8,49 @@
 #include <unordered_set>
 
 namespace {
+using Fetch = void*(*)(const char*, size_t*);
+Fetch preload = nullptr;
 void attach_weights(Module& graph, const std::string& prefix) {
     auto descriptor = prefix + ".tsv", blob = prefix + ".raw";
-    if (!std::filesystem::exists(descriptor) && !std::filesystem::exists(blob)) return;
+    if (!preload && !std::filesystem::exists(descriptor) && !std::filesystem::exists(blob)) return;
     check_private(descriptor);
-    check_private(blob);
-    auto length = std::filesystem::file_size(blob);
-    TORCH_CHECK(length > 0 && length <= (4ULL << 30), "bad weight file size");
-    auto mapped = at::from_file(blob, false, static_cast<int64_t>(length), at::kByte);
-    // On this unified-memory device, pinning an enormous private file
-    // mapping can serialize page faults in the HIP driver. Use a bounded
-    // parallel copy into anonymous pages and request THP on that region only.
     const char* mode = std::getenv("HALO_MAP_WEIGHTS");
-    if (mode && !std::strcmp(mode, "huge")) {
-        void* arena = mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        TORCH_CHECK(arena != MAP_FAILED, "weight staging failed");
-        // THP is a hint. Ordinary pages are also valid on other kernels.
-        (void)madvise(arena, length, MADV_HUGEPAGE);
-        auto data = at::from_blob(arena, {static_cast<int64_t>(length)}, [length](void* p) {
+    size_t length;
+    Tensor mapped;
+    if (preload) {
+        void* arena = preload(prefix.c_str(), &length);
+        TORCH_CHECK(arena && length && length <= (4ULL << 30), "invalid staged weights");
+        mapped = at::from_blob(arena, {static_cast<int64_t>(length)}, [length](void* p) {
             munmap(p, length);
         }, at::kByte);
-        std::vector<std::future<void>> jobs;
-        constexpr size_t chunk = 512UL << 20;
-        for (size_t off = 0; off < length; off += chunk) {
-            jobs.emplace_back(std::async(std::launch::async, [&, off] {
-                std::memcpy(data.data_ptr<uint8_t>() + off, mapped.data_ptr<uint8_t>() + off,
-                            std::min<size_t>(length - off, chunk));
-            }));
+        mode = "huge";
+    } else {
+        check_private(blob);
+        length = std::filesystem::file_size(blob);
+        TORCH_CHECK(length > 0 && length <= (4ULL << 30), "bad weight file size");
+        mapped = at::from_file(blob, false, static_cast<int64_t>(length), at::kByte);
+        // On this unified-memory device, pinning an enormous private file
+        // mapping can serialize page faults in the HIP driver. Use a bounded
+        // parallel copy into anonymous pages and request THP on that region only.
+        if (mode && !std::strcmp(mode, "huge")) {
+            void* arena = mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            TORCH_CHECK(arena != MAP_FAILED, "weight staging failed");
+            // THP is a hint. Ordinary pages are also valid on other kernels.
+            (void)madvise(arena, length, MADV_HUGEPAGE);
+            auto data = at::from_blob(arena, {static_cast<int64_t>(length)}, [length](void* p) {
+                munmap(p, length);
+            }, at::kByte);
+            std::vector<std::future<void>> jobs;
+            constexpr size_t chunk = 512UL << 20;
+            for (size_t off = 0; off < length; off += chunk) {
+                jobs.emplace_back(std::async(std::launch::async, [&, off] {
+                    std::memcpy(data.data_ptr<uint8_t>() + off, mapped.data_ptr<uint8_t>() + off,
+                                std::min<size_t>(length - off, chunk));
+                }));
+            }
+            for (auto& job : jobs) job.get();
+            mapped = data;
         }
-        for (auto& job : jobs) job.get();
-        mapped = data;
     }
     Tensor bytes;
     if (mode && (!std::strcmp(mode, "huge") || !std::strcmp(mode, "1"))) {

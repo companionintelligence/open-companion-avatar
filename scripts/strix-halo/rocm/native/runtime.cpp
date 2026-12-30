@@ -162,7 +162,12 @@ int run(const std::string& path, bool encode) {
 }
 } // namespace
 
+#ifdef HALO_SHARED
+extern "C" int halo_run(int argc, char** argv, Fetch fetch) {
+    preload = fetch;
+#else
 int main(int argc, char** argv) {
+#endif
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
     if (argc == 2 && std::string(argv[1]) == "--check") return 0;
