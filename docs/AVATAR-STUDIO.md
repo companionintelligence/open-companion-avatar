@@ -43,6 +43,19 @@ python3 -B scripts/turntable/build.py "$HOME/Downloads/turntable-job.zip" "$HOME
 
 Use a fresh private folder for each build. [Archive tests](../scripts/turntable/test_archive.py) and [preview tests](../apps/web/src/studio/turntable.node.test.ts) cover file boundaries. The [face rig tests](../packages/engine/src/face/rigs/rigs.node.test.ts) check partial speech support. The inspector follows the loader’s joint naming rules and distinguishes dedicated speech shapes from estimates. A mapped sound may still look similar to another sound.
 
+## Test a fitted voice
+
+The [speech replay check](../apps/web/qa/studio-speech.mjs) takes an approved, fitted GLB and local audio in a private folder. Start the web Vite dev server on loopback. It needs the development modules to read the actual [face compositor trace](../packages/core/src/services/face/faceCompositorRegistry.ts). Use a fresh output directory outside the repository.
+
+```sh
+PORT=5173 INPUT="$HOME/PrivateAvatar/voice" OUTPUT="$HOME/PrivateAvatar/check-01" \
+  MODEL="$HOME/PrivateAvatar/first/export/avatar.glb" node apps/web/qa/studio-speech.mjs
+```
+
+Provide a `dialogue.json` array. For each turn use `question`, `userWav`, `userTimings` for the visitor and `answer`, `replyWav`, `timings` for the response. The WAV paths are relative to the input directory. Use mono PCM16 at 8–48 kHz and up to 60 seconds. [Timing tracks](../packages/core/src/services/tts/timedStream.ts) use words, wtimes and wdurations, plus visemes, vtimes and vdurations for timed mouth shapes. Time fields are arrays of milliseconds. Select one side with `SPEAK=visitor` or `SPEAK=answer`, a zero-based subset with `TURNS=0,1`, another file with `MANIFEST=other.json` or a narrow viewport with `MOBILE=1`.
+
+The runner plays fixtures through the app’s timed audio path, captures the scene and its Web Audio output, and checks the audio clock, speech activity, maximum combined shape weight and release. It also checks competing vowels during sampled P/B/M closures. See the [guide tests](../packages/core/src/services/face/guideSpeech.node.test.ts). Inspect the private WebM videos alongside the per-frame JSON. These checks cannot verify a model server, the accuracy of supplied timings or a physical device’s output latency. Keep the clips and traces private.
+
 ## What the checks mean
 
 | Check | What it measures | Follow-up |
