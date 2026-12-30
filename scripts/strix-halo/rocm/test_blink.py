@@ -126,6 +126,111 @@ class BlinkTest(unittest.TestCase):
         fixed = self.guard.process(self.damaged)
         np.testing.assert_array_equal(fixed[:210], self.damaged[:210])
 
+    @staticmethod
+    def noise(visible=False):
+        # Alternating decoder residual on a key-lit pair. The darker sample
+        # retains an iris, so its texture can be cleaned without a blink.
+        image = face(closed=True)
+        y, x = np.indices((43, 39))
+        residual = 3 * (2 * ((y + x) % 2) - 1)
+        for cx, tone in zip((217, 287), (93, 73) if visible else (109, 86)):
+            band = np.full((43, 39), tone + 20)
+            band[19:22] = tone
+            image[207:250, cx - 19 : cx + 20] = (band + residual)[:, :, None]
+        return image
+
+    def test_deblock_requires_calibration_and_keeps_visible_eye_open(self):
+        image = self.noise(visible=True)
+        self.assertIs(self.guard.process(image), image)
+        self.calibrate()
+        source = image.copy()
+        output = self.guard.process(image)
+        self.assertFalse(self.guard.active)
+        np.testing.assert_array_equal(image, source)
+        np.testing.assert_array_equal(output[250:], source[250:])
+
+        def residual(frame, cx):
+            crop = frame[217:236, cx - 10 : cx + 10, 1].astype(np.float32)
+            return np.diff(np.diff(crop, axis=0), axis=1).std()
+
+        for cx in (217, 287):
+            self.assertLess(residual(output, cx), residual(source, cx) * 0.35)
+        # Sustained open eyes must not enter the blink phase.
+        np.testing.assert_array_equal(output, self.guard.process(image))
+
+    def test_washed_lash_tracks_a_short_blink_and_releases(self):
+        self.calibrate()
+        source = self.noise()
+        frames = [self.guard.process(source) for _ in range(9)]
+
+        def lash_y(frame, x):
+            # Track the reinforced lash against the existing dark ridge.
+            roi = np.s_[216:232, x - 7 : x + 7, 1]
+            delta = source[roi].astype(np.float32) - frame[roi]
+            return delta.mean(1).argmax()
+
+        for x in (217, 287):
+            self.assertGreater(lash_y(frames[3], x), lash_y(frames[0], x))
+            self.assertLess(lash_y(frames[-1], x), lash_y(frames[3], x))
+        self.assertIs(self.guard.process(self.clean), self.clean)
+        self.assertFalse(self.guard.active)
+        np.testing.assert_array_equal(frames[0], self.guard.process(source))
+        self.guard.reset()
+        self.assertIs(self.guard.process(source), source)
+
+    def test_one_noisy_eye_does_not_close_the_other(self):
+        self.calibrate()
+        single = self.noise()
+        single[:, 265:] = self.clean[:, 265:]
+        self.assertIs(self.guard.process(single), single)
+        self.assertFalse(self.guard.active)
+
+    def test_faint_reopening_lash_does_not_restart_a_blink(self):
+        self.calibrate()
+        damaged = self.noise()
+        weak = damaged.copy()
+        # Flatten the ridge above each eye while retaining lower contrast.
+        for x in (217, 287):
+            weak[220:226, x - 19 : x + 20] -= 16
+
+        self.guard.process(weak)
+        self.assertFalse(self.guard.active)
+        for _ in range(4):
+            self.guard.process(damaged)
+        self.guard.process(weak)
+        self.assertTrue(self.guard.active)
+        self.assertIs(self.guard.process(self.clean), self.clean)
+        self.assertFalse(self.guard.active)
+        self.guard.process(weak)
+        self.assertFalse(self.guard.active)
+
+    def test_periodic_grid_can_be_removed_without_a_lash_repair(self):
+        self.calibrate()
+        y, x = np.indices((64, 144))
+        grid = np.rint(8 * np.sin((y * 4 + x) * np.pi / 4)).astype(np.int16)
+        for dy in (0, -8):
+            # Include the top edge of the lash search window.
+            image = face(dy=dy)
+            image[186:250, 176:320] = image[186:250, 176:320] + grid[:, :, None]
+            original = image.copy()
+            clean = self.guard.process(image)
+            self.assertFalse(self.guard.active)
+            np.testing.assert_array_equal(original, image)
+            np.testing.assert_array_equal(image[250:], clean[250:])
+            for cx in (217, 287):
+                roi = np.s_[210 + dy : 231 + dy, cx - 10 : cx + 10, 1]
+                before = image[roi].astype(np.float32)
+                after = clean[roi].astype(np.float32)
+                self.assertLess(np.diff(np.diff(after, axis=1), axis=0).std(), 2)
+                self.assertGreater(np.ptp(after.mean(1)), np.ptp(before.mean(1)) * 0.85)
+
+    def test_unrelated_fine_detail_is_not_a_repeating_grid(self):
+        self.calibrate()
+        image = face()
+        detail = np.random.default_rng(92).integers(-5, 6, (64, 144, 1))
+        image[186:250, 176:320] = image[186:250, 176:320] + detail
+        self.assertIs(self.guard.process(image), image)
+
 
 if __name__ == "__main__":
     unittest.main()
