@@ -7,9 +7,12 @@ import os
 import sys
 import threading
 import time
+from collections import deque
 from contextlib import ExitStack
 from pathlib import Path
 from queue import Queue
+
+ENCODE_WINDOW = 4
 
 
 # Keep third-party progress reports out of the protocol.
@@ -132,7 +135,14 @@ def start():
         queue = Turns(args.block)
         # Keep JPEG and pipe writes off the GPU launch thread. Only one
         # pending block can wait behind the current encoder, even on a slow link.
-        frames = FrameWriter(queue, send, args.jpeg_quality, encode, guard)
+        pool = None
+        if args.native_worker and args.detail:
+            # The native runtime publishes all 16 frames together. Overlap
+            # Pillow's unsharp masks while keeping the encoder queue short.
+            from concurrent.futures import ThreadPoolExecutor
+
+            pool = resources.enter_context(ThreadPoolExecutor(max_workers=ENCODE_WINDOW))
+        frames = FrameWriter(queue, send, args.jpeg_quality, encode, guard, pool=pool)
         threading.Thread(target=frames.run, daemon=True).start()
         reader = threading.Thread(target=queue.read, args=(sys.stdin.buffer,), daemon=True)
         reader.start()
@@ -181,12 +191,13 @@ def jpeg(rgb, quality=74, detail=False):
 class FrameWriter:
     """FIFO for complete RGB blocks. End follows the last actual image."""
 
-    def __init__(self, turns, send, quality, encode=jpeg, guard=None):
+    def __init__(self, turns, send, quality, encode=jpeg, guard=None, *, pool=None):
         self.turns = turns
         self.send = send
         self.quality = quality
         self.encode = encode
         self.guard = guard
+        self.pool = pool
         self.pending = Queue(maxsize=1)
 
     def put(self, uid, offset, frames):
@@ -197,19 +208,37 @@ class FrameWriter:
             if self.turns.active(uid):
                 self.send(event="end", id=uid, frames=offset)
             return
-        for seq, frame in enumerate(frames, offset):
-            if not self.turns.active(uid):
-                return
-            if self.guard is not None:
-                # Only the writer owns the state. A queue flush never carries
-                # the preceding speaker's eyelids into the next answer.
-                if seq == 0:
-                    self.guard.reset()
-                frame = self.guard.process(frame)
-            payload = self.encode(frame, self.quality)
-            if not self.turns.active(uid):
-                return
-            self.send(event="frame", id=uid, seq=seq, pts_ms=40 * seq, jpeg=payload)
+
+        def emit(seq, payload):
+            if self.turns.active(uid):
+                self.send(event="frame", id=uid, seq=seq, pts_ms=40 * seq, jpeg=payload)
+
+        jobs = deque()
+        try:
+            for seq, frame in enumerate(frames, offset):
+                if not self.turns.active(uid):
+                    return
+                if self.guard is not None:
+                    # Only the writer owns the state. A queue flush never carries
+                    # the preceding speaker's eyelids into the next answer.
+                    if seq == 0:
+                        self.guard.reset()
+                    frame = self.guard.process(frame)
+                if self.pool is None:
+                    emit(seq, self.encode(frame, self.quality))
+                    continue
+                # Never submit a whole block. Wait for the oldest JPEG,
+                # even if a later one is ready first. Only this thread sends.
+                jobs.append((seq, self.pool.submit(self.encode, frame, self.quality)))
+                if len(jobs) == ENCODE_WINDOW:
+                    index, task = jobs.popleft()
+                    emit(index, task.result())
+            while jobs and self.turns.active(uid):
+                index, task = jobs.popleft()
+                emit(index, task.result())
+        finally:
+            for _, task in jobs:
+                task.cancel()
 
     def run(self):
         try:

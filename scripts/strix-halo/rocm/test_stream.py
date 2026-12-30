@@ -3,9 +3,11 @@
 import base64
 import io
 import json
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
-from stream import FrameWriter, Turns
+from stream import ENCODE_WINDOW, FrameWriter, Turns
 
 
 class StreamTest(unittest.TestCase):
@@ -70,6 +72,72 @@ class StreamTest(unittest.TestCase):
 
         output = FrameWriter(self.q, lambda **_: self.fail("stale frame"), 74, encode)
         output.write("one", 0, [1, 2])
+
+    def test_parallel_encoding_keeps_order_clock_and_blink_state(self):
+        ready = threading.Event()
+        processed = []
+        sent = []
+        writer_thread = threading.get_ident()
+
+        class Guard:
+            def reset(self):
+                processed.append("reset")
+
+            def process(self, frame):
+                processed.append((threading.get_ident(), frame))
+                return frame
+
+        def encode(frame, quality):
+            if frame == 0:
+                self.assertTrue(ready.wait(2), "encoders did not overlap")
+            if frame == 1:
+                ready.set()
+            return (frame, quality)
+
+        with ThreadPoolExecutor(max_workers=ENCODE_WINDOW) as pool:
+            output = FrameWriter(self.q, lambda **p: sent.append(p), 84, encode, Guard(), pool=pool)
+            output.write("one", 0, list(range(16)))
+            output.write("one", 16, [16, 17])
+            output.write("one", 18, None)
+        self.assertEqual(processed, ["reset"] + [(writer_thread, i) for i in range(18)])
+        self.assertEqual([p["jpeg"] for p in sent[:-1]], [(i, 84) for i in range(18)])
+        self.assertEqual([p["pts_ms"] for p in sent[:-1]], [i * 40 for i in range(18)])
+        self.assertEqual(sent[-1], {"event": "end", "id": "one", "frames": 18})
+
+    def test_parallel_encoding_bounds_lookahead_and_drops_pending_frames_on_cancel(self):
+        encoded = []
+        sent = []
+
+        def encode(frame, quality):
+            encoded.append(frame)
+            return frame
+
+        def save(**packet):
+            sent.append(packet["jpeg"])
+            if len(sent) == 1:
+                self.packet("cancel")
+
+        with ThreadPoolExecutor(max_workers=ENCODE_WINDOW) as pool:
+            output = FrameWriter(self.q, save, 84, encode, pool=pool)
+            output.write("one", 0, list(range(16)))
+            output.write("one", 16, None)
+            self.packet("start", uid="two")
+            output.write("two", 0, [99])
+        self.assertEqual(sent, [0, 99])
+        self.assertTrue(set(encoded).issubset({*range(ENCODE_WINDOW), 99}))
+
+    def test_encoder_failure_propagates_without_publishing_later_packets(self):
+        def encode(frame, quality):
+            if frame == 1:
+                raise ValueError("JPEG failed")
+            return frame
+
+        sent = []
+        with ThreadPoolExecutor(max_workers=ENCODE_WINDOW) as pool:
+            output = FrameWriter(self.q, lambda **p: sent.append(p["seq"]), 84, encode, pool=pool)
+            with self.assertRaisesRegex(ValueError, "JPEG failed"):
+                output.write("one", 0, list(range(16)))
+        self.assertEqual(sent, [0])
 
     def test_partial_frames_round_up(self):
         self.packet("audio", b"x" * 1922)
