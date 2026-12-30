@@ -1,4 +1,4 @@
-import { Quaternion, SkinnedMesh, Vector3 } from 'three'
+import { Group, Quaternion, SkinnedMesh, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 
 import { loadBody } from '../../../../../engine/src/motion/testing'
@@ -52,9 +52,22 @@ describe('Gaussian heads on animated bodies', () => {
       expect(head.geometry.index!.count).toBeLessThan(original.index!.count / 2)
       expect(head.geometry.attributes.skinWeight).toBe(original.attributes.skinWeight)
       if (lashes) expect(lashes.visible).toBe(false)
+      const neck = head.geometry.index!.array.slice()
       restore()
       expect(head.geometry).toBe(original)
       if (lashes) expect(lashes.visible).toBe(true)
+
+      // A camera entering the room can mount this rig away from the origin
+      // before its first draw. Placement must leave exactly the same neck.
+      const placed = new Group()
+      placed.position.set(0.6, 0, -2)
+      placed.rotation.y = -0.33
+      placed.scale.setScalar(0.85)
+      placed.add(root)
+      const remove = fitHead(root, bone, female)
+      expect(head.geometry.index!.count).toBe(neck.length)
+      expect(head.geometry.index!.array).toEqual(neck)
+      remove()
     }
   )
 })

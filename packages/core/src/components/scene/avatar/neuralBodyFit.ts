@@ -47,7 +47,10 @@ function backing(part: SkinnedMesh, bone: Object3D, female: boolean) {
 }
 
 export function fitHead(scene: Object3D, bone: Object3D, female: boolean) {
-  scene.updateWorldMatrix(true, true)
+  // Refresh the placement, then use the SkinnedMesh override. updateWorldMatrix
+  // alone skips bindMatrixInverse, cutting the throat away on XR placement.
+  scene.parent?.updateWorldMatrix(true, false)
+  scene.updateMatrixWorld(true)
   const removed: (() => void)[] = []
   scene.traverse((part) => {
     if (!(part instanceof SkinnedMesh)) return
