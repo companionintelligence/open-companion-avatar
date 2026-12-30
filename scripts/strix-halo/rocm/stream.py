@@ -7,6 +7,7 @@ import os
 import sys
 import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from queue import Queue
 
@@ -21,8 +22,11 @@ def start():
 
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--fast-load", action="store_true", help="Stage F32 safetensors during imports")
-    cli.add_argument("--models", type=Path, required=True)
-    cli.add_argument("--portrait", type=Path, required=True)
+    cli.add_argument("--native-worker", type=Path)
+    cli.add_argument("--native-model", type=Path)
+    cli.add_argument("--motion-seed", type=int, help="Override native motion noise only (2-255)")
+    cli.add_argument("--models", type=Path)
+    cli.add_argument("--portrait", type=Path)
     cli.add_argument("--reference-cache", type=Path)
     cli.add_argument("--side", type=int, choices=(320, 352, 384, 416, 448, 512), default=384)
     cli.add_argument("--block", type=int, choices=(8, 16, 24, 32), default=16)
@@ -31,13 +35,19 @@ def start():
     cli.add_argument("--seed", type=int, default=71)
     cli.add_argument("--jpeg-quality", type=int, default=74)
     cli.add_argument(
-        "--detail", action="store_true", help="Apply moderate edge contrast before JPEG encoding"
+        "--detail",
+        action="store_true",
+        help="Apply moderate edge contrast before JPEG encoding",
     )
     cli.add_argument(
-        "--blink-guard", action="store_true", help="Restore eyelid detail for the calibrated 512 portrait"
+        "--blink-guard",
+        action="store_true",
+        help="Restore eyelid detail for the calibrated 512 portrait",
     )
     cli.add_argument(
-        "--timings", action="store_true", help="Report only block durations and frame counts on stderr"
+        "--timings",
+        action="store_true",
+        help="Report only block durations and frame counts on stderr",
     )
     cli.add_argument("--trim-decode", action="store_true")
     cli.add_argument("--reuse-motion", action="store_true")
@@ -55,46 +65,65 @@ def start():
     if not 60 <= args.crop <= 100:
         cli.error("Expected a crop percentage of 60 to 100")
 
-    pending = None
-    if args.fast_load:
-        from fastload import prepare
-
-        pending = prepare(args.models)
-    import torch
-
-    from lite import HOP, Lite, gpu
-
     def send(**packet):
         data = memoryview(json.dumps(packet, separators=(",", ":")).encode() + b"\n")
         while data:
             data = data[wire.write(data) :]
 
-    gpu()
-    torch.set_num_threads(4)
-    torch.backends.cuda.enable_flash_sdp(False)
-    torch.backends.cuda.enable_mem_efficient_sdp(False)
-    torch.backends.cuda.allow_fp16_bf16_reduction_math_sdp(True)
-    import numpy as np
-    import soxr
+    with ExitStack() as resources:
+        if args.native_worker or args.native_model:
+            from native_worker import NativeWorker, check_profile
 
-    with torch.inference_mode():
-        model = Lite(
-            args.models,
-            torch.bfloat16,
-            cpu_audio=False,
-            pending=pending,
-            reuse_motion=args.reuse_motion,
-            fused_rope=args.fused_rope,
-            trim_decode=args.trim_decode,
-            reference_cache=args.reference_cache,
-        )
-        model.prepare(args.portrait, args.side, args.block, args.steps, args.seed, args.crop)
-        if args.reference_cache:
-            print(
-                "Reference cache", "hit" if model.reference_cache_hit else "miss", file=sys.stderr, flush=True
+            try:
+                check_profile(args)
+            except ValueError as exc:
+                cli.error(str(exc))
+            model = resources.enter_context(
+                NativeWorker(args.native_worker, args.native_model, args.motion_seed)
             )
+        else:
+            if args.motion_seed is not None:
+                cli.error("--motion-seed requires the native worker")
+            if not (args.models and args.portrait):
+                cli.error("Expected --models and --portrait for the Python worker")
+            pending = None
+            if args.fast_load:
+                from fastload import prepare
+
+                pending = prepare(args.models)
+            import torch
+
+            from lite import Lite, gpu
+
+            gpu()
+            torch.set_num_threads(4)
+            torch.backends.cuda.enable_flash_sdp(False)
+            torch.backends.cuda.enable_mem_efficient_sdp(False)
+            torch.backends.cuda.allow_fp16_bf16_reduction_math_sdp(True)
+            resources.enter_context(torch.inference_mode())
+            model = Lite(
+                args.models,
+                torch.bfloat16,
+                cpu_audio=False,
+                pending=pending,
+                reuse_motion=args.reuse_motion,
+                fused_rope=args.fused_rope,
+                trim_decode=args.trim_decode,
+                reference_cache=args.reference_cache,
+            )
+            model.prepare(args.portrait, args.side, args.block, args.steps, args.seed, args.crop)
+            if args.reference_cache:
+                print(
+                    "Reference cache",
+                    "hit" if model.reference_cache_hit else "miss",
+                    file=sys.stderr,
+                    flush=True,
+                )
+        import numpy as np
+        import soxr
+
         # Run the exact shape once before marking the worker available.
-        initial = model.infer(np.zeros(200 * HOP, dtype=np.float32), 4, lambda _: None)
+        initial = model.infer(np.zeros(128000, dtype=np.float32), 4, lambda _: None)
 
         def encode(frame, quality):
             return jpeg(frame, quality, args.detail)
@@ -127,7 +156,8 @@ def start():
                 if args.timings:
                     elapsed = round((time.monotonic() - before) * 1000, 2)
                     print(
-                        json.dumps({"offset": offset, "frames": count, "renderMs": elapsed}), file=sys.stderr
+                        json.dumps({"offset": offset, "frames": count, "renderMs": elapsed}),
+                        file=sys.stderr,
                     )
             if final and queue.active(uid):
                 frames.put(uid, offset + count, None)

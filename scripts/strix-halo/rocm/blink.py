@@ -20,7 +20,7 @@ def _ramp(value, low, high):
     return max(0.0, min(1.0, (value - low) / (high - low)))
 
 
-def _restore(patch, strength, severe):
+def _restore(patch, strength, severe, imbalance, previous):
     rgb = patch.astype(np.float32)
     # Tangential smoothing suppresses the decoder's diagonal noise without
     # spreading the dark lash across the lid.
@@ -31,15 +31,20 @@ def _restore(patch, strength, severe):
     # own motion within two rows of the shared blink, even during a head tilt.
     values = blur[10:15, 9:-9, 1].mean(1)
     offset = np.average(_ROWS, weights=np.exp((values.min() - values) / 5))
+    if previous is not None:
+        # Smooth the offset relative to the moving eye pair, never the face
+        # position or image. Head translation therefore stays on this frame.
+        offset = 0.7 * offset + 0.3 * previous
     arc = _Y - (offset + 0.5 - 2.3 * (_X / 18) ** 2)
     # The key-lit lid can keep a second, spurious ridge above the closing
     # lash. Attenuate it using the same frame's skin just above the crease.
-    bright = _ramp(rgb.mean(), 118, 131) * (1 - severe)
-    blur[5:12] += (blur[4:5] - blur[5:12]) * (0.78 * bright)
-    contrast = 26 + severe * 14 + bright * 21
+    bright = _ramp(rgb.mean(), 118, 131) * imbalance
+    blur[5:12] += (blur[4:5] - blur[5:12]) * (0.82 * bright)
+    contrast = 26 + severe * 14 + bright * 30
     shade = np.exp(-0.5 * (arc / 1.45) ** 2) * _TAPER * contrast
     delta = (blur - rgb) * 0.82 - shade[:, :, None]
     patch[:] = np.clip(rgb + (_FEATHER * strength)[:, :, None] * delta + 0.5, 0, 255)
+    return offset
 
 
 class BlinkGuard:
@@ -48,9 +53,13 @@ class BlinkGuard:
     def __init__(self):
         self.reset()
 
+    @property
+    def active(self):
+        return self.last is not None and self.last[2] > 0
+
     def reset(self):
         self.calibrated = False
-        self.active = False
+        self.last = None
         self.brow = None
         self.age = 0
 
@@ -63,8 +72,8 @@ class BlinkGuard:
         self.age += 1
         if self.age > 20:
             self.brow = None
-        continuing = self.active
-        self.active = False
+        previous = self.last
+        self.last = None
         # The two eyes lie about 70 px apart. Locate the brighter nose
         # bridge, then measure paired lid contrast at the corrected position.
         region = frame[207:250, 168:332]
@@ -102,25 +111,47 @@ class BlinkGuard:
         below = p[j + 3 : j + 6].mean() - p[j]
         eyes = np.stack([gray[j - 4 : j + 5, x + d - 14 : x + d + 14] for d in (-35, 35)])
         dark = np.partition(eyes.reshape(2, -1), 12, axis=1)[:, 12]
-        if abs(dark[0] - dark[1]) > 58:
+        # Reopening sometimes exposes a secondary dark ridge in just one
+        # eye. Do not close it again unless both ridges agree with the pair.
+        peaks = eyes.mean(2).argmin(1)
+        if abs(dark[0] - dark[1]) > 58 or np.max(abs(peaks - 4)) > 1:
+            return frame
+        # Strong contrast above the lash or a visible dark iris means
+        # the lid still has enough structure to leave untouched.
+        if (above >= 30 and p[j] < 94) or dark.min() < 55:
             return frame
         floor = dark.mean()
-        severe = (
-            _ramp(floor, 81, 93) * _ramp(p[j], 94, 106)
-            * _ramp(above, 6, 13) * _ramp(below, 3, 7)
-        )
+        severe = _ramp(floor, 81, 93) * _ramp(p[j], 94, 106) * _ramp(above, 6, 13) * _ramp(below, 3, 7)
         mild = _ramp(floor, 61, 69) * _ramp(above, 8, 15) * _ramp(below, 12, 21)
+        continuing = previous is not None and abs(previous[0] - cx) <= 4 and abs(previous[1] - cy) <= 4
         if continuing:
             hold = _ramp(floor, 57, 64) * _ramp(above, 8, 14) * _ramp(below, 9, 15)
             mild = max(mild, hold)
         strength = max(mild, severe)
-        if strength < 0.35:
+        # Mixed contrast is ambiguous near the start and end of a blink.
+        # Require a clear dip before treating one eye differently.
+        imbalance = (1 - _ramp(dark.min(), 64, 70)) * (1 - severe)
+        if strength < 0.35 + 0.5 * _ramp(imbalance, 0.5, 1):
             return frame
 
-        self.active = True
+        # The brighter lid only needs the asymmetric adjustment when the
+        # opposite lash still has contrast. Correct equal washout equally.
+        imbalance *= 1 - _ramp(p[j], 88, 94)
+        # A single ambiguous dip can also be caused by a glance. Keep the
+        # original image until a second observation supports an asymmetric
+        # repair. The other cases are corrected on the first frame.
+        if imbalance >= 0.5 and not continuing:
+            self.last = (cx, cy, 0.0, (None, None))
+            return frame
+        offsets = []
+        if continuing:
+            strength = 0.8 * strength + 0.2 * previous[2]
         result = frame.copy()
-        for xx in (cx - 35, cx + 35):
-            _restore(result[cy - 12 : cy + 13, xx - 23 : xx + 24], strength, severe)
+        for index, xx in enumerate((cx - 35, cx + 35)):
+            patch = result[cy - 12 : cy + 13, xx - 23 : xx + 24]
+            last = previous[3][index] if continuing else None
+            offsets.append(_restore(patch, strength, severe, imbalance, last))
+        self.last = (cx, cy, strength, offsets)
         if severe > 0.4 and self.brow is not None:
             # Move the recent brow strip with the face, allowing 6px of lid travel.
             patch = result[cy - 36 : cy - 12, cx - 65 : cx + 65]

@@ -60,6 +60,60 @@ class BlinkTest(unittest.TestCase):
         blank = np.full_like(image, 130)
         self.assertIs(self.guard.process(blank), blank)
 
+    def test_reopening_one_lid_does_not_trigger_another_closure(self):
+        self.calibrate()
+        self.guard.process(self.damaged)
+        self.assertTrue(self.guard.active)
+        reopening = self.damaged.copy()
+        reopening[223:225, 201:233] = 92
+        self.assertIs(self.guard.process(reopening), reopening)
+        self.assertFalse(self.guard.active)
+
+    def test_intact_high_contrast_lashes_are_not_washout(self):
+        self.calibrate()
+        frame = self.damaged.copy()
+        for x in (217, 287):
+            frame[226:229, x - 16 : x + 16] = 86
+        self.assertIs(self.guard.process(frame), frame)
+
+    def test_ambiguous_dip_needs_consecutive_evidence_without_holding_frames(self):
+        self.calibrate()
+        dip = self.damaged.copy()
+        for x, shade in ((217, 98), (287, 62)):
+            dip[212:240, x - 17 : x + 17] = shade + 24
+            dip[226:229, x - 16 : x + 16] = shade
+        self.assertIs(self.guard.process(dip), dip)
+        self.assertFalse(self.guard.active)
+        self.assertIs(self.guard.process(self.clean), self.clean)
+        self.assertIs(self.guard.process(dip), dip)
+        self.assertIsNot(self.guard.process(dip), dip)
+        self.assertTrue(self.guard.active)
+        self.guard.reset()
+        self.calibrate()
+        self.assertIs(self.guard.process(dip), dip)
+
+    def test_subpixel_motion_is_smoothed_only_for_contiguous_repairs(self):
+        def tilt(direction):
+            frame = self.damaged.copy()
+            for x, step in ((217, direction), (287, -direction)):
+                frame[224:231, x - 16 : x + 16] = 142
+                frame[226 + step : 229 + step, x - 16 : x + 16] = 120
+                frame[227 + step, x - 16 : x + 16] = 109
+            return frame
+
+        self.calibrate()
+        first = self.guard.process(tilt(-1)).astype(np.int16)
+        shifted = tilt(1)
+        smooth = self.guard.process(shifted)
+        self.guard.reset()
+        self.calibrate()
+        fresh = self.guard.process(shifted)
+        self.assertGreater(abs(first - smooth).sum(), 0)
+        self.assertLess(abs(first - smooth).sum(), abs(first - fresh).sum())
+        self.guard.process(tilt(-1))
+        self.assertIs(self.guard.process(self.clean), self.clean)
+        np.testing.assert_array_equal(self.guard.process(shifted), fresh)
+
     def test_brow_history_expires_and_cannot_cross_turns(self):
         self.calibrate()
         for _ in range(21):

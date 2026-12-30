@@ -2,6 +2,8 @@
 
 This optional profile accepts an authorized reference portrait and renders a talking face on one AMD Radeon 8060S. The local Gaussian rig can start a conversation before the neural worker is ready. Both use the same synthesized speech. The worker receives 24 kHz mono samples from Kokoro. It never receives a microphone recording, transcript, user ID, model key or camera feed.
 
+See the [native HIP worker](native/README.md) for the fixed 512 × 512 profile, offline export, build and fresh-process checks.
+
 See the [resident 512 × 512 profile](RESIDENT.md) for continuous availability, a private Linux user service and the faster decoding options.
 
 ## Prepare a private Linux installation
