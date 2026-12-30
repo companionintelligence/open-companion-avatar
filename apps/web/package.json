@@ -31,6 +31,7 @@
     "@react-three/xr": "^6.6.29",
     "@sentry/react": "^10.69.0",
     "lucide-react": "^1.23.0",
+    "meshoptimizer": "0.22.0",
     "phonon-tts": "0.10.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

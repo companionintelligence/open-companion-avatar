@@ -36,7 +36,7 @@ function motions(head: Awaited<ReturnType<typeof importHeads>>[number]) {
     if (head.deltas.subarray(i, i + w).some((v) => v !== 0)) active++
   return n.toLocaleString() + ' splats · ' + active + ' active motion channels'
 }
-export function Checks({ source, rig }: { source: string; rig: Rig }) {
+export function Checks({ source, rig, foundry }: { source: string; rig: Rig; foundry?: boolean }) {
   const [report, show] = useState('')
   const [file, set] = useState('')
   const match = source === rig.source
@@ -91,7 +91,13 @@ export function Checks({ source, rig }: { source: string; rig: Rig }) {
           {match ? (animal ? describeAnimal(rig.slots, animal) : describe(rig.slots)) : 'Waiting for the body to load…'}
         </p>
         {headRequests.has(source) && <p>{report || 'Checking portrait motion…'}</p>}
-        {match && !animal && !headRequests.has(source) && (
+        {match && foundry && (
+          <>
+            <p>Foundry V4 · Blink, smile, jaw and gaze</p>
+            <p>Speech animates the jaw. Lip shapes on the original body stay hidden.</p>
+          </>
+        )}
+        {match && !animal && !foundry && !headRequests.has(source) && (
           <>
             <p>Face · {rig.tier} · {rig.channels} channels</p>
             <p>{speechSummary(rig.shapes, rig.direct)}</p>

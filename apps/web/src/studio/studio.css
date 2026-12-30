@@ -654,3 +654,29 @@
 .tt-workflow input[type='color'] {
   padding: 4px;
 }
+
+.as-foundry {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.as-foundry :is(h3, h4, p) {
+  margin: 0;
+}
+.as-foundry h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.as-foundry small {
+  color: var(--soft);
+  line-height: 1.5;
+}
+.as-foundry [data-portrait-status] {
+  color: var(--mint);
+}
+.as-foundry [role='alert'] {
+  color: #ffb591;
+}
+
+.as-form .as-foundry .as-actions, .as-form .tt-modes { flex-wrap: wrap; }

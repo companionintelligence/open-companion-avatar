@@ -1,4 +1,4 @@
-import { StudioPerformance, type Performance as StudioRole } from '@ci-avatar/core/services/studio'
+import { StudioPerformance, StudioPortrait, type Performance as StudioRole } from '@ci-avatar/core/services/studio'
 import { useImprovements } from './ensemble/useImprovements'
 import { CastPanel } from './ensemble/CastPanel'
 import { Ensemble, type Display } from './ensemble/ensemble'
@@ -162,6 +162,14 @@ export const App = () => {
   useEffect(() => {
     if (!editing && savedRole && !liveRole) StudioPerformance.set({})
   }, [editing, savedRole, liveRole])
+  useEffect(() => {
+    if (editing) return
+    const portrait = StudioPortrait.get().current
+    if (portrait && portrait.source !== selectedModel) {
+      StudioPortrait.set({})
+      portrait.release()
+    }
+  }, [editing, selectedModel])
   const character = liveRole?.character ?? characterFor(selectedModel)
   const avatarName = characterName(selectedModel)
   const [moveOpen, setMoveOpen] = useState(false)
