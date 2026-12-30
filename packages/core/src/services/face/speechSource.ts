@@ -60,7 +60,13 @@ export class ScheduledSpeechSource {
       this.schedule.setFromArrays(visemes, vtimes, vdurations)
       for (let i = 0; i < visemes.length; i++) {
         if (visemes[i] !== 'sil') continue
-        this.pauses.push({ start: vtimes[i] / 1000, end: (vtimes[i] + vdurations[i]) / 1000 })
+        const start = vtimes[i] / 1000
+        const end = (vtimes[i] + vdurations[i]) / 1000
+        // The audio clock can pass the final cue before onended clears the
+        // schedule. Hold a terminal silence until the next revision so the
+        // analyser's smoothed tail cannot reopen the mouth between phrases.
+        const terminal = vdurations[i] > 0 && start + vdurations[i] / 1000 === this.schedule.duration
+        this.pauses.push({ start, end: terminal ? Infinity : end })
       }
       return this.schedule.length > 0
     }

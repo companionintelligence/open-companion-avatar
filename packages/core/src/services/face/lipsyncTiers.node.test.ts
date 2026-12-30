@@ -50,6 +50,45 @@ describe('Tier A — exact viseme timings from the engine', () => {
     expect(sample(0.6).claimsMouth).toBe(false)
   })
 
+  it('keeps a final measured silence through a late onended callback and releases it for the next phrase', () => {
+    const source = new ScheduledSpeechSource()
+    const track = timings([], [], [], {
+      visemes: ['aa', 'sil'],
+      vtimes: [0, 2160],
+      vdurations: [2160, 64]
+    })
+    source.update(track)
+    const sample = (playbackSeconds: number) =>
+      selectSpeechSource({
+        scheduled: { source, playbackSeconds, loaded: true },
+        acoustic: { jawOpen: 0.6 } as never,
+        isSpeaking: true
+      })
+
+    // The last marker uses whole milliseconds. The analyser can still report
+    // speech on the next animation frame before Web Audio dispatches onended.
+    expect(sample(2.212).kind).toBe('none')
+    expect(sample(2.224).claimsMouth).toBe(false)
+    expect(sample(2.229)).toEqual({ kind: 'none', contributions: {}, claimsMouth: false })
+
+    source.update(null)
+    expect(source.silentAt(2.229)).toBe(false)
+    source.update({ ...track, revision: 2 })
+    expect(sample(0.15).kind).toBe('scheduled')
+  })
+
+  it('ends an internal pause exactly on the next cue even when the input arrays are unsorted', () => {
+    const source = new ScheduledSpeechSource()
+    source.update(timings([], [], [], {
+      visemes: ['aa', 'PP', 'sil'],
+      vtimes: [0, 300, 100],
+      vdurations: [100, 100, 200]
+    }))
+    expect(source.silentAt(0.299)).toBe(true)
+    expect(source.silentAt(0.3)).toBe(false)
+    expect(source.weightsAt(0.3)['viseme:PP']).toBeGreaterThan(0.5)
+  })
+
   it('uses the reported shapes verbatim, bypassing letter-to-sound rules', () => {
     const source = new ScheduledSpeechSource()
     const loaded = source.update(

@@ -278,6 +278,10 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
           // now — clear the ref so the render loop stops reading a silent node
           // and treating the mouth as still speaking.
           analyserNodeRef.current = null
+          // Retire the recording's clock and final pause together. An untimed
+          // live reply may take over before another utterance is announced.
+          playbackStartTimeRef.current = 0
+          speechTimingsRef.current = null
         }
         resolve()
       }
@@ -743,6 +747,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
             } finally {
               if (generationRef.current === myGeneration) {
                 analyserNodeRef.current = null
+                playbackStartTimeRef.current = 0
                 speechTimingsRef.current = null
                 currentSpeechTextRef.current = ''
                 bumpRevision()

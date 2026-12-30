@@ -290,14 +290,20 @@ describe('recorded lines', () => {
   })
 
   it('have a breath between them, in which nothing drives the mouth', async () => {
+    const { getAudioGraph } = await import('./audioGraph')
+    Object.assign(getAudioGraph()!.context, { currentTime: 10 })
     const { result, onSpeechStart } = await june(lamp, tape, lamp)
+    expect(result.current.actions.getCurrentSpeechInfo().startTime).toBe(10)
     await end()
     expect(spokenTexts(onSpeechStart)).toEqual([lamp])
     expect(result.current.actions.getAnalyser()).toBeUndefined()
+    expect(result.current.actions.getSpeechTimings()).toBeNull()
+    expect(result.current.actions.getCurrentSpeechInfo().startTime).toBe(0)
     expect(result.current.actions.getCurrentSpeechInfo().text).toBe(lamp)
 
     await breath()
     expect(spokenTexts(onSpeechStart)).toEqual([lamp, tape])
+    expect(result.current.actions.getSpeechTimings()?.words[0]).toBe('Those')
     // This file has more than a breath of silence at its end.
     await end()
     expect(spokenTexts(onSpeechStart)).toEqual([lamp, tape, lamp])
@@ -1494,6 +1500,8 @@ describe('streamed timed speech', () => {
 
 describe('progressive Marketplace speech', () => {
   it('starts after 40 ms of PCM, preserves split samples and the short tail, and waits for playback', async () => {
+    const { getAudioGraph } = await import('./audioGraph')
+    Object.assign(getAudioGraph()!.context, { currentTime: 10 })
     let wire!: ReadableStreamDefaultController<Uint8Array>
     const body = new ReadableStream<Uint8Array>({ start(ctrl) { wire = ctrl } })
     const onSpeechStart = vi.fn()
@@ -1520,8 +1528,10 @@ describe('progressive Marketplace speech', () => {
     await flush()
     expect(sources.map(s => (s.buffer as AudioBuffer).duration)).toEqual([0.04, 0.04, 1 / 8000])
     expect(result.current.actions.getCurrentSpeechInfo().duration).toBe(641 / 8000)
+    expect(result.current.actions.getCurrentSpeechInfo().startTime).toBe(10)
     expect(onSpeechEnd).not.toHaveBeenCalled()
     await act(async () => { for (const source of sources) source.onended?.() })
+    expect(result.current.actions.getCurrentSpeechInfo().startTime).toBe(0)
     expect(onSpeechEnd).toHaveBeenCalledTimes(1)
     unmount()
   })
