@@ -126,6 +126,34 @@ describe('audition', () => {
     expect(pawCount(['leftHand', 'rightHand', 'leftFoot', 'rightFoot'])).toBe(0)
   })
 
+  it('matches loader names and distinguishes approximations on a Turntable rig', async () => {
+    const joints = [
+      'Hips', 'Spine', 'Spine1', 'Spine2', 'Head', 'Neck', 'LeftEye', 'RightEye',
+      'LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand'
+    ]
+    const targetNames = [
+      'jawOpen', 'eyeBlinkLeft', 'eyeBlinkRight', 'mouthSmileLeft', 'mouthSmileRight', 'browOuterUpLeft',
+      'browOuterUpRight', 'browInnerUp', 'browDownLeft', 'browDownRight', 'cheekSquintLeft', 'cheekSquintRight',
+      'mouthClose', 'mouthPucker'
+    ]
+    const result = await inspect(blob({
+      asset: { version: '2.0' },
+      nodes: joints.map((name) => ({ name: 'mixamorig:' + name })),
+      skins: [{ joints: joints.map((_, i) => i) }],
+      meshes: [{ extras: { targetNames } }]
+    }))
+    expect(result.slots).toHaveLength(16)
+    expect(issues(result.slots)).toEqual([])
+    expect(result).toMatchObject({ quadruped: false, shapes: 15, direct: 0 })
+  })
+
+  it('reports dedicated speech shapes on June’s shipped rig', async () => {
+    const file = new URL('../../../../assets/avatars/rocketbox/Female_Adult_07.hd.glb', import.meta.url)
+    const result = await inspect(new Blob([new Uint8Array(readFileSync(file))]))
+    expect(result).toMatchObject({ direct: 15, shapes: 15 })
+    expect(issues(result.slots)).toEqual([])
+  })
+
   it('resolves an explicit humanoid binding and reports missing slots', async () => {
     const result = await inspect(
       blob({
@@ -142,6 +170,24 @@ describe('audition', () => {
     expect(result.names).toHaveLength(1)
     expect(result.vrm).toBe(true)
   })
+  it('counts only cues routed by a VRM expression manager when mesh controls also exist', async () => {
+    const result = await inspect(
+      blob({
+        asset: { version: '2.0' },
+        nodes: [{ name: 'Hips' }],
+        skins: [{ joints: [0] }],
+        meshes: [{ extras: { targetNames: ['viseme_sil', 'jawOpen'] } }],
+        extensions: {
+          VRMC_vrm: {
+            expressions: { preset: { aa: {}, ee: {}, ih: {}, oh: {}, ou: {} }, custom: { PP: {} } }
+          }
+        }
+      })
+    )
+    expect(result.names).toEqual(['aa', 'ee', 'ih', 'oh', 'ou', 'PP'])
+    expect(result).toMatchObject({ vrm: true, shapes: 14, direct: 2 })
+  })
+
   it('rejects broken files and out of range joints', async () => {
     await expect(inspect(new Blob(['short']))).rejects.toThrow()
     await expect(

@@ -18,13 +18,38 @@ Choose **Animals** in the appearance filter. Pick **Maine Coon**, **Labrador Ret
 
 Choose **Use guide** to bring the animal into the room. In a solo virtual room with space for the cat tree, tapping its toy invites the Maine Coon to play. The Labrador and alpaca use subtle head movements during speech. Only the cat has a jaw joint. See the [animal rig notes](../assets/README.md#animal-guides) and [rig tests](../packages/core/src/components/scene/avatar/animalRig.node.test.ts).
 
+## Create yourself
+
+**Gallery → Avatars → Avatar Studio → Create yourself** opens a local human capture workflow. Already have a rigged model? Skip to **Preview → Preview local GLB**. The [browser acceptance test](../apps/web/qa/turntable.mjs) exercises capture, ZIP export, local audition and use in the room. Use a loopback Studio server, a directory with synthetic `face.mp4` and `body.mp4`, and a matching 67-channel fitted GLB. Keep test results private.
+
+```sh
+PORT=5173 INPUT="$HOME/PrivateAvatar/inputs" OUTPUT="$HOME/PrivateAvatar/acceptance" \
+  MODEL="$HOME/PrivateAvatar/first/export/avatar.glb" CAMERA=1 node apps/web/qa/turntable.mjs
+```
+
+`CAMERA=1` supplies a generated video stream and exercises recording, cancellation and track release without touching a real camera. Use `MOBILE=1` for a narrow viewport or `XR=1` for the browser Quest 3 simulation with controller input, VR and AR.
+
+1. **Record.** With the adult subject’s permission, supply one face turn and one full-body turn. Film a steady 360° rotation over about 12 seconds. Begin facing forward, keep the camera stationary, and finish in the starting pose. Frame the head and collarbones for the first turn and include the shoes in the second. Each clip can be up to 96 MiB. Use MP4, MOV or WebM supported by the browser. The optional camera records silently. An existing video may contain sound and metadata.
+2. **Style.** Set height in centimetres, then choose hair and outfit colours or let the worker estimate them. Save the private ZIP. Verify that it downloaded before changing tabs or leaving. The ZIP contains the original videos and a small job file. Keep recordings and outputs outside the public checkout.
+3. **Fit on the workstation.** Follow the [offline setup and model options](../scripts/turntable/FITTING.md). The quick path estimates proportions and applies them to June’s existing body, clothes and hair. The optional GNM shape fit uses a local model. The experimental multiview path uses pinned Turntable Person scripts. Expect additional hand work for unfamiliar silhouettes, hair and clothing. Neither a perfect likeness nor a new wardrobe mesh is guaranteed.
+4. **Review.** Compare face and body in `fit/comparison.jpg` across eight views. `fit/comparison.json` records centered silhouette overlap, which measures outline agreement only. Check all warnings in `fit/fit.json`. Try `export/avatar.glb` in **Preview**. The face should close on M, B and P, blink symmetrically and stay attached during a turn, wave and walk. Use **Use model** to bring it into the room for this session. Guide packs cannot embed a local model. Keep your GLB for next time.
+5. **Choose a format.** Use the close or low GLB separately. Choose portable GLB for importers without Meshopt and WebP. Add `--fbx` and `--usdz` to request Blender conversions. See [export targets, limitations and credits](../scripts/turnexport/README.md). Test the actual engine importer before release.
+
+With the worker installed, a local example is
+
+```sh
+python3 -B scripts/turntable/build.py "$HOME/Downloads/turntable-job.zip" "$HOME/guide-one" --fbx --usdz
+```
+
+Use a fresh private folder for each build. [Archive tests](../scripts/turntable/test_archive.py) and [preview tests](../apps/web/src/studio/turntable.node.test.ts) cover file boundaries. The [face rig tests](../packages/engine/src/face/rigs/rigs.node.test.ts) check partial speech support. The inspector follows the loader’s joint naming rules and distinguishes dedicated speech shapes from estimates. A mapped sound may still look similar to another sound.
+
 ## What the checks mean
 
 | Check | What it measures | Follow-up |
 | --- | --- | --- |
 | Animal rig | Mapped paws or feet and presence of a jaw joint | Verify the gait and ground contact in Full body view. |
 | Human rig | The loaded body’s resolved upper-body joints and expression mappings | Missing head, neck or arm slots need a humanoid map or renamed bones. Inspect actual motion separately. |
-| Local GLB or VRM | Header, joint bindings and named expressions read from the embedded glTF JSON | This is a preflight check. It does not install or execute the model, fetch external resources or guarantee a good pose. The file limit is 128 MiB and the JSON limit is 4 MiB. |
+| Inspect GLB or VRM | Header, joint bindings and named expressions read from the embedded glTF JSON | This is a preflight check. It does not install or execute the model, fetch external resources or guarantee a good pose. The file limit is 128 MiB and the JSON limit is 4 MiB. |
 | Bundled Gaussian portrait | Actual point count and motion fields containing nonzero displacement | Check speech, blink and gaze in motion. A nonzero channel can still have poor alignment. |
 | Voice | Playback and timing from the active speech adapter | A device may supply word boundaries only. See [voice timing](VOICE-PIPELINE.md) for stream formats and limitations. |
 

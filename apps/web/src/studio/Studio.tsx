@@ -22,7 +22,15 @@ import {
   Waypoints,
   WandSparkles
 } from 'lucide-react'
-import { direct, animalId, isAnimalAvatar, sceneFor, PersonalitySettingsState, PERSONALITY_OPTIONS, StageState } from '@ci-avatar/core'
+import {
+  direct,
+  animalId,
+  isAnimalAvatar,
+  sceneFor,
+  PersonalitySettingsState,
+  PERSONALITY_OPTIONS,
+  StageState
+} from '@ci-avatar/core'
 import {
   AvatarState,
   commandsFor,
@@ -33,8 +41,18 @@ import {
   type Performance
 } from '@ci-avatar/core/services/studio'
 import { base, initial, perform, saved, start, store, download } from './guides'
-import { bodies, looks, parsePack, portablePack, readPackFile, readShelf, type Pack, type Body } from './format'
+import {
+  bodies,
+  looks,
+  parsePack,
+  portablePack,
+  readPackFile,
+  readShelf,
+  type Pack,
+  type Body
+} from './format'
 import { Checks, Workshop } from './Workshop'
+import { CreateYourself } from './CreateYourself'
 import './studio.css'
 
 type Crop = 'full' | 'head' | 'upper'
@@ -99,13 +117,35 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
   const [unavailable, setUnavailable] = useState(false)
   const [deleting, askDelete] = useState<number | null>(null)
   const [review, setReview] = useState(false)
-  const [local, setLocal] = useState<string>()
+  const [capture, mode] = useState<'portrait' | 'turn'>('portrait')
+  const [local, setLocal] = useState<string | undefined>(() =>
+    before.avatar.selectedModel.startsWith('blob:') ? before.avatar.selectedModel : undefined
+  )
+  const privateBody = local?.startsWith('blob:')
+  const activeUrl = useRef<string | undefined>(undefined)
+  function releasePreview() {
+    if (activeUrl.current) URL.revokeObjectURL(activeUrl.current.split('#')[0])
+    activeUrl.current = undefined
+  }
+  function tryModel(url: string, message: string) {
+    releasePreview()
+    activeUrl.current = url
+    change('check')
+    setLocal(url)
+    setCrop('upper')
+    notice(message)
+  }
+  useEffect(() => () => releasePreview(), [])
   const [avatar] = useSimpleStore(AvatarState)
   const [stage] = useSimpleStore(StageState)
   const [rig] = useSimpleStore(StudioRig)
   const [view, setView] = useState<'all' | 'neural' | 'animals' | 'outfits'>('all')
   const body = base(draft.body)
-  const role = useMemo(() => perform(draft), [draft])
+  const role = useMemo(() => {
+    const next = perform(draft)
+    if (local?.startsWith('blob:')) next.character.source = local
+    return next
+  }, [draft, local])
   const source = local ?? role.character.source
   const animal = animalId(source)
   const room = commandsFor(sceneFor('datacenter-1970s').stage, { ...stage, animal })
@@ -124,7 +164,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     notice('')
     askDelete(null)
     search('')
-    if (tab !== 'build' && local) setLocal(undefined)
+    if (tab !== 'build' && local && !privateBody) setLocal(undefined)
     if (panel.current) panel.current.scrollTop = 0
   }
   function tryAction(action: () => void) {
@@ -139,6 +179,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     notice('')
   }
   function open(p: Pack, i: number | null = null, external = false) {
+    releasePreview()
     setDraft(p)
     setLocal(undefined)
     setIndex(i)
@@ -151,6 +192,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     )
   }
   function choose(id: Body) {
+    releasePreview()
     setLocal(undefined)
     const seed = start(id)
     const previous = start(draft.body)
@@ -199,7 +241,11 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
   )
   function leave(apply: boolean) {
     tryAction(() => {
-      const chosen = apply && !local ? perform(parsePack(draft)) : undefined
+      const chosen = apply && (!local || privateBody) ? perform(parsePack(draft)) : undefined
+      if (apply && privateBody && local && chosen) {
+        if (rig.source !== local) throw Error('Wait for the local model to load before continuing.')
+        chosen.character.source = local
+      }
       if (apply && avatar.failedModel) throw Error('The preview could not load. Choose another guide.')
       if (apply && review) {
         change('look')
@@ -207,8 +253,11 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
       }
       job.current++
       stop()
-      direct({ do: 'stop' })
+      direct({ do: apply && privateBody ? 'home' : 'stop' })
       if (apply) {
+        if (activeUrl.current === source) activeUrl.current = undefined
+        if (before.avatar.selectedModel.startsWith('blob:') && before.avatar.selectedModel !== source)
+          URL.revokeObjectURL(before.avatar.selectedModel.split('#')[0])
         StudioPerformance.set({ current: chosen })
         updateModel(source)
         if (!chosen) PersonalitySettingsState.set(before.manner)
@@ -223,7 +272,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     tryAction(() => {
       if (review) throw Error('Review this pack in Character before saving it.')
       if (!items) throw Error('Storage is unavailable. Export a pack instead.')
-      if (local) throw Error('Local head files stay in this session. Save the two files separately.')
+      if (local) throw Error('Local models stay in this session. Keep your original files.')
       const p = parsePack(draft)
       const next = items.slice()
       const slot = copy || index === null ? next.length : index
@@ -340,12 +389,12 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
           Save
         </button>
         <button id="studio-use" className="as-primary" onClick={() => leave(true)}>
-          {local ? 'Use portrait' : 'Use guide'} <Check size={16} />
+          {privateBody ? 'Use model' : local ? 'Use portrait' : 'Use guide'} <Check size={16} />
         </button>
       </header>
       <div className="as-overlay">
         <div className="as-caption">
-          <span>{local ? 'Local portrait' : draft.name || body.name}</span>
+          <span>{privateBody ? 'Local model' : local ? 'Local portrait' : draft.name || body.name}</span>
           <small>{local ? 'Session only' : draft.role}</small>
         </div>
         <div className="as-camera" aria-label="Framing">
@@ -378,9 +427,21 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
               {feedback}
             </div>
           )}
-          {avatar.failedModel && <div role="alert">The selected asset failed to load. This is a stand-in.</div>}
+          {avatar.failedModel && (
+            <div role="alert">The selected asset failed to load. This is a stand-in.</div>
+          )}
           {tab === 'look' && (
             <>
+              <button
+                className="as-next"
+                onClick={() => {
+                  mode('turn')
+                  change('build')
+                }}
+              >
+                <ScanFace size={18} />
+                Create yourself
+              </button>
               <Header title="Your guide">
                 <button onClick={() => open(start('june'))}>New guide</button>
               </Header>
@@ -397,7 +458,11 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                 </label>
                 <label>
                   Role
-                  <input maxLength={72} value={draft.role} onChange={(e) => patch({ role: e.target.value })} />
+                  <input
+                    maxLength={72}
+                    value={draft.role}
+                    onChange={(e) => patch({ role: e.target.value })}
+                  />
                 </label>
               </div>
               {review && (
@@ -417,6 +482,16 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                     I reviewed these settings
                   </button>
                 </div>
+              )}
+              {privateBody && (
+                <button
+                  onClick={() => {
+                    setLocal(undefined)
+                    releasePreview()
+                  }}
+                >
+                  Return to library model
+                </button>
               )}
               <div className="as-section">
                 <strong>Appearance</strong>
@@ -440,14 +515,19 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                     return true
                   })
                   .map((id) => (
-                    <button key={id} data-body={id} aria-pressed={draft.body === id} onClick={() => choose(id)}>
+                    <button
+                      key={id}
+                      data-body={id}
+                      aria-pressed={!local && draft.body === id}
+                      onClick={() => choose(id)}
+                    >
                       <img src={portraitOf(sourceFor(id))} alt="" />
                       <span>{base(id).name}</span>
-                      {draft.body === id && <Check size={13} />}
+                      {!local && draft.body === id && <Check size={13} />}
                     </button>
                   ))}
               </div>
-              {body.outfits && (
+              {!local && body.outfits && (
                 <label>
                   Outfit
                   <select value={draft.outfit} onChange={(e) => patch({ outfit: Number(e.target.value) })}>
@@ -532,8 +612,8 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                 />
               </label>
               <p>
-                When you use this guide, the name, role and direction go to your configured conversation model.
-                Scripted tours keep their own lines.
+                When you use this guide, the name, role and direction go to your configured conversation
+                model. Scripted tours keep their own lines.
               </p>
             </>
           )}
@@ -546,7 +626,10 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                     <button disabled={!stage.ready} onClick={() => direct({ do: 'face' })}>
                       Look at me
                     </button>
-                    <button disabled={!stage.ready} onClick={() => direct({ do: 'turn', side: 'left', degrees: 50 })}>
+                    <button
+                      disabled={!stage.ready}
+                      onClick={() => direct({ do: 'turn', side: 'left', degrees: 50 })}
+                    >
                       Turn
                     </button>
                   </>
@@ -600,7 +683,10 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                     <button disabled={!stage.ready} onClick={() => direct({ do: 'feel', feeling: 'happy' })}>
                       Smile
                     </button>
-                    <button disabled={!stage.ready} onClick={() => direct({ do: 'feel', feeling: 'surprised' })}>
+                    <button
+                      disabled={!stage.ready}
+                      onClick={() => direct({ do: 'feel', feeling: 'surprised' })}
+                    >
                       Surprise
                     </button>
                     <button
@@ -643,23 +729,38 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
             </>
           )}
           {tab === 'build' && (
-            <Workshop
-              onSelect={(selected) => {
-                setCrop('upper')
-                setLocal(selected)
-              }}
-            />
+            <>
+              <div className="as-actions tt-modes">
+                <button aria-pressed={capture === 'portrait'} onClick={() => mode('portrait')}>
+                  Portrait files
+                </button>
+                <button aria-pressed={capture === 'turn'} onClick={() => mode('turn')}>
+                  <ScanFace size={16} />
+                  Create yourself
+                </button>
+              </div>
+              {capture === 'turn' ? (
+                <CreateYourself audition={tryModel} />
+              ) : (
+                <Workshop
+                  onSelect={(selected) => {
+                    setCrop('upper')
+                    setLocal(selected)
+                  }}
+                />
+              )}
+            </>
           )}
           {tab === 'library' && (
             <>
               <Header title="Guide library">
-                <button onClick={() => save(true)}>
+                <button disabled={!!local} onClick={() => save(true)}>
                   <Copy size={16} />
                   Save a copy
                 </button>
               </Header>
               <div className="as-actions">
-                <button onClick={() => packFile(draft)}>
+                <button disabled={!!local} onClick={() => packFile(draft)}>
                   <Download size={16} />
                   Export pack
                 </button>

@@ -60,7 +60,7 @@ export const ARKIT_52 = [
   'tongueOut'
 ] as const
 
-export type FacialTierId = 'none' | 'vrm-basic' | 'oculus-viseme' | 'arkit' | 'facs' | 'metahuman'
+export type FacialTierId = 'none' | 'partial' | 'vrm-basic' | 'oculus-viseme' | 'arkit' | 'facs' | 'metahuman'
 
 export interface FacialTier {
   id: FacialTierId
@@ -75,6 +75,11 @@ export interface FacialTier {
 
 export const FACIAL_TIERS: Record<FacialTierId, FacialTier> = {
   none: { id: 'none', rank: 0, label: 'None', detail: 'No morphs/expressions — body only', channels: 0 },
+  partial: {
+    id: 'partial', rank: 0.5, label: 'Partial expressions',
+    detail: 'A limited set of jaw, lip or facial controls. Check speech coverage in Studio.',
+    channels: 1
+  },
   'vrm-basic': {
     id: 'vrm-basic', rank: 1, label: 'VRM standard',
     detail: '5 mouth visemes + emotion presets (happy/angry/sad/relaxed/surprised) + blink/look',
@@ -128,6 +133,12 @@ export function detectFacialTier(names: string[], opts: { isVRM?: boolean } = {}
   if (coverage(set, vrmMouth) >= 0.8 || (opts.isVRM && coverage(set, vrmMouth) >= 0.6)) {
     return 'vrm-basic'
   }
+  if (
+    coverage(set, ARKIT_52) > 0 ||
+    coverage(set, OCULUS_VISEMES) > 0 ||
+    ['mouthopen', 'mouthsmile', 'eyesclosed', 'blink'].some((name) => set.has(name)) ||
+    (opts.isVRM && coverage(set, VRM_STANDARD_EXPRESSIONS) > 0)
+  ) return 'partial'
   return 'none'
 }
 

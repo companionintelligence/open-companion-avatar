@@ -118,9 +118,10 @@ private final class StudioFiles: NSObject, WKScriptMessageHandlerWithReply, UIDo
             switch op {
             case "start":
                 guard let name = body["name"] as? String,
-                      ["job.json", "guide.companion.json", "portrait-job.zip"].contains(name),
+                      ["job.json", "guide.companion.json", "portrait-job.zip", "turntable-job.zip"].contains(name),
                       let size = body["size"] as? Int, size > 0,
-                      size <= (name == "portrait-job.zip" ? 97 * 1024 * 1024 : 8192)
+                      size <= (name == "turntable-job.zip" ? 193 * 1024 * 1024 :
+                              name == "portrait-job.zip" ? 97 * 1024 * 1024 : 8192)
                 else { throw CocoaError(.fileWriteInvalidFileName) }
                 discard()
                 let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

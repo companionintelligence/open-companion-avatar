@@ -61,7 +61,7 @@ Where configured, **Settings → Share error codes** lets you opt in to sending 
 
 In the Marketplace web app, open **Gallery → Avatars → Avatar Studio** or add `?studio=1` to your local app URL. Build a guide, audition speech and movement, inspect a rig and share a settings pack. Try Nora for an interview rehearsal or Miles for dinner planning. Creating a private photo or scan portrait uses a separate offline step.
 
-[Create a guide](docs/AVATAR-STUDIO.md) · [Prepare a portrait](docs/STUDIO-WORKER.md) · [Publish a guide to your installation](docs/STUDIO-PUBLISHING.md)
+[Create yourself from two videos](docs/AVATAR-STUDIO.md#create-yourself) · [Create a guide](docs/AVATAR-STUDIO.md) · [Prepare a portrait](docs/STUDIO-WORKER.md) · [Publish a guide to your installation](docs/STUDIO-PUBLISHING.md)
 
 ## Scenes and the gallery
 

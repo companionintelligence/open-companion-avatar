@@ -2,8 +2,14 @@ import { mixSpeech } from './neuralSpeech'
 
 export type Guide = 'oscar' | 'june' | 'iris'
 
-export const guideFor = (id: string | undefined): Guide | undefined =>
-  id === 'oscar' || id === 'june' || id === 'iris' ? id : undefined
+// Studio sets this fragment only on its own fitted June derivatives. Blob
+// URLs are session-specific and intentionally absent from the public roster.
+export const TURNTABLE_RIG = '#/turntable/rocketbox/female.glb'
+
+export function guideFor(id: string | undefined, source?: string): Guide | undefined {
+  if (id === 'oscar' || id === 'june' || id === 'iris') return id
+  return !id && source?.startsWith('blob:') && source.endsWith(TURNTABLE_RIG) ? 'june' : undefined
+}
 
 // June's measured delivery is the reference. Oscar rounds his vowels more
 // deliberately. Iris has a brighter, more spread E and I. Never weaken lip contact.
@@ -40,13 +46,15 @@ export function guideMouth(guide: Guide, timed: Record<string, number>) {
 export class GuideVisemes {
   private previous?: Record<string, number>
 
-  finish(weights: Record<string, number>) {
+  finish(weights: Record<string, number>, timed = true) {
     const last = this.previous
     if (last) {
       for (const key in last) {
         if (last[key] > 0 && key.startsWith('viseme:') && !(key in weights)) weights[key] = 0
       }
     }
-    this.previous = weights
+    // End the last timed shapes once, even if the audio service has already
+    // dropped its timings. Keep any new acoustic or word cues intact.
+    this.previous = timed ? weights : undefined
   }
 }

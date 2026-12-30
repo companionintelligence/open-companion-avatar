@@ -41,7 +41,8 @@
 .as-top {
   inset: 0 0 auto;
   align-items: center;
-  padding: env(safe-area-inset-top) max(18px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left));
+  padding: env(safe-area-inset-top) max(18px, env(safe-area-inset-right)) 0
+    max(18px, env(safe-area-inset-left));
   height: var(--bar);
   background: #0a1a1f;
   border-bottom: 1px solid var(--line);
@@ -563,4 +564,93 @@
     font-size: 12px;
     padding-inline: 7px;
   }
+}
+
+.tt-workflow {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tt-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.tt-progress button,
+.tt-modes button,
+.tt-part .as-upload {
+  font-size: 13px;
+  padding: 7px 5px;
+  gap: 5px;
+}
+.tt-progress button {
+  border: none;
+  background: transparent;
+  color: var(--soft);
+}
+.tt-progress button[aria-current] {
+  color: var(--mint);
+  background: #193b3e;
+}
+.tt-progress span {
+  border: 1px solid currentColor;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  display: grid;
+  place-content: center;
+  font-size: 11px;
+}
+.tt-part {
+  display: grid;
+  align-items: center;
+  gap: 13px;
+  grid-template-columns: 25% minmax(0, 1fr);
+  padding: 13px;
+  border-radius: 13px;
+  background: #102a2e;
+  border: 1px solid var(--line);
+}
+.tt-part > svg {
+  justify-self: center;
+  color: var(--mint);
+}
+.tt-part > div {
+  display: grid;
+  gap: 7px;
+}
+.tt-part strong svg {
+  vertical-align: middle;
+  color: var(--mint);
+}
+.tt-part video,
+.tt-camera {
+  display: block;
+  background: #081619;
+  width: 100%;
+  aspect-ratio: 3/4;
+  object-fit: contain;
+  border-radius: 9px;
+}
+.tt-camera {
+  max-height: 31vh;
+}
+.tt-workflow progress {
+  width: 100%;
+  accent-color: var(--mint);
+}
+.tt-part .as-actions button {
+  flex: 0 0 42px;
+}
+.tt-part .as-upload input {
+  height: 100%;
+}
+.tt-part .as-upload:focus-within {
+  outline: 2px solid var(--mint);
+}
+.tt-workflow .as-fields {
+  grid-template-columns: 1fr 1fr;
+}
+.tt-workflow input[type='color'] {
+  padding: 4px;
 }

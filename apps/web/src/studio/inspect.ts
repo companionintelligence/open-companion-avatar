@@ -1,7 +1,9 @@
+import { PropertyBinding } from 'three'
 import {
   canonicalMorphName,
   MorphTargetFaceRig,
-  VISEME_TO_ARKIT,
+  VrmExpressionFaceRig,
+  speechCoverage,
   resolveBones,
   VRM_HUMAN_BONES
 } from '@ci-avatar/engine'
@@ -24,10 +26,13 @@ type Scene = {
   skins?: { joints: number[] }[]
   meshes?: { extras?: { targetNames?: string[] } }[]
   extensions?: {
-    VRMC_vrm?: { humanoid?: { humanBones?: HumanMap }; expressions?: { preset?: Record<string, unknown> } }
+    VRMC_vrm?: {
+      humanoid?: { humanBones?: HumanMap }
+      expressions?: { preset?: Record<string, unknown>; custom?: Record<string, unknown> }
+    }
     VRM?: {
       humanoid?: { humanBones?: { bone: string; node: number }[] }
-      blendShapeMaster?: { blendShapeGroups?: { presetName?: string }[] }
+      blendShapeMaster?: { blendShapeGroups?: { presetName?: string; name?: string }[] }
     }
   }
 }
@@ -54,7 +59,8 @@ export async function inspect(file: Blob) {
     const joints = new Set(scene.skins.flatMap((s) => s.joints))
     const bones = [...joints].map((i) => {
       if (!Number.isInteger(i) || !nodes[i]) throw error
-      return { name: nodes[i].name || '', isBone: true }
+      // GLTFLoader binds mixamorig:Hips as mixamorigHips. Apply its exact punctuation and whitespace rules.
+      return { name: PropertyBinding.sanitizeNodeName(nodes[i].name || ''), isBone: true }
     })
     if (!bones.length) throw error
     const boneNames = bones.map(({ name }) => name)
@@ -71,27 +77,32 @@ export async function inspect(file: Blob) {
         }
       })
     )
-    const names = [
-      ...new Set(
-        [
-          ...(scene.meshes ?? []).flatMap((m) => m.extras?.targetNames ?? []),
-          ...Object.keys(v1?.expressions?.preset ?? {}),
-          ...(v0?.blendShapeMaster?.blendShapeGroups ?? []).map((g) => g.presetName || '')
-        ].filter((n) => typeof n === 'string' && n)
-      )
-    ]
-    const rig = new MorphTargetFaceRig([
-      {
-        morphTargetDictionary: Object.fromEntries(names.map((name, i) => [name, i])),
-        morphTargetInfluences: Array(names.length).fill(0)
-      }
-    ])
-    const shapes = Object.keys(VISEME_TO_ARKIT).filter((id) => rig.has('viseme:' + id)).length
+    // createFaceRig selects a non-empty expression manager in preference to the
+    // underlying meshes. Do not count speech targets the live rig cannot reach.
+    const presets: Record<string, string> = { a: 'aa', i: 'ih', u: 'ou', e: 'ee', o: 'oh' }
+    const expressions = [
+      ...Object.keys(v1?.expressions?.preset ?? {}),
+      ...Object.keys(v1?.expressions?.custom ?? {}),
+      ...(v0?.blendShapeMaster?.blendShapeGroups ?? []).map((g) => {
+        const key = g.presetName && g.presetName !== 'unknown' ? g.presetName : g.name || ''
+        return Object.hasOwn(presets, key) ? presets[key] : key
+      })
+    ].filter(Boolean)
+    const hasExpressions = expressions.length > 0
+    const targets = (scene.meshes ?? []).flatMap((m) => m.extras?.targetNames ?? [])
+    const active = hasExpressions ? expressions : targets.filter((n) => typeof n === 'string' && n).map(canonicalMorphName)
+    const names = [...new Set(active)]
+    const dictionary = Object.fromEntries(names.map((name, i) => [name, i]))
+    const rig = hasExpressions
+      ? new VrmExpressionFaceRig({ expressionMap: dictionary, setValue() {} })
+      : new MorphTargetFaceRig([
+          { morphTargetDictionary: dictionary, morphTargetInfluences: Array(names.length).fill(0) }
+        ])
     return {
       slots: quadruped ? boneNames : slots,
       quadruped,
-      names: names.map(canonicalMorphName),
-      shapes,
+      names,
+      ...speechCoverage(rig, hasExpressions),
       vrm: !!(v1 || v0)
     }
   } catch {

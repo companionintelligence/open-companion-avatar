@@ -7,7 +7,12 @@ import { download, downloadFile } from './guides'
 import { inspect, issues, pawCount } from './inspect'
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'Cannot read these files.')
-type Rig = { source: string; slots: string[]; tier: string; channels: number; shapes: number }
+type Rig = { source: string; slots: string[]; tier: string; channels: number; shapes: number; direct?: number }
+function speechSummary(shapes: number, direct = 0) {
+  if (!shapes) return 'No speech controls detected. Add visemes or an expression map for lip movement.'
+  const count = shapes === direct ? 'speech shapes mapped' : 'speech cues supported'
+  return `${shapes} of 15 ${count}. ${direct} direct · ${shapes - direct} approximated.`
+}
 function describeAnimal(slots: string[], id?: AnimalId) {
   const label = id === 'maine-coon' || id === 'labrador-retriever' ? 'paws' : 'feet'
   const jaw = slots.includes('jaw') ? 'Jaw joint detected.' : 'No jaw joint detected.'
@@ -60,7 +65,7 @@ export function Checks({ source, rig }: { source: string; rig: Rig }) {
   async function check(blob: File) {
     set('Reading file header…')
     try {
-      const { names, slots, vrm, shapes, quadruped } = await inspect(blob)
+      const { names, slots, vrm, shapes, direct, quadruped } = await inspect(blob)
       if (quadruped) {
         set(describeAnimal(slots))
         return
@@ -72,8 +77,7 @@ export function Checks({ source, rig }: { source: string; rig: Rig }) {
           ' · ' +
           names.length +
           ' declared channels. ' +
-          shapes +
-          ' of 15 speech shapes mapped.'
+          speechSummary(shapes, direct)
       )
     } catch (e) {
       set(message(e))
@@ -90,10 +94,7 @@ export function Checks({ source, rig }: { source: string; rig: Rig }) {
         {match && !animal && !headRequests.has(source) && (
           <>
             <p>Face · {rig.tier} · {rig.channels} channels</p>
-            <p>
-              {rig.shapes} of 15 speech shapes mapped.{' '}
-              {rig.shapes === 0 ? 'Add visemes or an expression map for lip movement.' : ''}
-            </p>
+            <p>{speechSummary(rig.shapes, rig.direct)}</p>
           </>
         )}
         {match && !animal && !!issues(rig.slots).length && (

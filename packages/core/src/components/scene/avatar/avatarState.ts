@@ -54,7 +54,7 @@ function readSelectedModel(): string {
   try {
     const value = typeof localStorage === 'undefined' ? null : localStorage.getItem(AVATAR_SELECTION_STORAGE_KEY)
     const stored = value?.trim() || fallback
-    if (stored.startsWith('orb:local-') || retired.has(stored)) return fallback
+    if (stored.startsWith('blob:') || stored.startsWith('orb:local-') || retired.has(stored)) return fallback
     return REPLACED_MODELS.get(stored) ?? stored
   } catch {
     return fallback
@@ -114,9 +114,12 @@ export const useNobodyHere = (): boolean => useSyncExternalStore(AvatarState.sub
 
 /** Applies and remembers a catalog selection or a validated custom avatar source. Choosing one clears a failure. */
 export function setSelectedAvatarModel(selectedModel: string): void {
+  const previousModel = AvatarState.get().selectedModel
+  if (previousModel.startsWith('blob:') && selectedModel !== previousModel)
+    URL.revokeObjectURL(previousModel.split('#')[0])
   AvatarState.set((previous) => ({ ...previous, selectedModel, failedModel: null }))
   // Local face data belongs to this tab. Leave the last reusable selection intact.
-  if (selectedModel.startsWith('orb:local-')) return
+  if (selectedModel.startsWith('blob:') || selectedModel.startsWith('orb:local-')) return
   forgetScene()
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(AVATAR_SELECTION_STORAGE_KEY, selectedModel)

@@ -20,6 +20,7 @@ export const StudioRig = createSimpleStore<{
   tier: string
   channels: number
   shapes: number
+  direct?: number
 }>({
   source: '',
   slots: [],

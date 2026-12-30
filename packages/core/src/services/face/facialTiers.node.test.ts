@@ -25,6 +25,11 @@ describe('detectFacialTier', () => {
     expect(detectFacialTier(['aa', 'ih', 'ou'], { isVRM: true })).toBe('vrm-basic')
   })
 
+  it('identifies a reduced expression rig even below the ARKit threshold', () => {
+    expect(detectFacialTier(['jawOpen', 'mouthClose', 'mouthPucker', 'eyeBlinkLeft'])).toBe('partial')
+    expect(detectFacialTier(['mouthOpen'])).toBe('partial')
+  })
+
   it('a body-only mesh with no facial morphs → none', () => {
     expect(detectFacialTier(['Hips', 'Spine', 'Head'])).toBe('none')
   })

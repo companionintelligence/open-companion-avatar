@@ -82,7 +82,7 @@ import {
   FaceCompositor,
   MOUTH_REGIONS,
   VRM_HUMAN_BONES,
-  VISEME_TO_ARKIT,
+  speechCoverage,
   canonicalMorphName,
   resolveBones,
   type FaceRig,
@@ -313,7 +313,7 @@ const AvatarModelComponent = ({
   const lastTextRef = useRef<string>('')
 
   const { selectedModel: source, visemesEnabled, emotesEnabled, animationsEnabled, dynamicsEnabled } = state
-  const guide = guideFor(characterFor(source)?.id)
+  const guide = guideFor(characterFor(source)?.id, source)
   const bodySource = neuralBodyFor(source)
   const selectedModel = bodySource ?? source
 
@@ -598,7 +598,7 @@ const AvatarModelComponent = ({
     })
     StudioRig.set({
       source, slots: Object.keys(resolved), tier: facial.tier, channels: facial.names.length,
-      shapes: Object.keys(VISEME_TO_ARKIT).filter(id => rig.has('viseme:' + id)).length
+      ...speechCoverage(rig, facial.isVRM)
     })
     for (const [slot, node] of Object.entries(resolved)) {
       if (node) bones[slot] = node as unknown as THREE.Bone
@@ -937,7 +937,7 @@ const AvatarModelComponent = ({
     } else if (guide && timings?.visemes?.length && speech.kind === 'scheduled') {
       speech.contributions = guideMouth(guide, speech.contributions)
     }
-    if (guide && timings?.visemes?.length) guideVisemesRef.current.finish(speech.contributions)
+    if (guide) guideVisemesRef.current.finish(speech.contributions, Boolean(timings?.visemes?.length))
     compositor.setAll(FACE_LAYERS.SPEECH, speech.contributions)
     if (speech.claimsMouth) {
       compositor.claim(FACE_LAYERS.SPEECH, MOUTH_REGIONS)
