@@ -1,0 +1,7 @@
+**
+!ops/avatar-studio-worker/requirements*.txt
+!scripts/gsplat/convert.py
+!scripts/gsplat/studio_head.py
+!scripts/gsplat/studio_worker.py
+!scripts/gsplat/test_convert.py
+!scripts/gsplat/test_studio_worker.py

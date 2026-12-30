@@ -62,8 +62,9 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const People: Story = {
-  args: { duet: true },
+  args: { duet: true, openStudio: fn() },
   play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: /Avatar Studio/ })).toBeVisible()
     await expect(await within(canvasElement).findByRole('link', { name: /Two voices/ })).toHaveAttribute('href', '?duet=1')
   }
 }

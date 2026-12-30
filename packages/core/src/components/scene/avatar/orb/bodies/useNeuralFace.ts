@@ -72,11 +72,18 @@ export function neuralFace(deltas: Float32Array) {
     const closure = unit((shape?.mouthPressLeft ?? 0) * 2.5)
     // Preserve acoustic dynamics without turning a quiet rounded vowel into an open jaw.
     const gain = active ? 0.66 + 0.45 * energy : 1
-    const open = shape ? (shape.jawOpen ?? 0) * gain : energy * 0.52
+    // A portrait has no brow or eye-wide field. Read the alert look as a
+    // rounded jaw, reserving every mouth channel for speech during a turn.
+    const speaking = active || shape || (speech && speech.startTime > 0 && speech.elapsed < speech.duration)
+    const look = speaking ? undefined : speech?.emotionTargets
+    const happy = unit(look?.mouthSmile ?? 0)
+    const alert = unit(Math.min(look?.browInnerUp ?? 0, ((look?.eyeWideLeft ?? 0) + (look?.eyeWideRight ?? 0)) / 2))
+    const open = shape ? (shape.jawOpen ?? 0) * gain : Math.max(energy * 0.52, alert * 0.55)
     // A small acknowledgement on entering listening relaxes even on a long question.
     const listen = uniforms.uListen.value
     welcome = approach(welcome, listen, 1.15, dt)
-    const smile = 0.055 + 0.08 * listen + 0.16 * Math.max(0, listen - welcome) + 0.36 * uniforms.uPoke.value
+    const greeting = 0.055 + 0.08 * listen + 0.16 * Math.max(0, listen - welcome) + 0.36 * uniforms.uPoke.value
+    const smile = Math.max(happy, greeting * (1 - alert))
     // These LAM jaws travel about 40 mm at full range. Limit a stressed vowel to about 20 mm.
     face.jaw = approach(face.jaw, Math.min(0.5, unit(open)) * (1 - closure), closure > 0 ? 85 : 47, dt)
     face.smile = approach(face.smile, unit(smile + (shape?.mouthSmileLeft ?? 0)) * (1 - closure), 26, dt)
@@ -92,8 +99,8 @@ export function neuralFace(deltas: Float32Array) {
     const rounded = energy * (audio?.lowBand ?? 0)
     const spread = energy * (audio?.midBand ?? 0)
     set(0, closure * 0.28, 55)
-    set(1, shape ? (shape.mouthFunnel ?? 0) * 1.25 : rounded * 0.48)
-    set(2, shape ? (shape.mouthPucker ?? 0) * 1.25 : rounded * 0.28)
+    set(1, shape ? (shape.mouthFunnel ?? 0) * 1.25 : Math.max(rounded * 0.48, alert * 0.7))
+    set(2, shape ? (shape.mouthPucker ?? 0) * 1.25 : Math.max(rounded * 0.28, alert * 0.38))
     set(3, shape ? (shape.mouthStretchLeft ?? 0) * 1.3 : spread * 0.5)
     set(4, shape ? (shape.mouthRollLower ?? 0) : energy * (audio?.highBand ?? 0) * 0.26)
 

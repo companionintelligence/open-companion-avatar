@@ -1,3 +1,4 @@
+import { performing } from '../studio/session'
 import { AvatarOptions } from '../../components/scene/avatar/AvatarOptions'
 import { CC0_AVATAR_SOURCES } from '../../components/scene/avatar/cc0Avatars'
 import { ORB_AVATAR_OPTIONS } from '../../components/scene/avatar/orb/orbCatalog'
@@ -305,4 +306,4 @@ export const characterFor = (source: string | null | undefined): Character | und
 
 /** What an avatar answers to: "June, follow me". A model loaded from an address has no name to call. */
 export const characterName = (source: string | null | undefined): string | undefined =>
-  source ? (bySource.get(source)?.name ?? names.get(source)) : undefined
+  source ? (performing(source)?.name ?? bySource.get(source)?.name ?? names.get(source)) : undefined

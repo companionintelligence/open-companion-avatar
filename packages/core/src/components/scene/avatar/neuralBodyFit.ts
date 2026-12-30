@@ -17,12 +17,18 @@ function backing(part: SkinnedMesh, bone: Object3D, female: boolean) {
   const vertices = original.getAttribute('position')
   const keep = new Uint8Array(vertices.count)
   const point = new Vector3()
+  // Cut in the asset's bind pose, not in the skin's first animated frame.
+  // A Studio preview scales and moves the rig before the first render updates
+  // bindMatrixInverse. A posed cut there leaves the original cheeks and hair
+  // in front of the splats. The GLB inverse bind transforms never change.
+  const head = part.skeleton.bones.findIndex((joint) => joint === bone)
+  if (head < 0) throw new Error('The portrait body requires a bound head joint.')
   const transform = new Matrix4()
     .makeRotationFromQuaternion(headBasis(female))
-    .multiply(bone.matrixWorld.clone().invert())
-    .multiply(part.matrixWorld)
+    .multiply(part.skeleton.boneInverses[head])
+    .multiply(part.bindMatrix)
   for (let i = 0; i < vertices.count; i++) {
-    part.getVertexPosition(i, point).applyMatrix4(transform)
+    point.fromBufferAttribute(vertices, i).applyMatrix4(transform)
     // The skin of an open collar runs down into the shirt. Never crop that part.
     // Keep the throat across its full width, taper behind the chin above it. A vertical
     // cut either leaves a visible hole at the throat or intersects the moving lower lip.

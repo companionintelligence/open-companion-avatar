@@ -66,6 +66,7 @@ function useReducedMotion(): React.RefObject<boolean> {
 export interface OrbAvatarProps {
   /** Attached to a skeletal avatar. Its head joint places the voice and its arms provide the hands. */
   mounted?: boolean
+  emotionTargets?: () => Readonly<Record<string, number>>
   /** World-space fixation and typed attention come from the same rig that turns the head. */
   attention?: { readonly focus?: THREE.Vector3; readonly attending: boolean }
   /** The `orb:` source that chose this avatar. */
@@ -95,6 +96,7 @@ export interface OrbAvatarProps {
 export function OrbAvatar({
   source,
   mounted = false,
+  emotionTargets,
   attention,
   ttsService,
   onHeadLocated,
@@ -121,9 +123,12 @@ export function OrbAvatar({
   useEffect(
     () =>
       onStageEvent((event) => {
+        // A mounted portrait receives the body's actual expression. A generic
+        // poke would make every feeling blink and smile, even with emotes off.
+        if (mounted && event.type === 'feel') return
         if (['perform', 'feel', 'met'].includes(event.type)) motion.poke()
       }),
-    [motion]
+    [motion, mounted]
   )
   const voice = useMemo(() => new OrbVoice(), [])
   const uniforms = useMemo(() => createOrbUniforms(palette), [palette])
@@ -196,6 +201,7 @@ export function OrbAvatar({
         ? {
             audio,
             focus: attention?.focus,
+            emotionTargets: mounted ? emotionTargets?.() : undefined,
             text: info?.text ?? '',
             startTime: info?.startTime ?? 0,
             elapsed,

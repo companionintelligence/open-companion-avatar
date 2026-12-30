@@ -13,6 +13,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 import { mixSpeech } from '../../../services/face/neuralSpeech'
 import { guideFor, guideMouth, GuideVisemes } from '../../../services/face/guideSpeech'
+import { StudioRig } from '../../../services/studio/session'
 import { characterFor } from '../../../services/characters/characters'
 import { AvatarOptions, isFeminineAvatar, isRocketboxAvatar, JUNE } from './AvatarOptions'
 import { AvatarState, useNobodyHere, useSelectedModel } from './avatarState'
@@ -79,6 +80,7 @@ import {
   FaceCompositor,
   MOUTH_REGIONS,
   VRM_HUMAN_BONES,
+  VISEME_TO_ARKIT,
   canonicalMorphName,
   resolveBones,
   type FaceRig,
@@ -592,6 +594,10 @@ const AvatarModelComponent = ({
           }
         : undefined
     })
+    StudioRig.set({
+      source, slots: Object.keys(resolved), tier: facial.tier, channels: facial.names.length,
+      shapes: Object.keys(VISEME_TO_ARKIT).filter(id => rig.has('viseme:' + id)).length
+    })
     for (const [slot, node] of Object.entries(resolved)) {
       if (node) bones[slot] = node as unknown as THREE.Bone
     }
@@ -704,7 +710,7 @@ const AvatarModelComponent = ({
       setActiveFaceCompositor(null)
       setActiveFacialRig(null)
     }
-  }, [avatarScene, visemesEnabled, emotesEnabled, visemeService, emoteService, isVRM, vrm, viewerCamera, renderer, actions, selfShadows])
+  }, [avatarScene, source, visemesEnabled, emotesEnabled, visemeService, emoteService, isVRM, vrm, viewerCamera, renderer, actions, selfShadows])
 
   // Startup animation sequence
   useEffect(() => {
@@ -1054,6 +1060,7 @@ const AvatarModelComponent = ({
         <NeuralBody
           detail={drawnDetail}
           attention={staged ? body : undefined}
+          emotionTargets={emotesEnabled && emoteService ? () => emoteService.state.emote.emotionTargets : undefined}
           scene={avatarScene}
           source={source}
           female={isFeminineAvatar(bodySource)}

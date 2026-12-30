@@ -1,3 +1,4 @@
+import { StudioPerformance, type Performance as StudioRole } from '@ci-avatar/core/services/studio'
 import { useImprovements } from './ensemble/useImprovements'
 import { CastPanel } from './ensemble/CastPanel'
 import { Ensemble, type Display } from './ensemble/ensemble'
@@ -8,7 +9,7 @@ import { useTouchscreen } from './touch/useTouchscreen'
 import { TouchControls } from './touch/TouchControls'
 import { SceneConsole } from './SceneConsole'
 import type { XRStore } from '@react-three/xr'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import { ConversationMachine, toDisplayStatus } from '@ci-avatar/engine'
 
@@ -20,6 +21,7 @@ import {
   sceneFor,
   AvatarState,
   sceneVoice,
+  castVoice,
   visitStop, type VisitId,
   castFor,
   hasJourney,
@@ -113,7 +115,13 @@ const config = {
   llm: defaultLLMConfig
 }
 
+const Studio = lazy(() => import('./studio/Studio'))
+
 export const App = () => {
+  const [editing, setEditing] = useState(() => new URLSearchParams(location.search).get('studio') === '1')
+  const [preview, setPreview] = useState<StudioRole>()
+  const [crop, setCrop] = useState<'full' | 'head' | 'upper'>('upper')
+  const [{current: savedRole}] = useSimpleStore(StudioPerformance)
   const { isMobile } = useResponsiveLayout()
   const touchscreen = useTouchscreen()
 
@@ -149,7 +157,12 @@ export const App = () => {
   // A scene with a host has a script, a console and a sound of its own.
   const tour = Boolean(scene?.guide)
   const [{ selectedModel }] = useSimpleStore(AvatarState)
-  const character = characterFor(selectedModel)
+  const liveRole = savedRole?.character.source === selectedModel ? savedRole : undefined
+  const actor = editing ? preview : liveRole
+  useEffect(() => {
+    if (!editing && savedRole && !liveRole) StudioPerformance.set({})
+  }, [editing, savedRole, liveRole])
+  const character = liveRole?.character ?? characterFor(selectedModel)
   const avatarName = characterName(selectedModel)
   const [moveOpen, setMoveOpen] = useState(false)
   const [{ open: galleryOpen }] = useSimpleStore(GalleryState)
@@ -191,7 +204,7 @@ export const App = () => {
   const [ttsSettings] = useSimpleStore(TTSSettingsState)
   const [sttSettings] = useSimpleStore(STTSettingsState)
   const [sceneActions, setSceneActions] = useState<SceneActions | null>(null)
-  const [showOnboarding, setShowOnboarding] = useState(false)
+  const [showOnboarding, setShowOnboarding] = useState(() => !wasOnboarded())
   const story = useWorldStory(world, inRoom || galleryOpen || (showOnboarding && !appState.microphone))
   const cast = useMemo(() => scene && castFor(scene.id), [scene])
   const [company, setCompany] = useState<Ensemble>()
@@ -214,9 +227,12 @@ export const App = () => {
   // A local story partner needs a body, but no voice service or online session.
   const performers = company?.show ?? (duet && !world ? driving?.cast : undefined)
   const finishes = useImprovements(scene?.id, performance?.life)
+  const studio = editing && !showOnboarding && !immersive && !inRoom && !company
   const activeSceneConfig = useMemo(
-    () => scene ? { ...sceneConfig, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, visitor, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : sceneConfig,
-    [scene, framing, playback, company, outing, performance, stage, driving, performers, visitor, finishes]
+    () => studio
+      ? { ...sceneConfig, environment: 'datacenter-1970s' as const, bayFraming: crop, lightingPreset: preview?.light }
+      : scene ? { ...sceneConfig, lightingPreset: liveRole?.light, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, visitor, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : liveRole ? { ...sceneConfig, lightingPreset: liveRole.light } : sceneConfig,
+    [studio, crop, preview?.light, liveRole, scene, framing, playback, company, outing, performance, stage, driving, performers, visitor, finishes]
   )
   // Why voice input last failed to start, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
@@ -246,16 +262,19 @@ export const App = () => {
       },
       // Live voice config, same precedence as the LLM: an appliance pointed at
       // its HeadTTS sidecar gets phoneme-accurate lip-sync with no rebuild.
-      tts: sceneVoice(ttsSettings, selectedModel, scene?.host, llmSettings.llm_provider === 'script'),
+      tts: actor ? castVoice({
+        ...ttsSettings, voice: '', recordings: undefined,
+        pocketTts: ttsSettings.pocketTts && { ...ttsSettings.pocketTts, voice: '' }
+      }, actor.character, false) : sceneVoice(ttsSettings, selectedModel, scene?.host, llmSettings.llm_provider === 'script'),
       stt: sttSettings,
       autoSubmitEnabled: appState.autoSubmitEnabled,
       bargeInEnabled: appState.bargeInEnabled,
       vad: {
         ...config.vad,
-        microphoneEnabled: appState.microphone
+        microphoneEnabled: !studio && appState.microphone
       }
     }),
-    [scene, selectedModel, sessionState, appState.autoSubmitEnabled, appState.bargeInEnabled, appState.microphone, llmSettings, ttsSettings, sttSettings]
+    [actor, studio, scene, selectedModel, sessionState, appState.autoSubmitEnabled, appState.bargeInEnabled, appState.microphone, llmSettings, ttsSettings, sttSettings]
   )
 
   // In WKWebView even an empty utterance can block the UI while iOS starts
@@ -278,7 +297,8 @@ export const App = () => {
     onCastInterrupt: () => company?.pause(),
     onCastTurn: (text, order, danger) => company?.hear(text, order, danger) ?? false,
     onStoryTurn: story.speak,
-    onStageLine: line => !!company || story.narrate(line),
+    // A movement audition may point at an exhibit. Its narration must stay out of chat.
+    onStageLine: line => studio || !!company || story.narrate(line),
     onConversationOwnerChange: () => {
       AppConfigState.set((prev) => ({ ...prev, microphone: false }))
       setVoiceCaption('')
@@ -294,7 +314,7 @@ export const App = () => {
   // server's transcription, or the system's speech recognition. iOS asks about its own recognizer with
   // its alert, so there the Mic turns on at once, with no sheet of ours first.
   const talk = useJuneTalk(
-    localGuide && !appState.microphone && !showOnboarding && (activationState === 'chat-only' || activationState === 'memory-ready'),
+    localGuide && !studio && !appState.microphone && !showOnboarding && (activationState === 'chat-only' || activationState === 'memory-ready'),
     agent,
     sttSettings.pcm16 === true
   )
@@ -446,12 +466,6 @@ export const App = () => {
     talk?.stage
   ])
 
-  useEffect(() => {
-    if (!wasOnboarded()) {
-      setShowOnboarding(true)
-    }
-  }, [])
-
   const visitorSpeaks = voiceStatus === 'listening' && Boolean(voiceCaption)
   const handleContinue = useCallback(() => {
     setShowOnboarding(false)
@@ -464,7 +478,7 @@ export const App = () => {
   }, [llmSettings.llm_provider])
 
   return (
-    <div className={galleryOpen ? 'app-container with-gallery' : 'app-container'}>
+    <div className={studio ? 'app-container studio-shell' : galleryOpen ? 'app-container with-gallery' : 'app-container'}>
       {/* From the top left to the bottom right, which is the way the Tab key goes. Where everything stands on each page is
           in the core's globals.css. */}
       <main className={controlsOpen ? 'viewport-container controls-open' : 'viewport-container'}>
@@ -480,6 +494,7 @@ export const App = () => {
           setXRStore={setXRStore}
           onSceneActionsReady={setSceneActions}
         />
+        {!studio && <>
         {scene && driving && <TouchControls key={touchKey} drive={driving} scene={outing ?? scene}
           name={avatarName || 'Companion'} cast={cast} company={company}
           duet={duet} setDuet={!world && !company && cast?.people[1].model ? setDuet : undefined}
@@ -591,6 +606,7 @@ export const App = () => {
           />
         )}
         {!(isMobile && controlsOpen) && <GalleryButton />}
+        </>}
         <OnboardingOverlay
           isOpen={showOnboarding && !appState.microphone}
           onContinue={handleContinue}
@@ -614,14 +630,37 @@ export const App = () => {
         <SafetySheet characterName={avatarName} scripted={!modelAnswers} />
         <ConsentSheet generatedNotice={modelAnswers} />
       </main>
-      <Gallery
+      {studio ? <Suspense fallback={<p role="status">Opening Avatar Studio…</p>}>
+        <Studio onPreview={setPreview} crop={crop} setCrop={setCrop} stop={stopAvatar}
+          speaking={voiceStatus === 'speaking'} voiceMode={agentConfig.tts.mode}
+          close={() => {
+            setEditing(false)
+            setPreview(undefined)
+            const url = new URL(location.href)
+            if (url.searchParams.has('studio')) {
+              url.searchParams.delete('studio')
+              history.replaceState(history.state, '', url)
+            }
+          }} />
+      </Suspense> : <Gallery
+        openStudio={!inRoom && !immersive && !company && !showOnboarding ? () => {
+          talk?.cancel()
+          stopAvatar()
+          if (appState.microphone) {
+            AppConfigState.set(prev => ({ ...prev, microphone: false }))
+            agent.actions.stopVADListening()
+            agent.actions.toggleMicrophone(false)
+          }
+          GalleryState.set(prev => ({ ...prev, open: false }))
+          setEditing(true)
+        } : undefined}
         duet
         name={avatarName}
         scene={sceneFor(scene?.id)}
         scripted={llmSettings.llm_provider === 'script'}
         voice={agentConfig.tts}
         agent={agent}
-      />
+      />}
     </div>
   )
 }

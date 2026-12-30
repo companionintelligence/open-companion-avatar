@@ -1,6 +1,7 @@
 import type { SharedAudioGraph } from './audioGraph'
 
 export const timedPcm = 'audio/vnd.ci.timed-pcm'
+export const progressivePcm = 'audio/vnd.ci.stream-pcm'
 const maxHeader = 65536
 
 interface Cues {
@@ -26,10 +27,7 @@ function validTrack(items: unknown, times: unknown, durations: unknown) {
   )
 }
 
-// One bounded, newline-terminated metadata record, then mono little-endian PCM.
-// Reading the header separately lets the existing queue prefetch the next breath
-// without scheduling a sound or moving the avatar before its turn.
-export async function openTimedStream(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
+function speechReader(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
   const reader = body.getReader()
   const cancel = () => {
     void reader.cancel().catch(() => {})
@@ -39,6 +37,26 @@ export async function openTimedStream(body: ReadableStream<Uint8Array>, signal: 
     signal.removeEventListener('abort', cancel)
     cancel()
   }
+  return { reader, close }
+}
+
+/** Negotiated raw mono s16le. Its length is unknown until the last packet. */
+export function openProgressiveStream(body: ReadableStream<Uint8Array>, type: string, signal: AbortSignal) {
+  const match = /^audio\/vnd\.ci\.stream-pcm;\s*rate=(\d{4,5})$/i.exec(type)
+  const rate = Number(match?.[1])
+  if (!Number.isInteger(rate) || rate < 8000 || rate > 48000 || signal.aborted) {
+    void body.cancel().catch(() => {})
+    signal.throwIfAborted()
+    throw new Error('Invalid streaming speech rate')
+  }
+  return { ...speechReader(body, signal), signal, rate, frames: undefined, initial: new Uint8Array(0) }
+}
+
+// One bounded, newline-terminated metadata record, then mono little-endian PCM.
+// Reading the header separately lets the existing queue prefetch the next breath
+// without scheduling a sound or moving the avatar before its turn.
+export async function openTimedStream(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
+  const { reader, close } = speechReader(body, signal)
   try {
     signal.throwIfAborted()
     const header = new Uint8Array(maxHeader)
@@ -90,15 +108,17 @@ export async function openTimedStream(body: ReadableStream<Uint8Array>, signal: 
 }
 
 export type TimedStream = Awaited<ReturnType<typeof openTimedStream>>
+export type ProgressiveStream = ReturnType<typeof openProgressiveStream>
 
 // One gain and one shared lip-sync clock for the whole reply. A small first
 // block starts playback, larger follow-ups tolerate network and render jitter.
 export async function playTimedStream(
-  stream: TimedStream,
+  stream: TimedStream | ProgressiveStream,
   graph: SharedAudioGraph,
   volume: number,
   start: (at: number) => void,
-  slipped: (seconds: number) => void
+  slipped: (seconds: number) => void,
+  progress?: (duration: number, complete: boolean) => void
 ) {
   const { context, analyser } = graph
   const { signal, reader, frames, rate } = stream
@@ -134,14 +154,23 @@ export async function playTimedStream(
     let data = stream.initial
     let cursor = 0
     let offset = 0
-    while (offset < frames) {
-      const count = Math.min(frames - offset, Math.round(rate * (offset ? 0.24 : 0.08)))
-      const block = new Uint8Array(count * 2)
-      for (let filled = 0; filled < block.length; ) {
+    const limit = frames ?? rate * 120
+    let eof = false
+    while (offset < limit && !eof) {
+      // A live server may send 20 ms at a time. Filling a 240 ms second block
+      // while an 80 ms opening plays would force a gap on a real-time stream.
+      const seconds = frames === undefined ? 0.04 : (offset ? 0.24 : 0.08)
+      const block = new Uint8Array(Math.min(limit - offset, Math.round(rate * seconds)) * 2)
+      let filled = 0
+      while (filled < block.length) {
         if (!data.length) {
           const result = await reader.read()
           signal.throwIfAborted()
-          if (result.done) throw new Error('Truncated timed speech')
+          if (result.done) {
+            if (frames !== undefined || filled % 2 || !(offset || filled)) throw new Error('Truncated timed speech')
+            eof = true
+            break
+          }
           data = result.value
           continue
         }
@@ -150,6 +179,8 @@ export async function playTimedStream(
         data = data.subarray(part.length)
         filled += part.length
       }
+      if (!filled) break
+      const count = filled / 2
       const buffer = context.createBuffer(1, count, rate)
       const samples = buffer.getChannelData(0)
       const pcm = new DataView(block.buffer)
@@ -170,6 +201,7 @@ export async function playTimedStream(
       cursor = at + count / rate
       offset += count
       signal.throwIfAborted()
+      if (frames === undefined) progress?.(offset / rate, false)
       // Backpressure even if the server delivered the entire WAV at once.
       if (active.size >= 6) {
         await new Promise<void>((resolve) => {
@@ -178,8 +210,9 @@ export async function playTimedStream(
         signal.throwIfAborted()
       }
     }
-    if (data.length || !(await reader.read()).done) throw new Error('Extra timed speech data')
+    if (data.length || (!eof && !(await reader.read()).done)) throw new Error('Extra timed speech data')
     signal.throwIfAborted()
+    if (frames === undefined) progress?.(offset / rate, true)
     while (active.size)
       await new Promise<void>((resolve) => {
         wake = resolve

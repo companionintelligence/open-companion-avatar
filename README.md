@@ -57,6 +57,12 @@ Where configured, **Settings → Share error codes** lets you opt in to sending 
 
 [Rehearse June candidate](.github/workflows/june-candidate.yml) runs the browser and packaging checks without distribution credentials. [Testing](docs/TESTING-PIPELINE.md) describes what is checked in Node, in a browser and in an emulated headset. None of it replaces a pass on a physical device.
 
+## Companion Avatar Studio
+
+In the Marketplace web app, open **Gallery → People → Avatar Studio** or add `?studio=1` to your local app URL. Build a guide, audition speech and movement, inspect a rig and share a settings pack. Try Nora for an interview rehearsal or Miles for dinner planning. Creating a private photo or scan portrait uses a separate offline step.
+
+[Create a guide](docs/AVATAR-STUDIO.md) · [Prepare a portrait](docs/STUDIO-WORKER.md) · [Publish a guide to your installation](docs/STUDIO-PUBLISHING.md)
+
 ## Scenes and the gallery
 
 [Visit the computer museum](https://opencompanion.org/?env=museum) with June. Follow a time card through a 1960s payroll run, compare a 1970s supercomputer with a hobby kit, start an Amiga graphics demo in the 1980s, then trace the web back to CERN in the 1990s. Choose **Exhibits** for a closer look. The [museum guide](docs/MUSEUM.md) has questions, sources and commands for each room.
