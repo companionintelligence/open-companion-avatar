@@ -157,15 +157,29 @@ export function Workshop({ onSelect }: { onSelect: (s: string) => void }) {
       wait(true)
       fail(false)
       show('Packaging locally…')
-      worker.onmessage = (event) => {
+      worker.onmessage = async (event) => {
         if (event.data.error) return end(event.data.error)
-        downloadFile('portrait-job.zip', event.data.file)
-        end()
+        try {
+          const saved = await downloadFile('portrait-job.zip', event.data.file)
+          end(saved ? undefined : 'Export cancelled.')
+        } catch (e) {
+          end(message(e))
+        }
       }
       worker.onerror = () => end('Try downloading only the settings and add the source manually.')
       worker.postMessage({ file, job })
     } catch {
       end('This browser cannot package a source. Use the settings download.')
+    }
+  }
+  async function settings() {
+    try {
+      const saved = await download('job.json', job)
+      fail(false)
+      show(saved ? '' : 'Export cancelled.')
+    } catch (e) {
+      fail(true)
+      show(message(e))
     }
   }
   async function load(files: File[]) {
@@ -242,7 +256,7 @@ export function Workshop({ onSelect }: { onSelect: (s: string) => void }) {
         The ZIP includes your original file and its metadata. Keep it private. Open the folder locally to run
         the worker.
       </p>
-      <button className="as-next" disabled={!consent || building} onClick={() => download('job.json', job)}>
+      <button className="as-next" disabled={!consent || building} onClick={settings}>
         <Download size={17} />
         Download worker settings
       </button>

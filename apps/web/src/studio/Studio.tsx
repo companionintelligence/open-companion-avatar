@@ -246,7 +246,13 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
       askDelete(null)
       notice('Removed from this library.')
     })
-  const packFile = (p: Pack) => tryAction(() => download('guide.companion.json', portablePack(p)))
+  const packFile = async (p: Pack) => {
+    try {
+      if (!(await download('guide.companion.json', portablePack(p)))) notice('Export cancelled.')
+    } catch (e) {
+      notice(printError(e), true)
+    }
+  }
   const importFile = async (file: File) => {
     try {
       if (file.size > 8192) throw Error('Choose a Studio pack under 8 KB.')

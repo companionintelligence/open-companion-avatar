@@ -1,3 +1,4 @@
+import { filesHandler, saveToFiles } from './iosExport'
 import { CAST, characterFor, type Character, type Performance } from '@ci-avatar/core/services/studio'
 import { bodies, limit, parsePack, readShelf, type Body, type Pack } from './format'
 
@@ -76,13 +77,16 @@ export function store(list: Pack[], previous: Pack[]) {
   return safe
 }
 export function download(name: string, value: unknown) {
-  downloadFile(name, new Blob([JSON.stringify(value, null, 2) + '\n'], { type: 'application/json' }))
+  return downloadFile(name, new Blob([JSON.stringify(value, null, 2) + '\n'], { type: 'application/json' }))
 }
-export function downloadFile(name: string, blob: Blob) {
+export async function downloadFile(name: string, blob: Blob) {
+  const handler = filesHandler()
+  if (handler) return saveToFiles(handler, name, blob)
   const link = document.createElement('a')
   const url = URL.createObjectURL(blob)
   link.href = url
   link.download = name
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 30000)
+  return true
 }
