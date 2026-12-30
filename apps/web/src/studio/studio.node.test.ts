@@ -28,15 +28,23 @@ describe('portable guides', () => {
       expect(initial(perform(p).character.source)).toMatchObject({ body: id, outfit })
     }
   })
-  it('exports a cat guide by reference without granting rights to the model', () => {
-    const p = parsePack({ ...start('maine-coon'), name: 'Ginger', voice: 'june' })
+  it.each([
+    ['maine-coon', 'Maine Coon', 'maine-coon-cat'],
+    ['labrador-retriever', 'Labrador Retriever', 'labrador-retriever'],
+    ['alpaca', 'Alpaca', 'alpaca']
+  ] as const)('preserves the bundled %s attribution and a custom voice across export and import', (id, name, file) => {
+    const p = parsePack({ ...start(id), name: 'Ginger', voice: 'june' })
     const pack = portablePack(p)
     expect(pack.assets).toHaveLength(1)
-    expect(pack.assets[0].rights).toContain('CC0-1.0')
-    expect(pack.assets[0].rights).not.toContain('Rocketbox')
+    expect(pack.assets[0].rights).toBe(
+      name + ' by grab3d.com (CC0-1.0 per GLB metadata). This pack references the bundled model.'
+    )
     const loaded = perform(readPackFile(JSON.stringify(pack)))
-    expect(loaded.character.source).toBe('/assets/avatars/maine-coon-cat-rigged.glb')
+    expect(loaded.character.source).toBe('/assets/avatars/' + file + '-rigged.glb')
+    expect(loaded.character.voice).toEqual(base('june').voice)
     expect(initial(loaded.character.source, loaded)).toEqual(p)
+    pack.assets[0].rights = 'Different terms'
+    expect(() => readPackFile(JSON.stringify(pack))).toThrow()
   })
 
   it('only applies the reviewed role on its own body and restores it on reopen', () => {
@@ -99,13 +107,22 @@ function blob(scene: unknown) {
   return new Blob([words, raw.padEnd(n)])
 }
 describe('audition', () => {
-  it('identifies the supplied animal skeleton in a local GLB inspection', async () => {
-    const file = new URL('../../../../assets/avatars/maine-coon-cat-rigged.glb', import.meta.url)
-    const cat = await inspect(new Blob([new Uint8Array(readFileSync(file))]))
-    expect(cat.quadruped).toBe(true)
-    expect(pawCount(cat.slots)).toBe(4)
-    expect(cat.slots).toContain('jaw')
+  it.each([
+    ['maine-coon-cat', true],
+    ['labrador-retriever', false],
+    ['alpaca', false]
+  ] as const)('identifies the supplied %s skeleton in a local GLB inspection', async (name, jaw) => {
+    const file = new URL('../../../../assets/avatars/' + name + '-rigged.glb', import.meta.url)
+    const animal = await inspect(new Blob([new Uint8Array(readFileSync(file))]))
+    expect(animal.quadruped).toBe(true)
+    expect(pawCount(animal.slots)).toBe(4)
+    expect(animal.slots.includes('jaw')).toBe(jaw)
+  })
+
+  it('counts each foot once with either the original or the sanitized bindings', () => {
     expect(pawCount(['frontFootL', 'frontFootR', 'rearFootL', 'rearFootR'])).toBe(4)
+    expect(pawCount(['frontToeL', 'frontToeR', 'rearToeL', 'rearToeR'])).toBe(4)
+    expect(pawCount(['frontFoot.L', 'frontToe.L', 'frontToe.R', 'rearFoot.L'])).toBe(3)
     expect(pawCount(['leftHand', 'rightHand', 'leftFoot', 'rightFoot'])).toBe(0)
   })
 

@@ -181,6 +181,20 @@ describe('the avatar catalog', () => {
     )
   })
 
+  it.each([
+    ['Labrador Retriever', 'wag-tail', 'eat'],
+    ['Alpaca', 'alert', 'idle-chew']
+  ])('ships %s with four toe joints and its own movement clips', (name, first, second) => {
+    const file = ANIMAL_AVATAR_OPTIONS[name].slice('/assets/avatars/'.length)
+    const animal = readGltfJson(join(AVATARS, file))
+    const joints = animal.skins?.flatMap((skin) => skin.joints.map((i) => animal.nodes?.[i].name))
+    expect(joints).toEqual(expect.arrayContaining(['head', 'frontToe.L', 'frontToe.R', 'rearToe.L', 'rearToe.R']))
+    expect(joints).not.toContain('jaw')
+    expect(animal.animations?.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['idle', 'walk', 'run', first, second])
+    )
+  })
+
   it('says of a face that it can do less than the rest, and only then', () => {
     const notes = new Map(ROSTER.flatMap(({ avatars }) => avatars.map(({ source, note }) => [source, note] as const)))
     for (const file of humanoids) {

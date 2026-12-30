@@ -36,11 +36,13 @@ const HOST_LINES = readdirSync(tables)
 // together under the source credit. They are distinct from the procedural orb designs.
 const gaussianHeads = ['jack', 'jane', 'john', 'sasha']
 const headPictures = gaussianHeads.map((id) => `orb-${id}.webp`)
+const animalModels = ['maine-coon-cat-rigged', 'labrador-retriever-rigged', 'alpaca-rigged']
+const animalPictures = animalModels.map((id) => `${id}.webp`)
 
 /** The remaining pictures, made by scripts/avatars/portraits.mjs from the catalogue. */
 const portraits = new URL('../../assets/avatars/portraits-02/', import.meta.url)
 const PORTRAITS = readdirSync(portraits)
-  .filter((file) => file.endsWith('.webp') && !headPictures.includes(file))
+  .filter((file) => file.endsWith('.webp') && !headPictures.includes(file) && !animalPictures.includes(file))
   .map((file) => `avatars/portraits-02/${file}`)
 
 /**
@@ -83,17 +85,21 @@ const SYNTHETIC =
 
 export const ASSET_GROUPS = [
   {
-    title: 'Maine Coon and cat tree',
+    title: 'Animal avatars, portraits and cat tree',
     author: 'grab3d',
     source: 'Supplied GLBs. Node metadata names grab3d.com and the Cozy Pet Supplies Kit for the tree.',
     license: 'CC0-1.0 (embedded asset metadata)',
     licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
-    credit: 'Rigged Maine Coon and cat tree by grab3d.',
+    credit: 'Rigged Maine Coon, Labrador Retriever, alpaca and cat tree by grab3d.',
     notes: [
-      'Both models carry the CC0-1.0 tag in their node extras. They were added after the 2026-11-14 decision.',
-      'The cat uses lossless meshopt packing and runtime pose corrections. Its Gallery portrait is a render of the walk clip.'
+      'All four models carry the CC0-1.0 tag in their node extras. They were added after the 2026-11-14 decision.',
+      'The animal models use lossless meshopt packing. Companion Intelligence rendered the Gallery portraits from their animation clips.'
     ],
-    files: ['avatars/maine-coon-cat-rigged.glb', 'environments/cat-tree.glb']
+    files: [
+      ...animalModels.map((id) => `avatars/${id}.glb`),
+      ...animalPictures.map((file) => `avatars/portraits-02/${file}`),
+      'environments/cat-tree.glb'
+    ]
   },
   {
     title: 'Ready Player Me avatars',

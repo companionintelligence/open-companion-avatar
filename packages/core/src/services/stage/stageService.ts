@@ -10,6 +10,7 @@ import {
   type Stage,
   type StageEvent
 } from '@ci-avatar/engine/walk'
+import type { AnimalId } from '../../components/scene/avatar/animalCatalog'
 import { hearAnimal } from './animalMoves'
 import { unplaced } from './realRoom'
 
@@ -24,7 +25,7 @@ export interface StageStatus {
   /** Whether a scene is moving the director. Without one an order would never be carried out. */
   ready: boolean
   /** Use the selected animal's commands while its stage is mounted. */
-  animal?: boolean
+  animal?: AnimalId
   /** In a few words, what the avatar is doing. */
   text: string
   /** Whether it is on its way somewhere or busy with something. */
@@ -51,7 +52,7 @@ export interface StageStatus {
 }
 
 const atRest: Omit<StageStatus, 'visit'> = {
-  animal: false,
+  animal: undefined,
   ready: false,
   text: 'Ready',
   busy: false,
@@ -137,7 +138,9 @@ export function awaitAvatar(coming: boolean): void {
 }
 
 /** A new scene: the avatar stands at its start. */
-export function enterStage(stage: Stage, animal = false): void {
+export function enterStage(stage: Stage, animal?: AnimalId): void {
+  // A trick queued while a model was loading belongs only to that animal.
+  if (animal !== StageState.get().animal) early = undefined
   // A spot that was pointed at in another place means nothing here.
   if (stage !== director.stage) aim = undefined
   director.enter(stage)
@@ -194,14 +197,15 @@ export function aimAt(point: { x: number; z: number; thing?: string } | undefine
 export const aimed = () => aim
 
 function orderForBody(actions: Action | readonly Action[]) {
-  if (!StageState.get().animal) return director.order(actions)
+  const { animal } = StageState.get()
+  if (!animal) return director.order(actions)
   const list: readonly Action[] = Array.isArray(actions) ? actions : [actions]
   if (!list.length) return
-  // A cat plays its trick in place. The human 'pose' requests 1.5 m of clearance
+  // An animal plays its trick in place. The human 'pose' requests 1.5 m of clearance
   // and may walk away from the visitor before performing it.
   const orders = list.map((action): Action => {
     if (action.do === 'perform' && action.move === 'pose') return { do: 'perform', move: 'wave' }
-    if (action.do === 'sit') return { do: 'perform', move: 'yawn' }
+    if (action.do === 'sit') return animal === 'maine-coon' ? { do: 'perform', move: 'yawn' } : { do: 'stay' }
     if (action.do === 'hand' || action.do === 'raise') return { do: 'perform', move: 'wave' }
     return action
   })
@@ -249,8 +253,9 @@ export function asksToStop(text: string, name?: string): boolean {
 export function takeOrders(text: string, name?: string, danger = false): Heard | undefined {
   const { ready } = StageState.get()
   if (!ready && !awaited) return undefined
-  const animal = !danger && StageState.get().animal && hearAnimal(text, name)
-  const heard = animal ? { actions: animal, question: '' } : hear(text, director.vocabulary(name))
+  const { animal } = StageState.get()
+  const trick = !danger && animal && hearAnimal(animal, text, name)
+  const heard = trick ? { actions: trick, question: '' } : hear(text, director.vocabulary(name))
   const { question } = heard
   const actions = danger && onlyStops(heard.actions) ? heard.actions.filter(isStop) : heard.actions
   if (ready) {

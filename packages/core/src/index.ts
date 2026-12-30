@@ -148,7 +148,7 @@ export {
   type ConversationStatus
 } from './services/conversation/conversationStatus'
 export { JuneHair, chooseJuneStyle, juneStyles, type JuneStyle } from './components/scene/avatar/hair/style'
-export { ANIMAL_AVATAR_OPTIONS, isAnimalAvatar } from './components/scene/avatar/animalCatalog'
+export { ANIMAL_AVATAR_OPTIONS, animalId, type AnimalId, isAnimalAvatar } from './components/scene/avatar/animalCatalog'
 export { AvatarOptions, JUNE, isFeminineAvatar, isRocketboxAvatar } from './components/scene/avatar/AvatarOptions'
 export {
   GREEN_ORB_PALETTE,

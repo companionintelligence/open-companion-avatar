@@ -22,7 +22,7 @@ import {
   Waypoints,
   WandSparkles
 } from 'lucide-react'
-import { direct, isAnimalAvatar, sceneFor, PersonalitySettingsState, PERSONALITY_OPTIONS, StageState } from '@ci-avatar/core'
+import { direct, animalId, isAnimalAvatar, sceneFor, PersonalitySettingsState, PERSONALITY_OPTIONS, StageState } from '@ci-avatar/core'
 import {
   AvatarState,
   commandsFor,
@@ -107,7 +107,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
   const body = base(draft.body)
   const role = useMemo(() => perform(draft), [draft])
   const source = local ?? role.character.source
-  const animal = isAnimalAvatar(source)
+  const animal = animalId(source)
   const room = commandsFor(sceneFor('datacenter-1970s').stage, { ...stage, animal })
   const grab = room.show.find((item) => item.id.startsWith(stage.carrying ? 'place-' : 'grab-'))
   const point = room.show.find((item) => item.id.startsWith('show-'))
@@ -583,7 +583,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                   [...room.gestures, ...room.walk.filter(({ id }) => id === 'come')].map((move) => (
                     <button
                       key={move.id}
-                      disabled={!stage.ready || !stage.animal}
+                      disabled={!stage.ready || stage.animal !== animal}
                       onClick={() => {
                         setCrop('full')
                         direct(move.actions)

@@ -1,3 +1,4 @@
+import { animalViews } from '../avatar/animalView'
 import { useCursor } from '@react-three/drei'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { useSimpleStore } from '@hexafield/simple-store/react'
@@ -245,8 +246,8 @@ export function AvatarTouch({ floats, touch }: { floats: boolean; touch?: TouchD
       onPointerOut={() => setOver(false)}
     >
       {animal ? (
-        <mesh position-y={0.3}>
-          <boxGeometry args={[0.36, 0.6, 0.68]} />
+        <mesh position-y={animalViews[animal].touch[1] / 2}>
+          <boxGeometry args={animalViews[animal].touch} />
         </mesh>
       ) : bent ? (
         <>

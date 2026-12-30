@@ -14,15 +14,15 @@ Connected chat uses the configured model and endpoint. Scripted experiences keep
 
 ## Make an animal guide
 
-Choose **Animals** in the appearance filter and select **Maine Coon**. Set a name, role and voice. In **Audition**, choose **Full body** and check all four paws as the cat walks. Try **Act cute**, **Sleep** and **Wake up**. The cat uses its own animation clips. Its jaw can move with speech, but its eyes are painted into the texture and stay open during sleep.
+Choose **Animals** in the appearance filter. Pick **Maine Coon**, **Labrador Retriever** or **Alpaca**, then set a name, role and voice. Use **Full body** in **Audition** to check foot contact during a walk. Tap **Wag tail** or **Eat** for the dog, **Perk up** or **Chew** for the alpaca, and **Act cute**, **Sleep** or **Wake up** for the cat.
 
-Choose **Use guide** to bring the cat into the room. In a solo machine room with space for the cat tree, tap the hanging toy or the cat to play. For another species, follow the [animal rig notes](../assets/README.md#animal-guides).
+Choose **Use guide** to bring the animal into the room. In a solo virtual room with space for the cat tree, tapping its toy invites the Maine Coon to play. The Labrador and alpaca use subtle head movements during speech. Only the cat has a jaw joint. See the [animal rig notes](../assets/README.md#animal-guides) and [rig tests](../packages/core/src/components/scene/avatar/animalRig.node.test.ts).
 
 ## What the checks mean
 
 | Check | What it measures | Follow-up |
 | --- | --- | --- |
-| Animal rig | Mapped paws and presence of a jaw joint | Verify the gait and ground contact in Full body view. |
+| Animal rig | Mapped paws or feet and presence of a jaw joint | Verify the gait and ground contact in Full body view. |
 | Human rig | The loaded body’s resolved upper-body joints and expression mappings | Missing head, neck or arm slots need a humanoid map or renamed bones. Inspect actual motion separately. |
 | Local GLB or VRM | Header, joint bindings and named expressions read from the embedded glTF JSON | This is a preflight check. It does not install or execute the model, fetch external resources or guarantee a good pose. The file limit is 128 MiB and the JSON limit is 4 MiB. |
 | Bundled Gaussian portrait | Actual point count and motion fields containing nonzero displacement | Check speech, blink and gaze in motion. A nonzero channel can still have poor alignment. |

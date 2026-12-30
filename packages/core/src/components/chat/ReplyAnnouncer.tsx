@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react'
 import type { ConversationState } from '../../services/conversation/conversationType'
 import { onStageEvent } from '../../services/stage'
 import { AvatarState } from '../scene/avatar/avatarState'
-import { isAnimalAvatar } from '../scene/avatar/animalCatalog'
+import { animalDeed } from '../../services/stage/animalMoves'
+import { animalId } from '../scene/avatar/animalCatalog'
 import { floatsWithoutBody } from '../scene/avatar/orb/orbCatalog'
 
 interface ReplyAnnouncerProps {
@@ -56,8 +57,9 @@ function useDeed() {
     tell('')
     if (orb) return
     return onStageEvent((event) => {
-      if (isAnimalAvatar(selectedModel)) {
-        if (event.type === 'perform') tell(event.move === 'yawn' ? 'curls up to sleep' : 'stands up on hind paws')
+      const animal = animalId(selectedModel)
+      if (animal) {
+        if (event.type === 'perform') tell(animalDeed(animal, event.move))
         return
       }
       if (event.type === 'perform') tell(deeds[event.move])

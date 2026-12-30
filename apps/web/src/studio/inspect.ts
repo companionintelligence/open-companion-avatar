@@ -6,11 +6,15 @@ import {
   VRM_HUMAN_BONES
 } from '@ci-avatar/engine'
 
-// Recognize the cat's four paw bindings in unmodified glTF headers and after
-// GLTFLoader sanitizes bone names. This only affects local rig diagnostics.
+// GLTFLoader strips punctuation from joint names. The Labrador has toe
+// joints only. Count each leg once when both a foot and a toe are present.
 export function pawCount(slots: string[]) {
-  const feet = new Set(slots.map((slot) => slot.replace(/[._-]/g, '').toLowerCase()))
-  return ['frontfootl', 'frontfootr', 'rearfootl', 'rearfootr'].filter((slot) => feet.has(slot)).length
+  const feet = new Set<string>()
+  for (const slot of slots) {
+    const match = /^(front|rear)(?:foot|toe)(l|r)$/i.exec(slot.replace(/[._-]/g, ''))
+    if (match) feet.add((match[1] + match[2]).toLowerCase())
+  }
+  return feet.size
 }
 
 type HumanMap = Record<string, { node: number }>

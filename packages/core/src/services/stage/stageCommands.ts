@@ -138,5 +138,5 @@ export function commandsFor(
       ...gestures.map(([move, label, say]) => one(move, label, say, { do: 'perform', move }))
     ]
   }
-  return animal ? animalCommands(commands) : commands
+  return animal ? animalCommands(commands, animal) : commands
 }

@@ -195,14 +195,16 @@ are the four corresponding `orb-*.webp` files in `assets/avatars/portraits-02/`.
 The apps exclude the upstream ZIP archives and LAM model weights.
 John also uses a [quantization-aware appearance fit](scripts/gsplat/FIT-JOHN.md) from the same preset. The first stage adjusts color, opacity and Gaussian size. A second stage refines the three principal scales independently. Both retain the original point order, centers, rotations and expression data.
 
-### Maine Coon and cat tree
+### Animal avatars and cat tree
 
-The supplied [Maine Coon](assets/avatars/maine-coon-cat-rigged.glb) and
+The supplied [Maine Coon](assets/avatars/maine-coon-cat-rigged.glb),
+[Labrador Retriever](assets/avatars/labrador-retriever-rigged.glb),
+[alpaca](assets/avatars/alpaca-rigged.glb) and
 [cat tree](assets/environments/cat-tree.glb) credit grab3d.com and identify
-the license as CC0-1.0 in their glTF node metadata. Both arrived after the
-2026-11-14 decision. The cat uses lossless meshopt compression. The Gallery
-portrait is a render of its walk cycle. The app adjusts poses at playback
-and animates the tree’s hanging toy.
+the license as CC0-1.0 in their glTF node metadata. All four arrived after
+the 2026-11-14 decision. The animals use lossless meshopt compression.
+Their Gallery portraits are renders of the supplied animations. The app
+adjusts poses at playback and animates the tree’s hanging toy.
 
 ### Pictures of the avatars
 

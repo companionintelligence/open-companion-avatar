@@ -37,10 +37,10 @@ function tick(seconds: number) {
   }
   return fastest
 }
-const poses = () => events.flatMap(event => event.type === 'perform' ? [animalPose(event.move)] : [])
+const poses = () => events.flatMap(event => event.type === 'perform' ? [animalPose(StageState.get().animal!, event.move)] : [])
 
 beforeEach(() => {
-  enterStage(room, true)
+  enterStage(room, 'maine-coon')
   setStageStatus({ ready: true })
   events.length = 0
   unsubscribe = onStageEvent(event => events.push(event))
@@ -49,7 +49,7 @@ afterEach(() => {
   unsubscribe()
   awaitAvatar(false)
   leaveStage()
-  setStageStatus({ animal: false })
+  setStageStatus({ animal: undefined })
 })
 
 describe('animal orders through the room director', () => {
@@ -139,5 +139,37 @@ describe('animal orders through the room director', () => {
     setStageStatus({ ready: true })
     expect(begin(false)).toBe(false)
     expect(tick(1)).toBe(0)
+  })
+})
+
+describe.each([
+  ['labrador-retriever', 'Labrador Retriever', 'Wag tail', 'Eat', 'wag-tail', 'eat'],
+  ['alpaca', 'Alpaca', 'Perk up', 'Chew', 'alert', 'idle-chew']
+] as const)('%s commands', (animal, name, first, second, tapClip, otherClip) => {
+  it('offers only its own tricks and dispatches the matching speech through the director', () => {
+    enterStage(room, animal)
+    const { gestures } = commandsFor(room, StageState.get())
+    expect(gestures.map(choice => choice.label)).toEqual([first, second, 'Walk', 'Run'])
+    for (const button of gestures) {
+      expect(takeOrders(name + ', please ' + button.say + '!', name)?.actions).toEqual(button.actions)
+    }
+    expect(poses()).toEqual([tapClip, otherClip])
+    expect(tick(1)).toBeGreaterThan(1.24)
+    expect(takeOrders('Buddy, ' + first, 'Buddy')?.actions).toEqual(gestures[0].actions)
+    expect(tick(1)).toBe(0)
+    expect(poses().at(-1)).toBe(tapClip)
+    expect(takeOrders('Why do you ' + first + '?')).toBeUndefined()
+    expect(takeOrders('Act cute')).toBeUndefined()
+  })
+
+  it('does not play a loading-time command on a different animal', () => {
+    enterStage(room, animal)
+    awaitAvatar(true)
+    setStageStatus({ ready: false })
+    expect(takeOrders(second)?.actions).toHaveLength(1)
+    enterStage(room, 'maine-coon')
+    setStageStatus({ ready: true })
+    expect(begin(false)).toBe(false)
+    expect(poses()).toEqual([])
   })
 })

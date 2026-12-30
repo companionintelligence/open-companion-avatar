@@ -1,3 +1,4 @@
+import type { AnimalId } from './avatar/animalCatalog'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type * as THREE from 'three'
 import { delta, distance, heading } from '@ci-avatar/engine/walk'
@@ -65,7 +66,7 @@ export function useCameraFraming(
   onlooker?: Onlooker,
   ensemble?: CameraView,
   museum = false,
-  animal = false
+  animal?: AnimalId
 ) {
   const standIn = useMemo(() => ({ target: cameraTarget, position: cameraPosition }), [cameraTarget, cameraPosition])
   const [headView, setView] = useState<(CameraView & { glide?: Glide }) | null>(null)

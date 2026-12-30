@@ -1,3 +1,4 @@
+import { animalViews } from '../avatar/animalView'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useXR } from '@react-three/xr'
 import {
@@ -28,7 +29,7 @@ import {
 import { detailView, MuseumView } from '../environment/scenes/museumView'
 import { playClap } from '../../../services/stage/clap'
 import { setEars, setVoicePosition } from '../../../services/tts/audioGraph'
-import { isAnimalAvatar } from '../avatar/animalCatalog'
+import { animalId } from '../avatar/animalCatalog'
 import { AvatarState, nobodyHere } from '../avatar/avatarState'
 import { floatsWithoutBody } from '../avatar/orb/orbCatalog'
 import { avatarName, type SceneSpec } from '../environment/scenes'
@@ -133,7 +134,8 @@ export function Stage({
   const phone = useXR((state) => state.session?.interactionMode === 'screen-space')
   const [avatar] = useSimpleStore(AvatarState)
   const { selectedModel } = avatar
-  const animal = isAnimalAvatar(selectedModel)
+  const animal = animalId(selectedModel)
+  const profile = animal && animalViews[animal]
   const calm = useMemo(() => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'), [])
   useArrowKeys()
 
@@ -257,8 +259,8 @@ export function Stage({
 
   // Re-read the dock before rendering the first frame after rotation or a change of shot.
   useLayoutEffect(() => {
-    if (guideRoom) scratch.glanced = Infinity
-  }, [guideRoom, viewport, scene.id, scratch])
+    if (guideRoom || animal) scratch.glanced = Infinity
+  }, [guideRoom, animal, viewport, scene.id, scratch])
   const listeningTurn = useRef(0)
   // Before the camera controls and the avatar's own layers, which all start from where this puts them.
   useFrame(({ camera }, dt) => {
@@ -407,14 +409,18 @@ export function Stage({
     const glance = (scratch.glanced += dt) > glances
     if (glance) {
       scratch.glanced = 0
-      scratch.free = uncovered(picture, guideRoom, animal)
+      scratch.free = uncovered(picture, guideRoom, !!animal)
     }
     if (guideRoom || (animal && !watchingStory && !liveCast)) {
-      // A sleeping cat lies on the floor. Centre the visible body, not a
-      // human eye line, in the space above Chat and the command strip.
-      const focusY = animal ? now.y + 0.31 * sight.size : head
-      lens.frame(camera as PerspectiveCamera, scratch.shown.set(now.x, focusY, now.z),
-        scratch.free.guideY, dt, !!less, onlooker.taken || !!manual)
+      const height = profile ? profile.touch[1] * sight.size : 0
+      const focusY = profile ? now.y + height * 0.45 : head
+      const focus = scratch.shown.set(now.x, focusY, now.z)
+      const span = scratch.free.guideSpan
+      // Project the standing height at the front paws. A close camera and
+      // the portrait transcript can otherwise cut off both ears and feet.
+      const depth = profile && span ? camera.position.distanceTo(focus) - profile.touch[2] * 0.29 * sight.size : 0
+      const fit = span && depth > 0 ? height / (2 * half * depth * span * 0.92) : 1
+      lens.frame(camera as PerspectiveCamera, focus, scratch.free.guideY, dt, !!less, onlooker.taken || !!manual, fit)
     }
     const { showing, posture } = director
     const doing = manual ? undefined : director.steering ? 'steer' : current
@@ -511,7 +517,7 @@ export function Stage({
         landmark: real || watchingStory || manual ? undefined : look.landmark,
         top: Math.min(clear[portrait ? 'portrait' : 'landscape'], scratch.free.top),
         right: scratch.free.right,
-        near: (animal ? 1.35 : away) * scale,
+        near: (profile?.follow ?? away) * scale,
         far: watchingStory ? farthest + 2 : Math.max(other ? 7 : 4.2, away * 1.45) * scale,
         floor: floor || undefined,
         over: scratch.over,
@@ -558,8 +564,8 @@ export function Stage({
       </>}
       {!scene.room && !real && <StudioFloor always={inXR} />}
       <group ref={mover} name={avatarName}>
-        {animal ? (
-          <group scale={[0.51, 0.75, 0.89]}><FootShadow faint={real} /></group>
+        {profile ? (
+          <group scale={profile.shadow}><FootShadow faint={real} /></group>
         ) : (scene.softShadow || real) && <FootShadow faint={real} deep={!real && scene.softShadow === 'deep'} />}
         {/* A headset's rays are cast every frame, and a skinned body is far too much to cast them at. */}
         <group pointerEvents={inXR ? 'none' : undefined}>{children}</group>

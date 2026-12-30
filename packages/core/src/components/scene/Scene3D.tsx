@@ -9,7 +9,7 @@ import type { useAnimationService } from '../../services/animation/useAnimationS
 import type { useEmoteService } from '../../services/emote/useEmoteService'
 import type { useVisemeService } from '../../services/visemes/useVisemeService'
 import type { useTTSService } from '../../services/tts/ttsService'
-import { isAnimalAvatar } from './avatar/animalCatalog'
+import { animalId } from './avatar/animalCatalog'
 import { CatTree } from './environment/CatTree'
 import { placeCatTree } from './environment/treePlacement'
 import { AvatarModel } from './avatar/AvatarModel'
@@ -111,9 +111,9 @@ const SceneContent = ({
   const selected = useSelectedModel()
   const outing = !real && sceneConfig.outing
   const venue = outing || sceneFor(sceneConfig.environment)
-  const animal = isAnimalAvatar(selected)
+  const animal = animalId(selected)
   // Don't add virtual obstacles to sensed floors, guided outings or multiplayer blocking.
-  const withTree = animal && !real && !outing && !sceneConfig.liveCast && !sceneConfig.diorama && !venue.floorHeight
+  const withTree = animal === 'maine-coon' && !real && !outing && !sceneConfig.liveCast && !sceneConfig.diorama && !venue.floorHeight
   const tree = useMemo(() => withTree ? placeCatTree(venue.stage) : undefined, [venue.stage, withTree])
   const scene = useMemo(() => tree ? { ...venue, stage: tree.stage } : venue, [venue, tree])
   // On a phone lying on its side the logo covers a quarter of the picture, and the face has to stay below it. A scene
@@ -175,9 +175,10 @@ const SceneContent = ({
     const place = ([x,y,z]: Triple): Triple => [x + start.x,y,z + start.z]
     return { target: place(target), position: place(position) }
   }, [watchingStory, aspect, start, sceneConfig.liveCast, world, outing])
+  const animalShift = tree ? (tree.x > start.x ? 0.11 : -0.11) : 0.025
   const { frameHead, recenter, headHeight } = useCameraFraming(
     inXR ? null : camera, controlsRef, worldGroupRef, standIn, sceneConfig.bayFraming,
-    isPortrait ? 0 : animal ? (tree && tree.x > start.x ? 0.11 : -0.11) : (look.shift ?? 0), onlooker, ensemble, scene.id.startsWith('museum-'), animal
+    isPortrait ? 0 : animal ? animalShift : (look.shift ?? 0), onlooker, ensemble, scene.id.startsWith('museum-'), animal
   )
   useWorldTravel(inXR ? undefined : world, recenter, controlsRef)
 
@@ -385,7 +386,7 @@ const SceneContent = ({
             life={life}
             inXR={inXR}
             portrait={isPortrait}
-            guideRoom={(animal || !!scene.guide) && isPortrait && !inXR && !sceneConfig.liveCast && (sceneConfig.bayFraming ?? 'room') === 'room'}
+            guideRoom={(!!animal || !!scene.guide) && isPortrait && !inXR && !sceneConfig.liveCast && (sceneConfig.bayFraming ?? 'room') === 'room'}
             watchingStory={watchingStory}
             liveCast={sceneConfig.liveCast}
             touch={sceneConfig.touch}

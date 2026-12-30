@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { detectFacialTier, isAnimalAvatar } from '@ci-avatar/core'
+import { animalId, type AnimalId, detectFacialTier } from '@ci-avatar/core'
 import { headRequests, importHeads, localHeads } from '@ci-avatar/core/services/studio'
 import { Download, FileScan, Import } from 'lucide-react'
 import type { Job } from './prepare'
@@ -8,10 +8,10 @@ import { inspect, issues, pawCount } from './inspect'
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'Cannot read these files.')
 type Rig = { source: string; slots: string[]; tier: string; channels: number; shapes: number }
-function describeAnimal(slots: string[]) {
-  const paws = pawCount(slots)
+function describeAnimal(slots: string[], id?: AnimalId) {
+  const label = id === 'maine-coon' || id === 'labrador-retriever' ? 'paws' : 'feet'
   const jaw = slots.includes('jaw') ? 'Jaw joint detected.' : 'No jaw joint detected.'
-  return `Animal rig · ${paws} of 4 paws mapped. ${jaw}`
+  return `Animal rig · ${pawCount(slots)} of 4 ${label} mapped. ${jaw}`
 }
 function describe(slots: string[]) {
   const missing = issues(slots)
@@ -35,7 +35,7 @@ export function Checks({ source, rig }: { source: string; rig: Rig }) {
   const [report, show] = useState('')
   const [file, set] = useState('')
   const match = source === rig.source
-  const animal = isAnimalAvatar(source)
+  const animal = animalId(source)
   useEffect(() => {
     show('')
     const files = headRequests.get(source)
@@ -84,7 +84,7 @@ export function Checks({ source, rig }: { source: string; rig: Rig }) {
       <div className="as-review" aria-live="polite">
         <strong>Live rig</strong>
         <p>
-          {match ? (animal ? describeAnimal(rig.slots) : describe(rig.slots)) : 'Waiting for the body to load…'}
+          {match ? (animal ? describeAnimal(rig.slots, animal) : describe(rig.slots)) : 'Waiting for the body to load…'}
         </p>
         {headRequests.has(source) && <p>{report || 'Checking portrait motion…'}</p>}
         {match && !animal && !headRequests.has(source) && (

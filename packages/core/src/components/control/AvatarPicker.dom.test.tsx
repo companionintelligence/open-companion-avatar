@@ -134,19 +134,24 @@ describe('AvatarPicker', () => {
 })
 
 describe('finding an avatar by model, role or display name', () => {
-  it('finds the cat by name or kind and keeps the animal shelf selected when cleared', () => {
+  it.each([
+    ['cat', 'Maine Coon', 'Curious cat', 'maine-coon-cat', 'That little rustle'],
+    ['dog', 'Labrador Retriever', 'Playful dog', 'labrador-retriever', 'I hear a click'],
+    ['trail', 'Alpaca', 'Gentle trail guide', 'alpaca', 'the light falls in stripes']
+  ])('finds an animal by “%s” and preserves the choice when the search clears', (kind, name, role, file, intro) => {
     const choose = show(maya.source)
     const filter = screen.getByRole('searchbox', { name: 'Search avatars' })
-    for (const query of ['cat', 'animal', 'pet', 'Maine Coon']) {
+    const label = name + ' ' + role
+    for (const query of [kind, 'animal', 'pet', name]) {
       fireEvent.change(filter, { target: { value: query } })
-      expect(group('Matching avatars').getByRole('radio', { name: 'Maine Coon Curious cat' })).toBeVisible()
+      expect(group('Matching avatars').getByRole('radio', { name: label })).toBeVisible()
     }
-    fireEvent.click(group('Matching avatars').getByRole('radio', { name: 'Maine Coon Curious cat' }))
-    expect(choose).toHaveBeenCalledWith('/assets/avatars/maine-coon-cat-rigged.glb')
+    fireEvent.click(group('Matching avatars').getByRole('radio', { name: label }))
+    expect(choose).toHaveBeenCalledWith('/assets/avatars/' + file + '-rigged.glb')
     fireEvent.change(filter, { target: { value: '' } })
     expect(section('Animals').open).toBe(true)
-    expect(chosen()).toEqual(['Maine Coon Curious cat'])
-    expect(screen.getByText(/That little rustle/)).toBeVisible()
+    expect(chosen()).toEqual([label])
+    expect(screen.getByText(intro, { exact: false })).toBeVisible()
   })
 
   it('offers the exact Rocketbox variant and keeps it selected when the search is cleared', () => {

@@ -51,9 +51,15 @@ which scripts rebuilt the avatars that are here.
 
 ## Animal guides
 
-A bundled animal pairs a character in [animalCatalog.ts](../packages/core/src/components/scene/avatar/animalCatalog.ts) with a skinned model and an entry in `avatars/portraits-02/`. The supplied Maine Coon uses its own idle, act-cute, sleep, walk and run clips. The app clones the skeleton so each instance has independent playback. The cat's jaw follows available speech amplitude, with an approximate pulse during system speech. Its eyes are painted and have no eyelid controls.
+A bundled animal pairs a character in [animalCatalog.ts](../packages/core/src/components/scene/avatar/animalCatalog.ts) with a skinned model and a matching portrait in `avatars/portraits-02/`. The app clones each skeleton for independent playback. All three rigs include idle, walk and run clips.
 
-For a different skeleton, supply a matching [rig profile](../packages/core/src/components/scene/avatar/animalRig.ts) and check bone names after glTF loading, forward axis, stride, contact height and camera framing. Only catalogued animal sources select this path. A custom GLB URL still follows the existing importer. Add the Studio body ID and reference to `apps/web/src/studio/format.ts` and `scripts/studio/index-assets.mjs`, then rebuild the fingerprints. The guide export references the model by hash.
+| Model | Other clips | Speech motion |
+| --- | --- | --- |
+| Maine Coon | `act-cute`, `sleep` | Jaw follows available audio amplitude, with an approximate pulse during system speech. The painted eyes stay open during sleep. |
+| Labrador Retriever | `wag-tail`, `eat` | Head nods with the voice envelope. No separate jaw. |
+| Alpaca | `alert`, `idle-chew` | Head nods with the voice envelope. Chewing is a separate trick. |
+
+For another animal, register its ID and character, then add a [rig profile](../packages/core/src/components/scene/avatar/animalRig.ts), [camera and touch dimensions](../packages/core/src/components/scene/avatar/animalView.ts), [tricks and spoken commands](../packages/core/src/services/stage/animalMoves.ts) and the matching credits. Check the loaded bone names, forward axis, stride, ground contact, Studio rig report and phone framing. Only catalogued animal sources use this path. Rebuild the Studio fingerprints with `node scripts/studio/index-assets.mjs`. Exported guides reference the model by hash.
 
 The tree is room furniture. In single-guide virtual rooms with enough flat floor, [placement](../packages/core/src/components/scene/environment/treePlacement.ts) checks clearance and adds its footprint to a copy of the route map. It stays out of passthrough AR and shared casts. The hanging toy swings when tapped. The cat walks around the base and stays on the floor.
 

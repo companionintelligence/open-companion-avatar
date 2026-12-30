@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { bodies } from '../src/studio/format.ts'
 
 const port = Number(process.env.PORT)
 assert(Number.isInteger(port) && port > 0 && port < 65536, 'Set PORT to a local Studio server')
@@ -76,10 +77,10 @@ try {
   if (await proceed.isVisible()) await proceed.click()
   await pick('#studio-name').waitFor()
   await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.as-portraits img').length === 17 &&
-      !!document.querySelector('.as-portraits [data-body="maine-coon"] img') &&
-      [...document.querySelectorAll('.as-portraits img')].every((i) => i.naturalWidth)
+    (ids) =>
+      document.querySelectorAll('.as-portraits img').length === ids.length &&
+      ids.every((id) => document.querySelector('.as-portraits [data-body="' + id + '"] img')?.naturalWidth),
+    bodies
   )
   await tab('check')
   await page.getByText(/upper-body slots/).waitFor()

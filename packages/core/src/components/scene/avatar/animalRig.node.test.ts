@@ -4,23 +4,30 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { describe, expect, it } from 'vitest'
+import type { AnimalId } from './animalCatalog'
 import { createAnimalRig, type AnimalFrame } from './animalRig'
 
 // Exercise the shipped skeleton, tracks and skinned mesh. Image decoding needs
 // a browser and has no bearing on the posed bounds.
-const file = new URL('../../../../../../assets/avatars/maine-coon-cat-rigged.glb', import.meta.url)
-const cat = await new GLTFLoader()
-  .setMeshoptDecoder(MeshoptDecoder)
-  .register(parser => {
-    parser.json.materials = [{}]
-    return { name: 'skip-images' }
-  })
-  .parseAsync(new Uint8Array(readFileSync(file)).buffer, '')
+async function load(id: AnimalId) {
+  const model = id === 'maine-coon' ? 'maine-coon-cat' : id
+  const file = new URL(`../../../../../../assets/avatars/${model}-rigged.glb`, import.meta.url)
+  return new GLTFLoader()
+    .setMeshoptDecoder(MeshoptDecoder)
+    .register(parser => {
+      parser.json.materials = [{}]
+      return { name: 'skip-images' }
+    })
+    .parseAsync(new Uint8Array(readFileSync(file)).buffer, '')
+}
+const [cat, dog, alpaca] = await Promise.all([load('maine-coon'), load('labrador-retriever'), load('alpaca')])
+const models = { 'maine-coon': cat, 'labrador-retriever': dog, alpaca }
 const rest: AnimalFrame = { speed: 0, speaking: 0, action: 'idle' }
 
-function mount() {
-  const scene = clone(cat.scene) as Group
-  const rig = createAnimalRig(scene, cat.animations)
+function mount(id: AnimalId = 'maine-coon') {
+  const model = models[id]
+  const scene = clone(model.scene) as Group
+  const rig = createAnimalRig(scene, model.animations, id)
   const pose = (frame: Partial<AnimalFrame>, seconds: number) => {
     rig.update(seconds, { ...rest, ...frame })
     rig.object.updateMatrixWorld(true)
@@ -35,9 +42,9 @@ describe('Maine Coon native motion', () => {
   it('places the skinned paws at ground level with the head forward, including sleep and the upright trick', () => {
     const cat = mount()
     for (const [action, t, low, high] of [
-      ['idle', 0, 0.56, 0.60],
-      ['sleep', 0.75, 0.20, 0.24],
-      ['idle', 0.72, 0.56, 0.60],
+      ['idle', 0, 0.56, 0.6],
+      ['sleep', 0.75, 0.2, 0.24],
+      ['idle', 0.72, 0.56, 0.6],
       ['act-cute', 4.28, 0.66, 0.89]
     ] as const) {
       cat.pose({ action }, t)
@@ -74,9 +81,12 @@ describe('Maine Coon native motion', () => {
   it('matches authored walk, reverse and gallop to travel while leaving translation to the room', () => {
     const cat = mount()
     const preview = mount()
-    for (const [speed, action, pace] of [[0.72, 'walk', 0.72], [1.4, 'run', 2.4]] as const) {
+    for (const [speed, action, pace] of [
+      [0.72, 'walk', 0.72],
+      [1.4, 'run', 2.4]
+    ] as const) {
       cat.pose({ speed, action: 'sleep' }, 0.6)
-      preview.pose({ action }, 0.6 * speed / pace)
+      preview.pose({ action }, (0.6 * speed) / pace)
       expect(cat.point('frontToeL').distanceTo(preview.point('frontToeL'))).toBeLessThan(0.001)
       expect(cat.object.position.length()).toBe(0)
     }
@@ -172,4 +182,109 @@ it('turns gently towards the viewer without moving the feet or accumulating head
   expect(compare(Math.PI)).toBeLessThan(0.001)
   neutral.dispose()
   attention.dispose()
+})
+
+describe('Labrador and alpaca native rigs', () => {
+  it('wags the Labrador tail, lowers the head to eat, then blends back to idle', () => {
+    const dog = mount('labrador-retriever')
+    const tip = dog.point('tail_04')
+    dog.pose({ action: 'wag-tail' }, 0.35)
+    expect(dog.point('tail_04').x - tip.x).toBeGreaterThan(0.04)
+    expect(Math.abs(dog.bounds().min.y)).toBeLessThan(0.012)
+    dog.pose({ action: 'eat' }, 1.3)
+    expect(dog.point('head').y).toBeLessThan(0.35)
+    expect(Math.abs(dog.bounds().min.y)).toBeLessThan(0.012)
+    dog.pose({}, 0.3)
+    expect(dog.point('head').y).toBeGreaterThan(0.6)
+    dog.dispose()
+  })
+
+  it('raises and turns the alpaca head on alert, then reaches forward to chew', () => {
+    const alpaca = mount('alpaca')
+    alpaca.pose({ action: 'alert' }, 1.85)
+    expect(alpaca.point('head').x).toBeLessThan(-0.2)
+    expect(alpaca.point('head').y).toBeGreaterThan(1.22)
+    expect(Math.abs(alpaca.bounds().min.y)).toBeLessThan(0.012)
+    alpaca.pose({ action: 'idle-chew' }, 1.47)
+    expect(alpaca.point('head').z).toBeGreaterThan(0.67)
+    expect(alpaca.point('head').y).toBeLessThan(1.1)
+    expect(Math.abs(alpaca.bounds().min.y)).toBeLessThan(0.012)
+    alpaca.dispose()
+  })
+
+  for (const [id, height, neck] of [
+    ['labrador-retriever', 0.77, 'neck1'],
+    ['alpaca', 1.5, 'neck_09']
+  ] as const) {
+    it(`grounds ${id} at its own scale and joins idle cycles without a snap`, () => {
+      const rig = mount(id)
+      const loop = models[id].animations.find(clip => clip.name === 'idle')!
+      rig.pose({}, loop.duration - 0.001)
+      const before = rig.point('head')
+      rig.pose({}, 0.002)
+      expect(rig.point('head').distanceTo(before)).toBeLessThan(0.002)
+      const box = rig.bounds()
+      expect(box.max.y).toBeCloseTo(height, 1)
+      expect(Math.abs(box.min.y)).toBeLessThan(0.012)
+      expect(rig.point('head').z).toBeGreaterThan(0.37)
+      rig.dispose()
+    })
+
+    it(`allows ${id} to attend and nod during speech without moving the feet or inventing a jaw`, () => {
+      const rig = mount(id)
+      const quiet = mount(id)
+      const difference = () => rig.joint(neck).quaternion.angleTo(quiet.joint(neck).quaternion)
+      expect(rig.joint('jaw')).toBeUndefined()
+      for (let i = 0; i < 60; i++) {
+        rig.pose({ speaking: 1 }, 1 / 60)
+        quiet.pose({}, 1 / 60)
+      }
+      expect(difference()).toBeCloseTo(0.065, 2)
+      rig.pose({ look: 1 }, 1)
+      quiet.pose({}, 1)
+      expect(difference()).toBeCloseTo(0.36, 2)
+      for (const toe of ['frontToeL', 'frontToeR', 'rearToeL', 'rearToeR']) {
+        expect(rig.point(toe).distanceTo(quiet.point(toe))).toBeLessThan(0.0001)
+      }
+      rig.pose({}, 1.5)
+      quiet.pose({}, 1.5)
+      expect(difference()).toBeLessThan(0.001)
+      rig.dispose()
+      quiet.dispose()
+    })
+
+    it(`lets ${id} leave the floor in the gallop and land at the next contact`, () => {
+      const rig = mount(id)
+      const duration = models[id].animations.find(clip => clip.name === 'run')!.duration
+      rig.pose({ action: 'run' }, duration + 1 / 24)
+      const flight = rig.bounds().min.y
+      expect(flight).toBeGreaterThan(0.02)
+      expect(flight).toBeLessThan(0.065)
+      rig.pose({ action: 'run' }, 5 / 24)
+      expect(Math.abs(rig.bounds().min.y)).toBeLessThan(0.012)
+      rig.dispose()
+    })
+
+    it(`steps, reverses and runs with ${id} after an interrupted trick and remount`, () => {
+      const rig = mount(id)
+      rig.pose({ action: id === 'alpaca' ? 'alert' : 'eat' }, 0.32)
+      rig.pose({ speed: 1.05 }, 0.65)
+      const planted = rig.point('rearToeL')
+      rig.pose({ speed: 1.05 }, 0.14)
+      expect(rig.point('rearToeL').distanceTo(planted)).toBeGreaterThan(0.025)
+      rig.pose({ speed: -1.05 }, 0.14)
+      expect(rig.point('rearToeL').distanceTo(planted)).toBeLessThan(0.001)
+      expect(Math.abs(rig.bounds().min.y)).toBeLessThan(0.016)
+      rig.pose({ speed: 1.4 }, 0.35)
+      expect(rig.point('rearToeL').distanceTo(planted)).toBeGreaterThan(0.08)
+      expect(rig.object.position.length()).toBe(0)
+      rig.dispose()
+      rig.pose({}, 0.5)
+      const fresh = mount(id)
+      fresh.pose({}, 0.5)
+      expect(rig.point('frontToeL').distanceTo(fresh.point('frontToeL'))).toBeLessThan(0.001)
+      rig.dispose()
+      fresh.dispose()
+    })
+  }
 })

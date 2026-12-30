@@ -34,6 +34,7 @@ export function uncovered(picture: Element, guideRoom = false, animal = false) {
     : undefined
   return {
     guideY,
+    guideSpan: animal && dock && guideY !== undefined && bottom ? (bottom - guideTop) / page.height : undefined,
     top: share(page.top + y - lowest, y),
     right: chat && !across(chat) ? share(chat.left - page.left - x, x) : 1
   }

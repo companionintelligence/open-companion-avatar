@@ -73,7 +73,15 @@ In the Marketplace web app, open **Gallery → Avatars → Avatar Studio** or ad
 
 Most scenes have a host. The machine room has computers from 1956 to 1982, and the studio is a plain backdrop with room to walk. Ask the avatar to walk with you, show you round, sit down or give you a high five. [docs/SCENES.md](docs/SCENES.md) lists the scenes and what you can say in them. A [test](packages/core/src/services/stage/scenesDoc.node.test.ts) compares that list with the code.
 
-**Try the Maine Coon.** Choose **Gallery → Avatars → Animals** or open `/?animal=maine-coon` on a local web build. Tap the cat or its tree to play. Open **Move → Tricks** for **Act cute**, **Sleep**, **Wake up**, **Walk** and **Run**. You can also type “Go to sleep” or say “Run around” with the microphone enabled. Under **Avatar Studio**, filter appearances by **Animals** to change the name, role or voice and save your guide. The [animal rig notes](assets/README.md#animal-guides) cover adding another skeleton.
+**Try an animal guide.** Open **Gallery → Avatars → Animals**. Tap an animal to see its first trick or choose **Move → Tricks** to see all its moves, including Walk and Run. Type a command in Chat or say it with the microphone enabled.
+
+| Animal | Local preview | Tricks | Try saying |
+| --- | --- | --- | --- |
+| Maine Coon | `/?animal=maine-coon` | Act cute, Sleep, Wake up | “Go to sleep” |
+| Labrador Retriever | `/?animal=labrador-retriever` | Wag tail, Eat | “Wag your tail” |
+| Alpaca | `/?animal=alpaca` | Perk up, Chew | “Look alert” |
+
+Use [Avatar Studio](docs/AVATAR-STUDIO.md#make-an-animal-guide) to choose a name, role and voice. The [command tests](packages/core/src/services/stage/animalMoves.node.test.ts) check the spoken phrases against the buttons. The [animal rig notes](assets/README.md#animal-guides) cover adding another skeleton.
 
 **Ask about the room.** In this build, open `/?portrait=john` for the machine room or `/?env=retrofutura` for Bay 07. Open **Chat**, choose a question in **Room guide** and look for the exhibit name below the answer. Once the room has loaded, the [guide works offline](tests/room-guide.spec.ts). Return to **Room guide** for another topic. The [guide tests](packages/core/src/services/llm/roomFacts.dom.test.ts) check that these exchanges stay out of model history. Your speech settings still apply if you enable a separate voice service.
 

@@ -1,41 +1,66 @@
 import type { Action, Move } from '@ci-avatar/engine/walk'
-import type { StageCommands } from './stageCommands'
+import type { AnimalId } from '../../components/scene/avatar/animalCatalog'
+import type { StageCommand, StageCommands } from './stageCommands'
 
-// Use the same movement orders for the gallery, XR, speech and keyboard.
-// The animal plays its own embedded clips instead of retargeting a human gesture.
-export const animalMoves = [
-  { id: 'pose', label: 'Act cute', say: 'Act cute', actions: [{ do: 'perform', move: 'pose' }] },
-  { id: 'yawn', label: 'Sleep', say: 'Go to sleep', actions: [{ do: 'perform', move: 'yawn' }] },
-  { id: 'wake', label: 'Wake up', say: 'Wake up', actions: [{ do: 'stop' }] },
-  { id: 'walk', label: 'Walk', say: 'Go for a walk', actions: [{ do: 'stroll' }] },
-  { id: 'run', label: 'Run', say: 'Run around', actions: [{ do: 'stroll', how: 'quickly' }] }
-] as const satisfies StageCommands['gestures']
+// The director has two in-place signals for each animal. The rig, command
+// labels and screen-reader description must describe the same performance.
+const tricks = {
+  'maine-coon': {
+    secondMove: 'yawn', calls: ['maine coon', 'kitty', 'cat'],
+    tap: { clip: 'act-cute', label: 'Act cute', say: 'Act cute', deed: 'stands up on hind paws' },
+    second: { clip: 'sleep', label: 'Sleep', say: 'Go to sleep', deed: 'curls up to sleep' }
+  },
+  'labrador-retriever': {
+    secondMove: 'drink', calls: ['labrador retriever', 'labrador', 'dog', 'puppy'],
+    tap: { clip: 'wag-tail', label: 'Wag tail', say: 'Wag your tail', deed: 'wags its tail' },
+    second: { clip: 'eat', label: 'Eat', say: 'Have a treat', deed: 'lowers its head to eat' }
+  },
+  alpaca: {
+    secondMove: 'drink', calls: ['alpaca'],
+    tap: { clip: 'alert', label: 'Perk up', say: 'Look alert', deed: 'perks up and looks around' },
+    second: { clip: 'idle-chew', label: 'Chew', say: 'Chew', deed: 'chews quietly' }
+  }
+} as const satisfies Record<AnimalId, unknown>
 
-export function animalCommands(commands: StageCommands): StageCommands {
+function signal(animal: AnimalId, move: Move) {
+  const pair = tricks[animal]
+  return move === pair.secondMove ? pair.second : pair.tap
+}
+
+export const animalPose = (animal: AnimalId, move: Move) => signal(animal, move).clip
+export const animalDeed = (animal: AnimalId, move: Move) => signal(animal, move).deed
+
+function gestures(animal: AnimalId): StageCommand[] {
+  const { tap, second, secondMove: move } = tricks[animal]
+  return [
+    { id: 'wave', label: tap.label, say: tap.say, actions: [{ do: 'perform', move: 'wave' }] },
+    { id: move, label: second.label, say: second.say, actions: [{ do: 'perform', move }] },
+    ...(animal === 'maine-coon'
+      ? [{ id: 'wake', label: 'Wake up', say: 'Wake up', actions: [{ do: 'stop' }] } as const]
+      : []),
+    { id: 'walk', label: 'Walk', say: 'Go for a walk', actions: [{ do: 'stroll' }] },
+    { id: 'run', label: 'Run', say: 'Run around', actions: [{ do: 'stroll', how: 'quickly' }] }
+  ]
+}
+
+export function animalCommands(commands: StageCommands, animal: AnimalId): StageCommands {
   return {
-    gestures: [...animalMoves],
+    gestures: gestures(animal),
     walk: commands.walk.filter(({ id }) => !['stand', 'sit', 'stroll'].includes(id)),
     show: commands.show.filter(({ id }) => id === 'tour' || id.startsWith('show-'))
   }
 }
 
-const phrases: Record<string, readonly Action[]> = Object.fromEntries(
-  animalMoves.flatMap(({ say, label, actions }) => [say, label].map((key) => [key.toLowerCase(), actions]))
-)
-
 /** Only a complete command is an order. Leave questions like "Why do cats sleep?" alone. */
-export function hearAnimal(text: string, name?: string): Action[] | undefined {
+export function hearAnimal(animal: AnimalId, text: string, name?: string): Action[] | undefined {
   let words = text.trim().toLowerCase().replace(/[.!]+$/, '')
-  for (const call of [name?.trim().toLowerCase(), 'kitty', 'cat']) {
+  for (const call of [name?.trim().toLowerCase(), ...tricks[animal].calls]) {
     if (call && (words.startsWith(call + ' ') || words.startsWith(call + ','))) {
       words = words.slice(call.length).replace(/^,?\s*/, '')
       break
     }
   }
   words = words.replace(/^please\s+/, '').replace(/,?\s+please$/, '')
-  return Object.hasOwn(phrases, words) ? [...phrases[words]] : undefined
-}
-
-export function animalPose(move: Move) {
-  return move === 'yawn' ? 'sleep' : 'act-cute'
+  const match = gestures(animal).find(({ label, say }) => label.toLowerCase() === words || say.toLowerCase() === words)
+  return match && [...match.actions]
 }

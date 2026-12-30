@@ -58,6 +58,10 @@ describe('opening and closing', () => {
     fireEvent.click(opener)
     // On a phone it hides the message box, so it says who is answering before it is all there.
     expect(screen.getByRole('region', { name: 'Gallery' })).toHaveTextContent(/No AI or person is answering|You are/)
+    // The first open imports the panel and the avatar catalog. Keep the
+    // immediate disclosure check above, then let the lazy import settle
+    // before measuring whether the new panel took focus.
+    await act(async () => { await vi.dynamicImportSettled() })
     // The focus comes after the panel, in an effect, so on a busy computer the tab can be there without it for a moment.
     const people = await screen.findByRole('tab', { name: 'Avatars' })
     await waitFor(() => expect(people).toHaveFocus())
