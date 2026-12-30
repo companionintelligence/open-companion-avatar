@@ -15,7 +15,7 @@ export function createGuidePreparation({ model, requested = model, nodes, public
         model: requested, stream: false, think: false,
         messages: [{ role: 'system', content: publicGuide }],
         options: { num_predict: 1, temperature: 0 },
-      }, AbortSignal.timeout(16000))
+      }, AbortSignal.timeout(45_000))
       const header = field => response.headers.get('x-hub-pool-' + field)
       if (
         response.status !== 200 || !allowed.has(header('served-by')) ||

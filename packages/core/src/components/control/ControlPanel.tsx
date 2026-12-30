@@ -65,7 +65,7 @@ function LabeledControl({
   disabled?: boolean
 }) {
   return (
-    <div>
+    <div data-voice-gesture={isActive === false || undefined}>
       <ControlButton
         isActive={isActive}
         size={size}

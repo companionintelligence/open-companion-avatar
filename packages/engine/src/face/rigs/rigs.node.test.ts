@@ -176,6 +176,73 @@ describe('MorphTargetFaceRig — a viseme on a head with no viseme morphs', () =
     expect(valueOf(m, 'jawOpen')).toBe(0)
   })
 
+  it('keeps exact cues authoritative while filling gaps on a partially authored face', () => {
+    const m = mesh(['viseme_aa', 'jawOpen', 'mouthPucker', 'mouthClose'])
+    const rig = new MorphTargetFaceRig([m])
+    expect(rig.has('viseme:O')).toBe(true)
+    expect(rig.has('tongueOut')).toBe(false)
+    rig.write('viseme:aa', 1)
+    expect(valueOf(m, 'jawOpen')).toBe(0)
+    rig.write('viseme:O', 1)
+    expect(valueOf(m, 'jawOpen')).toBeGreaterThan(0)
+    expect(valueOf(m, 'mouthPucker')).toBeGreaterThan(0)
+    rig.write('viseme:O', 0)
+    expect(m.morphTargetInfluences).toEqual([1, 0, 0, 0])
+  })
+
+  it('uses surviving lip controls on a reduced head and releases them without dropping a held expression', () => {
+    const m = mesh(['jawOpen', 'mouthPucker', 'mouthClose', 'mouthSmileLeft', 'mouthSmileRight', 'eyeBlinkLeft'])
+    const rig = new MorphTargetFaceRig([m])
+    rig.write('eyeBlinkLeft', 0.8)
+    rig.write('mouthPucker', 0.02)
+    rig.write('viseme:RR', 1)
+    expect(valueOf(m, 'mouthPucker')).toBeGreaterThan(0.02)
+    rig.write('viseme:FF', 1)
+    expect(valueOf(m, 'mouthClose')).toBeGreaterThan(0)
+    rig.write('viseme:RR', 0)
+    expect(valueOf(m, 'mouthPucker')).toBeCloseTo(0.02)
+    expect(valueOf(m, 'jawOpen')).toBeCloseTo(VISEME_TO_ARKIT.FF.jawOpen)
+    rig.write('viseme:FF', 0)
+    rig.write('viseme:DD', 1)
+    expect(valueOf(m, 'mouthSmileLeft')).toBeGreaterThan(0)
+    expect(valueOf(m, 'mouthSmileRight')).toBe(valueOf(m, 'mouthSmileLeft'))
+    rig.write('viseme:DD', 0)
+    expect(m.morphTargetInfluences).toEqual([0, 0.02, 0, 0, 0, 0.8])
+  })
+
+  it('retains the full face table when a detailed head can render it', () => {
+    const m = mesh([...VISEME_FOLD_KEYS])
+    const rig = new MorphTargetFaceRig([m])
+    for (const [id, row] of Object.entries(VISEME_TO_ARKIT)) {
+      rig.write('viseme:' + id, 1)
+      for (const k of VISEME_FOLD_KEYS) expect(valueOf(m, k), id + '.' + k).toBeCloseTo(row[k] ?? 0)
+      rig.write('viseme:' + id, 0)
+    }
+  })
+
+  it('keeps a dedicated cue across overlapping speech and expression writes', () => {
+    const m = mesh(['viseme_aa', 'viseme_U'])
+    const rig = new MorphTargetFaceRig([m])
+    rig.write('viseme:aa', 0.75)
+    rig.write('jawOpen', 0.2)
+    expect(valueOf(m, 'viseme_aa')).toBeCloseTo(0.75)
+    rig.write('viseme:aa', 0)
+    expect(valueOf(m, 'viseme_aa')).toBeCloseTo(0.2)
+    rig.write('jawOpen', 0)
+    expect(valueOf(m, 'viseme_aa')).toBe(0)
+  })
+
+  it('does not mirror a substitute jaw motion onto a held authored vowel', () => {
+    const m = mesh(['viseme_aa', 'mouthOpen', 'mouthPucker'])
+    const rig = new MorphTargetFaceRig([m])
+    rig.write('viseme:aa', 0.5)
+    rig.write('viseme:O', 1)
+    expect(valueOf(m, 'mouthOpen')).toBeGreaterThan(0)
+    expect(valueOf(m, 'viseme_aa')).toBeCloseTo(0.5)
+    rig.write('viseme:O', 0)
+    expect(m.morphTargetInfluences).toEqual([0.5, 0, 0])
+  })
+
   it('reports which visemes it can show', () => {
     const oneMorph = new MorphTargetFaceRig([mesh(['mouthOpen', 'mouthSmile'])])
     expect(oneMorph.has('viseme:aa')).toBe(true)

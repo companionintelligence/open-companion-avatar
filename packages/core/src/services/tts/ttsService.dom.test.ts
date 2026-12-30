@@ -20,9 +20,8 @@ import { DEFAULT_VITS_VOICE } from './vitsVoice'
  *        was handed out but never queued stalled every message after it — the same
  *        silence as C1, reached through speak() instead of through a barge-in.
  *
- * These exercise the real hook against a mocked Web Audio + fetch surface. Because
- * the queue keys on a module-global id counter, each test re-imports the module so
- * the ids start from 0.
+ * These exercise the real hook against a mocked Web Audio + fetch surface. Each
+ * mounted queue owns its own IDs, even when a preview and chat share a page.
  */
 
 // ---- Web Audio mock -------------------------------------------------------
@@ -207,7 +206,7 @@ beforeEach(async () => {
   MockWorker.replies = (request) => [{ after: 0, data: { id: request.id, audio: new ArrayBuffer(8) } }]
   globalThis.Worker = MockWorker as unknown as typeof Worker
 
-  // Fresh module → module-global id counter resets to 0.
+  // Reset the shared audio graph and device synthesizer between tests.
   vi.resetModules()
   ;({ useTTSService } = await import('./ttsService'))
 })
@@ -387,6 +386,7 @@ describe('the voice of the device', () => {
   interface Said {
     text: string
     onstart?: (event: unknown) => void
+    onboundary?: (event: { charIndex: number; elapsedTime: number; name?: string }) => void
     onend?: (event: unknown) => void
     onerror?: (event: unknown) => void
   }
@@ -446,6 +446,56 @@ describe('the voice of the device', () => {
     act(() => said[0].onstart?.({}))
     expect(spokenTexts(onSpeechStart)).toEqual(['hello there'])
     expect(actions.getCurrentSpeechInfo().text).toBe('hello there')
+  })
+
+  it('starts with an estimate, incorporates measured word onsets and rejects late events from prior breaths', async () => {
+    const said = silentDevice()
+    const { say, actions } = onDevice()
+    await say('hello there June', 'all done')
+    expect(actions.getSpeechTimings()).toBeNull()
+    const first = said[0]
+    act(() => first.onstart?.({}))
+    expect(actions.getSpeechTimings()).toMatchObject({ words: ['hello', 'there', 'June'], observedStarts: 0 })
+    act(() => first.onboundary?.({ charIndex: 0, elapsedTime: 880 }))
+    await pass(325)
+    act(() => first.onboundary?.({ charIndex: 6, elapsedTime: 1205 }))
+    const measured = actions.getSpeechTimings()
+    expect(measured?.wtimes.slice(0, 2)).toEqual([0, 325])
+    expect(measured?.observedStarts).toBe(2)
+    act(() => first.onboundary?.({ charIndex: 0, elapsedTime: 1350 }))
+    expect(actions.getSpeechTimings()).toBe(measured)
+    await act(async () => first.onend?.({}))
+    await pass(400)
+    act(() => said[1].onstart?.({}))
+    const second = actions.getSpeechTimings()
+    expect(second?.words).toEqual(['all', 'done'])
+    act(() => {
+      first.onboundary?.({ charIndex: 12, elapsedTime: 1650 })
+      first.onend?.({})
+    })
+    expect(actions.getSpeechTimings()).toBe(second)
+    act(() => actions.stopSpeaking())
+    act(() => said[1].onboundary?.({ charIndex: 0, elapsedTime: 10 }))
+    expect(actions.getSpeechTimings()).toBeNull()
+  })
+
+  it('does not cancel a speaking queue when a waiting preview is closed', async () => {
+    const said = silentDevice()
+    const chat = onDevice()
+    const audition = onDevice()
+    await chat.say('one')
+    act(() => said[0].onstart?.({}))
+    await audition.say('two')
+    expect(texts(said)).toEqual(['one'])
+    audition.unmount()
+    expect(speechSynthesis.speaking).toBe(true)
+    await act(async () => said[0].onend?.({}))
+    await pass(500)
+    expect(texts(said)).toEqual(['one'])
+    await chat.say('three')
+    expect(texts(said)).toEqual(['one', 'three'])
+    chat.unmount()
+    expect(speechSynthesis.speaking).toBe(false)
   })
 
   it('is given up when it takes a sentence and never begins it, and the rest of the reply with it', async () => {
@@ -1439,5 +1489,56 @@ describe('streamed timed speech', () => {
     unmount()
     expect(cancel).toHaveBeenCalledTimes(2)
     expect(MockAudioContext.startedSources[2].stopped).toBe(true)
+  })
+})
+
+describe('progressive Marketplace speech', () => {
+  it('starts after 40 ms of PCM, preserves split samples and the short tail, and waits for playback', async () => {
+    let wire!: ReadableStreamDefaultController<Uint8Array>
+    const body = new ReadableStream<Uint8Array>({ start(ctrl) { wire = ctrl } })
+    const onSpeechStart = vi.fn()
+    const onSpeechEnd = vi.fn()
+    globalThis.fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(new Headers(init.headers).get('Accept')).toContain('audio/vnd.ci.stream-pcm')
+      return mockFetchResponse(body, { headers: { 'Content-Type': 'audio/vnd.ci.stream-pcm;rate=8000' } })
+    }) as unknown as typeof fetch
+    const { result, unmount } = renderHook(() =>
+      useTTSService({ config: { mode: 'remote' }, onSpeechStart, onSpeechEnd })
+    )
+    await act(async () => { await result.current.actions.speak('June is here') })
+    wire.enqueue(new Uint8Array(639))
+    await flush()
+    expect(onSpeechStart).not.toHaveBeenCalled()
+    wire.enqueue(new Uint8Array([0x80]))
+    await flush()
+    const sources = MockAudioContext.startedSources
+    expect(sources).toHaveLength(1)
+    expect((sources[0].buffer as AudioBuffer).getChannelData(0)[319]).toBe(-1)
+    expect(onSpeechStart).toHaveBeenCalledTimes(1)
+    wire.enqueue(new Uint8Array(642))
+    wire.close()
+    await flush()
+    expect(sources.map(s => (s.buffer as AudioBuffer).duration)).toEqual([0.04, 0.04, 1 / 8000])
+    expect(result.current.actions.getCurrentSpeechInfo().duration).toBe(641 / 8000)
+    expect(onSpeechEnd).not.toHaveBeenCalled()
+    await act(async () => { for (const source of sources) source.onended?.() })
+    expect(onSpeechEnd).toHaveBeenCalledTimes(1)
+    unmount()
+  })
+
+  it('keeps independent preview and conversation queue cursors', async () => {
+    const chat = renderHook(() => useTTSService({ config: { mode: 'remote' } }))
+    const audition = renderHook(() => useTTSService({ config: { mode: 'remote' } }))
+    await act(async () => {
+      await chat.result.current.actions.speak('Hello')
+      await audition.result.current.actions.speak('Preview')
+    })
+    await flush()
+    expect(MockAudioContext.startedSources).toHaveLength(2)
+    act(() => audition.result.current.actions.stopSpeaking())
+    expect(chat.result.current.actions.getCurrentSpeechInfo().text).toBe('Hello')
+    act(() => chat.result.current.actions.stopSpeaking())
+    audition.unmount()
+    chat.unmount()
   })
 })

@@ -14,7 +14,7 @@ import { ScenesSection } from './ScenesSection'
 import { VoicesSection } from './VoicesSection'
 
 const sections: Record<Section, { title: string; Body: FC<GalleryProps> }> = {
-  people: { title: 'People', Body: PeopleSection },
+  people: { title: 'Avatars', Body: PeopleSection },
   moves: { title: 'Moves', Body: MovesSection },
   voices: { title: 'Voices', Body: VoicesSection },
   scenes: { title: 'Scenes', Body: ScenesSection },

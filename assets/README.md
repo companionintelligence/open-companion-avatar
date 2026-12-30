@@ -49,6 +49,22 @@ a new name, and the old name an entry in `REPLACED_MODELS`
 ([`avatarState.ts`](../packages/core/src/components/scene/avatar/avatarState.ts)). [`docs/avatar.md`](../docs/avatar.md) says
 which scripts rebuilt the avatars that are here.
 
+## Animal guides
+
+A bundled animal pairs a character in [animalCatalog.ts](../packages/core/src/components/scene/avatar/animalCatalog.ts) with a skinned model and a matching portrait in `avatars/portraits-02/`. The app clones each skeleton for independent playback. All three rigs include idle, walk and run clips.
+
+| Model | Other clips | Speech motion |
+| --- | --- | --- |
+| Maine Coon | `act-cute`, `sleep` | Jaw follows available audio amplitude, with an approximate pulse during system speech. The painted eyes stay open during sleep. |
+| Labrador Retriever | `wag-tail`, `eat` | Head nods with the voice envelope. No separate jaw. |
+| Alpaca | `alert`, `idle-chew` | Head nods with the voice envelope. Chewing is a separate trick. |
+
+For another animal, register its ID and character, then add a [rig profile](../packages/core/src/components/scene/avatar/animalRig.ts), [camera and touch dimensions](../packages/core/src/components/scene/avatar/animalView.ts), [tricks and spoken commands](../packages/core/src/services/stage/animalMoves.ts) and the matching credits. Check the loaded bone names, forward axis, stride, ground contact, Studio rig report and phone framing. Only catalogued animal sources use this path. Rebuild the Studio fingerprints with `node scripts/studio/index-assets.mjs`. Exported guides reference the model by hash.
+
+The tree is room furniture. In single-guide virtual rooms with enough flat floor, [placement](../packages/core/src/components/scene/environment/treePlacement.ts) checks clearance and adds its footprint to a copy of the route map. It stays out of passthrough AR and shared casts. The hanging toy swings when tapped. The cat walks around the base and stays on the floor.
+
+Run `node scripts/pack-assets.mjs web vision-pro` and `node scripts/studio/index-assets.mjs --check` from the repository root. With the local production build served on a loopback port, run `PORT=4173 node apps/web/qa/animals.mjs` using that port. Set `ARTIFACTS` to a directory to keep desktop and mobile viewport screenshots.
+
 ## Changing the machine room
 
 `environments/machine-room-02.glb` and its small version for phones are built from the models in `props/`, in Blender.

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { canDolly, composeView, type CameraView } from './bayFraming'
+import { animalViews } from './avatar/animalView'
 
 describe.each([
   ['phone', 390 / 844, 0],
@@ -55,4 +56,39 @@ it('keeps the museum close-up clear of the hairstyle controls at phone and table
     else expect(w * (1 + crown.x) / 2).toBeGreaterThan(478)
   }
   expect(composeView(origin, 'room', 0.15, true)).toEqual(composeView(origin, 'room', 0.15))
+})
+
+it('frames the cat at paw height and keeps the eyes and ears in the Studio crop', () => {
+  const room: CameraView = { target: [0, 0.36, 0.09], position: [0.69, 0.64, 1.72] }
+  for (const shot of ['full', 'upper', 'head'] as const) {
+    const view = composeView(room, shot, -0.11, false, 'maine-coon')
+    const camera = new THREE.PerspectiveCamera(50, 1.1, 0.01, 100)
+    camera.position.fromArray(view.position)
+    camera.lookAt(...view.target)
+    camera.updateMatrixWorld()
+    const project = (height: number) => new THREE.Vector3(0, height, 0.22).project(camera)
+    expect(Math.abs(project(0.48).y)).toBeLessThan(0.43)
+    expect(project(0.59).y).toBeLessThan(0.84)
+    if (shot === 'full') expect(project(0).y).toBeGreaterThan(-0.77)
+  }
+})
+
+it.each(['labrador-retriever', 'alpaca'] as const)('keeps the %s muzzle and ears in the Studio view', (animal) => {
+  const profile = animalViews[animal]
+  for (const shot of ['full', 'upper', 'head'] as const) {
+    const room = { position: profile.camera, target: profile.target }
+    const view = composeView(room, shot, 0.025, false, animal)
+    const lens = new THREE.PerspectiveCamera(50, 1.1, 0.01, 100)
+    lens.position.fromArray(view.position)
+    lens.lookAt(...view.target)
+    lens.updateMatrixWorld()
+    const muzzle = new THREE.Vector3(...profile.face)
+    const crown = muzzle.clone().setY(profile.touch[1])
+    for (const part of [muzzle, crown]) {
+      const point = part.project(lens)
+      expect(Math.abs(point.x)).toBeLessThan(0.84)
+      expect(Math.abs(point.y)).toBeLessThan(0.88)
+    }
+    if (shot === 'full') expect(new THREE.Vector3(0, 0, 0.33).project(lens).y).toBeGreaterThan(-0.9)
+  }
 })

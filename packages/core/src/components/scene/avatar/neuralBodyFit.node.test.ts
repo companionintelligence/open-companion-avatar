@@ -50,9 +50,21 @@ describe('Gaussian heads on animated bodies', () => {
       expect(head.geometry.index!.count).toBeLessThan(original.index!.count / 2)
       expect(head.geometry.attributes.skinWeight).toBe(original.attributes.skinWeight)
       if (lashes) expect(lashes.visible).toBe(false)
+      const neutral = head.geometry.index!.array.slice()
       restore()
       expect(head.geometry).toBe(original)
       if (lashes) expect(lashes.visible).toBe(true)
+
+      // Studio applies its framing and starts the greeting before the renderer
+      // catches up with the new world transform. Every head must still retain
+      // exactly the same throat vertices, with no original cheeks or temples.
+      root.scale.multiplyScalar(0.92)
+      root.position.add(new Vector3(0.26, -0.12, -1.3))
+      bone.rotateY(0.22)
+      const unmount = fitHead(root, bone, female)
+      expect(head.geometry.index!.array).toEqual(neutral)
+      unmount()
+      expect(head.geometry).toBe(original)
     }
   )
 })

@@ -46,6 +46,9 @@ private final class StudioController: CAPBridgeViewController {
         if skipPluginProbes { installPluginFlags(on: configuration.userContentController) }
         startup?.observeMount(in: configuration.userContentController)
         if let entryDocument {
+            configuration.userContentController.addScriptMessageHandler(
+                StudioFiles(owner: self), contentWorld: .page, name: "studioFiles"
+            )
             let view = StudioWebView(frame: frame, configuration: configuration)
             view.initialDocument = entryDocument
             return view
@@ -74,6 +77,107 @@ private final class StudioController: CAPBridgeViewController {
         controller.addUserScript(WKUserScript(
             source: startupConfig, injectionTime: .atDocumentStart, forMainFrameOnly: true
         ))
+    }
+}
+
+// WKWebView doesn't save blob: anchors. Accept exports only from the signed
+// page, never accept paths, and let the user choose the destination in Files.
+private final class StudioFiles: NSObject, WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate {
+    private weak var owner: UIViewController?
+    private var file: URL?
+    private var stream: FileHandle?
+    private var remaining = 0
+    private var result: ((Any?, String?) -> Void)?
+    private var timeout: Timer?
+
+    init(owner: UIViewController) {
+        self.owner = owner
+    }
+
+    private func discard() {
+        timeout?.invalidate()
+        timeout = nil
+        try? stream?.close()
+        stream = nil
+        if let file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        file = nil
+        remaining = 0
+    }
+
+    deinit { discard() }
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler reply: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame, let view = message.webView,
+              view.url?.scheme == "capacitor", view.url?.host == "localhost",
+              let owner, view.window != nil, view.isDescendant(of: owner.view),
+              let body = message.body as? [String: Any], let op = body["op"] as? String,
+              result == nil else { return reply(nil, "Export unavailable.") }
+        do {
+            switch op {
+            case "start":
+                guard let name = body["name"] as? String,
+                      ["job.json", "guide.companion.json", "portrait-job.zip", "turntable-job.zip"].contains(name),
+                      let size = body["size"] as? Int, size > 0,
+                      size <= (name == "turntable-job.zip" ? 193 * 1024 * 1024 :
+                              name == "portrait-job.zip" ? 97 * 1024 * 1024 : 8192)
+                else { throw CocoaError(.fileWriteInvalidFileName) }
+                discard()
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                let url = folder.appendingPathComponent(name)
+                file = url
+                try Data().write(to: url, options: .completeFileProtection)
+                stream = try FileHandle(forWritingTo: url)
+                remaining = size
+            case "append":
+                guard let stream, let raw = body["data"] as? String, raw.utf8.count <= 256 * 1024,
+                      let bytes = Data(base64Encoded: raw), !bytes.isEmpty, bytes.count <= remaining
+                else { throw CocoaError(.fileWriteUnknown) }
+                try stream.write(contentsOf: bytes)
+                remaining -= bytes.count
+            case "save":
+                guard let file, let stream, remaining == 0, owner.presentedViewController == nil
+                else { throw CocoaError(.fileWriteUnknown) }
+                try stream.close()
+                self.stream = nil
+                timeout?.invalidate()
+                let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
+                picker.delegate = self
+                result = reply
+                owner.present(picker, animated: true)
+                return
+            case "cancel":
+                discard()
+                return reply(false, nil)
+            default:
+                throw CocoaError(.fileWriteUnknown)
+            }
+            timeout?.invalidate()
+            timeout = Timer.scheduledTimer(withTimeInterval: 60, repeats: false) { [weak self] _ in
+                self?.discard()
+            }
+            reply(true, nil)
+        } catch {
+            discard()
+            reply(nil, "Unable to save this export.")
+        }
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finish(!urls.isEmpty)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finish(false)
+    }
+
+    private func finish(_ saved: Bool) {
+        discard()
+        let reply = result
+        result = nil
+        reply?(saved, nil)
     }
 }
 

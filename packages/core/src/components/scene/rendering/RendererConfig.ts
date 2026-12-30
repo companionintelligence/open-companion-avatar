@@ -13,6 +13,8 @@ export interface DeviceCapabilities {
   isDesktop: boolean
   isMobile: boolean
   isTablet: boolean
+  /** Android XR panel identified by its explicit platform token. */
+  isAndroidXR?: boolean
   /** An iPad, whether it says so or browses as a Mac. Not a headset that passes for one. */
   isIPad: boolean
   isIPhone: boolean
@@ -73,7 +75,9 @@ export const detectCapabilities = (): DeviceCapabilities => {
   const isIPadAsMac = /Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1
   const isMobile =
     isIPadAsMac || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
-  const isTablet = isIPadAsMac || (/iPad|Android/i.test(navigator.userAgent) && window.innerWidth > 768)
+  // A wide Android XR window still shares its graphics budget with the headset compositor.
+  const isAndroidXR = /\bAndroid XR\b/i.test(navigator.userAgent)
+  const isTablet = isIPadAsMac || (!isAndroidXR && /iPad|Android/i.test(navigator.userAgent) && window.innerWidth > 768)
   const isDesktop = !isMobile && !isTablet
   // Vision Pro's Safari reads like an iPad too. It has WebXR, which iPadOS does not.
   const isIPad = (isIPadAsMac || /iPad/i.test(navigator.userAgent)) && !('xr' in navigator)
@@ -111,6 +115,7 @@ export const detectCapabilities = (): DeviceCapabilities => {
     isDesktop,
     isMobile,
     isTablet,
+    isAndroidXR,
     isIPad,
     isIPhone,
     hasWebGL2,
@@ -213,7 +218,14 @@ export const getRenderQuality = (capabilities: DeviceCapabilities, forceQuality?
   // A figure that shaded itself showed square patches on the face, hair and clothes on an iPad, when its shadow map was
   // unfiltered and covered 10 m. The map is finer now, but that has not been tried on an iPad yet, nor on an iPhone, which
   // draws in the same way.
-  return { ...settings[quality], avatarSelfShadows: !capabilities.isIPad && !capabilities.isIPhone }
+  const selected = settings[quality]
+  // Avoid supersampling and multisampling the first frame together. The picture governor
+  // can raise resolution once the panel is running. Respect explicit QA quality overrides.
+  if (capabilities.isAndroidXR && !forceQuality) {
+    selected.pixelRatio = Math.min(selected.pixelRatio, 1)
+    selected.antialiasing = false
+  }
+  return { ...selected, avatarSelfShadows: !capabilities.isIPad && !capabilities.isIPhone }
 }
 
 /**

@@ -52,6 +52,7 @@ import { hostedJune, loadRuntimeConfig } from '../../config/runtimeConfig'
 import { AppConfigState, initialAppConfig, keepSwitches } from '../../app/appConfig'
 import { useXRLayout } from '../../utils/useXRLayout'
 import { useVisibleViewportInsets } from '../../utils/useVisibleViewportInsets'
+import { ANIMAL_AVATAR_OPTIONS } from '../scene/avatar/animalCatalog'
 import { AvatarOptions } from '../scene/avatar/AvatarOptions'
 import { CC0_AVATAR_SOURCES } from '../scene/avatar/cc0Avatars'
 import { ORB_AVATAR_OPTIONS } from '../scene/avatar/orb/orbCatalog'
@@ -122,6 +123,7 @@ const aboutRowStyle: React.CSSProperties = {
 /** What the avatar box takes by name: every avatar, by its name in the catalog and by who it plays. */
 const AVATAR_SOURCES: Readonly<Record<string, string>> = {
   ...AvatarOptions,
+  ...ANIMAL_AVATAR_OPTIONS,
   ...ORB_AVATAR_OPTIONS,
   ...CC0_AVATAR_SOURCES,
   ...Object.fromEntries(CAST.map(({ name, source }) => [name, source]))

@@ -20,12 +20,8 @@ export interface FaceRigResult {
   /**
    * How much facial detail this head can actually drive.
    *
-   * `facialTiers.ts` has classified heads into six tiers since it was written and
-   * its own doc comment claims "AvatarModel uses this" — but nothing ever called
-   * `detectFacialTier`; it was only re-exported from the package index. Reporting
-   * it here is what makes the classification real, and it lets the UI tell a user
-   * that the avatar they dropped in is body-animation-only instead of leaving them
-   * wondering why its face never moves.
+   * Studio uses this along with the active rig's speech coverage so a reduced
+   * expression set is distinguishable from a body-only avatar.
    */
   facial: FacialRigInfo
 }

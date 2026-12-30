@@ -31,6 +31,7 @@
  * - Provides status callbacks for UI updates
  */
 
+import { StudioPerformance } from '../studio/session'
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import type { WebWorkerMLCEngine } from '@mlc-ai/web-llm'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -100,9 +101,10 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
   const config = useMemo(() => ({ ...defaultLLMConfig, ...configPartial }), [configPartial])
   const realRoom = useSimpleStore(RealRoomState)[0].state !== 'off'
   const unseen = nobodyHere(useSimpleStore(AvatarState)[0])
+  const [{current: studioRole}] = useSimpleStore(StudioPerformance)
   const systemPrompt = useMemo(
     () => getSystemPrompt(config.personality, config.avatar, realRoom, unseen),
-    [config.personality, config.avatar, realRoom, unseen]
+    [config.personality, config.avatar, realRoom, unseen, studioRole]
   )
   const [state, setState] = useState<LLMState>({
     messages: [{ role: 'system', content: systemPrompt }],

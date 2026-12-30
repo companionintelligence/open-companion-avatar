@@ -31,3 +31,9 @@ test('reject a conversation as a guide, wrong host, failed transport and invalid
   for(let i = 0; i < 4; i++) assert.equal(await prepare(), null)
   assert.deepEqual(await prepare(), {publicTokens:140,load:2})
 })
+
+test('the background preparation deadline covers a cold worker load', async (t) => {
+  const timeout = t.mock.method(AbortSignal, 'timeout')
+  assert.ok(await createGuidePreparation({ ...opts, postChat: () => response() })())
+  assert.deepEqual(timeout.mock.calls.map((call) => call.arguments[0]), [45_000])
+})

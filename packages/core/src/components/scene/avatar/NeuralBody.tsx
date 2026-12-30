@@ -12,10 +12,11 @@ export function NeuralBody({
   scene,
   detail,
   attention,
+  emotionTargets,
   source,
   ttsService,
   female
-}: Pick<OrbAvatarProps, 'source' | 'ttsService' | 'attention' | 'detail'> & {
+}: Pick<OrbAvatarProps, 'source' | 'ttsService' | 'attention' | 'detail' | 'emotionTargets'> & {
   scene: Object3D
   female: boolean
 }) {
@@ -51,6 +52,7 @@ export function NeuralBody({
         <OrbAvatar
           detail={getPortraitDetail(detail, immersive)}
           attention={attention}
+          emotionTargets={emotionTargets}
           source={source}
           ttsService={ttsService}
           mounted

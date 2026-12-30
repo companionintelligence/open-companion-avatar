@@ -5,6 +5,7 @@ import { isNativeShell } from '../../../config/nativeShell'
 import { sceneInUrl } from '../environment/scenes'
 import { forgetScene, openScene } from '../environment/scenes/openScene'
 import { AvatarOptions, isRocketboxAvatar } from './AvatarOptions'
+import { ANIMAL_CHARACTERS } from './animalCatalog'
 import retiredModels from './retiredModels.json'
 
 export const AVATAR_SELECTION_STORAGE_KEY = 'ci_avatar_selected_model'
@@ -30,9 +31,9 @@ const REPLACED_MODELS = new Map<string, string>([
     ])
 ])
 
-/** A standalone web link previews a bundled portrait for this page only. The entire query must
+/** A standalone web link previews a bundled avatar for this page only. The entire query must
  * match so that gallery, room, account and review links keep their own cast and behavior. */
-function linkedPortrait(): string | undefined {
+function linkedAvatar(): string | undefined {
   if (
     typeof window === 'undefined' ||
     isNativeShell() ||
@@ -42,6 +43,8 @@ function linkedPortrait(): string | undefined {
     return
   const { pathname, search, hash } = window.location
   if ((pathname !== '/' && pathname !== '/index.html') || hash) return
+  const animal = ANIMAL_CHARACTERS.find(({ id }) => search === '?animal=' + id)
+  if (animal) return animal.source
   const match = /^\?portrait=(jack|jane|john|sasha)$/.exec(search)
   return match ? 'orb:' + match[1] : undefined
 }
@@ -51,7 +54,7 @@ function readSelectedModel(): string {
   try {
     const value = typeof localStorage === 'undefined' ? null : localStorage.getItem(AVATAR_SELECTION_STORAGE_KEY)
     const stored = value?.trim() || fallback
-    if (stored.startsWith('orb:local-') || retired.has(stored)) return fallback
+    if (stored.startsWith('blob:') || stored.startsWith('orb:local-') || retired.has(stored)) return fallback
     return REPLACED_MODELS.get(stored) ?? stored
   } catch {
     return fallback
@@ -74,7 +77,7 @@ export const AvatarState = createSimpleStore({
   selectedModel: (openScene()?.host ??
     (typeof window !== 'undefined' && sceneInUrl(window.location?.search ?? '')
       ? AvatarOptions['Rocketbox Male 07']
-      : linkedPortrait() ?? readSelectedModel())) as string,
+      : linkedAvatar() ?? readSelectedModel())) as string,
   /** The model that could not be shown last, until another is chosen. The default stands in for it. */
   failedModel: null as string | null,
   visemesEnabled: true,
@@ -111,9 +114,12 @@ export const useNobodyHere = (): boolean => useSyncExternalStore(AvatarState.sub
 
 /** Applies and remembers a catalog selection or a validated custom avatar source. Choosing one clears a failure. */
 export function setSelectedAvatarModel(selectedModel: string): void {
+  const previousModel = AvatarState.get().selectedModel
+  if (previousModel.startsWith('blob:') && selectedModel !== previousModel)
+    URL.revokeObjectURL(previousModel.split('#')[0])
   AvatarState.set((previous) => ({ ...previous, selectedModel, failedModel: null }))
   // Local face data belongs to this tab. Leave the last reusable selection intact.
-  if (selectedModel.startsWith('orb:local-')) return
+  if (selectedModel.startsWith('blob:') || selectedModel.startsWith('orb:local-')) return
   forgetScene()
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(AVATAR_SELECTION_STORAGE_KEY, selectedModel)

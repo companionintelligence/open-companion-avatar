@@ -112,6 +112,8 @@ describe('AvatarPicker', () => {
 
     // Nobody in the next section is chosen. If the sections were one set, Tab would pass it by.
     await userEvent.tab()
+    expect(group('Animals').getAllByRole('radio')).toContain(document.activeElement)
+    await userEvent.tab()
     expect(group('Neural heads').getAllByRole('radio')).toContain(document.activeElement)
     await userEvent.tab()
     expect(group('Companion and shapes').getAllByRole('radio')).toContain(document.activeElement)
@@ -132,6 +134,26 @@ describe('AvatarPicker', () => {
 })
 
 describe('finding an avatar by model, role or display name', () => {
+  it.each([
+    ['cat', 'Maine Coon', 'Curious cat', 'maine-coon-cat', 'That little rustle'],
+    ['dog', 'Labrador Retriever', 'Playful dog', 'labrador-retriever', 'I hear a click'],
+    ['trail', 'Alpaca', 'Gentle trail guide', 'alpaca', 'the light falls in stripes']
+  ])('finds an animal by “%s” and preserves the choice when the search clears', (kind, name, role, file, intro) => {
+    const choose = show(maya.source)
+    const filter = screen.getByRole('searchbox', { name: 'Search avatars' })
+    const label = name + ' ' + role
+    for (const query of [kind, 'animal', 'pet', name]) {
+      fireEvent.change(filter, { target: { value: query } })
+      expect(group('Matching avatars').getByRole('radio', { name: label })).toBeVisible()
+    }
+    fireEvent.click(group('Matching avatars').getByRole('radio', { name: label }))
+    expect(choose).toHaveBeenCalledWith('/assets/avatars/' + file + '-rigged.glb')
+    fireEvent.change(filter, { target: { value: '' } })
+    expect(section('Animals').open).toBe(true)
+    expect(chosen()).toEqual([label])
+    expect(screen.getByText(intro, { exact: false })).toBeVisible()
+  })
+
   it('offers the exact Rocketbox variant and keeps it selected when the search is cleared', () => {
     const onChoose = show(maya.source)
     const filter = screen.getByRole('searchbox', { name: 'Search avatars' })

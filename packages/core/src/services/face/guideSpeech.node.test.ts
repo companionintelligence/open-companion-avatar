@@ -5,7 +5,7 @@ import { AvatarOptions } from '../../components/scene/avatar/AvatarOptions'
 import { characterFor } from '../characters/characters'
 import { recordingOf } from '../tts/recordings'
 import type { VisemeWeights } from '../visemes/visemeTable'
-import { guideFor, guideMouth, GuideVisemes } from './guideSpeech'
+import { guideFor, guideMouth, GuideVisemes, TURNTABLE_RIG } from './guideSpeech'
 import { ScheduledSpeechSource, selectSpeechSource } from './speechSource'
 
 describe('guide recordings', () => {
@@ -17,6 +17,24 @@ describe('guide recordings', () => {
     expect(guide(AvatarOptions['Rocketbox Female 07'])).toBe('june')
     expect(guide(AvatarOptions['Rocketbox Female 01'])).toBeUndefined()
     expect(guide('custom')).toBeUndefined()
+  })
+
+  it('keeps the reference mouth on local fits without profiling unrelated imports', () => {
+    expect(guideFor(undefined, 'blob:http://localhost/model' + TURNTABLE_RIG)).toBe('june')
+    expect(guideFor(undefined, 'blob:http://localhost/other#/rocketbox/guide.glb')).toBeUndefined()
+    expect(guideFor(undefined, 'https://example.org/other.glb' + TURNTABLE_RIG)).toBeUndefined()
+    expect(guideFor('iris', 'blob:http://localhost/model' + TURNTABLE_RIG)).toBe('iris')
+  })
+
+  it('clears the last scheduled vowel once if playback ends without a trailing silence', () => {
+    const track = new GuideVisemes()
+    track.finish({ 'viseme:aa': 0.5, 'viseme:E': 0.1 })
+    const next = { 'viseme:E': 0.6 }
+    track.finish(next, false)
+    expect(next).toEqual({ 'viseme:aa': 0, 'viseme:E': 0.6 })
+    const rest = {}
+    track.finish(rest, false)
+    expect(rest).toEqual({})
   })
 
   it('distinguishes rounded and spread vowels without amplifying overlapping shapes', () => {

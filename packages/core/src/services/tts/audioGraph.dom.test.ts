@@ -111,6 +111,33 @@ describe("wakeAudioOnFirstGesture and the browser's own voice", () => {
     expect(queue).toEqual(['Hello'])
   })
 
+  it('plays Web Audio while editing a Studio guide and only primes speech for conversation', async () => {
+    visitFrom('an iPhone')
+    stop()
+    stop = wakeAudioOnFirstGesture({ browserVoice: false, conversationOnly: true })
+    await happens('click')
+    expect(sound()).toBe('running')
+    expect(speak).not.toHaveBeenCalled()
+    stop()
+    stop = wakeAudioOnFirstGesture({ browserVoice: true, conversationOnly: true })
+    await happens('click')
+    await happens('keydown')
+    expect(speak).not.toHaveBeenCalled()
+    const control = document.createElement('div')
+    control.dataset.voiceGesture = 'true'
+    const button = document.createElement('button')
+    control.append(button)
+    document.body.append(control)
+    try {
+      button.click()
+      expect(speak).toHaveBeenCalledTimes(1)
+      reply('Welcome')
+      expect(queue).toEqual(['Welcome'])
+    } finally {
+      control.remove()
+    }
+  })
+
   it('lets recorded tours start Web Audio without invoking the iOS system voice', async () => {
     visitFrom('an iPhone')
     stop()

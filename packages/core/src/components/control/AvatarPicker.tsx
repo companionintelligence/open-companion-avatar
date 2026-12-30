@@ -1,7 +1,8 @@
-import { Check, ChevronRight, Search, UserRound } from 'lucide-react'
+import { Check, ChevronRight, PawPrint, Search, UserRound } from 'lucide-react'
 import { useId, useState } from 'react'
 
 import { NeuralHeads } from './NeuralHeads'
+import { isAnimalAvatar } from '../scene/avatar/animalCatalog'
 import { localHeads } from '../scene/splats/localHeads'
 import { ROSTER, characterFor, portraitOf, type Choice } from '../../services/characters'
 
@@ -17,10 +18,9 @@ const index = ROSTER.flatMap(({ avatars, title }) =>
     const model = avatar.source.includes('/rocketbox/')
       ? 'Rocketbox ' + avatar.source.split('/').at(-1)?.split('.')[0]
       : ''
-    return {
-      avatar,
-      tokens: words([avatar.name, avatar.note, model, title === 'Neural heads' ? 'neural splat gsplat' : ''].join(' '))
-    }
+    const category =
+      isAnimalAvatar(avatar.source) ? 'animals pet' : title === 'Neural heads' ? 'neural splat gsplat' : ''
+    return { avatar, tokens: words([avatar.name, avatar.note, model, category].join(' ')) }
   })
 )
 function matchingAvatars(query: string) {
@@ -42,13 +42,14 @@ interface AvatarPickerProps {
 /** Their picture. A model from an address has none, and a picture may not load. */
 function Portrait({ source }: { source: string }) {
   const picture = portraitOf(source)
+  const Fallback = isAnimalAvatar(source) ? PawPrint : UserRound
   const [missing, setMissing] = useState<string>()
   return (
     <span className="avatar-portrait" aria-hidden>
       {picture && picture !== missing ? (
         <img src={picture} alt="" width={160} height={200} loading="lazy" onError={() => setMissing(picture)} />
       ) : (
-        <UserRound size="45%" />
+        <Fallback size="45%" />
       )}
     </span>
   )
@@ -139,7 +140,7 @@ export function AvatarPicker({ current, host, onChoose }: AvatarPickerProps) {
         <input
           type="search"
           aria-label="Search avatars"
-          placeholder="Name, role or model"
+          placeholder="Name, animal, role or model"
           value={query}
           onChange={(event) => {
             const next = event.target.value

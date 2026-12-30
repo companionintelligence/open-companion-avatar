@@ -10,7 +10,7 @@ export function createModelPreparation({ model, requested = model, nodes, postGe
     // Only submit the model ID. Never include a prompt, visitor data, a
     // keep-alive override or a request to unload another client’s model.
     pending = (async () => {
-      const response = await postGenerate({ model: requested, stream: false }, AbortSignal.timeout(20000))
+      const response = await postGenerate({ model: requested, stream: false }, AbortSignal.timeout(45_000))
       const get = (key) => response.headers.get('x-hub-pool-' + key)
       if (
         response.status !== 200 ||

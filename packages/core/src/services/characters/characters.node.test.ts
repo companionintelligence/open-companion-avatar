@@ -23,7 +23,7 @@ describe('the cast', () => {
   })
 
   it('gives each principal and neural presenter a distinct, short written example', () => {
-    const featured = ROSTER.filter(({ title }) => title === 'People' || title === 'Neural heads').flatMap(
+    const featured = ROSTER.filter(({ title }) => title === 'People' || title === 'Neural heads' || title === 'Animals').flatMap(
       ({ avatars }) => avatars
     )
     const lines = new Set<string>()

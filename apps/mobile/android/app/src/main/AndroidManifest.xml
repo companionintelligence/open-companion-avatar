@@ -47,4 +47,6 @@
 
     <!-- Text chat works without a microphone, so the device filter should not exclude others. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- An Android XR panel receives pointer clicks without a physical touchscreen. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 </manifest>

@@ -9,6 +9,8 @@ import { ORB_SPECTRUM_BANDS, ORB_WAVE_SAMPLES } from './orbVoice'
 /** Frame-local playback signal for the CPU pose driver. */
 export interface PortraitSignal {
   focus?: THREE.Vector3
+  /** Current smoothed look from the active skeleton, before blink or speech. */
+  emotionTargets?: Readonly<Record<string, number>>
   audio: AudioLipSyncState | null
   text: string
   startTime: number

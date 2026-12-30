@@ -52,6 +52,14 @@ JUNE_CHROME=1 node scripts/check-june-browser.mjs apps/vision-pro/dist webgl2
 
 For a live latency measurement, begin at **Send voice** and time through audible output. The [lip-sync tests](../packages/core/src/services/face/lipsyncTiers.node.test.ts) cover millisecond `vtimes` and `vdurations`, explicit pauses and shape-only tracks with empty word arrays.
 
+### Progressive speech in Marketplace chat and Studio
+
+The device voice starts the mouth clock on the first speech-start or word event. A deterministic estimate fills in any missing word times. As word events arrive, the mouth follows the measured starts and the remaining estimates move with them. Some devices emit no word events. Their timings remain estimates. A preview and a conversation keep separate queues. Cancelling one discards its pending audio and late callbacks.
+
+At normal speed the remote voice client asks `POST /api/tts` for timed PCM, streaming PCM or MP3 in a single request. HeadTTS supplies its timing data automatically. It still synthesizes a full phrase before sending the first samples. For a CosyVoice-compatible server that streams **raw mono signed 16-bit little-endian PCM**, set `APP_TTS_PCM_RATE` on the proxy to the service's actual sample rate in Hz (8000–48000). For instance, set `APP_TTS_PCM_RATE=24000` for a verified 24 kHz source. Leave it unset for encoded services. This setting does not change the chat service or send a second synthesis request.
+
+Negotiated raw streams use 40 ms blocks with up to six blocks scheduled. They follow the audio analyser for mouth movement. Encoded replies and non-default speeds retain buffered decoding. For tests see [browser playback](../packages/core/src/services/tts/ttsService.dom.test.ts), [late word corrections](../packages/core/src/services/tts/deviceTimeline.node.test.ts) and [proxy negotiation](../apps/proxy/test/timed-pcm.test.ts). The block duration describes the audio in one packet group. End-to-end latency includes recognition, model inference, synthesis, transfer and device playback.
+
 ### Local speech failover
 
 A deployment with spare CPU and memory can run two local Whisper instances and two HeadTTS instances. Use the same model, voice packs and sample format on each pair. Leave the backup ports unset on single-worker deployments. The following example assumes four services already listening on loopback.
