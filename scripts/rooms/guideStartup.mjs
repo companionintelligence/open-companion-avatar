@@ -37,3 +37,13 @@ export function guideStartup(speech, model) {
     }
   }
 }
+
+// The browser checks once. A cold worker can outlast a normal turn, so allow
+// its startup budget, then give any fresh route probe the usual deadline.
+export async function checkGuideHealth(startup, warmPool, disconnect, probe) {
+  const overlap = warmPool && startup.state === 'starting'
+  const deadline = (ms) => AbortSignal.any([disconnect, AbortSignal.timeout(ms)])
+  await startup.wait(deadline(60_000))
+  disconnect.throwIfAborted()
+  if (!overlap) await probe(deadline(35_000))
+}

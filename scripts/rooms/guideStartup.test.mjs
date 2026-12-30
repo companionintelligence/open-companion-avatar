@@ -1,5 +1,5 @@
 import { test, expect, vi } from 'vitest'
-import { guideStartup } from './guideStartup.mjs'
+import { checkGuideHealth, guideStartup } from './guideStartup.mjs'
 import { makeGuide } from './guide.mjs'
 
 const signal = new AbortController().signal
@@ -41,4 +41,44 @@ test('local safety remains available while both workers are loading', async () =
   expect(ask).not.toHaveBeenCalled()
   pending.resolve()
   await gate.ready
+})
+
+test('a one-shot browser check can outlast the turn deadline while a worker starts', async () => {
+  const pending = Promise.withResolvers()
+  const gate = guideStartup(pending.promise, true)
+  const probe = vi.fn()
+  const deadlines = []
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const controller = new AbortController()
+    deadlines.push({ ms, controller })
+    return controller.signal
+  })
+  try {
+    const result = checkGuideHealth(gate, false, signal, probe)
+    for (const deadline of deadlines) if (deadline.ms <= 35_000) deadline.controller.abort()
+    expect(probe).not.toHaveBeenCalled()
+    pending.resolve()
+    await result
+    expect(deadlines.map((d) => d.ms)).toEqual([60_000, 35_000])
+    expect(probe).toHaveBeenCalledOnce()
+    expect(probe.mock.calls[0][0].aborted).toBe(false)
+  } finally {
+    timeout.mockRestore()
+  }
+})
+
+test('reuse only an overlapping warmup and cancel a disconnected health check', async () => {
+  const pending = Promise.withResolvers()
+  const gate = guideStartup(pending.promise, true)
+  const probe = vi.fn()
+  const visitor = new AbortController()
+  const left = checkGuideHealth(gate, false, visitor.signal, probe)
+  const overlap = checkGuideHealth(gate, true, signal, probe)
+  visitor.abort()
+  await expect(left).rejects.toMatchObject({ name: 'AbortError' })
+  pending.resolve()
+  await overlap
+  expect(probe).not.toHaveBeenCalled()
+  await checkGuideHealth(gate, true, signal, probe)
+  expect(probe).toHaveBeenCalledOnce()
 })

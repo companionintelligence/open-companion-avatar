@@ -2,7 +2,7 @@
 /** Loopback companion for a private simulation. No client ever receives pool credentials. */
 import { randomUUID } from 'node:crypto'
 import { museumSpeech } from './speechPool.mjs'
-import { guideStartup } from './guideStartup.mjs'
+import { checkGuideHealth, guideStartup } from './guideStartup.mjs'
 import { preparePool } from './preparePool.mjs'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -118,11 +118,9 @@ const server = createServer(async (req, res) => {
       if (path === '/api/health') {
         if (req.headers['sec-fetch-site'] !== 'same-origin' || !givenRoom(req.headers.referer))
           return finish(403, {})
-        // An authenticated startup probe already verifies the route. Reuse
-        // it only for a check that arrived while startup was in flight.
-        const overlap = warmPool && startup.state === 'starting'
-        await startup.wait(signal)
-        if (!overlap) await inference([{ role: 'user', content: 'Reply with just ready.' }], randomUUID(), signal)
+        await checkGuideHealth(startup, warmPool, controller.signal, (probeSignal) =>
+          inference([{ role: 'user', content: 'Reply with just ready.' }], randomUUID(), probeSignal)
+        )
         return finish(200, { reachable: true, status: 'ok' })
       }
       if (path === '/health') {
