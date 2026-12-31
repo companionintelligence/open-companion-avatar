@@ -33,7 +33,7 @@ export const AVAILABLE_LOCAL_MODELS = [
   ]
   
 
-export const LLM_PROVIDERS = ['script', 'mlc', 'ollama', 'openai', 'proxy'] as const
+export const LLM_PROVIDERS = ['script', 'mlc', 'pocket', 'ollama', 'openai', 'proxy'] as const
 export type LLMProvider = (typeof LLM_PROVIDERS)[number]
 export type ActivationState = 'unverified' | 'demo-only' | 'chat-only' | 'memory-ready'
 

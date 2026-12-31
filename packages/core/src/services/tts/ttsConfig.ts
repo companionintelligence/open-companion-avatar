@@ -31,6 +31,8 @@ export type TTSMode = (typeof TTS_MODES)[number]
 export const MOBILE_STORE_BUILD = import.meta.env.VITE_MOBILE_STORE_BUILD === 'true'
 
 export interface TTSConfig {
+    /** Pocket replies must never select an online voice. */
+    localVoiceOnly?: boolean
     /**
      * The voice for the engine in `mode`. Empty means that engine's own default; see voiceFor().
      * `pocket` ignores it and reads `pocketTts.voice`.

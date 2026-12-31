@@ -20,6 +20,7 @@ import { offerVoice, voiceSample } from '../../services/tts/hearVoice'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 /**
@@ -692,11 +693,25 @@ describe('SettingsPanel in the apps', () => {
     expect(reportDestination(LLMSettingsState.get())?.url).toBe(`${base}/api/report`)
   })
 
+  it('saves on-device Pocket in a packed app with no server fields', async () => {
+    inApp()
+    vi.stubEnv('VITE_POCKET_TEXT_PACKED', 'true')
+    LLMSettingsState.set({ ...saved, llm_provider: 'script' })
+    render(<SettingsPanel isOpen onClose={vi.fn()} />)
+    await userEvent.selectOptions(screen.getByLabelText('Replies come from'), 'pocket')
+    expect(screen.getByText(/Type to keep questions local/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Server URL')).toBeNull()
+    expect(screen.queryByLabelText('Proxy URL')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(readLocalOverrides()).toEqual({ llm_provider: 'pocket' })
+  })
+
   it('leaves out the providers an app cannot use', () => {
     inApp()
     LLMSettingsState.set({ ...saved, llm_provider: 'proxy', proxy_url: '/api/chat' })
     render(<SettingsPanel isOpen onClose={vi.fn()} />)
 
+    expect(providers()).not.toContain('pocket')
     expect(providers()).not.toContain('openai')
     expect(providers()).not.toContain('mlc')
     expect(providers()).toContain('script')

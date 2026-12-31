@@ -1,3 +1,4 @@
+import { studioEnabled } from './pocket/policy'
 import { useImprovements } from './ensemble/useImprovements'
 import { CastPanel } from './ensemble/CastPanel'
 import { Ensemble, type Display } from './ensemble/ensemble'
@@ -194,9 +195,13 @@ export const App = () => {
   const [sttSettings] = useSimpleStore(STTSettingsState)
   const [sceneActions, setSceneActions] = useState<SceneActions | null>(null)
   const [showOnboarding, setShowOnboarding] = useState(false)
-  const story = useWorldStory(world, inRoom || galleryOpen || (showOnboarding && !appState.microphone))
+  const pocket = llmSettings.llm_provider === 'pocket'
+  const story = useWorldStory(world, inRoom || galleryOpen || (showOnboarding && !appState.microphone), pocket)
   const cast = useMemo(() => scene && castFor(scene.id), [scene])
-  const [company, setCompany] = useState<Ensemble>()
+  const [activeCompany, setCompany] = useState<Ensemble>()
+  // A joined cast can intercept a chat turn before the selected model sees it.
+  // Detach it immediately when entering Pocket, even before cleanup runs.
+  const company = pocket ? undefined : activeCompany
   const [performance, setPerformance] = useState<Display>()
   const [stage] = useSimpleStore(StageState)
   const [museum] = useSimpleStore(MuseumView)
@@ -345,7 +350,7 @@ export const App = () => {
 
   const engine = llmSettings.llm_provider === 'mlc' ? agent.services.llm.state.engine : null
   const startCast = (watching: boolean | 'handoff', arrival?: {source: VisitId; step:number}) => {
-    if (!scene || !hasJourney(scene) || !cast || (watching !== 'handoff' && !source(engine)) || !stage.ready || company) return
+    if (pocket || !scene || !hasJourney(scene) || !cast || (watching !== 'handoff' && !source(engine)) || !stage.ready || company) return
     stopAvatar()
     openControls(false)
     openMoves(false)
@@ -370,12 +375,12 @@ export const App = () => {
     }
   }, [company])
   useEffect(() => {
-    if (company && (galleryOpen || controlsOpen || inRoom || moveOpen)) {
-      company.close()
+    if (activeCompany && (pocket || galleryOpen || controlsOpen || inRoom || moveOpen)) {
+      activeCompany.close()
       setCompany(undefined)
       setPerformance(undefined)
     }
-  }, [company, galleryOpen, controlsOpen, inRoom, moveOpen])
+  }, [activeCompany, pocket, galleryOpen, controlsOpen, inRoom, moveOpen])
 
   // The reply being reported. It stops being spoken while the sheet is open.
   const [reportingId, setReportingId] = useState<string | null>(null)
@@ -494,7 +499,7 @@ export const App = () => {
           name={avatarName || 'Companion'} cast={cast} company={company}
           duet={duet} setDuet={!world && !company && cast?.people[1].model ? setDuet : undefined}
           explore={world && !company && !story.exploring ? story.explore : undefined} />}
-        {cast && !galleryOpen && !inRoom && !showOnboarding && !moveOpen && (!controlsOpen || (!tour && !world)) && (
+        {!pocket && cast && !galleryOpen && !inRoom && !showOnboarding && !moveOpen && (!controlsOpen || (!tour && !world)) && (
           <CastPanel id={scene?.id} xr={xrStore} cast={cast} company={company} state={performance} room={!tour && !world}
             source={source(engine)} loading={!stage.ready || agent.state.llmLoading} start={startCast} leave={leaveCast} />
         )}
@@ -632,7 +637,7 @@ export const App = () => {
       </main>
       <Gallery
         duet
-        pocket={import.meta.env.VITE_MOBILE_STORE_BUILD !== 'true'}
+        pocket={studioEnabled}
         name={avatarName}
         scene={sceneFor(scene?.id)}
         scripted={llmSettings.llm_provider === 'script'}

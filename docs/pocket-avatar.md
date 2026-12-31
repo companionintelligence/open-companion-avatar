@@ -1,6 +1,20 @@
 # Pocket portraits in Companion Avatar
 
-Open **Gallery → People → Pocket portraits** on the web or go to `/pocket.html`. Pick a face and choose **Load**. **Preview voice** uses the character's assigned speaker. **Enable local chat & vision** downloads the optional language model. Send text with the arrow. To share a single view with the local model, choose **Camera on**, frame an object and choose **Ask with frame**. A reply marked **You + frame** used a picture.
+## Chat on this device
+
+In a [packed build](../scripts/pocket-assets/README.md#build-an-app-with-a-pinned-local-model), choose **Settings → Replies come from → Pocket AI · on this device → Save**. Type a question. The current 3D avatar stays in the room. The first question loads the model. A compatible local system voice can read replies, and captions still work without one. Microphone transcription is a separate setting. For a fully local test use the keyboard and leave the mic off.
+
+The Pocket provider keeps four complete question and answer pairs in memory. Clearing the conversation, changing the avatar or switching reply sources drops that context. Private turns never populate a later server prompt. Pocket disables the online cast and studio improvisation. The urgent-message response and explicit room guide entries still take priority. A missing model or unsupported device produces an error. If the worker makes no progress for 90 seconds, the app stops that turn and offers a retry. Switching to the Hub is a separate choice.
+
+The model is Liquid AI's LFM2.5-VL-450M. It can misstate facts, especially in follow-ups. Prefer the museum's recorded descriptions for precise labels. The Studio and bridge use small exhibit notes for common questions. General questions are generated locally. Pocket TTS is an independent speech service with a similar name.
+
+## Try a talking portrait
+
+Open **Gallery → People → Pocket portraits** on the web or go to `/pocket.html`. Pick a face and choose **Start text chat** to talk without starting animation, camera or audio. In a full build choose **Load** followed by the person's name for a talking portrait. **Preview voice** uses the character's assigned speaker. **Enable local chat** adds the optional language model. Packed builds leave studio camera and dictation off. Text-only mobile builds use main chat only.
+
+### Optional camera in the unpacked web studio
+
+Choose **Enable local chat & vision**. Send text with the arrow. To share a single view with the local model, choose **Camera on**, frame an object and choose **Ask with frame**. A reply marked **You + frame** used a picture.
 
 The camera starts facing you. Switch to the rear camera where available. The selfie preview is mirrored. The model receives the original orientation so signs are readable. Choosing **Make a portrait from this camera** is separate from asking a question. Use your own face or obtain permission, select the checkbox and capture. The original character supplies the voice. Close or reset the session to discard it. Speech input is a separate two-step choice. **Load dictation** gets Whisper. **Dictate one question** records one utterance locally and puts the result in the text box for review.
 
@@ -30,7 +44,7 @@ The camera starts facing you. Switch to the rear camera where available. The sel
 
 [The preview controller](../apps/web/src/pocket/camera.ts) requests video with audio disabled only after a tap. It stops tracks on switch, close, page hide, navigation and playback error. A late permission response cannot revive a closed stream. A camera portrait and a visual question are independent one-shot actions. No microphone runs in the background. The page uses a separate build entry without the main app's analytics, reporting or sign-in bootstrap. Microphone and camera permissions require localhost or HTTPS. Embedded webviews and headset browsers may restrict them independently.
 
-By default the app serves the SDK and thumbnails locally. After opt-in the upstream runtime fetches static dependencies from Hugging Face and jsDelivr, which receive normal download metadata such as network address and requested asset. No application code uploads captured frames, chat or audio. Prefer a verified same-origin mirror for controlled demos. Optional Whisper dictation is a separate model download from Hugging Face even with the Pocket mirror. This page is excluded from mobile store builds.
+By default the app serves the SDK and thumbnails locally. After opt-in the upstream runtime fetches static dependencies from Hugging Face and jsDelivr, which receive normal download metadata such as network address and requested asset. No application code uploads captured frames, chat or audio. Prefer a verified same-origin mirror for controlled demos. Optional Whisper dictation is a separate model download from Hugging Face even with the Pocket mirror. Default mobile store builds exclude the studio. An explicit full pack adds it without camera or dictation.
 
 Keep [the SDK notice and license files](../apps/web/public/pocket-sdk/), credit Steve Darlow and retain the [CC BY 4.0 attribution for the characters and models](../apps/web/public/pocket-sdk/MODEL-LICENSE.md). Check the separate [Liquid AI license](https://huggingface.co/LiquidAI/LFM2.5-VL-450M/blob/fc6221ca597f3315e4f82fc2df606783267b34ba/LICENSE), especially commercial eligibility and the revenue threshold, before distribution. Review all [third-party notices](../apps/web/public/pocket-sdk/THIRD_PARTY.md). The model mirror stays outside Git.
 

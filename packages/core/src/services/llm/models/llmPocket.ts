@@ -1,0 +1,138 @@
+import type { LLMParams, LLMResult } from '../llmTypes'
+import { linkSignals, readLatestInterrupt } from '../llmInterrupt'
+import { pocketGuide } from './pocketGuide'
+
+type Exchange = { q: string; a: string }
+type Brain = {
+  ready(): Promise<{ able: boolean; here: boolean }>
+  load(progress?: (value: number) => void, signal?: AbortSignal): Promise<void>
+  (question: string, past: Exchange[], signal: AbortSignal): AsyncIterable<string>
+  end(): void
+}
+type SDK = {
+  useAssets(base: string, cache: boolean): void
+  onDevice(profile?: { name: string; role: string }): Brain
+}
+
+const path = '/pocket-sdk/'
+const entry = path + 'pocket-avatar.js'
+export const pocketAvailable = () =>
+  import.meta.env.VITE_POCKET_SELF_HOSTED === 'true' ||
+  import.meta.env.VITE_POCKET_PACKED === 'true' ||
+  import.meta.env.VITE_POCKET_TEXT_PACKED === 'true'
+
+async function localSDK(): Promise<SDK> {
+  if (!pocketAvailable()) throw Error('This build has no local Pocket model.')
+  const sdk: SDK = await import(/* @vite-ignore */ entry)
+  sdk.useAssets(path, false)
+  return sdk
+}
+
+export async function pocketCapability() {
+  const sdk = await localSDK()
+  return sdk.onDevice().ready()
+}
+
+// Keep pairs separate from the generic transcript so that a later server
+// connection cannot inherit a private question. The SDK reuses one worker.
+export class PocketModel {
+  private pairs: Exchange[] = []
+  private active?: Brain
+  private turn?: AbortController
+  private readonly load: () => Promise<SDK>
+
+  constructor(load: () => Promise<SDK> = localSDK) {
+    this.load = load
+  }
+
+  clear() {
+    this.turn?.abort()
+    this.turn = undefined
+    this.pairs = []
+  }
+
+  dispose() {
+    this.clear()
+    this.active?.end()
+    this.active = undefined
+  }
+
+  async answer(params: LLMParams, name: string): Promise<LLMResult> {
+    const { userMessage, interrupt, responseCallback, statusCallback, setThinking } = params
+    this.turn?.abort()
+    const turn = (this.turn = new AbortController())
+    const signal = linkSignals(params.signal, turn.signal)
+    const current = () => this.turn === turn && readLatestInterrupt(params.latestInterrupt) <= interrupt
+    const stale = () => signal.aborted || !current()
+    const cancelled = { success: false }
+    if (stale()) return cancelled
+    // A GPU worker may stop responding without rejecting load() or next().
+    // Keep slow, progressing downloads alive and stop stalled work locally.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let timedOut = false
+    const stopped = new Promise<LLMResult>((resolve) => {
+      signal.addEventListener('abort', () => resolve(cancelled), { once: true })
+    })
+    const progress = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (stale()) return
+        timedOut = true
+        turn.abort()
+        const worker = this.active
+        this.active = undefined
+        worker?.end()
+      }, 90000)
+    }
+    const generate = async (): Promise<LLMResult> => {
+      const sdk = await this.load()
+      if (stale()) return cancelled
+      const brain = (this.active = sdk.onDevice({ name, role: pocketGuide(name, userMessage, this.pairs) }))
+      await brain.load((fraction) => {
+        if (stale()) return
+        progress()
+        statusCallback?.({ color: 'loading', text: 'Loading Pocket · ' + Math.round(fraction * 100) + '%' })
+      }, signal)
+      if (stale()) return cancelled
+      progress()
+      statusCallback?.({ color: 'ready', text: 'Pocket ready on this device' })
+      let response = ''
+      for await (const sentence of brain(userMessage, this.pairs.slice(), signal)) {
+        if (stale()) return cancelled
+        if (!sentence.trim()) continue
+        progress()
+        const breath = (response ? ' ' : '') + sentence.trim()
+        response += breath
+        responseCallback?.({ text: response, breath, ready: true, final: false, interrupt })
+      }
+      if (stale()) return cancelled
+      if (!response) throw Error('Empty Pocket response')
+      this.pairs = [...this.pairs, { q: userMessage, a: response }].slice(-4)
+      responseCallback?.({ text: response, breath: '', ready: true, final: true, interrupt })
+      return { success: true, fullResponse: response }
+    }
+    setThinking?.(true)
+    progress()
+    try {
+      const result = await Promise.race([stopped, generate()])
+      if (timedOut && current())
+        return {
+          success: false,
+          error: Error('Pocket stopped responding on this device. Try again or choose a simpler room.')
+        }
+      return result
+    } catch {
+      if (stale()) return cancelled
+      return {
+        success: false,
+        error: Error('Pocket could not run locally. Check this build’s model pack, WebGPU and available storage.')
+      }
+    } finally {
+      clearTimeout(timer)
+      if (current()) {
+        this.turn = undefined
+        setThinking?.(false)
+      }
+    }
+  }
+}

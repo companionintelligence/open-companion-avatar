@@ -45,7 +45,7 @@ describe('reportDestination', () => {
   })
 
   it('is nowhere for the demo, an on-device model or Ollama used directly', () => {
-    for (const llm_provider of ['script', 'mlc', 'ollama', 'openai'] as const) {
+    for (const llm_provider of ['script', 'mlc', 'pocket', 'ollama', 'openai'] as const) {
       expect(reportDestination({ llm_provider, proxy_url: 'https://box.example/api/chat' })).toBeNull()
     }
   })

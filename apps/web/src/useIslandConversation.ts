@@ -3,8 +3,8 @@ import { improvise, localExchange, type DioramaId, type Exchange, type StoryLine
 
 /** A scene owns a short, ephemeral conversation. Entering a new scene, replay
  * and leaving all cancel pending generation and discard just this history. */
-export function useIslandConversation(id: DioramaId | undefined, line: StoryLine | undefined) {
-  const studio = !!document.querySelector('meta[name="island-studio"][content="local"]')
+export function useIslandConversation(id: DioramaId | undefined, line: StoryLine | undefined, localOnly = false) {
+  const studio = !localOnly && !!document.querySelector('meta[name="island-studio"][content="local"]')
   const [joined, setJoined] = useState(false)
   const [exchange, setExchange] = useState<Exchange>()
   const [offline, setOffline] = useState(!studio)
@@ -17,6 +17,11 @@ export function useIslandConversation(id: DioramaId | undefined, line: StoryLine
     setJoined(false)
     setExchange(undefined)
   }, [])
+  // A new reply source cannot continue a studio request or inherit private dialogue.
+  useEffect(() => {
+    leave()
+    setOffline(!studio)
+  }, [leave, studio])
   useEffect(() => {
     const state = session.current
     return () => { state.controller.abort() }
@@ -33,7 +38,7 @@ export function useIslandConversation(id: DioramaId | undefined, line: StoryLine
       if (state.controller !== controller || state.serial !== serial) return
       setOffline(fallback)
       state.prior = parts[0].cue
-      state.history = [state.history, 'Visitor: ' + visitor, ...parts.map(p => p.who + ': ' + p.words)].join('\n').slice(-850)
+      if (studio) state.history = [state.history, 'Visitor: ' + visitor, ...parts.map(p => p.who + ': ' + p.words)].join('\n').slice(-850)
       setExchange({ id, parts, visitor, serial })
     }
     const prompt = epilogue ? 'The scene has ended. Talk to each other about what happens next, with a fresh detail.' : visitor

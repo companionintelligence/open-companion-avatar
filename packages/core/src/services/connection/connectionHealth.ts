@@ -1,3 +1,4 @@
+import { pocketCapability } from '../llm/models/llmPocket'
 import type { ActivationState, LLMConfig, LLMProvider } from '../llm/config/llmConfig'
 import { apiUrl } from '../../config/apiBase'
 import { isDesktopShell, isNativeShell } from '../../config/nativeShell'
@@ -27,6 +28,8 @@ export function connectionTargetFor(config: Partial<LLMConfig>): ConnectionTarge
       return { url: config.proxy_url, model: config.proxy_model }
     case 'ollama':
       return { url: config.ollama_url, model: config.ollama_model }
+    case 'pocket':
+      return { model: 'LFM2.5-VL-450M' }
     case 'mlc':
       return { model: config.mlc_model }
     default:
@@ -144,6 +147,15 @@ export async function fetchConnectionHealth(
   provider?: LLMProvider,
   target: ConnectionTarget = {}
 ): Promise<ConnectionHealth> {
+  if (provider === 'pocket') {
+    const { able, here } = await pocketCapability()
+    return {
+      status: able ? 'ok' : 'degraded', upstream: 'Pocket Avatar', model: 'LFM2.5-VL-450M',
+      reachable: able, memory: { configured:false, reachable:false },
+      detail: !able ? 'Pocket requires WebGPU with 16-bit support and browser storage.' :
+        here ? 'Pocket model cached on this device.' : 'Compatible device. The first message loads the local model.'
+    }
+  }
   if (provider === 'mlc') return checkOnDevice(target)
   if (typeof fetch !== 'function') {
     throw new Error('Connection checks are unavailable in this environment')

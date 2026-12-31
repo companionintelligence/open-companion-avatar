@@ -3,9 +3,9 @@ import { useSimpleStore } from '@hexafield/simple-store/react'
 import { enterStage, fieldNote, type FieldNote, sceneFor, StageState, type DioramaId, type StoryLine } from '@ci-avatar/core'
 import { useIslandConversation } from './useIslandConversation'
 
-export function useWorldStory(id: DioramaId | undefined, waiting: boolean) {
+export function useWorldStory(id: DioramaId | undefined, waiting: boolean, localOnly = false) {
   const [line, setLine] = useState<StoryLine>()
-  const story = useIslandConversation(id, line)
+  const story = useIslandConversation(id, line, localOnly)
   const [paused, setPaused] = useState(() => !!id && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [field, setField] = useState<FieldNote>()
   const [exploring, setExploring] = useState(false)

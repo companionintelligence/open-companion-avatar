@@ -722,7 +722,12 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
               utterance.volume = window.globalTTSVolume ?? config.volume
 
               const voices = cachedVoicesRef.current.length > 0 ? cachedVoicesRef.current : speechSynthesis.getVoices()
-              const own = deviceVoice(voices, voice, config.accent, config.profile?.alternate)
+              const available = config.localVoiceOnly ? voices.filter((v) => v.localService) : voices
+              const own = deviceVoice(available, voice, config.accent, config.profile?.alternate)
+              if (config.localVoiceOnly && !own) {
+                resolve()
+                return
+              }
               if (own) {
                 utterance.voice = own
                 console.log('TTS: Using device voice:', own.name, own.lang)
@@ -843,6 +848,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
     publishTimings,
     config.speed,
     config.pitch,
+    config.localVoiceOnly,
     config.profile,
     config.volume,
     config.mode,
@@ -878,7 +884,6 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
       }
 
       messageQueue.current.push(queuedMessage)
-      console.log(`Queued message ${messageId}:`, cleanedText.substring(0, 50))
 
       // For local and pocket modes, send every pending message now, so the next one is being made while one plays.
       // Pocket's server gets them all at once; the local worker queues them and speaks one at a time.

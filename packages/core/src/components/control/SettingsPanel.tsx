@@ -1,3 +1,4 @@
+import { pocketAvailable } from '../../services/llm/models/llmPocket'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import {
@@ -212,6 +213,7 @@ const PROVIDERS: { value: LLMProvider; label: string }[] = [
   { value: 'proxy', label: 'Proxy (recommended)' },
   { value: 'ollama', label: 'Ollama (direct)' },
   { value: 'openai', label: 'OpenAI-compatible' },
+  { value: 'pocket', label: 'Pocket AI · on this device' },
   { value: 'mlc', label: 'On-device (WebLLM)' },
   { value: 'script', label: 'Scripted replies (no server)' }
 ]
@@ -246,6 +248,7 @@ const FIELD_MAP: Record<LLMProvider, { urlKey?: keyof LLMConfig; modelKey?: keyo
   proxy: { urlKey: 'proxy_url', modelKey: 'proxy_model' },
   ollama: { urlKey: 'ollama_url', modelKey: 'ollama_model' },
   openai: { urlKey: 'openai_api_url', modelKey: 'openai_model' },
+  pocket: {},
   mlc: { modelKey: 'mlc_model' },
   script: {}
 }
@@ -649,7 +652,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
             onChange={(e) => onProviderChange(e.target.value as LLMProvider)}
             style={inputStyle}
           >
-            {PROVIDERS.filter(
+            {PROVIDERS.filter((p) => p.value !== 'pocket' || pocketAvailable() || settings.llm_provider === 'pocket').filter(
               (p) =>
                 !isNativeShell() ||
                 !NOT_IN_APPS.has(p.value) ||
@@ -661,6 +664,13 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
               </option>
             ))}
           </select>
+          {provider === 'pocket' && (
+            <p role="note" style={sharingNoteStyle}>
+              {pocketAvailable()
+                ? 'Pocket Avatar uses the 450M model on this device. Allow about 370 MB for first use. Type to keep questions local. Microphone settings are separate. Changing the guide or reply source clears the model’s recent context.'
+                : 'This build has no Pocket model. Choose another reply source.'}
+            </p>
+          )}
           {isDesktopShell() && provider === 'mlc' && settings.llm_provider !== 'mlc' && (
             <p role="note">
               Save and restart the app to load this model. WebLLM requires WebGPU and may download model files.

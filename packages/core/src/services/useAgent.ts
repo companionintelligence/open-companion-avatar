@@ -346,7 +346,10 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   const [{ selectedModel: avatar }] = useSimpleStore(AvatarState)
   // Merge configurations with defaults
   const vadConfig = { ...defaultVadConfig, ...config.vad }
-  const ttsConfig = { ...defaultTTSConfig, ...config.tts }
+  const pocket = (config.llm?.llm_provider ?? defaultLLMConfig.llm_provider) === 'pocket'
+  const ttsConfig = { ...defaultTTSConfig, ...config.tts,
+    ...(pocket ? {mode: 'browser' as const, localVoiceOnly:true, recordings:undefined} : {})
+  }
   const sttConfig = { ...defaultSTTConfig, ...config.stt }
   const llmConfig = useMemo(
     () => ({ ...defaultLLMConfig, ...config.llm, personality: personalitySettings.selected, avatar }),
@@ -754,16 +757,16 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   // Another avatar neither finishes what the last one was saying, nor says it in its own voice. Nor does a model's
   // answer go on once the replies are scripted, or begin, because the page says from then on that no AI is answering.
   const scripted = llmConfig.llm_provider === 'script'
-  const speakerRef = useRef({ avatar, scripted })
+  const speakerRef = useRef({ avatar, scripted, pocket })
   useEffect(() => {
     const before = speakerRef.current
-    if (before.avatar === avatar && before.scripted === scripted) return
-    speakerRef.current = { avatar, scripted }
+    if (before.avatar === avatar && before.scripted === scripted && before.pocket === pocket) return
+    speakerRef.current = { avatar, scripted, pocket }
     const turns = turnsRef.current
     // A question that waits for its answer is dropped only with the model, not with the avatar.
     const awaited = scripted && !before.scripted && llmService.state.thinking
     if (awaited || replyRef.current.streaming || turns.speakingNow()) turns.cancelTurn()
-  }, [avatar, scripted, llmService.state.thinking])
+  }, [avatar, scripted, pocket, llmService.state.thinking])
 
   /** `later` has words to send: each request still out ahead of it has TRANSCRIPT_HOLD_MS left, at most. */
   const limitTheWaitFor = (later: PendingTranscript) => {

@@ -48,8 +48,9 @@ export function useRememberedConnection(
     // The hosted guide and its authenticated bridge share an origin. Only probe
     // that fixed relative URL on first visit. Never probe a user-entered host.
     const localGuide = checkLocalGuide && provider === 'proxy' && targetUrl === '/api/chat'
-    if (localGuide && moved) onActivationStateChange?.('unverified')
-    if (!localGuide && !isRememberedConnection(provider, checked)) {
+    const localPocket = provider === 'pocket'
+    if ((localPocket || localGuide) && moved) onActivationStateChange?.('unverified')
+    if (!localPocket && !localGuide && !isRememberedConnection(provider, checked)) {
       if (moved) onActivationStateChange?.('unverified')
       return
     }

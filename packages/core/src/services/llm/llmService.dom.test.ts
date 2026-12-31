@@ -386,6 +386,7 @@ describe('useLLMService for somebody in danger', () => {
   const ollama = { llm_provider: 'ollama', ollama_url: 'http://localhost:11434', ollama_model: 'm' } as const
 
   it.each([
+    ['Pocket on this device', { llm_provider: 'pocket', activation_state: 'chat-only' }],
     ['a model on this computer', { ...ollama, activation_state: 'chat-only' }],
     ['a server', { llm_provider: 'proxy', activation_state: 'chat-only', proxy_url: '/api/chat' }],
     ['a connection that nobody has checked', { llm_provider: 'proxy', activation_state: 'unverified' }],
@@ -409,6 +410,11 @@ describe('useLLMService for somebody in danger', () => {
       [true, undefined]
     ])
     expect(fetched).not.toHaveBeenCalled()
+    // Pocket clears private history on urgent turns. A later provider must not inherit them.
+    if (config.llm_provider === 'pocket') {
+      expect(result.current.state.messages.slice(1)).toEqual([])
+      return
+    }
     // The next answer comes from the model, which should know what was said.
     expect(result.current.state.messages.slice(1)).toEqual([
       { role: 'user', content: text },

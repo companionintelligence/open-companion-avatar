@@ -37,6 +37,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { llmCloud } from './models/llmCloud'
 import { llmDirected } from './models/llmDirected'
+import { PocketModel } from './models/llmPocket'
 import { llmLocal } from './models/llmLocal'
 import { llmOllama } from './models/llmOllama'
 import { llmProxy } from './models/llmProxy'
@@ -115,6 +116,8 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
   })
 
   const initializedRef = useRef(false)
+  const [pocket] = useState(() => new PocketModel())
+  const usingPocket = config.llm_provider === 'pocket'
 
   // The conversation the history in `state.messages` belongs to. Made at its first turn and dropped with the history.
   const conversationIdRef = useRef('')
@@ -166,6 +169,16 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
     turn.record?.()
     setState((prev) => (prev.thinking ? { ...prev, thinking: false } : prev))
   }, [])
+
+  useEffect(() => {
+    if (!usingPocket) return
+    cancel()
+    pocket.clear()
+    return () => {
+      cancel()
+      pocket.dispose()
+    }
+  }, [usingPocket, config.avatar, cancel, pocket])
 
   const processThinkBlocks = useCallback((input: string) => {
     const thinkBlocks: string[] = []
@@ -261,7 +274,7 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
     initializedRef.current = true
 
     // Determine which mode to use and set ready state
-    if (config.llm_provider === 'script') {
+    if (config.llm_provider === 'script' || usingPocket) {
       setState((prev) => ({ ...prev, ready: true }))
     } else if (config.llm_provider === 'proxy') {
       // Same-origin BFF; ready immediately (server resolves the upstream).
@@ -286,7 +299,8 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
     config.openai_api_url,
     config.openai_model,
     config.proxy_url,
-    load
+    load,
+    usingPocket
   ])
 
   // Auto-initialize when the service is created
@@ -349,6 +363,7 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
       }
       const addExchange = (userMsg: string, assistantMsg: string) => {
         turn.record = undefined
+        if (usingPocket) return
         setMessages([
           ...messagesRef.current,
           { role: 'user', content: userMsg },
@@ -367,6 +382,7 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
       // have to be allowed first, and a small model answered "I don't want to live any more" with "No, I'm an AI."
       const guidePick = request.roomFactId !== undefined
       if (urgentReply(text)) {
+        if (usingPocket) pocket.clear()
         if (!guidePick) turn.record = () => addExchange(text, said.trim())
         await llmDirected({
           userMessage: text,
@@ -417,7 +433,7 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
       const canUseDirectedFallback = activationState === undefined || activationState === 'demo-only'
 
       // If model is loading or not ready, use directed responses as fallback
-      if (state.loading || !state.ready) {
+      if (!usingPocket && (state.loading || !state.ready)) {
         if (!canUseDirectedFallback) {
           onStatus?.({ color: 'error', text: 'Verified connection is not ready' })
           concludeUnanswered(
@@ -568,6 +584,12 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
           if (!result.success && result.error) {
             console.error('LLM: Directed reasoning failed:', result.error)
           }
+        } else if (usingPocket) {
+          const result = await pocket.answer(baseParams, characterName(AvatarState.get().selectedModel) ?? 'Companion')
+          if (result.error && !signal.aborted) {
+            statusCallback({color:'error',text:result.error.message})
+            concludeUnanswered(result.error.message)
+          }
         } else if (config.llm_provider === 'proxy') {
           const result = await llmProxy({
             ...baseParams,
@@ -640,6 +662,8 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
       cancel,
       state.loading,
       state.ready,
+      pocket,
+      usingPocket,
       state.engine,
       state._latest_interrupt,
       getLatestInterrupt,
@@ -662,9 +686,13 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
   )
 
   const clearHistory = useCallback(() => {
+    if (usingPocket) {
+      cancel()
+      pocket.clear()
+    }
     conversationIdRef.current = ''
     setMessages([{ role: 'system', content: systemPrompt }])
-  }, [setMessages, systemPrompt])
+  }, [setMessages, systemPrompt, usingPocket, cancel, pocket])
 
   const actions = useMemo(
     () => ({
