@@ -58,6 +58,7 @@ For the App Privacy answers. Read from the code on 2026-12-08. Rows marked "obse
 | Check connection, and at launch for a server checked before | the server the person entered | `GET /api/health` (proxy) or `GET /api/tags` (Ollama): no content | observed (proxy) |
 | Sending a message, after **Allow** | that server | `POST /api/chat`: the system prompt, every message of this launch (scripted replies included), the model name if set, a random conversation ID. Ollama gets the same messages and model, no ID | observed (proxy) |
 | A spoken reply with a server voice (Settings, Voice), after **Allow** | the proxy the app chats with, or the Pocket TTS server | the reply's text | code |
+| Recording a video or taking a photo in Avatar Studio, after the person allows iOS's camera alert | nowhere | nothing; the files stay in the app until the person saves them with **Files** | code |
 | Server transcription (`VITE_STT_REMOTE=true`) or live talk (`VITE_TALK_ENABLED=true`), after **Allow** | the proxy the app chats with | audio while they speak | code |
 | **Report** | the proxy the app chats with | `POST /api/report`: the reply, the reason, the note | observed |
 | Companion account sign-in | `hub.ci.computer`, Companion Intelligence's Portal | a device-code request with the app's client ID, the scope `openid profile email`, the device name "Companion Avatar" and the platform, then token polls. The account's name, email and picture come back and are held in memory only | code |

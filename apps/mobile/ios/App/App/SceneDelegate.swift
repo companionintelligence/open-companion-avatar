@@ -7,6 +7,7 @@ import WebKit
 // All subresources and later navigations (including Reload app) stay with Capacitor.
 private final class StudioWebView: WKWebView {
     var initialDocument: URL?
+    var onReload: (() -> Void)?
 
     override func load(_ request: URLRequest) -> WKNavigation? {
         guard let file = initialDocument else { return super.load(request) }
@@ -19,11 +20,23 @@ private final class StudioWebView: WKWebView {
         return super.load(html, mimeType: "text/html", characterEncodingName: "utf-8", baseURL: url)
             ?? super.load(request)
     }
+
+    // Capacitor reloads when iOS has ended the web process, for example to free memory. WebKit gives the
+    // document above no history entry, and without one its own reload of an ended process does nothing.
+    override func reload() -> WKNavigation? {
+        guard backForwardList.currentItem == nil, let app = URL(string: "capacitor://localhost/") else {
+            return super.reload()
+        }
+        // Only here: the cover waits for the app itself, and other pages such as ?duet=1 would stay under it.
+        onReload?()
+        return super.load(URLRequest(url: app))
+    }
 }
 
-// Capacitor 8 asks iOS synchronously about two optional networking plugins
+// Capacitor 8.6 asked iOS synchronously about two optional networking plugins
 // during document injection. On cold starts WebKit can stall in that IPC
 // before the first line of the app runs. Both flags are already known here.
+// Capacitor 8.7 no longer asks, and then this answers nothing.
 private final class StudioController: CAPBridgeViewController {
     weak var startup: StudioStartup?
     private var skipPluginProbes = false
@@ -51,9 +64,21 @@ private final class StudioController: CAPBridgeViewController {
             )
             let view = StudioWebView(frame: frame, configuration: configuration)
             view.initialDocument = entryDocument
+            view.onReload = { [weak self] in self?.coverAgain() }
             return view
         }
         return super.webView(with: frame, configuration: configuration)
+    }
+
+    /// The page is empty until the app has started again. The cover says so, and has the Reload app button.
+    private func coverAgain() {
+        guard startup?.superview == nil, let window = webView?.window,
+              let content = webView?.configuration.userContentController else { return }
+        let cover = StudioStartup(frame: window.bounds)
+        startup = cover
+        cover.listen(in: content)
+        window.addSubview(cover)
+        cover.start(self)
     }
 
     private func installPluginFlags(on controller: WKUserContentController) {
@@ -233,10 +258,15 @@ private final class StudioStartup: UIView, WKScriptMessageHandler {
           check();
         })();
         """#
-        content.add(self, contentWorld: .defaultClient, name: "avatarStudioReady")
+        listen(in: content)
         content.addUserScript(WKUserScript(
             source: studioReady, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient
         ))
+    }
+
+    // The script above stays with the web view. finish() takes its listener away.
+    func listen(in content: WKUserContentController) {
+        content.add(self, contentWorld: .defaultClient, name: "avatarStudioReady")
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
