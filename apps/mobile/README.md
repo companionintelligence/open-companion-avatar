@@ -117,7 +117,13 @@ Back closes what is open on the page, and leaves the app when nothing is ([test]
 [A second test](android/app/src/androidTest/java/com/companionintelligence/avatar/BackButtonTest.java) starts the real app:
 start an emulator, disconnect every other device, and run `./gradlew :app:connectedDebugAndroidTest` in `apps/mobile/android`.
 It removes the app from the emulator afterwards.
-[CI](../../.github/workflows/native-build.yml) only builds that test, and runs Android lint.
+
+Turning the microphone on asks Android for it twice at once, for speech recognition and for the speech detector.
+`OneQuestionChromeClient` shows one question and gives both the answer.
+[MicrophoneQuestionTest](android/app/src/androidTest/java/com/companionintelligence/avatar/MicrophoneQuestionTest.java)
+answers Android's own question with no and with yes. The command above runs it too. The app must not be installed before.
+
+[CI](../../.github/workflows/native-build.yml) only builds these tests, and runs Android lint.
 
 ### Servers
 
