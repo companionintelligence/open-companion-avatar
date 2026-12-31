@@ -1,6 +1,6 @@
 # Reuse June’s local Kokoro workers
 
-The museum guide can connect to a separate speech process on the same machine. Restarting the guide leaves the pair running. Leave both socket settings unset to use the original in-process worker setup. Use Node 24 and a Unix host with filesystem sockets.
+The museum guide can connect to a separate speech process on the same machine. Restarting the guide leaves the pair running. Leave both socket settings unset to use the original in-process worker setup. Use Node 26 and a Unix host with filesystem sockets.
 
 ## Start before the first visitor
 
@@ -15,7 +15,7 @@ node scripts/rooms/speechPool.mjs &
 speech_pid=$!
 ```
 
-Wait for `Museum speech pool ready`. The service starts two local workers, waits for one usable model and synthesizes a short test line before listening. The test audio is discarded. Initial preparation has a 60 second deadline. Check the listener without speaking or using an account.
+Wait for `Museum speech pool ready`. By default the service starts two local workers, waits for one usable model and synthesizes a short test line before listening. The test audio is discarded. Initial preparation has a 60 second deadline. Check the listener without speaking or using an account.
 
 ```sh
 curl --fail --silent --show-error --unix-socket "$AVATAR_MUSEUM_SPEECH_SOCKET" http://localhost/v1/health
@@ -28,6 +28,12 @@ node scripts/rooms/guide-server.mjs "$MUSEUM_CATALOG"
 ```
 
 The guide verifies the speech endpoint during startup and on its loopback `/health` check. Starting or restarting the guide does not run the synthetic speech line again. The model, speech, renderer and browser have different startup costs. Count the service preparation separately in performance reports. A warm speech restart does not measure the time to load Kokoro from storage.
+
+## Start the guide and pool together
+
+For concurrent launch, create the private directory first, set the same absolute socket path in both shells and set `AVATAR_MUSEUM_EARLY_SCENE=1` in the guide shell. Start both processes. The guide serves the scene and local safety responses while waiting for a pool. Its initial speech check allows up to 45 seconds for an absent or binding socket. Only a mode 0600 socket owned by the current user can receive a probe. The guide can wait through the brief owner-only 0700 bind state before the pool sets final permissions.
+
+The guide stops polling as soon as a configured pool passes the check. Unsafe paths and malformed health responses fail that endpoint immediately. The startup wait never retries a speech submission or a later health check. Leave early scene mode unset for the original immediate startup check. See the [socket startup and alias tests](speechPool.test.mjs) and [guide startup tests](guideStartup.test.mjs).
 
 ## Optional second pool
 
@@ -74,7 +80,34 @@ export AVATAR_JUNE_ONNX_DIR=/absolute/path/to/kokoro
 export AVATAR_TTS_THREADS=6 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 ```
 
-The timestamped worker selects the voice style by phoneme count, retains both boundary tokens and verifies the total number of 600-sample frames against the waveform. The first synthesis is the real request. The backup starts after 340 ms or immediately if the first worker fails validation. The standard pool retains 75 ms. Avoid enabling this on multi-speaker sessions. On those paths a request for another voice will fail.
+The timestamped worker selects the voice style by phoneme count, retains both boundary tokens and verifies the total number of 600-sample frames against the waveform. The worker itself waits for its first request. The pool sends a test line before binding. In the default pair, the second worker receives a request after 340 ms or immediately if the first worker fails validation. The standard pool retains 75 ms. Avoid enabling this on multi-speaker sessions. On those paths a request for another voice will fail.
+
+### Direct startup for a single guide
+
+For a fresh private guide using the timed ONNX files above, leave both socket variables unset. Launch once at the start of the visit so the visitor can speak while the worker loads.
+
+```sh
+AVATAR_MUSEUM_EARLY_SCENE=1 AVATAR_MUSEUM_SPEECH_MODE=progressive \
+  node scripts/rooms/guide-server.mjs "$MUSEUM_CATALOG"
+```
+
+The [direct worker test](speechPool.test.mjs) checks that startup skips the pool's synthetic phrase and validates the first real reply. Here readiness means that the worker loaded. Check a spoken response separately before relying on this mode. Leaving the mode unset preserves the original direct worker configuration. When using an external socket, set the speech mode on the pool process instead.
+
+### Optional single worker for a fresh session
+
+For a session that starts a new speech process, set `AVATAR_MUSEUM_SPEECH_MODE` in the speech process shell **before** launching the pool. Both single-worker modes require the absolute `AVATAR_JUNE_ONNX_DIR` above. Use a fresh private socket directory for each launch.
+
+| Mode | Workers | Pronunciation |
+| --- | --- | --- |
+| `paired` or unset | Two | Wait for the full dictionary. A second worker can handle a slow or invalid reply. |
+| `single` | One | Wait for the full dictionary. Load only one copy of the model. |
+| `progressive` | One | Use British eSpeak for early phrases while Misaki loads the full English dictionary. |
+
+For example, run `export AVATAR_MUSEUM_SPEECH_MODE=progressive` after configuring the ONNX environment. To restore the default pair, unset this variable and restart the pool. The [pool tests](speechPool.test.mjs) check worker counts, startup validation, environment isolation and the socket contract. In both single-worker modes, a failed worker ends the service. A supervisor must restart it.
+
+Progressive mode always uses the same Kokoro voice and timed waveform. Pronunciation of names or abbreviations may change between phrases. A missing dictionary package prevents startup. A dictionary load error after startup fails subsequent synthesis requests. Verify a spoken phrase as well as health when testing deployment. See the [timed worker tests](../live-stories/test_timed_kokoro.py).
+
+To benchmark startup during a visitor question, start the pool as the recorded question begins. Wait for the ready signal before connecting the guide. Include any remaining launch delay in the measured gap from the visitor’s last audible sample to June’s first. Record process launch, socket readiness, first response audio and model residency separately. This distinguishes a fresh speech worker from a full inference restart.
 
 For offline tests run `python3 -m unittest test_speech test_timed_kokoro` from `scripts/live-stories`. Exercise the socket with `pnpm exec vitest run scripts/rooms/speechPool.test.mjs` from the repository root. Before switching services, run a separate pair in a different private directory. Compare the same short and long sentences against the existing pair. Verify non-silent audio, identical phoneme order and the continuous clock, then test a real client. To roll back, unset the ONNX directory, restore the original Python launcher and thread settings, restart only this service and verify health and a spoken sentence again.
 

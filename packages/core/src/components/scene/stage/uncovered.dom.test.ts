@@ -80,3 +80,15 @@ it('reserves the Live cast button below a wrapped console when a guide steps to 
   invite.remove()
   expect(uncovered(picture, true).guideY).toBeCloseTo((168 + 301) / 1136)
 })
+
+it('keeps an animal above a lower chat sheet, then above the move controls when the sheet closes', () => {
+  const picture = box(0, 0, 393, 852)
+  box(8, 16, 104, 44, { class: 'cast-pill' })
+  const panel = box(8, 368, 377, 352, chat)
+  box(8, 578, 320, 48, { class: 'chat-composer' })
+  expect(uncovered(picture, true, true).guideY).toBeCloseTo((60 + 368) / (2 * 852))
+  expect(uncovered(picture, true, true).guideSpan).toBeCloseTo((368 - 60) / 852)
+  panel.remove()
+  expect(uncovered(picture, true, true).guideY).toBeCloseTo(578 / (2 * 852))
+  expect(uncovered(picture, true).guideY).toBeUndefined()
+})

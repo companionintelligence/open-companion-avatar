@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#101e20" />
+    <title>June Comes Home · Companion Avatar</title>
+  </head>
+  <body>
+    <main>
+      <div id="stage"><div id="view"></div></div>
+      <header>
+        <strong><span class="brand"></span> Companion <span>Avatar</span></strong>
+        <span id="mode">Recorded tour</span>
+        <button id="xr" hidden>Enter XR</button>
+        <button id="memory" aria-expanded="false" aria-controls="options">Save place</button>
+      </header>
+      <aside id="options" hidden>
+        <b>Remember my place</b>
+        <p>
+          Store only the current chapter on this browser. No voice, conversation, or room data is saved. Nothing goes to
+          Companion Memory.
+        </p>
+        <button id="save">Save on this browser</button>
+        <button id="clear">Clear saved chapter</button>
+        <div id="notice" role="status"></div>
+      </aside>
+      <section id="info">
+        <small id="location">Companion presents</small>
+        <h1>June Comes <em>Home</em></h1>
+        <p id="detail">One conversation, from home to the machine room and a simulated phone.</p>
+        <blockquote id="recap" hidden></blockquote>
+        <div id="tags"></div>
+        <button id="drive" hidden>Pause tape drive</button>
+        <button id="start" disabled>Preparing scene…</button>
+      </section>
+      <div id="speech"><small id="speaker"></small><span id="words" aria-live="polite"></span></div>
+      <footer>
+        <div id="buttons">
+          <button id="previous" aria-label="Previous chapter"></button
+          ><button id="toggle" aria-label="Play" disabled></button> <button id="next" aria-label="Next chapter"></button
+          ><button id="stop" aria-label="Interrupt and rewind chapter" title="Interrupt and rewind chapter"></button>
+        </div>
+        <nav aria-label="Chapters"></nav>
+        <div id="consent" hidden>Audio goes to your private speech server. Hub receives text.</div>
+      </footer>
+    </main>
+    <script type="module" src="/src/day/main.ts"></script>
+  </body>
+</html>

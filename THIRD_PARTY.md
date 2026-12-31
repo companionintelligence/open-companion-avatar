@@ -84,7 +84,7 @@ package manager's own `licenses` command.
 
 ## Apache-2.0
 
-1. [`@huggingface/transformers`](https://github.com/huggingface/transformers.js#readme) `4.3.0` — runtime
+1. [`@huggingface/transformers`](https://github.com/huggingface/transformers.js#readme) `3.8.1` — runtime
 2. [`@mediapipe/tasks-vision`](https://github.com/google-ai-edge/mediapipe) `0.10.17` — runtime
 3. [`@mlc-ai/web-llm`](https://github.com/mlc-ai/web-llm) `0.2.85` — runtime
 4. [`opencv-python`](https://github.com/opencv/opencv-python) `5.0.0.93` — runtime — pypi

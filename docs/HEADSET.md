@@ -102,8 +102,11 @@ scene the headset is not asked about your room at all.
 Where your hands are is read frame by frame too, to draw them, to point with them, and to see whether one has met the
 avatar's. Nothing keeps it.
 
-The pictures of controllers and hands are fetched from `cdn.jsdelivr.net`. Without that host they are not drawn, and
-everything still works.
+The [web entry](../apps/web/index.html) serves hands, Quest Touch Plus and PICO controllers from the app.
+The [input pack](../apps/web/public/xr-input/profilesList.json) also includes a generic trigger for controllers with no matching profile.
+The headset still provides the axes and buttons. Other entry points without the pack use the library defaults.
+[Store checks](../packages/core/src/components/scene/xr/headsetStore.node.test.ts) cover selection of the local folder.
+If a model is unavailable, [the fallback rays](../packages/core/src/components/scene/xr/Inputs.tsx) still let you point and select.
 
 ## How it works
 

@@ -3,7 +3,7 @@ import type { Move } from '@ci-avatar/engine/walk'
 import { Play, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { StageState, direct, type StageStatus } from '../../services/stage'
+import { commandsFor, StageState, direct, type StageStatus } from '../../services/stage'
 import { AvatarState, nobodyHere } from '../scene/avatar/avatarState'
 import { floatsWithoutBody } from '../scene/avatar/orb/orbCatalog'
 import type { GalleryProps } from './Gallery'
@@ -45,6 +45,25 @@ export function MovesSection({ name, scene }: GalleryProps) {
     return <p>The avatar can’t be shown here, so there is nobody to move. You can still talk in the chat.</p>
   if (!status.ready) return <p>The avatar is on its way.</p>
 
+  if (status.animal) {
+    const { gestures, walk, show } = commandsFor(scene.stage, status)
+    return (
+      <>
+        <p>Tap your companion to play, or say a move out loud.</p>
+        {([['Tricks and rest', gestures], ['Explore', walk], ['Show me', show]] as const).map(([title, moves]) =>
+          moves.length ? (
+            <Group key={title} title={title}>
+              <ul className="gallery-moves">
+                {moves.map(({ id, label, say, actions }) => (
+                  <Choice key={id} label={label} say={say} onPress={() => direct(actions)} />
+                ))}
+              </ul>
+            </Group>
+          ) : null
+        )}
+      </>
+    )
+  }
   const { gestures, together, orders } = movesFor(scene.stage, status)
   const at = gestures.findIndex(({ id }) => id === playing?.move)
   return (

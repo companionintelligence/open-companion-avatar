@@ -177,6 +177,10 @@ describe("PortalMemoryHistory", () => {
       APPS_URL,
       "https://memory.example.com/api/graphql",
     ]);
+    for (const request of transport.requests) {
+      expect(request.privateRequest).toBe(true);
+      expect(request.signal?.aborted).toBe(false);
+    }
     expect(
       JSON.parse(transport.requests[1].body ?? "").variables,
     ).toMatchObject({
@@ -330,6 +334,44 @@ describe("PortalMemoryHistory", () => {
     expect(history.getSnapshot().message).toContain(
       "Connect this device to your Private VPN",
     );
+  });
+
+  it.each(["lookup", "history"])(
+    "does not retry a delayed %s refusal under a new sign-in",
+    async (step) => {
+      const started = deferred<void>();
+      const refusal = deferred<HttpReply>();
+      const { transport, signIn, history } = setUp((request) => {
+        if ((request.url === APPS_URL) !== (step === "lookup"))
+          return memoryAnswer(request);
+        started.resolve();
+        return refusal.promise;
+      });
+      const loading = history.load();
+      await started.promise;
+      const sent = transport.requests.length;
+      signIn.set("signedOut");
+      signIn.set("signedIn", accessToken("other"));
+      refusal.resolve({ status: 401, body: null });
+      await loading;
+      expect(history.getSnapshot()).toMatchObject({ status: "idle", days: [] });
+      expect(transport.requests).toHaveLength(sent);
+      expect(transport.requests.every((r) => r.signal?.aborted)).toBe(true);
+    },
+  );
+
+  it("stops a History retry when sign-in changes during renewal", async () => {
+    const { transport, signIn, history } = setUp((request) =>
+      request.url === APPS_URL ? APPS : { status: 401, body: null },
+    );
+    signIn.renewAfterUnauthorized = async () => {
+      signIn.set("signedOut");
+      signIn.set("signedIn", accessToken("other"));
+      return true;
+    };
+    await history.load();
+    expect(transport.requests).toHaveLength(2);
+    expect(history.getSnapshot().status).toBe("idle");
   });
 
   it("forgets everything on sign-out, and drops answers that come back after it", async () => {

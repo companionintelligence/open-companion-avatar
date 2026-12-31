@@ -1,6 +1,7 @@
 import { hear, inSentence, type Stage } from '@ci-avatar/engine/walk'
 import type { SceneSpec } from '../../../components/scene/environment/scenes'
 import type { SceneGuide } from '../../../components/scene/environment/scenes/sceneSpec'
+import { performing } from '../../studio/session'
 import { characterFor, characterName } from '../../characters'
 import type { EmotionType } from '../../emote/emoteTypes'
 import { helpLine, list, SECRETS, sentencesOf } from '../../stage/stageReplies'
@@ -235,7 +236,7 @@ function setting({ stage, guide }: Pick<SceneSpec, 'stage' | 'guide'>): string |
  * gave one with everything: somebody who thought of their exam heard how nice the herbs smell.
  */
 export function rolePrompt(scene: SceneSpec | undefined, avatar = scene?.host): string | undefined {
-  const character = characterFor(avatar)
+  const character = performing(avatar) ?? characterFor(avatar)
   const name = givenName(characterName(avatar))
   const around = scene && setting(scene)
   if (!character && !around) return name && `Your name is ${name}.`

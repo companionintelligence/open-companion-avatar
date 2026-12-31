@@ -9,11 +9,14 @@ import type { useAnimationService } from '../../services/animation/useAnimationS
 import type { useEmoteService } from '../../services/emote/useEmoteService'
 import type { useVisemeService } from '../../services/visemes/useVisemeService'
 import type { useTTSService } from '../../services/tts/ttsService'
+import { animalId } from './avatar/animalCatalog'
+import { CatTree } from './environment/CatTree'
+import { placeCatTree } from './environment/treePlacement'
 import { AvatarModel } from './avatar/AvatarModel'
 import { setAvatarShadows } from './avatar/avatarShadows'
 import { AvatarState, useNobodyHere, useSelectedModel } from './avatar/avatarState'
 import { guessAvatarHead, type HeadView } from './avatar/headLocate'
-import { isOrbAvatarSource, floatsWithoutBody } from './avatar/orb/orbCatalog'
+import { isOrbAvatarSource, floatsWithoutBody, neuralBodyFor } from './avatar/orb/orbCatalog'
 import { AvatarLightingRig } from '../avatar/AvatarLightingRig'
 import { isNativeShell } from '../../config/nativeShell'
 import { resolveAvatarScale } from '../avatar/avatarSizing'
@@ -107,7 +110,12 @@ const SceneContent = ({
   const isPortrait = viewportSize.height > viewportSize.width
   const selected = useSelectedModel()
   const outing = !real && sceneConfig.outing
-  const scene = outing || sceneFor(sceneConfig.environment)
+  const venue = outing || sceneFor(sceneConfig.environment)
+  const animal = animalId(selected)
+  // Don't add virtual obstacles to sensed floors, guided outings or multiplayer blocking.
+  const withTree = animal === 'maine-coon' && !real && !outing && !sceneConfig.liveCast && !sceneConfig.diorama && !venue.floorHeight
+  const tree = useMemo(() => withTree ? placeCatTree(venue.stage) : undefined, [venue.stage, withTree])
+  const scene = useMemo(() => tree ? { ...venue, stage: tree.stage } : venue, [venue, tree])
   // On a phone lying on its side the logo covers a quarter of the picture, and the face has to stay below it. A scene
   // with a console shows no logo.
   const isShort = !isPortrait && !scene.guide && viewportSize.height < 500
@@ -119,6 +127,19 @@ const SceneContent = ({
   // A scene's own light would be wrong in the visitor's room, which nothing here can match. Plain light, a little
   // below a studio's, is right most often.
   const inMachineRoom = scene.id === 'datacenter-1970s' && !real && !outing
+  // A new Gaussian portrait needs both its entire rig and a shader. Give the
+  // first frame priority over drawing the machine room. Never remove a room
+  // that's already displayed, or delay a headset, a tour or a second visitor.
+  const canDeferRoom = inMachineRoom && !inXR && !sceneConfig.liveCast && !sceneConfig.diorama && !!neuralBodyFor(selected)
+  const [deferRoom, setDeferRoom] = useState(canDeferRoom)
+  const showRoom = useMemo(() => () => setDeferRoom(false), [])
+  useEffect(() => {
+    if (!deferRoom) return
+    if (!canDeferRoom) return showRoom()
+    // A missing model must never leave the visitor without a room.
+    const fallback = setTimeout(showRoom, 1400)
+    return () => clearTimeout(fallback)
+  }, [canDeferRoom, deferRoom, showRoom])
   const [rigScale, iblIntensity] = real ? [0.7, 0.32] : [look.rigScale, look.iblIntensity]
   const lightRef = useRef<THREE.DirectionalLight>(null)
   const shadowRef = useRef<THREE.Mesh>(null)
@@ -154,9 +175,10 @@ const SceneContent = ({
     const place = ([x,y,z]: Triple): Triple => [x + start.x,y,z + start.z]
     return { target: place(target), position: place(position) }
   }, [watchingStory, aspect, start, sceneConfig.liveCast, world, outing])
+  const animalShift = tree ? (tree.x > start.x ? 0.11 : -0.11) : 0.025
   const { frameHead, recenter, headHeight } = useCameraFraming(
     inXR ? null : camera, controlsRef, worldGroupRef, standIn, sceneConfig.bayFraming,
-    isPortrait ? 0 : (look.shift ?? 0), onlooker, ensemble, scene.id.startsWith('museum-')
+    isPortrait ? 0 : animal ? animalShift : (look.shift ?? 0), onlooker, ensemble, scene.id.startsWith('museum-'), animal
   )
   useWorldTravel(inXR ? undefined : world, recenter, controlsRef)
 
@@ -192,8 +214,8 @@ const SceneContent = ({
   // Here and not in the stage, which is hidden while a character loads, and that is no reason to clear it. Nor to
   // miss an order: what there is here to ask for is known before the character is there.
   useLayoutEffect(() => {
-    enterStage(scene.stage)
-  }, [scene.stage])
+    enterStage(scene.stage, animal)
+  }, [scene.stage, animal])
   useLayoutEffect(() => leaveStage, [])
   const nobody = useNobodyHere()
   useLayoutEffect(() => {
@@ -306,7 +328,9 @@ const SceneContent = ({
             location that does not come leaves the way back to the first one open. */}
         <EnvironmentBoundary key={outing ? 'away' : 'home'} fallback={null}>
           <Suspense fallback={null}>
-            {outing ? <Field scene={outing}/> : <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />}
+            {outing ? <Field scene={outing}/> : !(deferRoom && canDeferRoom) && (
+              <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />
+            )}
           </Suspense>
         </EnvironmentBoundary>
         {!real && hasJourney(scene) && sceneConfig.finishes?.some(Boolean) && (
@@ -351,13 +375,18 @@ const SceneContent = ({
             </Suspense>
           </EnvironmentBoundary>
         )}
+        {tree && (
+          <EnvironmentBoundary fallback={null}>
+            <Suspense fallback={null}><CatTree place={tree} floor={0} /></Suspense>
+          </EnvironmentBoundary>
+        )}
         <Suspense fallback={null}>
           <Stage
             scene={scene}
             life={life}
             inXR={inXR}
             portrait={isPortrait}
-            guideRoom={!!scene.guide && isPortrait && !inXR && !sceneConfig.liveCast && (sceneConfig.bayFraming ?? 'room') === 'room'}
+            guideRoom={(!!animal || !!scene.guide) && isPortrait && !inXR && !sceneConfig.liveCast && (sceneConfig.bayFraming ?? 'room') === 'room'}
             watchingStory={watchingStory}
             liveCast={sceneConfig.liveCast}
             touch={sceneConfig.touch}
@@ -379,6 +408,7 @@ const SceneContent = ({
                 ttsService={ttsService}
                 onHeadLocated={frameHead}
                 onToonShaded={setIsToon}
+                onRevealed={deferRoom ? showRoom : undefined}
                 cameraDistance={cameraDistance}
                 cameraTargetDrop={cameraTargetDrop}
                 // Spatialise the voice only in a room, or for somebody in a headset.

@@ -62,8 +62,9 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const People: Story = {
-  args: { duet: true },
+  args: { duet: true, openStudio: fn() },
   play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: /Avatar Studio/ })).toBeVisible()
     await expect(await within(canvasElement).findByRole('link', { name: /Two voices/ })).toHaveAttribute('href', '?duet=1')
   }
 }
@@ -163,7 +164,7 @@ export const OnAPhone: Story = {
 export const TabsWithTheKeyboard: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await userEvent.click(await canvas.findByRole('tab', { name: 'People' }))
+    await userEvent.click(await canvas.findByRole('tab', { name: 'Avatars' }))
     await userEvent.keyboard('{ArrowRight}{ArrowRight}')
     await expect(canvas.getByRole('tab', { name: 'Voices' })).toHaveFocus()
     await expect(canvas.getByRole('tabpanel', { name: 'Voices' })).toBeInTheDocument()

@@ -110,6 +110,21 @@ describe('Gaussian articulation', () => {
     expect(face.jaw).toBeLessThan(0.01)
   })
 
+  it('softens its initial listening smile, keeps a closed mouth and steadies fixation', () => {
+    const { face, signal, uniforms, updateFace } = rig()
+    signal.startTime = 0
+    signal.reducedMotion = false
+    uniforms.uListen.value = 1
+    const frame = () => updateFace(uniforms, { shut: 0, syllable: 0 }, 1 / 60)
+    for (let i = 0; i < 12; i++) frame()
+    const initial = face.smile
+    for (let i = 0; i < 300; i++) frame()
+    expect(face.smile).toBeLessThan(initial - 0.08)
+    expect(face.smile).toBeGreaterThan(0.1)
+    expect(face.jaw).toBe(0)
+    expect(Math.max(...face.extra.slice(5))).toBeLessThan(0.052)
+  })
+
   it('tracks both eye axes independently of speech and retracts the irises during a blink', () => {
     const { face, tick } = rig()
     tick(0.15, 0.2, -0.2)
@@ -136,5 +151,44 @@ describe('Gaussian articulation', () => {
       }
       expect(blink > 0.95).toBe(!reduced)
     }
+  })
+})
+
+describe('mounted portrait expressions', () => {
+  it('follows live body weights, distinguishes a smile from surprise and releases on disable', () => {
+    const { face, tick, signal } = rig()
+    signal.startTime = 0
+    const look: Record<string, number> = { mouthSmile: 0.6 }
+    signal.emotionTargets = look
+    tick(Infinity)
+    expect(face.smile).toBeGreaterThan(0.55)
+    expect(face.jaw).toBeLessThan(0.01)
+    Object.assign(look, { mouthSmile: 0, eyeWideLeft: 0.6, eyeWideRight: 0.6, browInnerUp: 0.7 })
+    tick(Infinity)
+    expect(face.jaw).toBeCloseTo(0.33, 2)
+    expect(face.extra[1]).toBeGreaterThan(0.4)
+    expect(face.smile).toBeLessThan(0.06)
+    signal.emotionTargets = undefined
+    tick(Infinity)
+    expect(face.jaw).toBeLessThan(0.01)
+    expect(face.extra[1]).toBeLessThan(0.01)
+    expect(face.smile).toBeCloseTo(0.055, 2)
+  })
+
+  it('reserves phonetic closures, pauses and acoustic speech for the voice', () => {
+    const { face, tick, signal } = rig()
+    signal.emotionTargets = { mouthSmile: 0.6, eyeWideLeft: 0.6, eyeWideRight: 0.6, browInnerUp: 0.7 }
+    tick(0.75)
+    expect(face.jaw).toBeLessThan(0.01)
+    expect(face.smile).toBeLessThan(0.01)
+    expect(face.extra[0]).toBeGreaterThan(0.25)
+    tick(1.65)
+    expect(face.jaw).toBeLessThan(0.01)
+    expect(face.extra[1]).toBeLessThan(0.01)
+    signal.startTime = 0
+    signal.audio = { isSpeaking: true, energy: 0.01, lowBand: 0, midBand: 0, highBand: 0 }
+    tick(Infinity)
+    expect(face.jaw).toBeLessThan(0.03)
+    expect(face.smile).toBeLessThan(0.1)
   })
 })

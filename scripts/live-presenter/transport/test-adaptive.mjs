@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict'
+import {Adaptive} from './adaptive.mjs'
+import {probe} from './probe.mjs'
+const wait=()=>new Promise(r=>setImmediate(r))
+const rows=(ms,size=5)=>Array.from({length:32},(_,i)=>[i,i*(21+ms),i*21,size,10,ms])
+const state=['busy','pass','pass','busy']
+const c=new Adaptive(async()=>({status:state.shift()}))
+assert.equal(c.choose(448,'john'),'jpeg')
+await wait()
+assert.equal(c.choose(448,'john'),'jpeg')
+assert.equal(c.end('jpeg',rows(0),448,'john').decision,'probe_compression')
+assert.equal(c.choose(448,'john'),'jpeg')
+await wait()
+assert.equal(c.choose(448,'john'),'avc')
+assert.equal(c.choose(416,'john'),'jpeg')
+assert.equal(c.end('avc',rows(1,12),448,'jane').decision,'jpeg_is_smaller')
+assert.equal(c.choose(448,'jane'),'jpeg')
+assert.equal(c.choose(448,'john'),'avc')
+assert.equal(c.end('avc',rows(45),448,'john').decision,'relay_pressure')
+for(let i=0;i<3;++i)assert.equal(c.end('jpeg',rows(0),448,'john').decision,'relay_cooldown')
+assert.equal(c.end('jpeg',rows(0),448,'john').decision,'probe_compression')
+await wait()
+assert.equal(c.choose(448,'john'),'avc')
+assert.equal(c.choose(448,'jane'),'jpeg')
+const local=await probe()
+assert.ok(['pass','busy'].includes(local.status))
+console.log('Passed preflight, background recovery, overload, actor-specific bandwidth, 448 guard and native calibration',local)

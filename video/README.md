@@ -51,7 +51,7 @@ This app has **one route**; every filmable state is an overlay composed in
 
 ```bash
 # from the repo root, in a separate terminal
-corepack enable
+npm install --global corepack && corepack enable
 pnpm install --frozen-lockfile
 PORT=5178 pnpm --filter @ci-avatar/web dev
 ```

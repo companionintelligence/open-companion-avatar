@@ -1,11 +1,13 @@
 import { createSimpleStore } from '@hexafield/simple-store'
 import { useSyncExternalStore } from 'react'
 
+import { isNativeShell } from '../../../config/nativeShell'
 import { sceneInUrl } from '../environment/scenes'
 import { forgetScene, openScene } from '../environment/scenes/openScene'
 import { AvatarOptions, isRocketboxAvatar } from './AvatarOptions'
 import { latestModel } from '../../studio/library'
 import { commitRigSelection, isLocalRig } from '../../studio/sessionRig'
+import { ANIMAL_CHARACTERS } from './animalCatalog'
 import retiredModels from './retiredModels.json'
 
 export const AVATAR_SELECTION_STORAGE_KEY = 'ci_avatar_selected_model'
@@ -31,12 +33,36 @@ const REPLACED_MODELS = new Map<string, string>([
     ])
 ])
 
+/** A standalone web link previews a bundled avatar for this page only. The entire query must
+ * match so that gallery, room, account and review links keep their own cast and behavior. */
+function linkedAvatar(): string | undefined {
+  if (
+    typeof window === 'undefined' ||
+    isNativeShell() ||
+    import.meta.env.VITE_JUNE_STORE === 'true' ||
+    import.meta.env.VITE_MOBILE_STORE_BUILD === 'true'
+  )
+    return
+  const { pathname, search, hash } = window.location
+  if ((pathname !== '/' && pathname !== '/index.html') || hash) return
+  const animal = ANIMAL_CHARACTERS.find(({ id }) => search === '?animal=' + id)
+  if (animal) return animal.source
+  const match = /^\?portrait=(jack|jane|john|sasha)$/.exec(search)
+  return match ? 'orb:' + match[1] : undefined
+}
+
 function readSelectedModel(): string {
-  const fallback = typeof window === 'undefined' ? AvatarOptions.Greg : AvatarOptions['Rocketbox Male 07']
+  // Studio starts with June when no personal guide is selected. Fetching the
+  // room default first forces a second body, animation set and shader warmup.
+  const fallback = typeof window === 'undefined'
+    ? AvatarOptions.Greg
+    : new URLSearchParams(window.location?.search).get('studio') === '1'
+      ? AvatarOptions['Rocketbox Female 07']
+      : AvatarOptions['Rocketbox Male 07']
   try {
     const value = typeof localStorage === 'undefined' ? null : localStorage.getItem(AVATAR_SELECTION_STORAGE_KEY)
     const stored = value?.trim() || fallback
-    if (stored.startsWith('orb:local-') || isLocalRig(stored) || retired.has(stored)) return fallback
+    if (stored.startsWith('blob:') || stored.startsWith('orb:local-') || isLocalRig(stored) || retired.has(stored)) return fallback
     return REPLACED_MODELS.get(stored) ?? latestModel(stored, AvatarOptions.Greg)
   } catch {
     return fallback
@@ -59,7 +85,7 @@ export const AvatarState = createSimpleStore({
   selectedModel: (openScene()?.host ??
     (typeof window !== 'undefined' && sceneInUrl(window.location?.search ?? '')
       ? AvatarOptions['Rocketbox Male 07']
-      : readSelectedModel())) as string,
+      : linkedAvatar() ?? readSelectedModel())) as string,
   /** The model that could not be shown last, until another is chosen. The default stands in for it. */
   failedModel: null as string | null,
   visemesEnabled: true,
@@ -96,10 +122,13 @@ export const useNobodyHere = (): boolean => useSyncExternalStore(AvatarState.sub
 
 /** Applies and remembers a catalog selection or a validated custom avatar source. Choosing one clears a failure. */
 export function setSelectedAvatarModel(selectedModel: string): void {
+  const previousModel = AvatarState.get().selectedModel
+  if (previousModel.startsWith('blob:') && selectedModel !== previousModel)
+    URL.revokeObjectURL(previousModel.split('#')[0])
   AvatarState.set((previous) => ({ ...previous, selectedModel, failedModel: null }))
   commitRigSelection(selectedModel)
   // Local files and face data belong to this tab. Leave the last reusable selection intact.
-  if (isLocalRig(selectedModel) || selectedModel.startsWith('orb:local-')) return
+  if (selectedModel.startsWith('blob:') || isLocalRig(selectedModel) || selectedModel.startsWith('orb:local-')) return
   forgetScene()
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(AVATAR_SELECTION_STORAGE_KEY, selectedModel)

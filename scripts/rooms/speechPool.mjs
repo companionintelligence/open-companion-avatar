@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-/** Optional persistent Kokoro pair for the loopback museum guide. No network listener or Hub access. */
+/** Optional persistent Kokoro workers for the loopback museum guide. No network listener or Hub access. */
 import { chmodSync, lstatSync, realpathSync, unlinkSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { dirname, isAbsolute, join, basename } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { speechWorkers, startWorker } from '../live-stories/speechWorkers.mjs'
 import { synthesize } from '../live-stories/voiceFailover.mjs'
@@ -59,6 +60,16 @@ function clip(row) {
 }
 
 export function pairedSpeech(start = startWorker) {
+  return poolWorkers('paired', start)
+}
+
+export function configuredSpeech(start = startWorker) {
+  const mode = process.env.AVATAR_MUSEUM_SPEECH_MODE ?? 'paired'
+  check(['paired', 'single', 'progressive'].includes(mode))
+  return poolWorkers(mode, start)
+}
+
+function poolWorkers(mode, start) {
   const env = { HF_HUB_OFFLINE: '1' }
   for (const name of [
     'HOME',
@@ -79,12 +90,16 @@ export function pairedSpeech(start = startWorker) {
   ]) {
     if (process.env[name]) env[name] = process.env[name]
   }
+  // Single-worker startup is specific to the timed June model. Never inherit
+  // an arbitrary phonemizer setting or pass the operator's environment through.
+  if (mode !== 'paired') check(isAbsolute(env.AVATAR_JUNE_ONNX_DIR || ''))
+  if (mode === 'progressive') env.AVATAR_JUNE_FAST_G2P = '1'
   // Give the timed ONNX worker one short phrase before duplicating CPU work.
   // A refusal or invalid clock still releases the spare immediately.
   const hedgeMs = env.AVATAR_JUNE_ONNX_DIR ? 340 : 75
   return speechWorkers(
     'tts',
-    true,
+    mode === 'paired',
     (kind, stopped) => {
       const worker = start(kind, stopped, env, true)
       return { ready: worker.ready, call: async (input, signal) => clip(await worker.call(input, signal)) }
@@ -134,44 +149,89 @@ async function exchange(socketPath, input, signal) {
   }
 }
 
+// A concurrently launched pool creates its socket only after its test phrase.
+// Under umask 077 the socket may briefly be 0700 before chmod(0600).
+// Poll only during initial readiness. Never retry speech or a bad health reply.
+async function waitForPool(path, signal) {
+  const address = socketAddress(path)
+  for (;;) {
+    signal.throwIfAborted()
+    check(socketAddress(path) === address)
+    const info = lstatSync(address, { throwIfNoEntry: false })
+    if (info) {
+      const mode = info.mode & 0o777
+      check(info.isSocket() && info.uid === process.getuid() && (mode === 0o700 || mode === 0o600))
+      if (mode === 0o600) {
+        try {
+          return await exchange(address, null, signal)
+        } catch (error) {
+          if (error.code !== 'ENOENT' && error.code !== 'ECONNREFUSED') throw error
+        }
+      }
+    }
+    await delay(50, undefined, { signal })
+  }
+}
+
+async function startupHealth(...paths) {
+  const controller = new AbortController()
+  const deadline = setTimeout(() => controller.abort(), 45_000)
+  try {
+    await Promise.any(paths.map((path) => waitForPool(path, controller.signal)))
+  } finally {
+    clearTimeout(deadline)
+    controller.abort() // Stop polling a missing spare once one pool is ready.
+  }
+}
+
 export function museumSpeech(
   socketPath = process.env.AVATAR_MUSEUM_SPEECH_SOCKET,
-  backupPath = process.env.AVATAR_MUSEUM_SPEECH_BACKUP_SOCKET
+  backupPath = process.env.AVATAR_MUSEUM_SPEECH_BACKUP_SOCKET,
+  start = startWorker
 ) {
+  const early = process.env.AVATAR_MUSEUM_EARLY_SCENE === '1'
   if (backupPath !== undefined) {
     // Pin both private directories before probing either service. One socket
     // may be absent during restart, but aliases must never double-submit.
     const primary = socketAddress(socketPath)
     const backup = socketAddress(backupPath)
     check(primary !== backup)
-    const a = lstatSync(primary, { throwIfNoEntry: false })
-    const b = lstatSync(backup, { throwIfNoEntry: false })
-    check(!a?.isSymbolicLink() && !b?.isSymbolicLink() && (!a || !b || a.dev !== b.dev || a.ino !== b.ino))
+    const distinct = () => {
+      const a = lstatSync(primary, { throwIfNoEntry: false })
+      const b = lstatSync(backup, { throwIfNoEntry: false })
+      check(!a?.isSymbolicLink() && !b?.isSymbolicLink() && (!a || !b || a.dev !== b.dev || a.ino !== b.ino))
+    }
+    distinct()
     const health = (signal = new AbortController().signal) =>
       Promise.any([exchange(primary, null, signal), exchange(backup, null, signal)])
     return {
-      ready: health(),
+      ready: early ? startupHealth(primary, backup).then(distinct) : health(),
       health,
       async call(input, signal) {
         const job = phrase(input)
-        return synthesize(
-          (scoped) => exchange(primary, job, scoped),
-          (scoped) => exchange(backup, job, scoped),
-          signal
-        )
+        const submit = (path) => (scoped) => {
+          if (early) distinct() // Either endpoint could have bound after startup.
+          return exchange(path, job, scoped)
+        }
+        return synthesize(submit(primary), submit(backup), signal)
       }
     }
   }
-  if (socketPath === undefined) return speechWorkers('tts')
+  if (socketPath === undefined) {
+    // A private guide can launch June directly. No socket bind or synthetic
+    // preflight competes with the first real phrase in this mode.
+    if (process.env.AVATAR_MUSEUM_SPEECH_MODE !== undefined) return configuredSpeech(start)
+    return speechWorkers('tts', undefined, start)
+  }
   const health = (signal = new AbortController().signal) => exchange(socketPath, null, signal)
   return {
-    ready: health(),
+    ready: early ? startupHealth(socketPath) : health(),
     health,
     call: async (input, signal) => exchange(socketPath, phrase(input), signal)
   }
 }
 
-export async function serveSpeechPool(path, start = pairedSpeech) {
+export async function serveSpeechPool(path, start = configuredSpeech) {
   const address = endpoint(path, true)
   const workers = start()
   const deadline = AbortSignal.timeout(60_000)

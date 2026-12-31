@@ -9,10 +9,11 @@ export function configureSnap(source, channel, dsn = '') {
   if (dsn === '') return source
   if (!/^https:\/\/[a-f0-9]{32}@o\d+\.ingest(?:\.(?:us|de))?\.sentry\.io\/[1-9]\d*$/.test(dsn) || dsn.trim() !== dsn)
     throw Error('Invalid public XR ingestion address')
-  const marker = '    build-environment:\n      - VITE_XR_PACKAGE: desktop'
-  if (source.split(marker).length !== 2 || source.includes('VITE_XR_SENTRY_DSN:'))
+  const markers = [...source.matchAll(/^    build-environment:(\r?\n)      - VITE_XR_PACKAGE: desktop$/gm)]
+  if (markers.length !== 1 || source.includes('VITE_XR_SENTRY_DSN:'))
     throw Error('Unrecognized Snap build environment')
-  return source.replace(marker, marker + '\n      - VITE_XR_SENTRY_DSN: ' + JSON.stringify(dsn))
+  const [marker, eol] = markers[0]
+  return source.replace(marker, marker + eol + '      - VITE_XR_SENTRY_DSN: ' + JSON.stringify(dsn))
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

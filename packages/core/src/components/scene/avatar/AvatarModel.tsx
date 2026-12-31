@@ -16,6 +16,10 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 import { mixSpeech } from '../../../services/face/neuralSpeech'
 import { guideFor, guideMouth, GuideVisemes } from '../../../services/face/guideSpeech'
+import { AnimalAvatar } from './AnimalAvatar'
+import { isAnimalAvatar } from './animalCatalog'
+import { StudioPortrait, type PortraitBinding } from '../../../services/studio/portrait'
+import { StudioRig } from '../../../services/studio/session'
 import { characterFor } from '../../../services/characters/characters'
 import { AvatarOptions, isFeminineAvatar, isRocketboxAvatar, JUNE } from './AvatarOptions'
 import { AvatarState, useNobodyHere, useSelectedModel } from './avatarState'
@@ -25,7 +29,7 @@ import { standInScene } from './avatarInScene'
 import { VRM0_HEAD_OFFSET_X, turnToFront } from './headLocate'
 import { locateStageHead } from './stageHead'
 import { OrbAvatar } from './orb/OrbAvatar'
-import { headFiles } from './orb/bodies/headFiles'
+import { headRequests } from './orb/bodies/headFiles'
 import { NeuralBody } from './NeuralBody'
 import { HOLOGRAM_URL, isOrbAvatarSource, neuralBodyFor } from './orb/orbCatalog'
 import { setAvatarHitShape } from './avatarHitShape'
@@ -83,6 +87,7 @@ import {
   FaceCompositor,
   MOUTH_REGIONS,
   VRM_HUMAN_BONES,
+  speechCoverage,
   canonicalMorphName,
   resolveBones,
   type FaceRig,
@@ -190,7 +195,7 @@ const isVrmSource = (model: string): boolean => model.toLowerCase().endsWith('.v
 const catalogOf = (model: string): Record<string, AnimationClip> =>
   getAvatarCatalog(isVrmSource(model), usesFemaleClips(model), isRocketboxAvatar(model))
 
-interface AvatarModelProps {
+export interface AvatarModelProps {
   visemeService?: ReturnType<typeof useVisemeService>
   emoteService?: ReturnType<typeof useEmoteService>
   animationService?: ReturnType<typeof useAnimationService>
@@ -198,6 +203,7 @@ interface AvatarModelProps {
   onHeadLocated?: (target: [number, number, number], position: [number, number, number]) => void
   /** Told whether the avatar is drawn like a cartoon, whose flat colours need another light. */
   onToonShaded?: (toon: boolean) => void
+  onRevealed?: () => void
   /** Metres to park the camera in front of the located head bone. Default 0.5 — the bust
    *  framing the studio viewport has always used. Environments that need the room in shot
    *  pass a wider value; see the comment at the call site. */
@@ -383,12 +389,14 @@ const AvatarModelComponent = ({
   ttsService,
   onHeadLocated,
   onToonShaded,
+  onRevealed,
   cameraDistance = 0.5,
   cameraTargetDrop = 0,
   spatialAudio = false,
   selfShadows = true,
   staged = false,
   quietEntrance = false,
+  drawnDetail,
   pixelsPerMetre
 }: AvatarModelProps) => {
   const { camera: viewerCamera, gl: renderer, scene, internal } = useThree()
@@ -428,7 +436,7 @@ const AvatarModelComponent = ({
   const lastTextRef = useRef<string>('')
 
   const { selectedModel: source, visemesEnabled, emotesEnabled, animationsEnabled, dynamicsEnabled } = state
-  const guide = guideFor(characterFor(source)?.id)
+  const guide = guideFor(characterFor(source)?.id, source)
   const bodySource = neuralBodyFor(source)
   const selectedModel = bodySource ?? source
 
@@ -650,6 +658,12 @@ const AvatarModelComponent = ({
     }
   }, [animationsEnabled, animationService, actions, mixer])
 
+  useEffect(() => {
+    if (!isAvatarVisible || !onRevealed) return
+    const frame = requestAnimationFrame(onRevealed)
+    return () => cancelAnimationFrame(frame)
+  }, [isAvatarVisible, onRevealed])
+
   // The other clips load once the avatar stands there, so that they do not hold it up
   useEffect(() => {
     if (!isAvatarVisible) return
@@ -747,6 +761,10 @@ const AvatarModelComponent = ({
             return vrmName ? (vrm.humanoid.getRawBoneNode(vrmName as never) as NodeLike | null) : null
           }
         : undefined
+    })
+    StudioRig.set({
+      source, slots: Object.keys(resolved), tier: facial.tier, channels: facial.names.length,
+      ...speechCoverage(rig, facial.isVRM)
     })
     for (const [slot, node] of Object.entries(resolved)) {
       if (node) bones[slot] = node as unknown as THREE.Bone
@@ -860,7 +878,7 @@ const AvatarModelComponent = ({
       setActiveFaceCompositor(null)
       setActiveFacialRig(null)
     }
-  }, [avatarScene, visemesEnabled, emotesEnabled, visemeService, emoteService, isVRM, vrm, viewerCamera, renderer, actions, selfShadows, workshopHair])
+  }, [avatarScene, source, visemesEnabled, emotesEnabled, visemeService, emoteService, isVRM, vrm, viewerCamera, renderer, actions, selfShadows, workshopHair])
 
   // Startup animation sequence
   useEffect(() => {
@@ -1090,7 +1108,7 @@ const AvatarModelComponent = ({
     } else if (guide && timings?.visemes?.length && speech.kind === 'scheduled') {
       speech.contributions = guideMouth(guide, speech.contributions)
     }
-    if (guide && timings?.visemes?.length) guideVisemesRef.current.finish(speech.contributions)
+    if (guide) guideVisemesRef.current.finish(speech.contributions, Boolean(timings?.visemes?.length))
     compositor.setAll(FACE_LAYERS.SPEECH, speech.contributions)
     if (speech.claimsMouth) {
       compositor.claim(FACE_LAYERS.SPEECH, MOUTH_REGIONS)
@@ -1201,7 +1219,23 @@ const AvatarModelComponent = ({
     [animationService, emoteService, avatarCatalog, idleClip, staged]
   )
 
-  useJuneHair(avatarScene, source)
+  // Fit only after the original face compositor has bound its own joints and
+  // morphs. Remove the overlay before a rig rebind can traverse its children.
+  const [portrait] = useSimpleStore(StudioPortrait)
+  const overlay = portrait.current?.source === source ? portrait.current : undefined
+  const fitted = useRef<PortraitBinding | null>(null)
+  useJuneHair(overlay ? undefined : avatarScene, source)
+  useEffect(() => {
+    if (!overlay || !avatarScene) return
+    const binding = overlay.bind(avatarScene)
+    if (renderer.shadowMap?.enabled) setAvatarShadows(avatarScene, selfShadows)
+    fitted.current = binding
+    return () => {
+      binding.dispose()
+      fitted.current = null
+    }
+  }, [overlay, avatarScene, source, visemesEnabled, emotesEnabled, visemeService, emoteService, isVRM, vrm, viewerCamera, renderer, actions, selfShadows])
+  useFrame((_, dt) => fitted.current?.frame(dt, !!reducedMotion?.matches))
 
   const avatar = (
     <primitive
@@ -1215,7 +1249,15 @@ const AvatarModelComponent = ({
     return (
       <>
         {avatar}
-        <NeuralBody scene={avatarScene} source={source} female={isFeminineAvatar(bodySource)} ttsService={ttsService} />
+        <NeuralBody
+          detail={drawnDetail}
+          attention={staged ? body : undefined}
+          emotionTargets={emotesEnabled && emoteService ? () => emoteService.state.emote.emotionTargets : undefined}
+          scene={avatarScene}
+          source={source}
+          female={isFeminineAvatar(bodySource)}
+          ttsService={ttsService}
+        />
       </>
     )
   }
@@ -1255,6 +1297,8 @@ export const AvatarModel = (props: AvatarModelProps) => {
   if (nobody) return null
   const avatar = hasWorkshopStage(selectedModel)
     ? <WorkshopModel {...props} source={selectedModel} />
+    : isAnimalAvatar(selectedModel)
+    ? <AnimalAvatar {...props} source={selectedModel} />
     : <AvatarModelMemo {...props} />
   return (
     <AvatarBoundary key={selectedModel} source={selectedModel} onFail={showDefaultAvatar}>
@@ -1283,17 +1327,25 @@ function showDefaultAvatar(source: string) {
   const body = neuralBodyFor(source)
   if (body) {
     useLoader.clear(GLTFLoader, body)
-    const files = headFiles.get(source)
+    const files = headRequests.get(source)
     if (files) useLoader.clear(THREE.FileLoader, files)
   } else if (isOrbAvatarSource(source)) useLoader.clear(THREE.FileLoader, HOLOGRAM_URL)
   else useLoader.clear(loaderFor(source), source)
   AvatarState.set((prev) => ({ ...prev, selectedModel: AVATAR_MODEL, failedModel: source }))
 }
 
-// The chosen avatar and the clip it stands with start to load with the app, not once the scene is ready for them. That needs
-// no look at the renderer: the canvas draws with WebGL unless the address asks for the other (see `rendererIsNodeBased`).
+// Bundled portraits share a body rig with the gallery. Start the body, its
+// idle clip and the two versioned Gaussian files together while the canvas
+// initializes. Only known presets are eligible. Local imports stay local.
 const { selectedModel: firstModel } = AvatarState.get()
-if (!isOrbAvatarSource(firstModel) && !requestsWebGPU()) {
-  useLoader.preload(loaderFor(firstModel), firstModel, setUpLoader)
-  if (!hasWorkshopStage(firstModel)) void loadClipFile(getIdleClip(catalogOf(firstModel)).path)
+const firstHead = headRequests.get(firstModel)
+const firstBody = firstHead ? neuralBodyFor(firstModel) : !isOrbAvatarSource(firstModel) ? firstModel : undefined
+if (firstBody && !requestsWebGPU()) {
+  useLoader.preload(loaderFor(firstBody), firstBody, setUpLoader)
+  if (!isAnimalAvatar(firstBody) && !hasWorkshopStage(firstBody)) void loadClipFile(getIdleClip(catalogOf(firstBody)).path)
+  if (firstHead) {
+    useLoader.preload(THREE.FileLoader, firstHead, (loader) => loader.setResponseType('arraybuffer'))
+    // A failed prefetch must leave the normal Suspense boundary in charge.
+    void import('./orb/bodies/NeuralHead').catch(() => {})
+  }
 }

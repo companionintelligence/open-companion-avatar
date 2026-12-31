@@ -21,12 +21,14 @@
     "preview:vanilla": "pnpm --filter @ci-avatar/vanilla-client preview",
     "capture:vanilla": "pnpm --filter @ci-avatar/vanilla-client capture",
     "capture:vanilla-gif": "pnpm --filter @ci-avatar/vanilla-client capture-gif",
+    "release:check:home": "vitest run apps/web/src/day apps/web/src/presenter --maxWorkers=1 && pnpm run test:presenter && pnpm --filter @ci-avatar/web test:home",
     "release:check": "node scripts/release-candidate.mjs",
     "release:verify": "node scripts/release-candidate.mjs --bundles",
     "test:tour": "node scripts/check-tour.mjs",
     "test:tour-mic": "node scripts/check-tour-mic.mjs",
     "test:portrait": "node --test scripts/neural-face/portrait/*.test.cjs",
-    "test": "vitest run",
+    "test:presenter": "node scripts/live-presenter/run-tests.mjs",
+    "test": "pnpm run test:presenter && vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "storybook": "pnpm --filter @ci-avatar/web storybook",
@@ -90,6 +92,8 @@
     },
     "overrides": {
       "protobufjs": "^7.6.6",
+      "@huggingface/transformers>sharp": "-",
+      "@huggingface/transformers>onnxruntime-node": "-",
       "@webspatial/builder>sharp": "^0.35.5"
     },
     "packageExtensions": {

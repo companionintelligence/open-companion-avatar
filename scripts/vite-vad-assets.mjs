@@ -134,7 +134,14 @@ export function vadAssets() {
   return {
     name: 'ci-avatar-vad-assets',
     config() {
-      return { define: { [VAD_DEFINE]: JSON.stringify(`${load().dir}/`) } }
+      // Ship the recognizer's matching runtime with the application. A room
+      // microphone must never run executable code fetched from a public CDN.
+      const fromCore = createRequire(join(ROOT, 'packages/core/package.json'))
+      const speechDist = dirname(fromCore.resolve('@huggingface/transformers'))
+      return {
+        define: { [VAD_DEFINE]: JSON.stringify(`${load().dir}/`) },
+        resolve: { alias: { 'ci-offline-speech': speechDist } }
+      }
     },
     configResolved(config) {
       ssr = Boolean(config.build.ssr)

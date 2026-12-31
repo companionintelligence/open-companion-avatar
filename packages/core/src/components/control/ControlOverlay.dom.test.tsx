@@ -116,6 +116,40 @@ describe('VR and AR', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 
+  it.each([
+    ['immersive-ar', 'VR'],
+    ['immersive-vr', 'AR']
+  ])('keeps the other action on a touch screen when %s rejects', async (failed, supported) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    Object.defineProperty(navigator, 'xr', {
+      configurable: true,
+      value: {
+        isSessionSupported: async (mode: XRSessionMode) => {
+          if (mode === failed) throw new DOMException('', 'NotSupportedError')
+          return true
+        }
+      }
+    })
+    render(overlay(fakeXR().store))
+    expect(await screen.findByRole('button', { name: 'Enter ' + supported })).toBeEnabled()
+    expect(screen.getAllByRole('button', { name: /^Enter/ })).toHaveLength(1)
+  })
+
+  it('offers VR while AR is pending and ignores a late result after changing stores', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    let resolveAR!: (supported: boolean) => void
+    const ar = new Promise<boolean>((resolve) => { resolveAR = resolve })
+    Object.defineProperty(navigator, 'xr', {
+      configurable: true,
+      value: { isSessionSupported: (mode: XRSessionMode) => mode === 'immersive-ar' ? ar : Promise.resolve(true) }
+    })
+    const { rerender } = render(overlay(fakeXR().store))
+    expect(await screen.findByRole('button', { name: 'Enter VR' })).toBeEnabled()
+    rerender(overlay(null))
+    await act(async () => resolveAR(true))
+    expect(screen.queryByRole('button', { name: /^Enter/ })).toBeNull()
+  })
+
   it('offers on a phone or a tablet only what its browser can do', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
     const { unmount } = render(overlay(null))

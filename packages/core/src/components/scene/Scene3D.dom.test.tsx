@@ -27,8 +27,14 @@ vi.mock('../../config/nativeShell', async (original) => ({
 }))
 vi.mock('./rendering/RendererConfig', async (original) => ({
   ...(await original<typeof import('./rendering/RendererConfig')>()),
-  // R3F takes a finished renderer in place of the options for one, so the canvas needs no WebGL.
-  createWebGLContext: () => ({ render: () => {}, setSize: () => {}, setPixelRatio: () => {}, xr: { getCamera: () => null } })
+  // Use R3F's mounted canvas so onCreated can attach its context listeners without a GPU.
+  createWebGLContext: () => ({ canvas }: { canvas: HTMLCanvasElement }) => ({
+    domElement: canvas,
+    render: () => {},
+    setSize: () => {},
+    setPixelRatio: () => {},
+    xr: { getCamera: () => null }
+  })
 }))
 const library = vi.hoisted(() => ({ create: vi.fn() }))
 vi.mock('@ricky0123/vad-web', () => ({ MicVAD: { new: library.create } }))
@@ -81,8 +87,12 @@ const Page = () => {
 
 // R3F passes a wait inside its canvas on to the page around it, and React can then hold back a change on that page.
 it('starts the microphone at a tap on Mic while the scene is still loading, and stops it at the next tap', async () => {
-  render(<Page />)
-  await waitFor(() => expect(light.renders).toBeGreaterThan(0), { timeout: 4_000 })
+  const { container } = render(<Page />)
+  await waitFor(() => {
+    expect(light.renders).toBeGreaterThan(0)
+    // The renderer must finish setup even while the environment is suspended.
+    expect(container.querySelector('canvas')).toHaveAttribute('data-renderer', 'webgl2')
+  }, { timeout: 4_000 })
   await act(async () => {
     for (let i = 0; i < 5; i += 1) await flush()
   })

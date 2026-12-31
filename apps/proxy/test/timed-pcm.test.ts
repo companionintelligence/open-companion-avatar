@@ -235,3 +235,57 @@ describe('optional timed speech lead reduction', () => {
     }
   })
 })
+
+describe('Marketplace speech negotiation', () => {
+  const send = (accept: string) =>
+    createApp().request('/api/tts', {
+      method: 'POST',
+      headers: { Accept: accept, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Hello', format: 'mp3' })
+    })
+
+  it('uses timed data from one synthesis on regular speech requests', async () => {
+    vi.stubEnv('APP_TTS_UPSTREAM', 'headtts')
+    const upstream = vi.fn(async () => Response.json({ audio: wav().toString('base64'), timings }))
+    vi.stubGlobal('fetch', upstream)
+    const response = await send(TIMED_PCM + ', audio/mpeg')
+    expect(upstream).toHaveBeenCalledTimes(1)
+    expect(response.headers.get('content-type')).toBe(TIMED_PCM)
+    expect(JSON.parse((await response.text()).split('\n')[0])).toMatchObject({ timings, frames: 4, rate: 24000 })
+  })
+
+  it('bounds reads from PCM and propagates cancellation through the locked reader', async () => {
+    vi.stubEnv('APP_TTS_PCM_RATE', '24000')
+    const cancel = vi.fn()
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => controller.enqueue(new Uint8Array(960)))
+    const wire = new ReadableStream<Uint8Array>({ pull, cancel })
+    const upstream = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(JSON.parse(init.body as string)).toMatchObject({ response_format: 'pcm', stream: true })
+      return new Response(wire, { headers: { 'Content-Type': 'audio/pcm; rate=24000; channels=1' } })
+    })
+    vi.stubGlobal('fetch', upstream)
+    const response = await send('audio/vnd.ci.stream-pcm, audio/mpeg')
+    expect(response.headers.get('content-type')).toBe('audio/vnd.ci.stream-pcm;rate=24000')
+    const reader = response.body!.getReader()
+    expect((await reader.read()).value?.length).toBe(960)
+    await reader.cancel()
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(pull.mock.calls.length).toBeLessThanOrEqual(4)
+    expect(upstream.mock.calls[0][1].signal?.aborted).toBe(true)
+  })
+
+  it.each(['*/*', 'audio/vnd.ci.stream-pcm;q=0', 'audio/mpeg'])('preserves MP3 for %s clients', async accept => {
+    vi.stubEnv('APP_TTS_PCM_RATE', '24000')
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      expect(JSON.parse(init.body as string).response_format).toBe('mp3')
+      return new Response('bytes', { headers: { 'Content-Type': 'audio/mpeg' } })
+    }))
+    expect(await (await send(accept)).text()).toBe('bytes')
+  })
+
+  it('rejects a different upstream sample rate before presenting the stream', async () => {
+    vi.stubEnv('APP_TTS_PCM_RATE', '24000')
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('bytes', { headers: { 'Content-Type': 'audio/pcm;rate=16000' } })))
+    expect((await send('audio/vnd.ci.stream-pcm')).status).toBe(502)
+  })
+})

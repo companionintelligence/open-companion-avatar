@@ -215,6 +215,41 @@ describe('proxy speech before socket close', () => {
     expect(cancel).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    [['Speak now!'], 'Speak now!', ''],
+    [['Start', ' with', ' one.'], 'Start with one.', ''],
+    [['Try Hub. Then install'], 'Try Hub.', ' Then install'],
+    [['[gesture:wave] Yes! Next'], '[gesture:wave] Yes!', ' Next'],
+    [['Ask Dr.', ' Lee.'], 'Ask Dr. Lee.', ''],
+    [['Pay 19.', '95 today.'], 'Pay 19.95 today.', ''],
+    [['The current price is ', '19.', '95 today.'], 'The current price is 19.95 today.', ''],
+    [['Please put a call in to ', 'Dr.', ' Lee.'], 'Please put a call in to Dr. Lee.', ''],
+    [['You can find this at ', 'ci.computer', ' right now!'], 'You can find this at ci.computer right now!', ''],
+    [['Start with your project, then'], 'Start with your project,', ' then'],
+    [['はい。次に進もう。'], 'はい。', '次に進もう。']
+  ] as const)('offers the first sentence for speech while the proxy stays open with %j', async (parts, lead, tail) => {
+    const { send, pending, responseCallback } = open()
+    const chunk = (content: string) => send('data: ' + JSON.stringify({ type: 'chunk', content }) + '\n\n')
+    for (const part of parts) chunk(part)
+    await vi.waitFor(() => expect(responseCallback).toHaveBeenCalledTimes(1))
+    expect(responseCallback.mock.calls[0][0]).toMatchObject({ breath: lead, final: false, bcounter: 0 })
+    chunk(' More to come.')
+    send('data: {"type":"done"}\n\n')
+    const fullResponse = parts.join('') + ' More to come.'
+    await expect(pending).resolves.toMatchObject({ success: true, fullResponse })
+    expect(responseCallback.mock.calls.map(([event]) => event.breath)).toEqual([lead, tail + ' More to come.', ''])
+  })
+
+  it('cancels the buffered tail after an early opening without updating history', async () => {
+    const { send, turn, pending, responseCallback, updateMessages } = open()
+    send('data: {"type":"chunk","content":"Try Hub. Unfinished"}\n\n')
+    await vi.waitFor(() => expect(responseCallback).toHaveBeenCalledTimes(1))
+    turn.abort()
+    await expect(pending).resolves.toMatchObject({ success: false })
+    expect(responseCallback.mock.calls.map(([event]) => event.breath)).toEqual(['Try Hub.'])
+    expect(updateMessages).not.toHaveBeenCalled()
+  })
+
   it('drops queued text when interrupted while waiting for the next proxy chunk', async () => {
     const { send, turn, pending, cancel, body, updateMessages, responseCallback } = open()
     send('data: {"type":"chunk","content":"Pending"}\n\n')

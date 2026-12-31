@@ -21,8 +21,23 @@ export const afterNextFrame = (() => {
   let line = Promise.resolve()
   const frame = () =>
     new Promise<void>((go) => {
-      requestAnimationFrame(() => setTimeout(go))
-      setTimeout(go, 200)
+      let pending = true
+      let request: number | undefined
+      const timeout = setTimeout(() => {
+        pending = false
+        go()
+        if (request !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(request)
+      }, 200)
+      if (typeof requestAnimationFrame !== 'function') return
+      try {
+        request = requestAnimationFrame(() => {
+          if (!pending) return
+          clearTimeout(timeout)
+          setTimeout(go)
+        })
+      } catch {
+        // A detached view can throw. Keep the timer so the shared queue stays usable.
+      }
     })
   return (isUrgent = false) => (isUrgent ? frame() : (line = line.then(frame)))
 })()

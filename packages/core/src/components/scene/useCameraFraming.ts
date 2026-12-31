@@ -1,3 +1,4 @@
+import type { AnimalId } from './avatar/animalCatalog'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type * as THREE from 'three'
 import { delta, distance, heading } from '@ci-avatar/engine/walk'
@@ -64,7 +65,8 @@ export function useCameraFraming(
   flatShiftX = 0,
   onlooker?: Onlooker,
   ensemble?: CameraView,
-  museum = false
+  museum = false,
+  animal?: AnimalId
 ) {
   const standIn = useMemo(() => ({ target: cameraTarget, position: cameraPosition }), [cameraTarget, cameraPosition])
   const [headView, setView] = useState<(CameraView & { glide?: Glide }) | null>(null)
@@ -76,8 +78,8 @@ export function useCameraFraming(
   const shot = camera && headViewRef.current ? bayFraming : 'room'
   const shift = camera ? flatShiftX : 0
   const { position, target } = useMemo(
-    () => ensemble && shot === 'room' ? ensemble : composeView(view, shot, shift, museum),
-    [ensemble, view, shot, shift, museum]
+    () => ensemble && shot === 'room' ? ensemble : composeView(view, shot, shift, museum, animal),
+    [ensemble, view, shot, shift, museum, animal]
   )
   const previous = useRef<{ camera: THREE.Camera; shot: Framing; view: CameraView } | null>(null)
   /** The page's own angle of view, degrees. */

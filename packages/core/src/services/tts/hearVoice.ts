@@ -18,4 +18,4 @@ export function offerVoice(service: SayNow): () => void {
 }
 
 /** Let the voice be heard with the settings as they are. False when it could not be. */
-export const hearVoice = async (): Promise<boolean> => (await sayNow?.(voiceSample)) ?? false
+export const hearVoice = async (sample = voiceSample): Promise<boolean> => (await sayNow?.(sample)) ?? false

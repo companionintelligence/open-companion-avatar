@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { detectCapabilities, getRenderQuality } from './RendererConfig'
+import { detectCapabilities, getPortraitDetail, getRenderQuality } from './RendererConfig'
 
 // iPadOS 13+ sends a Mac user agent in Safari and in WKWebView by default.
 const MAC_UA =
@@ -9,6 +9,8 @@ const IPHONE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
 const ANDROID_TABLET_UA =
   'Mozilla/5.0 (Linux; Android 15; SM-X900) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+const ANDROID_XR_UA =
+  'Mozilla/5.0 (Linux; Android 14; Android XR SDK built for arm64 Build/UP1A.231005.007.A1; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/138.0.7204.63 Safari/537.36'
 const IPAD_UA =
   'Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
 const QUEST_UA =
@@ -116,5 +118,35 @@ describe('device tier', () => {
     const capabilities = await detectCapabilities()
     expect(capabilities).toMatchObject({ isTablet: true, isDesktop: false })
     expect(getRenderQuality(capabilities).shadowMapSize).toBe(1024)
+  })
+
+  it('opens the wide Android XR WebView at native panel resolution without shadow passes', () => {
+    asDevice(ANDROID_XR_UA, 0, 1024)
+    const device = detectCapabilities()
+    expect(device).toMatchObject({ isAndroidXR: true, isDesktop: false, isTablet: false, isSoftwareRenderer: false })
+    expect(getRenderQuality(device)).toMatchObject({ pixelRatio: 1, useShadows: false, antialiasing: false })
+    expect(getRenderQuality(device, 'high')).toMatchObject({ pixelRatio: 2, useShadows: true })
+  })
+})
+
+describe('mounted neural portrait detail', () => {
+  it.each([
+    ['iPhone', IPHONE_UA, 5, false, 0.35],
+    ['iPad', MAC_UA, 5, false, 0.6],
+    ['Android tablet', ANDROID_TABLET_UA, 5, false, 0.6],
+    ['Quest in XR', QUEST_UA, 0, true, 0.6],
+    ['desktop', MAC_UA, 0, false, 1]
+  ] as const)('uses the existing %s tier and caps stereo rendering', (_name, agent, touches, immersive, expected) => {
+    asDevice(agent, touches, 1194, immersive)
+    const { drawnDetail } = getRenderQuality(detectCapabilities())
+    expect(getPortraitDetail(drawnDetail, immersive)).toBe(expected)
+  })
+
+  it('uses touch input only when a standalone stage has no device tier', () => {
+    expect(getPortraitDetail(undefined, false)).toBe(1)
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    expect(getPortraitDetail(undefined, false)).toBe(0.6)
+    expect(getPortraitDetail(1, false)).toBe(1)
+    expect(getPortraitDetail(0.15, true)).toBe(0.15)
   })
 })

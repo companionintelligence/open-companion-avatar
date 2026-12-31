@@ -8,7 +8,7 @@ phone and desktop apps open in the scene they were left in, unless you have chos
 
 | Scene | Id | Host | To see | To start and stop | To sit on |
 | --- | --- | --- | --- | --- | --- |
-| Bay 07 · Night shift | `retrofutura` | June | Tape drives, Green screen, Status panel, Second tape bank | | |
+| Bay 07 · Night shift | `retrofutura` | June | Tape drives, Green screen, Status panel, Second tape bank, Spare reel | | |
 | Maya’s kitchen | `kitchen` | Maya | Stove, Herbs, Jars, Radio, Lamp | Light the stove, Play the radio, Light the lamp | Chair, Bench |
 | Theo’s workshop | `workshop` | Theo | Bicycle, Wheel, Work lamp, Tool wall, Window | Turn the pedals, Spin the wheel, Light the lamp | Stool, Bench |
 | Iris’s observatory | `observatory` | Iris | Telescope, Orrery, Moon globe, Night sky, Star lantern | Start the drive, Start the planets, Light the lantern | Desk chair, Bench |
@@ -170,7 +170,8 @@ things that scene has. The examples are from Maya's kitchen.
   walks back to where it began. On a screen the view goes there first, so that you see how it begins, unless you have
   taken hold of the view meanwhile. On one that is higher than wide the host would be left outside it, so there it waits
   until they are halfway back. Two who walk together stay together.
-- In the machine room, it can carry a spare reel or punch cards. Ask for fixed equipment and it points it out.
+- In Bay 07 and the machine room, the avatar can carry a spare reel. In the machine room it can also carry punch cards.
+  Ask for fixed equipment and it points it out.
 - For a high five or a handshake it steps up and holds a hand out. In a headset it waits for yours. On a screen it goes
   through with it alone.
 - “Stop” ends a walk, a gesture and a reply. “Keep going” takes the walk up again for the next five minutes. “Be quiet”
@@ -228,12 +229,15 @@ three needs a renderer: they work from words, times and places alone.
 | A second location that does not come takes nobody along, and the room is there again on the way back | [`SecondLocation.dom.test.tsx`](../packages/core/src/components/scene/SecondLocation.dom.test.tsx) |
 | In the rooms made by `scripts/rooms` nothing stands where the avatar can walk, and no arm, head or back goes through the furniture | [`rooms.test.mjs`](../scripts/rooms/rooms.test.mjs) |
 
-Orders are understood in English only. The avatar can operate fixed equipment. In the machine room, it can also carry
-the spare reel or punch cards. See [the prop tests](../packages/core/src/components/scene/environment/scenes/props.node.test.ts).
+Orders are understood in English only. The avatar can operate fixed equipment and carry loose objects.
+See [the prop tests](../packages/core/src/components/scene/environment/scenes/props.node.test.ts).
 Floors are flat, on one level, except outdoors in Cinder Gate, Aurora Post and Storm Orchard and in the second
 locations of the live cast, where the ground rises.
 
-## Moving things in the machine room
+## Moving things in Bay 07 and the machine room
+
+In Bay 07, ask June to “Grab the spare reel”, then “Put the spare reel on the tape shelf”.
+To return it, say “Put the spare reel on the reel stack”.
 
 Open the machine room and choose **Move → Show me**. Try **Grab spare reel**, then **On tape shelf**.
 You can also type or say “Put the spare reel on the tape shelf”, “Grab the punch cards”, “Put them on the desk”

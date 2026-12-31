@@ -29,13 +29,9 @@ export interface MorphTargetMeshLike {
  * the render loop — and `viseme:` lets it be bypassed entirely once the TTS engine
  * reports real viseme ids.
  *
- * The other direction: a head with NO `viseme_*` morph at all (ARKit-only exports, and
- * one-morph heads, which carry just `mouthOpen`) cannot take a `viseme:` key
- * as it is, so the key is folded onto the ARKit mouth weights the head does have (see
- * `visemeFold.ts`). Without that the timed lip-sync tiers, which publish only `viseme:`
- * keys, moved nothing on such a head. A head that carries any `viseme_*` morph is left
- * as it was: it takes the exact shape, and folding as well would articulate the same
- * viseme twice.
+ * Timed speech supplies phonetic keys. Use the exact viseme wherever the head has it,
+ * then fit the missing cues to the available mouth controls once at bind time. A
+ * dedicated shape never gets the approximation on top of it.
  */
 
 /** ARKit key → the Oculus viseme it most nearly implies, with a scale factor. */
@@ -73,13 +69,14 @@ export class MorphTargetFaceRig implements FaceRig {
   private readonly targets = new Map<string, Target[]>()
   // A single smile or lid can serve both sides. The compositor only sends changes.
   private readonly legacyLevels = new Map<string, number>()
+  // On a viseme-only face, speech and an ARKit expression may share a target.
+  // Preserve both across differential writes, including on barge-in / reset.
+  private readonly explicitLevels = new Map<string, number>()
+  private readonly derivedLevels = new Map<string, number>()
   private readonly available = new Set<string>()
 
-  /**
-   * Oculus viseme ids this head takes by folding them onto its ARKit or legacy mouth
-   * channels. Empty on any head that carries a `viseme_*` morph, which takes them exactly.
-   */
-  private readonly foldable = new Set<string>()
+  /** Missing visemes mapped to channels this head actually carries. */
+  private readonly foldable = new Map<string, Record<string, number>>()
   /** Folded visemes' current weights (only the ones above zero). */
   private readonly foldLevels = new Map<string, number>()
   /**
@@ -105,17 +102,40 @@ export class MorphTargetFaceRig implements FaceRig {
       }
     }
 
-    if (![...this.available].some((name) => name.startsWith('viseme_'))) {
-      for (const id of VISEME_IDS) {
-        const weights = foldedWeights(id)
-        if (weights && Object.keys(weights).some((key) => this.canDrive(key))) this.foldable.add(id)
-      }
+    const partial = this.hasOculusVisemes
+    for (const id of VISEME_IDS) {
+      if (this.available.has('viseme_' + id)) continue
+      const row = this.adaptMouth(id)
+      const keys = Object.keys(row)
+      // On a head with authored cues a bare jaw opening would stack with the
+      // preceding viseme during crossfades. Only add a real lip articulation.
+      if (keys.length && (!partial || keys.some((k) => k !== 'jawOpen'))) this.foldable.set(id, row)
     }
   }
 
-  /** True when this head carries any Oculus `viseme_*` morph. */
   get hasOculusVisemes(): boolean {
-    return this.available.has('viseme_aa')
+    return VISEME_IDS.some((id) => this.available.has('viseme_' + id))
+  }
+
+  private adaptMouth(id: string) {
+    const row: Record<string, number> = {}
+    for (const [key, weight] of Object.entries(foldedWeights(id) ?? {})) {
+      if (this.canDrive(key)) row[key] = weight
+    }
+    // A reduced portrait (e.g. Turntable) still has closure, rounding and
+    // corner motion. Use small substitutes only in the absence of the proper
+    // articulator. Never substitute a unilateral smile or invent a tongue.
+    if (row.jawOpen && id === 'FF' && !row.mouthRollLower && this.canDrive('mouthClose')) {
+      row.mouthClose = 0.18
+    }
+    if (id === 'RR' && !row.mouthFunnel && this.canDrive('mouthPucker')) row.mouthPucker = 0.12
+    const spread =
+      (id === 'TH' && !row.tongueOut && !row.mouthLowerDownLeft && !row.mouthLowerDownRight) ||
+      (id === 'DD' && !row.mouthStretchLeft && !row.mouthStretchRight)
+    if (spread && row.jawOpen && this.canDrive('mouthSmileLeft') && this.canDrive('mouthSmileRight')) {
+      row.mouthSmileLeft = row.mouthSmileRight = id === 'TH' ? 0.045 : 0.09
+    }
+    return row
   }
 
   has(key: string): boolean {
@@ -124,15 +144,19 @@ export class MorphTargetFaceRig implements FaceRig {
       return this.available.has(`viseme_${id}`) || this.foldable.has(id)
     }
     if (this.available.has(key)) return true
-    if (this.hasOculusVisemes && key in ARKIT_TO_OCULUS) return true
+    const mapped = ARKIT_TO_OCULUS[key]
+    if (mapped && this.available.has(mapped[0])) return true
     return this.hasLegacyAlias(key)
   }
 
   write(key: string, value: number): void {
     if (key.startsWith(VISEME_KEY_PREFIX)) {
       const id = key.slice(VISEME_KEY_PREFIX.length)
-      if (this.available.has(`viseme_${id}`)) this.writeRaw(`viseme_${id}`, value)
-      else if (this.foldable.has(id)) this.foldViseme(id, value)
+      const target = 'viseme_' + id
+      if (this.available.has(target)) {
+        this.explicitLevels.set(target, value)
+        this.writeRaw(target, Math.max(value, this.derivedLevels.get(target) ?? 0))
+      } else if (this.foldable.has(id)) this.foldViseme(id, value)
       return
     }
 
@@ -149,17 +173,15 @@ export class MorphTargetFaceRig implements FaceRig {
 
   /** Canonical ARKit key → the head's own morph, else the Oculus or legacy channel that carries it. */
   private writeArkit(key: string, value: number): void {
-    const wroteCanonical = this.writeRaw(key, value)
-
-    // Mirror onto an Oculus viseme only when the head has no ARKit key of its
-    // own to carry the shape; a head with both would otherwise get the same
-    // articulation twice and over-open.
-    if (!wroteCanonical && this.hasOculusVisemes) {
+    if (this.writeRaw(key, value)) return
+    if (!this.hasLegacyAlias(key)) {
       const mapped = ARKIT_TO_OCULUS[key]
-      if (mapped) this.writeRaw(mapped[0], value * mapped[1])
-    }
-
-    if (!wroteCanonical && this.hasLegacyAlias(key)) {
+      if (mapped && this.available.has(mapped[0])) {
+        const [target, scale] = mapped
+        this.derivedLevels.set(target, value * scale)
+        this.writeRaw(target, Math.max(value * scale, this.explicitLevels.get(target) ?? 0))
+      }
+    } else {
       this.legacyLevels.set(key, value)
       for (const alias of LEGACY_ALIASES[key]) {
         let level = 0
@@ -186,7 +208,7 @@ export class MorphTargetFaceRig implements FaceRig {
    * (coarticulation) show the stronger of the two rather than whichever was written last.
    */
   private foldViseme(id: string, weight: number): void {
-    const weights = foldedWeights(id)
+    const weights = this.foldable.get(id)
     if (!weights) return
     if (weight > 0) this.foldLevels.set(id, weight)
     else this.foldLevels.delete(id)
@@ -199,7 +221,7 @@ export class MorphTargetFaceRig implements FaceRig {
   private foldedLevel(key: string): number {
     let level = 0
     for (const [id, weight] of this.foldLevels) {
-      const share = foldedWeights(id)?.[key]
+      const share = this.foldable.get(id)?.[key]
       if (share !== undefined && share * weight > level) level = share * weight
     }
     return level

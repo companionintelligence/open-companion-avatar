@@ -110,24 +110,22 @@ export const ControlOverlay = memo(({
   }, [xrStore])
 
   useEffect(() => {
-    if (!xrStore) return
+    setXrSupport({ ar: false, vr: false })
+    if (!xrStore || !navigator.xr?.isSessionSupported) return
+    const xr = navigator.xr
     let cancelled = false
-    async function checkSupport() {
-      if (!('xr' in navigator) || !navigator.xr?.isSessionSupported) {
-        if (!cancelled) setXrSupport({ ar: false, vr: false })
-        return
-      }
+    // Browsers may reject, throw or never answer for just one mode.
+    async function checkSupport(key: 'ar' | 'vr', mode: XRSessionMode) {
       try {
-        const [ar, vr] = await Promise.all([
-          navigator.xr.isSessionSupported('immersive-ar'),
-          navigator.xr.isSessionSupported('immersive-vr')
-        ])
-        if (!cancelled) setXrSupport({ ar, vr })
+        if (await xr.isSessionSupported(mode)) {
+          if (!cancelled) setXrSupport((support) => ({ ...support, [key]: true }))
+        }
       } catch {
-        if (!cancelled) setXrSupport({ ar: false, vr: false })
+        // Leave this mode unavailable without changing the other one's result.
       }
     }
-    checkSupport()
+    void checkSupport('ar', 'immersive-ar')
+    void checkSupport('vr', 'immersive-vr')
     return () => {
       cancelled = true
     }

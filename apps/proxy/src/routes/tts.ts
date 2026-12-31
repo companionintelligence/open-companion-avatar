@@ -14,6 +14,16 @@ interface TtsBody {
 
 export const ttsRoutes = new Hono()
 
+// A raw PCM upstream supplies no sample clock. Only opt in for a known
+// mono, signed little-endian service, and never for legacy MP3 clients.
+const STREAM_PCM = 'audio/vnd.ci.stream-pcm'
+function negotiatedRate(accept: string, format?: string) {
+  if (format && format !== 'mp3') return
+  if (!accept.split(',').some(item => item.trim().toLowerCase() === STREAM_PCM)) return
+  const rate = Number(process.env.APP_TTS_PCM_RATE)
+  if (Number.isInteger(rate) && rate >= 8000 && rate <= 48000) return rate
+}
+
 /**
  * POST /api/tts — provider-agnostic streaming text-to-speech.
  *
@@ -45,10 +55,25 @@ ttsRoutes.post('/tts', async (c) => {
   // Propagate client disconnect (barge-in / nav away) to the upstream fetch.
   c.req.raw.signal.addEventListener('abort', () => controller.abort())
 
+  const accept = c.req.header('Accept') ?? ''
+  const rate = !isTimedAdapter(adapter) && negotiatedRate(accept, body.format)
+  c.header('Cache-Control', 'no-store')
+  c.header('Vary', 'Accept')
+  c.header('X-Accel-Buffering', 'no')
   let audio
   try {
+    // Preserve existing timing data when the Marketplace voice backend
+    // supports it. No second synthesis or facial worker on this endpoint.
+    if (isTimedAdapter(adapter) && (!body.format || body.format === 'mp3') &&
+        accept.split(',').some(item => item.trim().toLowerCase() === TIMED_PCM)) {
+      const result = await adapter.speakTimed({ text, voice: body.voice, format: 'wav' }, controller.signal)
+      clearTimeout(timeout)
+      const pcm = timedPcmStream(result, TIMED_PCM)
+      c.header('Content-Type', pcm ? TIMED_PCM : result.contentType)
+      return c.body(pcm ?? new Uint8Array(Buffer.from(result.audioBase64, 'base64')))
+    }
     audio = await adapter.speak(
-      { text, voice: body.voice, format: body.format },
+      { text, voice: body.voice, format: rate ? 'pcm' : body.format },
       controller.signal
     )
   } catch (err) {
@@ -56,34 +81,39 @@ ttsRoutes.post('/tts', async (c) => {
     return c.json({ error: (err as Error).message ?? String(err) }, 502)
   }
 
-  c.header('Content-Type', audio.contentType)
-  c.header('Cache-Control', 'no-cache')
-  c.header('X-Accel-Buffering', 'no')
+  let type = audio.contentType
+  if (rate && /^audio\/pcm(?:;|$)/i.test(type)) {
+    const params = type.toLowerCase().split(';').slice(1).map(value => value.trim())
+    if (params.some(value => value !== 'rate=' + rate && value !== 'channels=1')) {
+      clearTimeout(timeout)
+      controller.abort()
+      void audio.body.cancel().catch(() => {})
+      return c.json({ error: 'Incompatible streaming speech format' }, 502)
+    }
+    type = STREAM_PCM + ';rate=' + rate
+  }
+  c.header('Content-Type', type)
 
-  // Clear the request timeout once the stream drains (or aborts), so we neither
-  // leak the timer nor kill a long-but-healthy synthesis mid-stream.
-  const source = audio.body
+  // Pull only when the client drains a packet. Cancel the active reader,
+  // because cancelling a locked source directly rejects with TypeError.
+  const reader = audio.body.getReader()
   const monitored = new ReadableStream<Uint8Array>({
-    async start(ctrl) {
-      const reader = source.getReader()
+    async pull(ctrl) {
       try {
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done) break
-          ctrl.enqueue(value)
-        }
+        const { done, value } = await reader.read()
+        if (!done) return ctrl.enqueue(value)
         ctrl.close()
       } catch (err) {
         ctrl.error(err)
-      } finally {
-        clearTimeout(timeout)
-        reader.releaseLock()
       }
+      clearTimeout(timeout)
+      reader.releaseLock()
     },
-    cancel(reason) {
+    async cancel(reason) {
       clearTimeout(timeout)
       controller.abort()
-      return source.cancel(reason)
+      await reader.cancel(reason).catch(() => {})
+      reader.releaseLock()
     }
   })
 

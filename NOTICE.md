@@ -5,6 +5,25 @@ upstream projects legally require us to reproduce. It is not a full dependency
 list — see [THIRD_PARTY.md](THIRD_PARTY.md) for that, and [CREDITS.md](CREDITS.md)
 for acknowledgements.
 
+## Offline WebXR input models
+
+The [web input pack](apps/web/public/xr-input/) includes unmodified profiles
+and models from [@webxr-input-profiles/assets 1.0.20](https://www.npmjs.com/package/@webxr-input-profiles/assets/v/1.0.20),
+copyright (c) 2019 Amazon. The [MIT license](apps/web/public/xr-input/LICENSE.md)
+is distributed with the models. The pack includes generic hands and trigger,
+Meta Quest Touch Plus, PICO 4, 4 Ultra, G2, Neo2 and Neo3. The profile index
+is filtered to those entries. Other controllers use a generic trigger model.
+The [import script](scripts/pack-xr-input.mjs) pins the npm archive SHA-512
+and extracts only this subset.
+
+## Optional English speech recognition
+
+The private room review uses [Transformers.js](https://github.com/huggingface/transformers.js/tree/3.8.1)
+(Apache-2.0) and ONNX Runtime (MIT). On request, the browser fetches the
+[quantized ONNX conversion](https://huggingface.co/onnx-community/whisper-tiny.en/tree/794207fec2761281fe63a23a94b7e9f53a4efbc1)
+of [Whisper tiny.en](https://github.com/openai/whisper/blob/main/LICENSE)
+by OpenAI. The model weights are downloaded separately.
+
 ## Live cast hand gestures
 
 [Handcraft](https://github.com/kevintngo/handcraft/tree/af2c578e6489afe88bf5dcc092a5da5cac11be68)
@@ -125,6 +144,7 @@ The Rocketbox avatars and animation clips come from the Microsoft Rocketbox libr
 
 - The other 103 avatars are unchanged `.low.glb` files from [the v0.3.0 release](https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.3.0). The [library inventory](scripts/third-party/rocketbox-library.mjs) records the archive and file hashes. Display names and fictional roles belong to the application.
 - The clip sets are unchanged v0.1.3 release files.
+- The WebP sheets in `assets/avatars/guide-frames-01/` are renders of the three guide avatars and their expressions. [The generator](scripts/avatars/guide-frames.mjs) uses the same Rocketbox meshes and motion clips as the interactive view.
 - The twelve HD avatars are changed. [`scripts/rocketbox-hd.mjs`](scripts/rocketbox-hd.mjs) rebuilt them from the release's `high` and `mid` levels, with a smoother mesh, the `high` level's textures (2048 px, but 1024 px for the hair of `Female_Adult_02`) and no reflection inside the mouth. [`scripts/companion-clothes.mjs`](scripts/companion-clothes.mjs) painted their clothes in Companion Intelligence's colours and put its mark or logo on four of them.
 - June's optional bob, ponytail and waves are original procedural cards fitted to the rebuilt `Female_Adult_07`. [The generator](scripts/june-hair.mjs) creates the three packed guides and their fibre texture. Web and visionOS switch between the cards and the original hair at runtime. The separate Unreal export script uses a developer-supplied checkout of [mesh-2-hair](https://github.com/vibegameengine/mesh-2-hair). Its source and exported strand files are excluded.
 - The Hologram avatar, `assets/avatars/drawn/hologram-01.bin`, is made of points of light taken from the rebuilt `Female_Adult_07` ([`scripts/hologram-points.mjs`](scripts/hologram-points.mjs)). The [Gaussian heads](#gaussian-heads-and-portraits) have separate source credits.
@@ -173,6 +193,18 @@ The owner separately confirmed redistribution rights for these four presets and 
 12 expression fields for speech, blinks, smiles and gaze to `assets/avatars/drawn/gaussian-02/`. Their gallery pictures
 are the four corresponding `orb-*.webp` files in `assets/avatars/portraits-02/`.
 The apps exclude the upstream ZIP archives and LAM model weights.
+John also uses a [quantization-aware appearance fit](scripts/gsplat/FIT-JOHN.md) from the same preset. The first stage adjusts color, opacity and Gaussian size. A second stage refines the three principal scales independently. Both retain the original point order, centers, rotations and expression data.
+
+### Animal avatars and cat tree
+
+The supplied [Maine Coon](assets/avatars/maine-coon-cat-rigged.glb),
+[Labrador Retriever](assets/avatars/labrador-retriever-rigged.glb),
+[alpaca](assets/avatars/alpaca-rigged.glb) and
+[cat tree](assets/environments/cat-tree.glb) credit grab3d.com and identify
+the license as CC0-1.0 in their glTF node metadata. All four arrived after
+the 2026-11-14 decision. The animals use lossless meshopt compression.
+Their Gallery portraits are renders of the supplied animations. The app
+adjusts poses at playback and animates the tree’s hanging toy.
 
 ### Pictures of the avatars
 

@@ -57,7 +57,7 @@ let looks: PerformanceData[] = []
 /** Leaves the model's reply open after its first sentence, as if more were still to come. */
 let hold = false
 /** Ends the reply that was left open. */
-let release = () => {}
+let release: (late?: string) => void = () => {}
 /** How a reply goes wrong: the server says so, or the connection drops. */
 let broken: 'error' | 'cut' | undefined
 /** What the model answers. */
@@ -74,7 +74,8 @@ const fakeFetch = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
   }
   if (url.startsWith('/api/chat')) {
     asked.push(body.messages.at(-1).content)
-    const events = [...reply, ...(hold ? [' So does the dough', '.'] : [])].map((content) => ({
+    // An empty reply must leave the turn pending until its first token arrives.
+    const events = [...reply, ...(hold && reply.length ? [' So does the dough', '.'] : [])].map((content) => ({
       type: 'chunk',
       content
     }))
@@ -86,7 +87,8 @@ const fakeFetch = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
         if (broken === 'error') return send({ type: 'error', message: 'upstream went away' })
         // Later, because an error throws away what has not been read yet.
         if (broken === 'cut') return void setTimeout(() => controller.error(new TypeError('network error')), 10)
-        release = () => {
+        release = (late) => {
+          if (late) send({ type: 'chunk', content: late })
           send({ type: 'done' })
           controller.close()
         }
@@ -305,7 +307,8 @@ it('takes no order from a reply, whatever the model writes', async () => {
   await say('What would you ask a cook?')
   await walk(2)
   expect(asked).toHaveLength(1)
-  expect(spoken.join(' ')).toMatch(/^Follow me\. Light the stove\./)
+  // The stream preserves whitespace between spoken phrases.
+  expect(spoken.join('')).toEqual(reply.join(''))
   expect([stage.director.busy, stage.director.current, stage.director.using]).toEqual([false, undefined, []])
 })
 
@@ -525,7 +528,8 @@ it('ends what one avatar was saying when another takes its place', async () => {
   expect(speaking()).toBe(true)
   expect(chat()).toEqual([
     'You: Tell me about bread',
-    'Avatar: Bread wants time. So does the dough.',
+    // Only the opening reached speech. The avatar switch cancels the buffered tail.
+    'Avatar: Bread wants time.',
     'You: And cake?',
     'Avatar: Bread wants time.'
   ])
@@ -539,9 +543,11 @@ it('lets the avatar that takes the place of another answer what was just asked',
   await say('Tell me about bread')
   act(() => AvatarState.set((state) => ({ ...state, selectedModel: '/assets/avatars/other.glb' })))
   await wait(30)
-  act(() => release())
+  expect(spoken).toEqual([])
+  act(() => release('A fresh loaf.'))
   await wait(30)
-  expect(chat()).toHaveLength(2)
+  expect(chat()).toEqual(['You: Tell me about bread', 'Avatar: A fresh loaf.'])
+  expect(spoken).toEqual(['A fresh loaf.'])
 })
 
 it.each(['error', 'cut'] as const)('keeps half an answer apart from the news that it broke off (%s)', async (how) => {
@@ -578,4 +584,27 @@ it('agrees to an order once it is begun, before it says anything about it, and n
   await order('Give me a tour')
   expect(stage.ACKNOWLEDGEMENTS.tour).toContain(spoken[0])
   expect(spoken).toHaveLength(2)
+})
+
+it('answers an exhibit button locally even if a story or a cast opened during the tap', async () => {
+  const url = window.location.href
+  try {
+    window.history.replaceState({}, '', '?env=datacenter-1970s')
+    const { roomFactsFor } = await import('./llm/config/roomFacts')
+    const fact = roomFactsFor('datacenter-1970s')[0]
+    const onCastTurn = vi.fn(() => true)
+    const onStoryTurn = vi.fn(() => true)
+    const { hook, chat } = await mount(kitchen, config, { onCastTurn, onStoryTurn })
+    act(() => hook.result.current.actions.submitMessage(fact.question, undefined, fact.id))
+    await wait(120)
+    expect(onCastTurn).not.toHaveBeenCalled()
+    expect(onStoryTurn).not.toHaveBeenCalled()
+    expect(asked).toEqual([])
+    expect(chat()).toEqual(['You: ' + fact.question, 'Avatar: ' + fact.answer])
+    const agent = hook.result.current
+    expect(agent.actions.getMessagebyId(agent.state.messages[1])).toMatchObject({ notice: true, roomFactId: fact.id })
+    expect(spoken).toEqual([fact.answer])
+  } finally {
+    window.history.replaceState({}, '', url)
+  }
 })

@@ -7,11 +7,13 @@ import { ConversationStatusState } from '../../services/conversation/conversatio
 import { sentencesOf } from '../../services/stage'
 import { resumeAudioGraph } from '../../services/tts/audioGraph'
 import type { TTSConfig } from '../../services/tts/ttsConfig'
+import { ANIMAL_CHARACTERS } from '../scene/avatar/animalCatalog'
 import { AvatarState } from '../scene/avatar/avatarState'
 import type { GalleryProps } from './Gallery'
 import { lineOf } from './galleryContent'
 import { playVoice, recordingsOf } from './playVoice'
 
+const voices = [...CAST, ...ANIMAL_CHARACTERS]
 const accents = { 'en-GB': 'British English', 'en-US': 'American English' }
 
 /** What the avatar speaks with now, in words. */
@@ -61,7 +63,7 @@ export function VoicesSection({ name, voice, agent }: GalleryProps) {
         Settings.
       </p>
       <ul className="gallery-voices">
-        {CAST.map((character) => (
+        {voices.map((character) => (
           <li key={character.id}>
             <button
               type="button"

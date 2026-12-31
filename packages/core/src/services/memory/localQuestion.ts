@@ -21,7 +21,10 @@ function factory(): RecognitionFactory | null {
 
 export const localQuestionSupported = () => !!factory()
 
-export async function listenLocally(signal: AbortSignal): Promise<string> {
+export async function listenLocally(
+  signal: AbortSignal,
+  options?: { onInterim?: (words: string) => void }
+): Promise<string> {
   const ctor = factory()
   const unavailable = new Error('Local speech recognition is unavailable. Type a question instead.')
   if (
@@ -36,7 +39,7 @@ export async function listenLocally(signal: AbortSignal): Promise<string> {
   if (!recognition.processLocally) throw unavailable
   recognition.lang = 'en-US'
   recognition.continuous = false
-  recognition.interimResults = false
+  recognition.interimResults = !!options?.onInterim
   return new Promise<string>((resolve, reject) => {
     let settled = false
     const finish = (phrase?: string) => {
@@ -58,8 +61,14 @@ export async function listenLocally(signal: AbortSignal): Promise<string> {
     recognition.onerror = abort
     recognition.onend = abort
     recognition.onresult = (event) => {
-      const result = event.results[0]
-      if (result?.isFinal) finish(result[0]?.transcript)
+      if (settled || signal.aborted) return
+      const results = Array.from(event.results)
+      const phrase = results
+        .map((result) => result[0]?.transcript?.trim())
+        .filter(Boolean)
+        .join(' ')
+      if (results.length && results.every((result) => result.isFinal)) finish(phrase)
+      else if (phrase) options?.onInterim?.(phrase.slice(0, 220))
     }
     try {
       recognition.start()

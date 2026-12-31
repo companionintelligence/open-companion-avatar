@@ -26,6 +26,7 @@ import './styles/index.css'
 import './styles/scrollbar.css'
 
 import { App } from './App'
+import { installAndroidTourLayers } from './lib/androidTourLayers'
 import { registerServiceWorker } from './lib/registerServiceWorker'
 import { initTelemetry } from './lib/telemetry'
 
@@ -52,6 +53,11 @@ registerServiceWorker()
  * loader never rejects, so a missing config.json just falls back to defaults.
  */
 async function page(): Promise<ReactElement> {
+  const presenter = new URLSearchParams(location.search).get('presenter')
+  if (presenter && document.querySelector('meta[name="avatar-live-presenter"]')) {
+    const { Presenter } = await import('./presenter/Presenter')
+    return <Presenter actor={presenter} />
+  }
   if (reviewingVisits) {
     const { RoomVisits } = await import('@ci-avatar/core/components/memory')
     return <ThemeProvider defaultTheme="dark" storageKey="vite-ui-theme"><RoomVisits /></ThemeProvider>
@@ -103,6 +109,7 @@ async function page(): Promise<ReactElement> {
 }
 
 // React waits for the page, and what goes wrong on the way to it comes out in the boundary as well.
+installAndroidTourLayers()
 const root = document.getElementById('root')!
 keepPageVisible(root)
 createRoot(root).render(<PageBoundary>{page()}</PageBoundary>)

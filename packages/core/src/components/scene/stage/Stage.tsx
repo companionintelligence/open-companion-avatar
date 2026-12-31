@@ -1,3 +1,4 @@
+import { animalViews } from '../avatar/animalView'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useXR } from '@react-three/xr'
 import {
@@ -28,6 +29,7 @@ import {
 import { detailView, MuseumView } from '../environment/scenes/museumView'
 import { playClap } from '../../../services/stage/clap'
 import { setEars, setVoicePosition } from '../../../services/tts/audioGraph'
+import { animalId } from '../avatar/animalCatalog'
 import { AvatarState, nobodyHere } from '../avatar/avatarState'
 import { floatsWithoutBody } from '../avatar/orb/orbCatalog'
 import { avatarName, type SceneSpec } from '../environment/scenes'
@@ -132,6 +134,8 @@ export function Stage({
   const phone = useXR((state) => state.session?.interactionMode === 'screen-space')
   const [avatar] = useSimpleStore(AvatarState)
   const { selectedModel } = avatar
+  const animal = animalId(selectedModel)
+  const profile = animal && animalViews[animal]
   const calm = useMemo(() => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'), [])
   useArrowKeys()
 
@@ -154,7 +158,7 @@ export function Stage({
   }), [])
   useLayoutEffect(() => {
     const here = real ? director.stage : stage
-    enterStage(here)
+    enterStage(here, animal)
     onlooker.reset()
     following.current = undefined
     fitted.current = 1
@@ -168,7 +172,7 @@ export function Stage({
     mover.current?.rotation.set(0, here.start.yaw, 0)
     mover.current?.scale.setScalar(sight.size)
     mover.current?.updateWorldMatrix(true, true)
-  }, [stage, selectedModel, inXR, real, life, onlooker])
+  }, [stage, selectedModel, inXR, real, life, onlooker, animal])
 
   // While another character is on its way this one is only hidden, and nobody is there to take an order. The new
   // one has the size that was asked for and, in the visitor's own room, the place where the last one stood.
@@ -234,7 +238,7 @@ export function Stage({
   const order = useRef<Action | 'steer'>(undefined)
   const heading = useRef(Math.PI)
   const lens = useMemo(() => new GuideLens(), [])
-  useLayoutEffect(() => () => lens.clear(), [lens, guideRoom, scene.id])
+  useLayoutEffect(() => () => lens.clear(), [lens, guideRoom, scene.id, animal, inXR, watchingStory, liveCast])
   const scratch = useRef({
     stage: new Matrix4(),
     eye: new Vector3(),
@@ -255,8 +259,8 @@ export function Stage({
 
   // Re-read the dock before rendering the first frame after rotation or a change of shot.
   useLayoutEffect(() => {
-    if (guideRoom) scratch.glanced = Infinity
-  }, [guideRoom, viewport, scene.id, scratch])
+    if (guideRoom || animal) scratch.glanced = Infinity
+  }, [guideRoom, animal, viewport, scene.id, scratch])
   const listeningTurn = useRef(0)
   // Before the camera controls and the avatar's own layers, which all start from where this puts them.
   useFrame(({ camera }, dt) => {
@@ -342,6 +346,7 @@ export function Stage({
     body.rotation.y = yaw + (freeToTurn ? listeningTurn.current : 0)
     body.scale.setScalar(sight.size)
     setStageStatus({
+      animal,
       ready: here,
       text: director.status,
       busy: director.busy || director.steering,
@@ -404,11 +409,18 @@ export function Stage({
     const glance = (scratch.glanced += dt) > glances
     if (glance) {
       scratch.glanced = 0
-      scratch.free = uncovered(picture, guideRoom)
+      scratch.free = uncovered(picture, guideRoom, !!animal)
     }
-    if (guideRoom) {
-      lens.frame(camera as PerspectiveCamera, scratch.shown.set(now.x, head, now.z),
-        scratch.free.guideY, dt, !!less, onlooker.taken || !!manual)
+    if (guideRoom || (animal && !watchingStory && !liveCast)) {
+      const height = profile ? profile.touch[1] * sight.size : 0
+      const focusY = profile ? now.y + height * 0.45 : head
+      const focus = scratch.shown.set(now.x, focusY, now.z)
+      const span = scratch.free.guideSpan
+      // Project the standing height at the front paws. A close camera and
+      // the portrait transcript can otherwise cut off both ears and feet.
+      const depth = profile && span ? camera.position.distanceTo(focus) - profile.touch[2] * 0.29 * sight.size : 0
+      const fit = span && depth > 0 ? height / (2 * half * depth * span * 0.92) : 1
+      lens.frame(camera as PerspectiveCamera, focus, scratch.free.guideY, dt, !!less, onlooker.taken || !!manual, fit)
     }
     const { showing, posture } = director
     const doing = manual ? undefined : director.steering ? 'steer' : current
@@ -505,7 +517,7 @@ export function Stage({
         landmark: real || watchingStory || manual ? undefined : look.landmark,
         top: Math.min(clear[portrait ? 'portrait' : 'landscape'], scratch.free.top),
         right: scratch.free.right,
-        near: away * scale,
+        near: (profile?.follow ?? away) * scale,
         far: watchingStory ? farthest + 2 : Math.max(other ? 7 : 4.2, away * 1.45) * scale,
         floor: floor || undefined,
         over: scratch.over,
@@ -525,7 +537,7 @@ export function Stage({
     // view or the avatar came closer, is not pulled in.
     if (glance) scratch.far = off + retreat(world.current, camera.position, back, farthest - off)
     view.maxDistance = Math.max(scratch.far, off)
-    view.minDistance = look.closest ?? 1
+    view.minDistance = animal ? 0.45 : look.closest ?? 1
     // Where the view has to stay over the floor and under the ceiling, that decides.
     const { held } = onlooker
     if (held) {
@@ -552,7 +564,9 @@ export function Stage({
       </>}
       {!scene.room && !real && <StudioFloor always={inXR} />}
       <group ref={mover} name={avatarName}>
-        {(scene.softShadow || real) && <FootShadow faint={real} deep={!real && scene.softShadow === 'deep'} />}
+        {profile ? (
+          <group scale={profile.shadow}><FootShadow faint={real} /></group>
+        ) : (scene.softShadow || real) && <FootShadow faint={real} deep={!real && scene.softShadow === 'deep'} />}
         {/* A headset's rays are cast every frame, and a skinned body is far too much to cast them at. */}
         <group pointerEvents={inXR ? 'none' : undefined}>{children}</group>
         <AvatarTouch floats={floats} touch={touch} />

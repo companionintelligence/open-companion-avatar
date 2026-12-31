@@ -1,4 +1,5 @@
 import { inSentence, type Action, type Move, type Stage } from '@ci-avatar/engine/walk'
+import { animalCommands } from './animalMoves'
 import type { StageStatus } from './stageService'
 
 /**
@@ -67,6 +68,7 @@ const gestures: readonly [Move, string, string][] = [
 export function commandsFor(
   { things, seats }: Pick<Stage, 'things' | 'seats'>,
   {
+    animal,
     seated,
     following,
     away,
@@ -75,9 +77,9 @@ export function commandsFor(
     carrying,
     using
   }: Pick<StageStatus, 'seated' | 'following' | 'away' | 'using'> &
-    Partial<Pick<StageStatus, 'paused' | 'carrying' | 'placements'>>
+    Partial<Pick<StageStatus, 'animal' | 'paused' | 'carrying' | 'placements'>>
 ): StageCommands {
-  return {
+  const commands: StageCommands = {
     walk: [
       ...(paused ? [one('resume', 'Keep going', 'Keep going', { do: 'resume' })] : []),
       one('come', 'Come here', 'Come here', { do: 'come' }),
@@ -136,4 +138,5 @@ export function commandsFor(
       ...gestures.map(([move, label, say]) => one(move, label, say, { do: 'perform', move }))
     ]
   }
+  return animal ? animalCommands(commands, animal) : commands
 }

@@ -1,3 +1,4 @@
+import type { FaceRig } from '../types'
 import type { VisemeId } from '../../lipsync/VisemeSchedule'
 
 /**
@@ -75,6 +76,18 @@ export const VISEME_TO_ARKIT: Readonly<Record<VisemeId, Readonly<Record<string, 
 
 /** The Oculus viseme ids the table covers. */
 export const VISEME_IDS: readonly string[] = Object.keys(VISEME_TO_ARKIT)
+
+/** Count only cues the active driver can route. VRM uses bare ids, GLB uses viseme_X. */
+export function speechCoverage(rig: Pick<FaceRig, 'has'>, isVRM = false) {
+  let shapes = 0
+  let direct = 0
+  for (const id of VISEME_IDS) {
+    if (!rig.has('viseme:' + id)) continue
+    shapes++
+    if (rig.has(isVRM ? id : 'viseme_' + id)) direct++
+  }
+  return { shapes, direct }
+}
 
 /** Every canonical ARKit key some viseme folds onto. */
 export const VISEME_FOLD_KEYS: ReadonlySet<string> = new Set(

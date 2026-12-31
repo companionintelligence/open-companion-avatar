@@ -1,0 +1,167 @@
+import { test, expect } from 'vitest'
+import { PictureTurn, actorName, videoLead } from './turn'
+import { opening, pictureAt } from './clock'
+test('no GPU on the first turn, warm GPU on the next', () => {
+  const a = new PictureTurn(false)
+  expect(a.choose(0)).toBe('gaussian')
+  expect(a.choose(12)).toBe('gaussian')
+  const b = new PictureTurn(true)
+  expect(b.choose(0)).toBe('pending')
+  expect(b.choose(3)).toBe('video')
+  expect(b.tick(2, 3)).toBe(true)
+})
+test('late opening and mid-sentence starvation recover without changing the voice clock', () => {
+  const a = new PictureTurn(true)
+  expect(a.choose(1, true)).toBe('joining')
+  expect(a.choose(100)).toBe('joining')
+  const b = new PictureTurn(true)
+  b.choose(8)
+  expect(b.tick(8, 8)).toBe(true)
+  expect(b.tick(10, 8)).toBe(false)
+  expect(b.tick(11, 60)).toBe(false)
+})
+test('invalid names, missing landmarks and absent frames', () => {
+  expect(actorName('../john')).toBe('john')
+  expect(actorName('jane')).toBe('jane')
+  expect(opening(-1, 'john')).toBeNaN()
+  expect(pictureAt(0, 0, [], [], -1)).toBe(-1)
+  expect(pictureAt(160, 6, [], [], 5)).toBe(5)
+})
+test('bounded lip retiming neither reverses nor seeks beyond available frames', () => {
+  const c = [
+    {
+      offset: 0,
+      duration: 4,
+      timings: {
+        visemes: ['aa', 'PP', 'U'],
+        vtimes: [0, 500, 700],
+        vdurations: [500, 200, 200],
+        words: [],
+        wtimes: [],
+        wdurations: [],
+      },
+    },
+  ]
+  for (const hz of [50, 60, 72, 90, 120]) {
+    const gaps = Array.from({ length: 100 }, (_, j) => Math.abs(Math.sin(j)))
+    const displayed: number[] = []
+    let last = -1
+    for (let t = 0; t < 4000; t += 1000 / hz) {
+      const n = pictureAt(t, gaps.length, gaps, c, last)
+      if (n !== last) displayed.push(n)
+      last = n
+    }
+    expect(displayed).toEqual(gaps.map((_, i) => i))
+  }
+})
+test('a delayed paint recovers in order, while resuming a hidden tab seeks to the live frame', () => {
+  expect(pictureAt(126, 50, [], [], 1)).toBe(2)
+  expect(pictureAt(142, 50, [], [], 2)).toBe(3)
+  expect(pictureAt(900, 50, [], [], 3)).toBe(22)
+  expect(pictureAt(901, 23, [], [], 22)).toBe(22)
+})
+test('a mouth opening changes the boundary without dropping an image', () => {
+  const c = [
+    {
+      offset: 0,
+      duration: 1,
+      timings: { visemes: ['aa'], vtimes: [0], vdurations: [900], words: [], wtimes: [], wdurations: [] },
+    },
+  ]
+  expect(pictureAt(36, 2, [0, 1], c, 0)).toBe(1)
+  expect(pictureAt(36, 1, [0, 1], c, 0)).toBe(0)
+  expect(pictureAt(42, 2, [1, 0], c, 0)).toBe(0)
+  expect(pictureAt(50, 2, [1, 0], c, 0)).toBe(1)
+})
+
+test('speech starts on deadline, late video can join only with sufficient lead', () => {
+  const a = new PictureTurn(true)
+  expect(a.choose(0)).toBe('pending')
+  expect(a.choose(0, true)).toBe('joining')
+  expect(a.tick(16, 15)).toBe(false)
+  expect(a.tick(24, 35)).toBe(false)
+  expect(a.tick(32, 44)).toBe(true)
+  expect(a.tick(46, 44)).toBe(false)
+  expect(a.tick(47, 70)).toBe(false)
+})
+test('a short opening phrase gets a small reserve only when the second block still needs PCM', () => {
+  expect(videoLead(34559, true)).toBe(0.15)
+  expect(videoLead(34560, true)).toBe(0.045)
+  expect(videoLead(24000, false)).toBe(0.045)
+})
+test('a complete short clip can join without a 12-frame reserve', () => {
+  const a = new PictureTurn(true)
+  expect(a.choose(0, true)).toBe('joining')
+  expect(a.tick(5, 5, true)).toBe(false)
+  expect(a.tick(6, 7, true)).toBe(true)
+})
+
+test('one orphaned frame cannot flash a frozen face before the next block arrives', () => {
+  const video = new PictureTurn(true)
+  expect(video.choose(1)).toBe('pending')
+  expect(video.tick(0, 1)).toBe(false)
+  expect(video.tick(1, 1)).toBe(false)
+  expect(video.choose(2)).toBe('pending')
+  expect(video.choose(2, true)).toBe('video')
+  expect(video.tick(1, 2)).toBe(true)
+  expect(video.tick(1, 6)).toBe(true)
+})
+
+test('recovered video needs both time on the local rig and a contiguous runway', () => {
+  const video = new PictureTurn(true)
+  video.choose(8)
+  expect(video.tick(7, 8)).toBe(true)
+  expect(video.tick(10, 8)).toBe(false)
+  expect(video.tick(11, 24)).toBe(false)
+  expect(video.tick(16, 27)).toBe(false)
+  expect(video.tick(17, 29)).toBe(true)
+  expect(video.tick(31, 29)).toBe(false)
+  expect(video.tick(38, 39, true)).toBe(false)
+  expect(video.tick(39, 47, true)).toBe(true)
+})
+
+test('a stream catching up after a long delay can resume from the current block', () => {
+  const stream = new PictureTurn(true)
+  stream.choose(3)
+  expect(stream.tick(18, 16)).toBe(false)
+  expect(stream.tick(70, 35)).toBe(false)
+  expect(stream.tick(132, 133)).toBe(false)
+  expect(stream.tick(140, 145)).toBe(false)
+  expect(stream.tick(140, 148)).toBe(true)
+  expect(stream.tick(146, 153)).toBe(true)
+})
+
+test('a second stall suppresses repeated short joins', () => {
+  const stream = new PictureTurn(true)
+  stream.choose(3)
+  expect(stream.tick(18, 16)).toBe(false)
+  expect(stream.tick(40, 48)).toBe(true)
+  expect(stream.tick(50, 48)).toBe(false)
+  expect(stream.tick(75, 83)).toBe(false)
+  expect(stream.tick(79, 91)).toBe(true)
+})
+
+test('voice priority keeps a stable local face through a late video tail', () => {
+  const a = new PictureTurn(true, true)
+  expect(a.choose(0, true)).toBe('joining')
+  expect(a.tick(18, 17)).toBe(false)
+  expect(a.tick(20, 24, true)).toBe(false)
+  const b = new PictureTurn(true, true)
+  expect(b.choose(0, true)).toBe('joining')
+  expect(b.tick(20, 32)).toBe(true)
+  expect(pictureAt(800, 32, [], [], -1)).toBe(20)
+  const c = new PictureTurn(true, true)
+  expect(c.choose(3, true)).toBe('video')
+})
+
+test('voice priority does not flash the second block just before a gap without weakening recovery', () => {
+  const stream = new PictureTurn(true, true)
+  stream.choose(0, true)
+  expect(stream.tick(10, 16)).toBe(false)
+  expect(stream.tick(26, 32)).toBe(false)
+  expect(stream.tick(34, 32)).toBe(false)
+  expect(stream.tick(38, 48)).toBe(true)
+  expect(stream.tick(50, 48)).toBe(false)
+  expect(stream.tick(57, 67)).toBe(false)
+  expect(stream.tick(66, 74)).toBe(true)
+})

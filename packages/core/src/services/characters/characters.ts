@@ -1,3 +1,5 @@
+import { performing } from '../studio/session'
+import { ANIMAL_CHARACTERS } from '../../components/scene/avatar/animalCatalog'
 import { AvatarOptions } from '../../components/scene/avatar/AvatarOptions'
 import { CC0_AVATAR_SOURCES } from '../../components/scene/avatar/cc0Avatars'
 import { ORB_AVATAR_OPTIONS } from '../../components/scene/avatar/orb/orbCatalog'
@@ -288,8 +290,10 @@ const presenters: readonly Character[] = [
   }
 ]
 
+const allCharacters = [...CAST, ...presenters, ...ANIMAL_CHARACTERS]
+export const characterById = (id: string) => allCharacters.find((character) => character.id === id)
 const bySource = new Map(
-  [...CAST, ...presenters].flatMap((character) =>
+  allCharacters.flatMap((character) =>
     [character, ...(character.outfits ?? [])].map(({ source }) => [source, character] as const)
   )
 )
@@ -306,4 +310,4 @@ export const characterFor = (source: string | null | undefined): Character | und
 
 /** What an avatar answers to: "June, follow me". A model loaded from an address has no name to call. */
 export const characterName = (source: string | null | undefined): string | undefined =>
-  source ? (characterFor(source)?.name ?? names.get(source)) : undefined
+  source ? (performing(source)?.name ?? characterFor(source)?.name ?? names.get(source)) : undefined

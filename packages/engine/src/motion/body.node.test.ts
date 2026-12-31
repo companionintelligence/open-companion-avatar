@@ -221,6 +221,30 @@ describe('joint names', () => {
   })
 })
 
+describe.each(AVATARS.slice(0, 2))('portable grip on %s', { timeout: 30_000 }, (file) => {
+  it.each(sides)('curls fingers at pickup, releases and extends the index to point with the %s hand', async (side) => {
+    const { rig, play } = await stage(file)
+    const x = side === 'left' ? 0.25 : -0.25
+    const touch = new Vector3(x, 1.06, 0.39)
+    const index = rig.nodes[`${side}Index2`]!
+    const ring = rig.nodes[`${side}Ring2`]!
+    const home = index.quaternion.clone()
+    const relaxed = ring.quaternion.clone()
+    play(50, () => ({ ...still, touch }))
+    expect(index.quaternion.angleTo(home)).toBeLessThan(0.001)
+    play(10, () => ({ ...still, touch, carrying: true }))
+    expect(index.quaternion.angleTo(home)).toBeGreaterThan(0.4)
+    expect(ring.quaternion.angleTo(relaxed)).toBeGreaterThan(0.4)
+    play(12, () => ({ ...still, touch }))
+    expect(index.quaternion.angleTo(home)).toBeLessThan(0.001)
+    play(60, () => ({ ...still, point: touch }))
+    expect(index.quaternion.angleTo(home)).toBeLessThan(0.001)
+    expect(ring.quaternion.angleTo(relaxed)).toBeGreaterThan(0.6)
+    play(30, () => still)
+    expect(ring.quaternion.angleTo(relaxed)).toBeLessThan(0.001)
+  })
+})
+
 describe.each(AVATARS)('%s', { timeout: 30_000 }, (file) => {
   it('is read facing the visitor, its left on +X', async () => {
     const { rig } = await stage(file)

@@ -69,3 +69,18 @@ it('does not overwrite a new off-axis owner on the same camera, even when leavin
   lens.clear()
   expect(frame()).toBeCloseTo(.5)
 })
+
+it('fits a tall animal above the phone chat without moving the orbit, then restores its size', () => {
+  const { camera, head, lens } = room()
+  const original = camera.projectionMatrix.clone()
+  camera.updateMatrixWorld()
+  for (let i = 0; i < 100; i++) lens.frame(camera, head, 0.25, 1 / 60, false, false, 1.62)
+  expect(camera.view?.height).toBeCloseTo(1.62, 3)
+  expect(head.clone().project(camera).y).toBeCloseTo(0.5, 3)
+  expect(head.clone().project(camera).x).toBeCloseTo(0, 4)
+  expect(camera.position.toArray()).toEqual([0, 1.6, 3.3])
+  lens.frame(camera, head, 0.4, 1 / 60, true, true, 1)
+  expect(camera.view?.height).toBeCloseTo(1.62, 3)
+  lens.frame(camera, head, undefined, 1 / 60, true, false)
+  expect(camera.projectionMatrix).toEqual(original)
+})

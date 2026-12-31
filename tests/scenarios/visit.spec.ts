@@ -103,7 +103,7 @@ test('a visitor walks, asks, sits, looks through the gallery, and changes avatar
   await test.step('changes the avatar in the gallery', async () => {
     const maya = await bodyOnScreen(page)
     await button(page, 'Open the gallery').click()
-    await soon(page.getByRole('tab', { name: 'People' })).toBeFocused()
+    await soon(page.getByRole('tab', { name: 'Avatars' })).toBeFocused()
     await page.getByRole('radio', { name: /^Theo/ }).check({ force: true })
     await soon.poll(() => bodyOnScreen(page)).not.toBe(maya)
     await soon.poll(() => bodyOnScreen(page)).toBeDefined()

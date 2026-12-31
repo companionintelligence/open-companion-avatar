@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { VRM_HUMAN_BONES, resolveBones } from '@ci-avatar/engine'
 import type { BoneSlot, NodeLike } from '@ci-avatar/engine'
+import { ANIMAL_AVATAR_OPTIONS, isAnimalAvatar } from '../../../components/scene/avatar/animalCatalog'
 import { AvatarOptions } from '../../../components/scene/avatar/AvatarOptions'
 import retiredModels from '../../../components/scene/avatar/retiredModels.json'
 import { NAMED_SHAPES } from '../../../components/scene/avatar/vrmPrepare'
@@ -50,6 +51,7 @@ interface Named {
 
 interface GltfJson {
   nodes?: GltfNode[]
+  animations?: Array<{ name?: string }>
   scene?: number
   scenes?: Array<{ nodes?: number[] }>
   skins?: Array<{ joints: number[] }>
@@ -138,9 +140,10 @@ const allFiles = (readdirSync(AVATARS, { recursive: true }) as string[])
   .map((file) => file.replaceAll('\\', '/'))
   .sort()
 const files = allFiles.filter((file) => !retiredModels.fixtures.includes('avatars/' + file))
+const humanoids = files.filter((file) => !isAnimalAvatar('/assets/avatars/' + file))
 
 describe('the avatar catalog', () => {
-  const sources = Object.values(AvatarOptions)
+  const sources = [...Object.values(AvatarOptions), ...Object.values(ANIMAL_AVATAR_OPTIONS)]
 
   it('keeps every retired rig as a test fixture and out of the packaged catalog', () => {
     for (const file of retiredModels.fixtures) {
@@ -167,9 +170,34 @@ describe('the avatar catalog', () => {
     }
   })
 
+  it('ships the Maine Coon with its paw and jaw joints and its own movement clips', () => {
+    const cat = readGltfJson(join(AVATARS, ANIMAL_AVATAR_OPTIONS['Maine Coon'].slice('/assets/avatars/'.length)))
+    const joints = cat.skins?.flatMap((skin) => skin.joints.map((index) => cat.nodes?.[index].name))
+    expect(joints).toEqual(expect.arrayContaining([
+      'head', 'jaw', 'tail1', 'frontFoot.L', 'frontFoot.R', 'rearFoot.L', 'rearFoot.R'
+    ]))
+    expect(cat.animations?.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['idle', 'walk', 'run', 'sleep', 'act-cute'])
+    )
+  })
+
+  it.each([
+    ['Labrador Retriever', 'wag-tail', 'eat'],
+    ['Alpaca', 'alert', 'idle-chew']
+  ])('ships %s with four toe joints and its own movement clips', (name, first, second) => {
+    const file = ANIMAL_AVATAR_OPTIONS[name].slice('/assets/avatars/'.length)
+    const animal = readGltfJson(join(AVATARS, file))
+    const joints = animal.skins?.flatMap((skin) => skin.joints.map((i) => animal.nodes?.[i].name))
+    expect(joints).toEqual(expect.arrayContaining(['head', 'frontToe.L', 'frontToe.R', 'rearToe.L', 'rearToe.R']))
+    expect(joints).not.toContain('jaw')
+    expect(animal.animations?.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['idle', 'walk', 'run', first, second])
+    )
+  })
+
   it('says of a face that it can do less than the rest, and only then', () => {
     const notes = new Map(ROSTER.flatMap(({ avatars }) => avatars.map(({ source, note }) => [source, note] as const)))
-    for (const file of files) {
+    for (const file of humanoids) {
       const { meshes = [], extensions } = readGltfJson(`${AVATARS}${file}`)
       const shapes = new Set(
         meshes.flatMap(({ extras, primitives }) => [extras, ...primitives.map((part) => part.extras)].flatMap((names) => names?.targetNames ?? []))
@@ -189,8 +217,8 @@ describe('the avatar catalog', () => {
   })
 })
 
-describe('gazeService: every avatar in the catalog', () => {
-  it.each(files)('%s: reads which way it faces, turns toward a camera on that side and not behind', (file) => {
+describe('gazeService: every humanoid in the catalog', () => {
+  it.each(humanoids)('%s: reads which way it faces, turns toward a camera on that side and not behind', (file) => {
     const { state, bones } = loadAvatar(`${AVATARS}${file}`)
     const head = bones.Head ?? bones.head
     const neck = state.bones?.neck as Bone

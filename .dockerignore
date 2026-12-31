@@ -35,5 +35,7 @@ apps/proxy/src/telemetry/scrubFixtures.ts
 **/storybook-static
 **/evidence
 **/artifacts
+# The packaged scenes, which the web build needs.
+!assets/environments/artifacts
 **/.DS_Store
 **/*.log

@@ -30,7 +30,7 @@ Companion Avatar shows a person in 3D who talks with you, walks about a room and
 
 ## Run it yourself
 
-With Node 24 and pnpm 10.28.2 (`corepack enable` gives you that pnpm):
+With Node 26 and pnpm 10.28.2 (`npm install --global corepack && corepack enable` gives you that pnpm):
 
 ```sh
 pnpm install --frozen-lockfile
@@ -59,6 +59,12 @@ Where configured, **Settings → Share error codes** lets you opt in to sending 
 
 [Rehearse June candidate](.github/workflows/june-candidate.yml) runs the browser and packaging checks without distribution credentials. [Testing](docs/TESTING-PIPELINE.md) describes what is checked in Node, in a browser and in an emulated headset. None of it replaces a pass on a physical device.
 
+## Companion Avatar Studio
+
+In the Marketplace web app, open **Gallery → Avatars → Avatar Studio** or add `?studio=1` to your local app URL. Build a guide, audition speech and movement, inspect a rig and share a settings pack. Try Nora for an interview rehearsal or Miles for dinner planning. Creating a private photo or scan portrait uses a separate offline step.
+
+[Fit a Character Foundry head](docs/AVATAR-STUDIO.md#fit-a-character-foundry-head) · [Create yourself from two videos](docs/AVATAR-STUDIO.md#create-yourself) · [Create a guide](docs/AVATAR-STUDIO.md) · [Prepare a portrait](docs/STUDIO-WORKER.md) · [Publish a guide to your installation](docs/STUDIO-PUBLISHING.md)
+
 ## Scenes and the gallery
 
 **[Avatar Workshop](packages/creator/README.md)** is an MIT-licensed 3D character generator and offline editor. In **Gallery → People → Create avatar**, start with [nine fitted humans](tests/scenarios/real-humans.spec.ts). Choose a head, groom and outfit, then try [walking and facial animation](packages/creator/src/realMotion.test.ts). See the [visual and animation review](docs/REALISTIC-HUMANS.md) for limits and comparison checks. Under **Families & photo**, open [Photo](packages/creator/CAPTURE.md) to reconstruct a textured human from local images or a turn video. Try [local voice animation](packages/creator/demo/check-voice.mjs), interchangeable outfits and [live or recorded cloth](packages/creator/FABRIC.md). **Originals** offers [12 editable looks](packages/creator/src/originals.test.ts) alongside eleven base families. Change faces, hair, makeup and accessories. Combine [community packs](packages/creator/PACKS.md) on a biped and export [live or baked motion](packages/creator/PHYSICS.md). Standing stylized bipeds also support VRM. To build the independent editor, run `pnpm --filter @ci-avatar/creator build` and open `packages/creator/dist/index.html`. [Creator review](docs/AVATAR-CREATOR-REVIEW.md) · [Studio scenario](tests/scenarios/workshop.spec.ts) · [Offline check](packages/creator/demo/check.mjs)
@@ -73,13 +79,25 @@ Open **Gallery → People → Create avatar** to [make a personal avatar](docs/A
 
 Most scenes have a host. The machine room has computers from 1956 to 1982, and the studio is a plain backdrop with room to walk. Ask the avatar to walk with you, show you round, sit down or give you a high five. [docs/SCENES.md](docs/SCENES.md) lists the scenes and what you can say in them. A [test](packages/core/src/services/stage/scenesDoc.node.test.ts) compares that list with the code.
 
+**Try an animal guide.** Open **Gallery → Avatars → Animals**. Tap an animal to see its first trick or choose **Move → Tricks** to see all its moves, including Walk and Run. Type a command in Chat or say it with the microphone enabled.
+
+| Animal | Local preview | Tricks | Try saying |
+| --- | --- | --- | --- |
+| Maine Coon | `/?animal=maine-coon` | Act cute, Sleep, Wake up | “Go to sleep” |
+| Labrador Retriever | `/?animal=labrador-retriever` | Wag tail, Eat | “Wag your tail” |
+| Alpaca | `/?animal=alpaca` | Perk up, Chew | “Look alert” |
+
+Use [Avatar Studio](docs/AVATAR-STUDIO.md#make-an-animal-guide) to choose a name, role and voice. The [command tests](packages/core/src/services/stage/animalMoves.node.test.ts) check the spoken phrases against the buttons. The [animal rig notes](assets/README.md#animal-guides) cover adding another skeleton.
+
+**Ask about the room.** In this build, open `/?portrait=john` for the machine room or `/?env=retrofutura` for Bay 07. Open **Chat**, choose a question in **Room guide** and look for the exhibit name below the answer. Once the room has loaded, the [guide works offline](tests/room-guide.spec.ts). Return to **Room guide** for another topic. The [guide tests](packages/core/src/services/llm/roomFacts.dom.test.ts) check that these exchanges stay out of model history. Your speech settings still apply if you enable a separate voice service.
+
 **Neural portraits and scenes.** Open the [Gaussian workshop](https://opencompanion.org/?env=gaussian-workshop).
-Open [Two voices](https://opencompanion.org/?duet=1) from **Gallery → People** to cast two presenters, play a conversation and export the scene with both voices. You can also [load your own script and audio](docs/DUET.md) in the browser.
+Open [Two voices](https://opencompanion.org/?duet=1) from **Gallery → Avatars** to cast two presenters, play a conversation and export the scene with both voices. You can also [load your own script and audio](docs/DUET.md) in the browser.
 
 In **Settings → Avatar** search for “neural” to try Jack, Jane, John or Sasha. Ask “Show me the drill” to walk to the bench. In the machine room, try “Grab the spare reel” and “Put it on the tape shelf”. [Body and motion checks](packages/core/src/components/scene/avatar/neuralBodyFit.node.test.ts) cover the four built-in rigs. In Studio you can also open a local Gaussian scene. [Import a portrait](docs/GSPLAT-ASSETS.md) or
 [compare rendering options](docs/NEURAL-RENDERING.md).
 
-**Gallery**, in the corner of the page and in Settings, has a page each for the people, their moves, their voices, the scenes and things to say ([tests](packages/core/src/components/gallery/Gallery.dom.test.tsx)). An address opens it too: `?gallery`, or `?gallery=people`, `moves`, `voices`, `scenes` or `say`.
+**Gallery**, in the corner of the page and in Settings, has a page each for the avatars, their moves, their voices, the scenes and things to say ([tests](packages/core/src/components/gallery/Gallery.dom.test.tsx)). An address opens it too: `?gallery`, or `?gallery=people`, `moves`, `voices`, `scenes` or `say`.
 
 The phone and desktop apps open in June's room the first time, and later in the scene they were left in, unless you have chosen another character since. A web page opens the scene that its address names, or else the machine room ([tests](packages/core/src/components/scene/environment/scenes/openScene.dom.test.ts)).
 
@@ -97,6 +115,10 @@ pnpm --filter @ci-avatar/web exec vite preview --host 127.0.0.1 --port 5191 --st
 ## Live stories
 
 Run [a server of your own](scripts/live-stories/README.md) to talk with Maya about dinner, compare bike service quotes with Theo, explore parallax with Iris or draft a record shop invitation with Felix. Select **Live stories** in Bay 07 or open `/?story=supper` on that server. Each character has a separate scene, voice and conversation. Live replies require a configured Hub pool and speech workers. The guided tour needs neither.
+
+## Live presenters
+
+On a [private presenter host](scripts/live-presenter/README.md), choose John, Jane, Jack or Sasha and open **Compare** to see local Gaussian animation alongside live video. [Playback tests](apps/web/src/presenter/session.dom.test.ts) cover microphone controls and video joining an answer already in progress. This mode requires a separate inference and speech service.
 
 ## Night Shift
 
@@ -195,7 +217,7 @@ In a room with a host, the chat starts folded away and the words appear as capti
 
 ### The gallery
 
-People, moves, voices, scenes and things to say, each on a page of its own.
+Avatars, moves, voices, scenes and things to say, each on a page of its own.
 
 ![The gallery, open at the scenes](docs/media/gallery.webp)
 
@@ -247,7 +269,7 @@ web build comes first.
 
 What you need installed:
 
-- **Everything:** Node 24 and pnpm 10.28.2, as in the [candidate workflow](.github/workflows/june-candidate.yml) and the [package manifest](package.json). The phone apps need at least Node 22. Install once from the root with `pnpm install --frozen-lockfile`.
+- **Everything:** Node 26 and pnpm 10.28.2, as in the [candidate workflow](.github/workflows/june-candidate.yml) and the [package manifest](package.json). The phone apps need at least Node 22. Install once from the root with `pnpm install --frozen-lockfile`.
 - **Desktop:** rustup. `apps/desktop/src-tauri/rust-toolchain.toml` pins Rust **1.99.1**, and rustup installs it
   the first time the build runs cargo there. Rust 1.94.0 and 1.95.0 cannot build the macOS app on macOS 27.2.1
   with Xcode 27.2: their proc-macro libraries fail to load. Linux needs `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`,

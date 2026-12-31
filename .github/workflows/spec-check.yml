@@ -78,10 +78,21 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node 22
+      # Playwright 1.58.1 can stall unpacking Chromium on Node 26 after the
+      # download reaches 100%. Use 24 just for extraction. Tests stay on 26.
+      - name: Set up the Chromium installer runtime
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "22"
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Remember the Chromium installer runtime
+        run: echo "PW_INSTALL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+
+      - name: Set up Node 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
           package-manager-cache: false
 
       # TLC, which checks the step and leadsTo rules, runs on Java 21 or later.
@@ -237,10 +248,12 @@ jobs:
           case "$JS_MANAGER" in
             npm) npm ci --ignore-scripts --no-audit --no-fund ;;
             pnpm)
+              npm install --global corepack@0.36.0
               corepack enable pnpm
               pnpm install --frozen-lockfile --ignore-scripts
               ;;
             yarn)
+              npm install --global corepack@0.36.0
               corepack enable yarn
               if [ "$(yarn --version | cut -d . -f 1)" -ge 2 ]; then
                 yarn install --immutable --mode=skip-build
@@ -259,7 +272,10 @@ jobs:
           fi
 
       - name: Install Chromium for the Storybook conformance check
-        run: pnpm --filter @ci-avatar/web exec playwright install --with-deps chromium
+        # Both the accessibility witness and the stories run in headless Chromium.
+        # Avoid downloading the unused desktop browser and bound a stalled install.
+        timeout-minutes: 4
+        run: '"$PW_INSTALL_NODE" node_modules/playwright/cli.js install --with-deps --only-shell chromium'
 
       - name: Fetch CI Agent Sync at the pinned commit
         run: |

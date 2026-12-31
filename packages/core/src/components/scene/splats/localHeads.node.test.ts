@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { headFiles } from '../avatar/orb/bodies/headFiles'
+import { headFiles, headRequests } from '../avatar/orb/bodies/headFiles'
 import { orbDesignFor } from '../avatar/orb/orbCatalog'
 import { decodeSplats } from './gaussian'
 import { describe, expect, it } from 'vitest'
@@ -83,4 +84,11 @@ it('requires bounded, ordered and unique sparse rows and an exact point match', 
   view.setUint16(26, 1, true)
   view.setFloat32(28, NaN, true)
   expect(() => readExpressions(track, 2)).toThrow()
+})
+
+it('requests the current trained portrait even with an older immutable John in cache', () => {
+  const [cloud, motion] = headFiles.get('orb:john')!
+  const version = createHash('sha256').update(new Uint8Array(fromAsset(cloud))).digest('hex').slice(0, 12)
+  expect(headRequests.get('orb:john')).toEqual([cloud + '?v=' + version, motion])
+  for (const [id, files] of headFiles) if (id !== 'orb:john') expect(headRequests.get(id)).toEqual(files)
 })

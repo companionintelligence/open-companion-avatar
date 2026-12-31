@@ -199,7 +199,7 @@ function InRoom({ origin, voice, name, headHeight }: SessionProps) {
   // What it was saying ends with it.
   useLayoutEffect(() => {
     hush()
-    enterStage(emptyStage)
+    enterStage(emptyStage, StageState.get().animal)
     setStageStatus({ ready: false })
     Object.assign(realRoom, {
       place: () => placement.again(),
@@ -221,7 +221,7 @@ function InRoom({ origin, voice, name, headHeight }: SessionProps) {
       director.place(pose)
       director.stage = { ...director.stage, start: pose }
     } else {
-      enterStage({ ...director.stage, start: pose })
+      enterStage({ ...director.stage, start: pose }, StageState.get().animal)
       setStageStatus({ ready: true })
       direct({ do: 'perform', move: 'wave' })
     }

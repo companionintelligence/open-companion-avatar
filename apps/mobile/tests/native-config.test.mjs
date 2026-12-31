@@ -84,6 +84,15 @@ test('Android versionName is the app version and versionCode is a whole number',
   assert.match(gradle, /versionCode\s+[1-9]\d*\s*\n/);
 });
 
+test('Android panels can use a pointing device without a physical touchscreen', () => {
+  const features = [...manifest.matchAll(/<uses-feature\b[^>]*>/g)].map(([element]) => element);
+  const touchscreen = features.filter((feature) => feature.includes('android:name="android.hardware.touchscreen"'));
+  assert.equal(touchscreen.length, 1);
+  assert.match(touchscreen[0], /android:required="false"/);
+  assert.doesNotMatch(manifest, /android:screenOrientation="(?:portrait|landscape)"/);
+  assert.doesNotMatch(manifest, /android:resizeableActivity="false"/);
+});
+
 test('Android does not back up the app data to Google', () => {
   // The WebView's storage holds the chat settings and the endpoint the user picked.
   const application = manifest.match(/<application\b[^>]*>/s)?.[0] ?? '';
