@@ -127,5 +127,8 @@ async function page(): Promise<ReactElement> {
 // React waits for the page, and what goes wrong on the way to it comes out in the boundary as well.
 installAndroidTourLayers()
 const root = document.getElementById('root')!
-keepPageVisible(root)
-createRoot(root).render(<PageBoundary>{page()}</PageBoundary>)
+// In a browser that is too old, index.html has already said there what to update.
+if (!root.querySelector('.app-container')) {
+  keepPageVisible(root)
+  createRoot(root).render(<PageBoundary>{page()}</PageBoundary>)
+}
