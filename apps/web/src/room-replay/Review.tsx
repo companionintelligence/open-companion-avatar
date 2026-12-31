@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { dropsDownloads } from '../lib/saveFile'
 import {
   answerQuestion,
   compareVisits,
@@ -199,7 +200,7 @@ function Inspection({ pair, Guide, Globe, narration, askMemory }: { pair: RoomRe
           </small>
           <h1>{pair.later.room}</h1>
         </div>
-        {!memoryMode() && <button onClick={() => download(pair)}>Save .room.json</button>}
+        {!memoryMode() && !dropsDownloads() && <button onClick={() => download(pair)}>Save .room.json</button>}
       </div>
       <div className="rr-columns">
         <section aria-label="Visit explorer" className="rr-card rr-explorer">

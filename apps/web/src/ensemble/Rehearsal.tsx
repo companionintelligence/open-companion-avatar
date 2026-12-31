@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Download, MapPin, Users } from 'lucide-react'
 import type { Cast } from '@ci-avatar/core'
+import { dropsDownloads } from '../lib/saveFile'
 import type { Display, Ensemble } from './ensemble'
 
 function save(company: Ensemble) {
@@ -101,10 +102,14 @@ export function Rehearsal({
           </button>
         )}
         {problem && <p role="alert">Couldn’t enter VR. Check headset access and try again.</p>}
-        <button onClick={() => save(company)}>
-          <Download size={15} aria-hidden /> Save rehearsal
-        </button>
-        <p>Downloads cast, decisions and up to 160 recent events from this visit, including your words, as JSON.</p>
+        {!dropsDownloads() && (
+          <>
+            <button onClick={() => save(company)}>
+              <Download size={15} aria-hidden /> Save rehearsal
+            </button>
+            <p>Downloads cast, decisions and up to 160 recent events from this visit, including your words, as JSON.</p>
+          </>
+        )}
       </div>
     </div>
   )

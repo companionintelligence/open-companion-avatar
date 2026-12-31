@@ -10,8 +10,11 @@ import {
   ScanFace,
   UserRound
 } from 'lucide-react'
+import { isAndroidShell, isMacShell } from '@ci-avatar/core'
 import { TURNTABLE_RIG } from '@ci-avatar/core/services/studio'
+import { CANNOT_SAVE, dropsDownloads } from '../lib/saveFile'
 import { downloadFile } from './guides'
+import { filesHandler } from './iosExport'
 import { FaceRegistration } from './FaceRegistration'
 import { extension, type Capture, type Registration } from './turntable'
 import { privateModel } from './privateModel'
@@ -249,7 +252,12 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
       if (ticket === seq.current) wait(false)
     }
   }
-  const canRecord = typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia
+  // The Android and macOS apps have no permission for the camera.
+  const canRecord =
+    typeof MediaRecorder !== 'undefined' &&
+    !!navigator.mediaDevices?.getUserMedia &&
+    !isAndroidShell() &&
+    !isMacShell()
   return (
     <div className="tt-workflow">
       <div ref={steps} className="tt-progress">
@@ -272,6 +280,7 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
             Record two slow 360° turns, about 12 seconds each. Start and finish facing the camera. Use soft
             light and a plain background.
           </p>
+          {dropsDownloads() && !filesHandler() && <p>{CANNOT_SAVE}</p>}
           <label className="as-option">
             <input
               type="checkbox"

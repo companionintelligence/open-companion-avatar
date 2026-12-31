@@ -41,6 +41,6 @@ The app does not generate replies or contact a voice service in this mode. A dia
 
 ## Save the performance
 
-Choose **Export video** and keep the tab visible. The app replays the scene once and records the canvas and its two voice tracks. The script panel and microphone stay out of the file. Review the result under the stage, then choose **Save MP4** or **Save WebM**. Available formats depend on the browser. Frame rates are capture targets. The hardware and scene determine the recorded frame rate.
+This needs a web browser: the phone apps and the macOS app cannot save a video yet, and say so ([test](../apps/web/src/lib/saveFile.dom.test.tsx)). Choose **Export video** and keep the tab visible. The app replays the scene once and records the canvas and its two voice tracks. The script panel and microphone stay out of the file. Review the result under the stage, then choose **Save MP4** or **Save WebM**. Available formats depend on the browser. Frame rates are capture targets. The hardware and scene determine the recorded frame rate.
 
 Keep the tab open until the download completes. Stopping playback, hiding the page or choosing **Cancel export** discards the unfinished take. A failed MP4 export offers a WebM retry when the browser supports it. See the [capture tests](../apps/web/src/cinema/record.dom.test.ts) for cancellation, media cleanup, duration limits and file finalization.

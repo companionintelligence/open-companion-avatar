@@ -1,3 +1,4 @@
+import { CANNOT_SAVE, dropsDownloads } from '../lib/saveFile'
 import { filesHandler, saveToFiles } from './iosExport'
 import { characterById, type Character, type Performance } from '@ci-avatar/core/services/studio'
 import { bodies, limit, parsePack, readShelf, type Body, type Pack } from './format'
@@ -82,6 +83,7 @@ export function download(name: string, value: unknown) {
 export async function downloadFile(name: string, blob: Blob) {
   const handler = filesHandler()
   if (handler) return saveToFiles(handler, name, blob)
+  if (dropsDownloads()) throw Error(CANNOT_SAVE)
   const link = document.createElement('a')
   const url = URL.createObjectURL(blob)
   link.href = url

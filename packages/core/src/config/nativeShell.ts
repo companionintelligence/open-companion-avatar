@@ -19,8 +19,19 @@ export function isIOSShell(): boolean {
   return (window as Window & ShellGlobals).Capacitor?.getPlatform?.() === 'ios'
 }
 
+/** True inside the Android app. */
+export function isAndroidShell(): boolean {
+  if (typeof window === 'undefined') return false
+  return (window as Window & ShellGlobals).Capacitor?.getPlatform?.() === 'android'
+}
+
 /** True inside the Tauri desktop app only. Its content security policy differs from the web's. */
 export function isDesktopShell(): boolean {
   if (typeof window === 'undefined') return false
   return Boolean((window as Window & ShellGlobals).__TAURI_INTERNALS__)
+}
+
+/** True inside the desktop app on a Mac, whose web view is Safari's. */
+export function isMacShell(): boolean {
+  return isDesktopShell() && navigator.userAgent.includes('Macintosh')
 }
