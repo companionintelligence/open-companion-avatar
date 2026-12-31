@@ -33,6 +33,39 @@ void mark(const std::string& name) {
     }
 }
 
+// Start the HSA driver while the independent CK and Torch libraries link.
+// Balance our HSA reference even if the model or shared engine fails to load.
+// Starting HIP itself here would overlap its kernel registration with dlopen.
+class HsaStartup {
+    using StatusFn = unsigned (*)();
+    void* hsa = nullptr;
+    StatusFn release = nullptr;
+    std::future<unsigned> pending;
+    bool acquired = false;
+public:
+    void start() {
+        // The staged worker also builds on systems with only the HIP headers.
+        const auto root = std::filesystem::path(std::getenv("HALO_CK_LIBRARY")).parent_path();
+        hsa = dlopen((root / "libhsa-runtime64.so.1").c_str(), RTLD_LAZY | RTLD_LOCAL);
+        if (!hsa) throw std::runtime_error(dlerror());
+        auto init = reinterpret_cast<StatusFn>(dlsym(hsa, "hsa_init"));
+        release = reinterpret_cast<StatusFn>(dlsym(hsa, "hsa_shut_down"));
+        if (!init || !release) throw std::runtime_error("missing HSA runtime entry points");
+        pending = std::async(std::launch::async, init);
+    }
+    void finish() {
+        if (!pending.valid()) return;
+        acquired = pending.get() == 0;
+        if (!acquired) throw std::runtime_error("HSA initialization failed");
+        mark("hsa_join");
+    }
+    ~HsaStartup() {
+        if (pending.valid()) acquired = pending.get() == 0;
+        if (acquired) (void)release();
+        if (hsa) (void)dlclose(hsa);
+    }
+};
+
 struct File {
     int fd;
     ~File() { if (fd >= 0) close(fd); }
@@ -111,6 +144,39 @@ struct Prefetch {
         }
         if (spans.empty() || !files.count(std::filesystem::path(ck).filename().string()))
             throw std::runtime_error("prefetch plan must cover the private CK library");
+        // Optionally read the precompiled kernels from a dedicated private
+        // XDG cache. The system compiler cache is never considered by default.
+        auto kernels = std::getenv("HALO_COMGR_PREFETCH");
+        if (kernels && !std::strcmp(kernels, "1")) {
+            auto xdg = std::getenv("XDG_CACHE_HOME");
+            if (!xdg || !std::filesystem::path(xdg).is_absolute() ||
+                std::filesystem::canonical(xdg) != xdg)
+                throw std::runtime_error("COMGR prefetch requires a private absolute XDG_CACHE_HOME");
+            File cache{open(xdg, flags | O_DIRECTORY)};
+            check(cache.fd, true);
+            File comgr{openat(cache.fd, "comgr", flags | O_DIRECTORY)};
+            check(comgr.fd, true);
+            size_t count = 0, bytes = 0;
+            auto path = std::filesystem::path("/proc/self/fd") / std::to_string(comgr.fd);
+            for (const auto& item : std::filesystem::directory_iterator(path)) {
+                const auto name = item.path().filename().string();
+                if (name == "llvmcache.timestamp") continue;
+                if (name.size() != 74 || name.rfind("llvmcache-", 0) != 0 ||
+                    name.find_first_not_of("0123456789abcdef", 10) != std::string::npos ||
+                    ++count > 128)
+                    throw std::runtime_error("unexpected private COMGR cache entry");
+                auto& entry = files[name];
+                entry.file.fd = openat(comgr.fd, name.c_str(), flags);
+                entry.size = check(entry.file.fd);
+                if ((bytes += entry.size) > (256UL << 20) || total + bytes > (1UL << 30))
+                    throw std::runtime_error("COMGR prefetch over budget");
+                for (size_t pos = 0; pos < entry.size; pos += 1 << 20) {
+                    if (spans.size() >= 4096) throw std::runtime_error("too many prefetch spans");
+                    spans.push_back({&entry.file, pos, std::min<size_t>(1 << 20, entry.size - pos)});
+                }
+            }
+            if (!count) throw std::runtime_error("empty private COMGR cache");
+        }
         for (size_t i = 0; i < 12 && i < spans.size(); ++i) {
             jobs.emplace_back(std::async(std::launch::async, [this] {
                 std::vector<uint8_t> scratch(1 << 20);
@@ -155,7 +221,7 @@ void unpack(const Block& block, uint8_t* target, size_t width) {
     }
 }
 
-Buffer read_weights(const std::string& base, int threads, int delay) {
+Buffer read_weights(const std::string& base, int threads, int delay, bool cold) {
     if (delay) std::this_thread::sleep_for(std::chrono::milliseconds(delay));
     auto file = base + ".q8";
     bool quantized = std::filesystem::exists(file);
@@ -178,7 +244,9 @@ Buffer read_weights(const std::string& base, int threads, int delay) {
     auto p = mmap(nullptr, h.length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED) throw std::runtime_error("unable to allocate private weight arena");
     Buffer data(static_cast<uint8_t*>(p), Unmap{h.length});
-    (void)madvise(p, h.length, MADV_HUGEPAGE);
+    // On a fragmented UMA system THP faults can block cold reads behind
+    // synchronous compaction. Preserve the regular resident launcher's hint.
+    (void)madvise(p, h.length, cold ? MADV_NOHUGEPAGE : MADV_HUGEPAGE);
     std::vector<std::future<void>> jobs;
     for (int i = 0; i < threads; ++i) {
         jobs.emplace_back(std::async(std::launch::async, [&, i] {
@@ -229,14 +297,18 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("usage: halo-staged private-profile [--encode]");
             auto stage = [&](std::string name, int threads, int delay) {
                 auto stem = std::string(argv[1]) + "/" + name;
-                tasks[stem] = std::async(std::launch::async, read_weights, stem, threads, delay);
+                tasks[stem] = std::async(std::launch::async, read_weights, stem, threads, delay, cold);
             };
             // Stagger the big reads to give audio and portrait encoding first use of the SSD.
-            stage("audio", 3, cold ? 130 : 0);
-            if (argc == 3) stage("encoder", 4, cold ? 160 : 0);
-            stage("dit", 8, cold ? 330 : 170);
-            stage("decoder", 2, cold ? 640 : 480);
+            stage("audio", 3, cold ? 160 : 0);
+            if (argc == 3) stage("encoder", 4, cold ? 190 : 0);
+            stage("dit", 8, cold ? 340 : 170);
+            stage("decoder", 2, cold ? 570 : 480);
         }
+        // Only the private benchmark has a verified library root. The
+        // load-only checks and the resident path need no early driver.
+        HsaStartup driver;
+        if (cold) driver.start();
         auto engine = checking ? std::filesystem::path(argv[2]) : dir / "halo-engine.so";
         if (auto ck = std::getenv("HALO_CK_LIBRARY"))
             if (!dlopen(ck, RTLD_LAZY | RTLD_GLOBAL)) throw std::runtime_error(dlerror());
@@ -248,6 +320,7 @@ int main(int argc, char** argv) {
         if (!run) throw std::runtime_error(dlerror());
         if (checking) return 0;
         mark("linked");
+        driver.finish();
         // Keep prefetch concurrent with graph and driver initialization.
         auto result = run(argc, argv, fetch);
         prefetch.finish();

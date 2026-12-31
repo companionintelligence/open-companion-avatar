@@ -128,6 +128,21 @@ class Profile(unittest.TestCase):
             self.ck.name + " 0 1048577",
         ]:
             self.assertNotEqual(probe(bad), 0)
+        # The cache probe must reject unsafe or malformed files before reading.
+        env.update(HALO_COMGR_PREFETCH="1", XDG_CACHE_HOME=str(self.base))
+        comgr = self.base / "comgr"
+        comgr.mkdir(mode=0o700)
+        self.assertNotEqual(probe(row), 0)
+        kernel = comgr / ("llvmcache-" + "a" * 64)
+        kernel.write_bytes(bytes(1024))
+        kernel.chmod(0o600)
+        self.assertEqual(probe(row), 0)
+        kernel.chmod(0o644)
+        self.assertNotEqual(probe(row), 0)
+        kernel.unlink()
+        kernel.symlink_to(self.ck)
+        self.assertNotEqual(probe(row), 0)
+        env.pop("HALO_COMGR_PREFETCH")
         self.ck.rename(self.base / "actual")
         self.ck.symlink_to(self.base / "actual")
         self.assertNotEqual(probe(row), 0)

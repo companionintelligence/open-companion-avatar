@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 from contextlib import ExitStack
@@ -16,7 +17,9 @@ FRAME = 512 * 512 * 3
 BLOCK = 16 * FRAME
 
 
-def trial(binary, model, prepared, disk_cold=False, *, observe=None, bundle=None):
+def trial(
+    binary, model, prepared, disk_cold=False, *, observe=None, bundle=None, env=None
+):
     pcm = (model / "input.f32").read_bytes()
     expected = np.fromfile(model / "expected.rgb", dtype=np.uint8)
     if len(pcm) != 1024000 or len(expected) != 2 * BLOCK:
@@ -35,7 +38,7 @@ def trial(binary, model, prepared, disk_cold=False, *, observe=None, bundle=None
     start = time.monotonic_ns()
     with subprocess.Popen(
         argv,
-        env=bundle.env if bundle else None,
+        env=bundle.env if bundle else env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
     ) as process:
@@ -106,8 +109,29 @@ def main():
         action="store_true",
         help="Linux only. Evict and verify a private copy of the model and worker files before every trial",
     )
+    args.add_argument(
+        "--kernel-cold",
+        action="store_true",
+        help="Also verify cold disk reads of private precompiled COMGR and MIOpen caches",
+    )
+    args.add_argument(
+        "--idle-seconds",
+        type=int,
+        default=0,
+        help="Pause before each library-cold trial to expose first-use overhead after inactivity",
+    )
     args.add_argument("--require-2s", action="store_true")
     config = args.parse_args()
+    if config.kernel_cold and (
+        not config.library_cold or os.getenv("AMD_COMGR_CACHE_DIR")
+    ):
+        args.error(
+            "--kernel-cold requires --library-cold with AMD_COMGR_CACHE_DIR unset"
+        )
+    if config.idle_seconds and not config.library_cold:
+        args.error("--idle-seconds requires --library-cold")
+    if not 0 <= config.idle_seconds <= 300:
+        args.error("--idle-seconds must be between 0 and 300")
     if config.trials < 1:
         args.error("Use one or more independent trials")
     if config.disk_cold and os.environ.get("HALO_PREFETCH") == "1":
@@ -128,21 +152,43 @@ def main():
                 or os.getenv("HALO_PREFETCH") == "1"
             ):
                 args.error("Use halo-staged with LD_PRELOAD and HALO_PREFETCH unset")
-            from library_cold import ColdBundle
+            from library_cold import ColdBundle, kernel_files, private_kernels
 
             observed = set()
             # Discovery and copies are untimed. Every timed child re-encodes the portrait.
-            trial(binary, config.model, False, observe=observed)
             scratch = tempfile.TemporaryDirectory(
                 dir=config.library_cold, prefix="halo-"
             )
             root = Path(stack.enter_context(scratch)).resolve()
+            overrides = private_kernels(root) if config.kernel_cold else {}
+            discovery = trial(
+                binary,
+                config.model,
+                False,
+                observe=observed,
+                env={**os.environ, **overrides},
+            )
+            print(json.dumps({"untimed_discovery": discovery}), file=sys.stderr)
             bundle = ColdBundle(root, binary, config.model, observed)
+            if config.kernel_cold:
+                kernels = kernel_files(root)
+                bundle.files.extend(kernels)
+                bundle.env.update(overrides, HALO_COMGR_PREFETCH="1")
         ok = True
         for _ in range(config.trials):
+            if config.idle_seconds:
+                # This pause is between launches, before eviction and mincore.
+                # Never start the child or read from its private files here.
+                time.sleep(config.idle_seconds)
             result = trial(
                 binary, config.model, config.prepared, config.disk_cold, bundle=bundle
             )
+            if config.library_cold:
+                result["idle_before_trial_s"] = config.idle_seconds
+            if config.kernel_cold:
+                if kernels != kernel_files(root):
+                    raise RuntimeError("Compiler cache changed after discovery")
+                result["private_kernel_files"] = len(kernels)
             print(json.dumps(result), flush=True)
             ok &= (
                 result["reset_exact"]

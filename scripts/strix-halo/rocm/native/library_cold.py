@@ -45,6 +45,63 @@ def aliases(source):
     return names - {source.name}
 
 
+def private_kernels(root):
+    """Direct discovery and timed processes to new scratch-only kernel caches."""
+    cache, config = root / "cache", root / "config"
+    for folder in (cache, config, cache / "miopen", config / "miopen"):
+        folder.mkdir(mode=0o700)
+    return {
+        "XDG_CACHE_HOME": str(cache),
+        "XDG_CONFIG_HOME": str(config),
+        "MIOPEN_CUSTOM_CACHE_DIR": str(cache / "miopen"),
+        "MIOPEN_USER_DB_PATH": str(config / "miopen"),
+    }
+
+
+def kernel_files(root):
+    """Only count precompiled artifacts beneath this run's isolated cache."""
+    cache = root / "cache"
+
+    def check_directory(folder):
+        stat = folder.lstat()
+        if (
+            not folder.is_dir()
+            or folder.resolve() != folder
+            or stat.st_uid != os.geteuid()
+            or stat.st_mode & 0o077
+        ):
+            raise ValueError("Unsafe compiler cache directory")
+
+    check_directory(root)
+    check_directory(cache)
+    paths = []
+    total = 0
+    for path in cache.rglob("*"):
+        if path.is_symlink() or cache not in path.resolve().parents:
+            raise ValueError("Non-private compiler cache entry")
+        if path.is_dir():
+            check_directory(path)
+            continue
+        stat = path.stat()
+        if (
+            not path.is_file()
+            or stat.st_nlink != 1
+            or stat.st_uid != os.geteuid()
+            or stat.st_mode & 0o077
+        ):
+            raise ValueError("Unsafe compiler cache file")
+        if stat.st_size:
+            total += stat.st_size
+            paths.append(path)
+            if len(paths) > 256 or total > (256 << 20):
+                raise ValueError("Compiler cache exceeds budget")
+    if not any(
+        p.parent == cache / "comgr" and p.name.startswith("llvmcache-") for p in paths
+    ):
+        raise ValueError("Missing compiled kernels")
+    return sorted(paths)
+
+
 class ColdBundle:
     """Only ever evict files copied into a fresh private directory for this run."""
 

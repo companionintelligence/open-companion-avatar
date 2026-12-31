@@ -175,19 +175,46 @@ python -B check.py "$bench/halo-staged" "$bench/profile" \
   --library-cold "$PRIVATE" --trials 6 --require-2s
 ```
 
-One untimed process discovers the ROCm and LibTorch ELF files. Each timed
+Run the gate again with `--idle-seconds 4` to exercise the first request
+after inactivity. The harness pauses before **each** trial, including the
+first one, then checks file residency again and starts the timer before
+spawning the renderer. The pause never runs the renderer. Keep the first
+sample in both sets. A short interval between process launches can hide
+driver initialization delays even with zero resident model and library
+pages. Check [the idle-gate regression](test_library_cold.py) for this case.
+
+Add `--kernel-cold` alongside `--library-cold` to include the on-disk
+precompiled COMGR and MIOpen cache files. This variant uses a private
+scratch XDG cache, config and user database. Unset `AMD_COMGR_CACHE_DIR`.
+Discovery compiles the kernels before the test. The verifier includes
+every nonempty file under this private cache in the eviction and residency
+checks. It rejects unexpected cache names, links and oversized inputs.
+This measures disk reads of precompiled kernels. A first-ever install that
+still needs to compile kernels is a separate workload.
+
+The prefetched worker starts HSA while the dynamic linker loads the other
+dependencies and uses ordinary pages for its temporary model buffers to
+avoid synchronous huge-page compaction on fragmented systems. The kernel
+gate sets `HALO_COMGR_PREFETCH=1` for its child to overlap the private
+kernel reads with CPU staging. The same 1 GiB read limit applies, with up
+to 128 COMGR artifacts and at most 256 MiB for those artifacts combined.
+Normal resident launches retain the original allocation and driver behavior.
+
+The harness reports the untimed library-discovery process on stderr.
+Keep this result separate from the timed JSON lines on stdout. Each timed
 process uses verified private copies under a fresh temporary directory.
 Before each launch the gate checks zero resident pages with mincore for
 the staged binary, engine, prefetch plan, Q8 files, graph files, descriptors,
 RGB portrait and libraries. It checks the live child mappings, 32-frame
 error and exact reset replay. A single first frame at or above two seconds
-fails the gate. The gate leaves OS and driver caches, kernel databases, device firmware
-and unrelated system libraries in their existing state. The timer includes
+fails the gate. Both variants leave shared OS and driver caches, system
+kernel databases, device firmware and unrelated system libraries in
+their existing state. The timer includes
 the child’s HIP initialization. There is no driver reset, host reboot or
 page-cache flush on shared files. Input normalization, language inference,
 speech synthesis and browser playback are outside this measurement.
 
-On the Strix Halo test host the static schedule reached the first frame
+In the earlier Strix Halo baseline, the static schedule reached the first frame
 in a median 2.067 s across four runs. Reordering the same 1,367 spans
 by observed link time gave 1.849 s across 22 runs, with 19 under two
 seconds. The first launch in both fresh-copy groups missed at 2.428 s and
@@ -198,6 +225,13 @@ first launch took 2.058 s. All 22 runs had zero resident pages across
 All passed 32-frame image parity and exact reset replay. The strict
 two-second startup gate still fails. These numbers apply to this fixed Q8
 profile, runtime build and hardware.
+
+The updated loader also tested precompiled kernels after idle intervals.
+With 57 private libraries, 48 private compiler artifacts and the entire
+profile verified cold, seven of eight launches of an installed copy beat
+two seconds. They took 1.868–2.344 s. A fresh copy took 4.751, 2.192 and
+1.852 s after discovery. The 32-frame image checks and exact replay passed
+on every run. The two-second requirement remains open for the slower starts.
 
 ## Run a private conversation
 
