@@ -16,6 +16,9 @@ export class Engine {
     this.config = config;
     this.events = new EventBus();
     this.systems = [];
+    this._waitingForPocket = false;
+    this._lastRender = -Infinity;
+    this.events.on('pocket-waiting', (waiting) => { this._waitingForPocket = waiting; });
     this.caps = null;
     this.backend = 'webgl2';
 
@@ -162,6 +165,11 @@ export class Engine {
       }
     }
 
+    // Leave GPU time for the local model until its first output. Keep simulation
+    // on the normal clock and never skip a frame supplied by the XR runtime.
+    const elapsed = time - this._lastRender;
+    if (this._waitingForPocket && !presenting && !xrFrame && elapsed >= 0 && elapsed < 200) return;
+    this._lastRender = time;
     this.renderer.render(this.scene, this.camera);
   }
 }

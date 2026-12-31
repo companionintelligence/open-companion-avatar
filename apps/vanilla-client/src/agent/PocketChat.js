@@ -8,12 +8,20 @@ export class PocketChat {
     this.events = events;
     this.model = model;
     this.turn = 0;
+    this.waiting = false;
     events.on('user-text', (text) => this.ask(text));
     events.on('pocket-reset', () => this.reset());
   }
 
+  _waiting(value) {
+    if (this.waiting === value) return;
+    this.waiting = value;
+    this.events.emit('pocket-waiting', value);
+  }
+
   reset() {
     this.turn++;
+    this._waiting(false);
     this.model.dispose();
     this.events.emit('chat-cleared');
     this.events.emit('agent-state', 'idle');
@@ -25,6 +33,7 @@ export class PocketChat {
     const interrupt = ++this.turn;
     const dangers = dangersIn(text);
     if (dangers.length) {
+      this._waiting(false);
       this.model.clear();
       this.events.emit('crisis-help', dangers);
       this.events.emit('agent-state', 'idle');
@@ -35,6 +44,7 @@ export class PocketChat {
       return;
     }
 
+    this._waiting(true);
     this.events.emit('agent-state', 'thinking');
     const current = () => interrupt === this.turn;
     try {
@@ -42,6 +52,9 @@ export class PocketChat {
         userMessage: text,
         interrupt,
         latestInterrupt: () => this.turn,
+        responseCallback: (part) => {
+          if (current() && part.text?.trim()) this._waiting(false);
+        },
         statusCallback: (status) => {
           if (current()) this.events.emit('agent-state', status.color === 'loading' ? status.text : 'thinking');
         },
@@ -57,7 +70,10 @@ export class PocketChat {
         text: 'Pocket could not reply on this device. Check WebGPU, local model files and free storage. The chat was not sent to a server.',
       });
     } finally {
-      if (current()) this.events.emit('agent-state', 'idle');
+      if (current()) {
+        this._waiting(false);
+        this.events.emit('agent-state', 'idle');
+      }
     }
   }
 }

@@ -46,7 +46,8 @@ it('only accepts local text, ignores remote settings and displays replies withou
   await vi.waitFor(() => expect(el('chat-log').textContent).toContain('<img'));
   expect(el('chat-log').querySelector('img')).toBeNull();
   expect(answer).toHaveBeenCalledExactlyOnceWith({
-    userMessage: 'My question', interrupt: 1, latestInterrupt: expect.any(Function), statusCallback: expect.any(Function),
+    userMessage: 'My question', interrupt: 1, latestInterrupt: expect.any(Function),
+    statusCallback: expect.any(Function), responseCallback: expect.any(Function),
   }, 'Companion');
   expect(fetch).not.toHaveBeenCalled();
 });
