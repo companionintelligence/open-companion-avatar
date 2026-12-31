@@ -29,7 +29,12 @@ test('Workshop characters move between the offline recipe, Studio, GLB and live 
   await click('Create avatar')
   const offline = page.waitForEvent('download')
   await studio.getByRole('link', { name: 'Download offline editor' }).click()
-  const editor = await readFile(await (await offline).path(), 'utf8')
+  const bytes = await readFile(await (await offline).path())
+  if (await page.locator('meta[name="workshop-parts"]').count()) {
+    const original = await readFile('apps/web/public/assets/studio-v1/avatar-workshop.html')
+    expect(bytes.equals(original)).toBe(true)
+  }
+  const editor = bytes.toString('utf8')
   expect(editor).toContain('Avatar Workshop contributors')
   expect(editor).toContain('<title>Avatar Workshop</title>')
   expect(editor).not.toMatch(/<script[^>]*\ssrc=/i)

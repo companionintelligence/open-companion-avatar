@@ -1120,7 +1120,7 @@ function openLab(startFace: boolean) {
 if (
   window.parent !== window &&
   location.hash === '#customize' &&
-  location.protocol.startsWith('http')
+  /^https?:\/\//.test(location.origin)
 ) {
   window.addEventListener('message', function fromStudio(event) {
     if (

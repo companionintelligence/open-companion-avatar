@@ -119,7 +119,7 @@ export function photoMode(pause: (enabled: boolean) => void, save: (blob: Blob, 
     '<svg aria-hidden="true" width="38" height="38" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><path d="M3 11Q3 9 5 9H10L12 6H20L22 9H27Q29 9 29 11V24Q29 26 27 26H5Q3 26 3 24Z"/><circle cx="16" cy="17" r="5.5"/></svg><span>Photo</span>'
   button.setAttribute('aria-label', 'Create human from photos or video')
   document.getElementById('family')!.append(button)
-  const host = window.parent !== window && location.hash === '#capture' && location.protocol.startsWith('http')
+  const host = window.parent !== window && location.hash === '#capture' && /^https?:\/\//.test(location.origin)
   button.onclick = () => {
     const dialog = document.createElement('dialog')
     dialog.className = 'capture'

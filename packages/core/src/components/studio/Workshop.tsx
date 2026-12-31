@@ -36,6 +36,67 @@ const portraits: Record<Family, string> = {
   robot: new URL('./portraits/robot.webp', import.meta.url).href,
 }
 
+const editorFile = '/assets/studio-v1/avatar-workshop.html'
+function pagesParts() {
+  return document.querySelector<HTMLMetaElement>('meta[name="workshop-parts"]')?.content
+}
+
+// Pages has a per-file limit. Each part is content-addressed and verified
+// by the browser against the manifest delivered with this version of the app.
+async function pagesEditor(parts: string, signal?: AbortSignal) {
+  const buffers = await Promise.all(
+    parts.split(' ').map(async (hash) => {
+      if (!/^[A-Za-z0-9+/]{43}=$/.test(hash)) throw Error('Bad Workshop manifest')
+      const key = hash.slice(0, -1).replaceAll('+', '-').replaceAll('/', '_')
+      const response = await fetch('/assets/studio-v1/workshop-' + key + '.bin', {
+        signal,
+        mode: 'same-origin',
+        redirect: 'error',
+        integrity: 'sha256-' + hash,
+      })
+      if (!response.ok) throw Error('Missing Workshop component')
+      return response.blob()
+    }),
+  )
+  return new Blob(buffers, { type: 'text/html;charset=utf-8' })
+}
+
+function EditorDownload() {
+  const [message, setMessage] = useState('')
+  const parts = pagesParts()
+  const busy = useRef(false)
+  return (
+    <>
+      <a
+        href={parts ? '#download-workshop' : editorFile}
+        download="Avatar-Workshop.html"
+        onClick={async (event) => {
+          if (!parts) return
+          event.preventDefault()
+          if (busy.current) return
+          busy.current = true
+          setMessage('Preparing the offline editor…')
+          try {
+            const link = document.createElement('a')
+            link.download = 'Avatar-Workshop.html'
+            link.href = URL.createObjectURL(await pagesEditor(parts))
+            link.click()
+            setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+            setMessage('')
+          } catch {
+            setMessage('Could not download the whole editor. Reload the page and try again.')
+          } finally {
+            busy.current = false
+          }
+        }}
+      >
+        Download offline editor
+      </a>
+      {message && <span role="status">{message}</span>}
+    </>
+  )
+}
+
 function CaptureWindow({
   open,
   close,
@@ -51,6 +112,26 @@ function CaptureWindow({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
+  const parts = pagesParts()
+  const [src, setSrc] = useState<string | undefined>(parts ? undefined : editorFile)
+  useEffect(() => {
+    if (!parts) return
+    const controller = new AbortController()
+    let url: string | undefined
+    void pagesEditor(parts, controller.signal)
+      .then((html) => {
+        if (controller.signal.aborted) return
+        url = URL.createObjectURL(html)
+        setSrc(url)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSrc('')
+      })
+    return () => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [parts])
   useEffect(() => {
     dialog.current?.showModal()
     function receive(e: MessageEvent) {
@@ -96,11 +177,19 @@ function CaptureWindow({
       className="studio-photo-modal"
       onCancel={close}
     >
-      <iframe
-        ref={frame}
-        src={'/assets/studio-v1/avatar-workshop.html#' + (design ? 'customize' : 'capture')}
-        title={design ? 'Local original character' : 'Local photo human'}
-      />
+      {src ? (
+        <iframe
+          ref={frame}
+          src={src + '#' + (design ? 'customize' : 'capture')}
+          title={design ? 'Local original character' : 'Local photo human'}
+        />
+      ) : (
+        <p role="status">
+          {src === undefined
+            ? 'Opening the offline editor…'
+            : 'Could not load Workshop. Return to Studio and reload the page.'}
+        </p>
+      )}
       <button type="button" className="studio-hear" onClick={close}>
         Return to Studio
       </button>
@@ -243,9 +332,7 @@ export function WorkshopPicker({
         />
       )}
       <div className="studio-links">
-        <a href="/assets/studio-v1/avatar-workshop.html" download="Avatar-Workshop.html">
-          Download offline editor
-        </a>
+        <EditorDownload />
         <a href="/assets/studio-v1/LICENSE-workshop.txt" download="LICENSE-workshop.txt">
           MIT license
         </a>
