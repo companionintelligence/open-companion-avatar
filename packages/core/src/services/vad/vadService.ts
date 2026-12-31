@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPocketMicController, type PocketMic } from '../stt/pocketMic'
 import { createAdaptiveEndpoint, handsFreeTiming } from './adaptiveEndpoint'
 import { createMicVADController, type MicStreamHooks } from './micVadController'
 import { vadAssetPaths } from './vadAssets'
@@ -10,6 +11,8 @@ interface VADProbs {
 
 interface UseVADServiceProps {
   config?: Partial<VADConfig>
+  nativeMic?: PocketMic
+  onDeviceTranscript?: (text: string) => void
   offlineFrame?: (samples: Float32Array) => void
   onMisfire?: () => void
   onVADResult?: (result: VADResult) => void
@@ -111,6 +114,8 @@ const loadMicVAD = async (
 export const useVADService = ({
   config: configPartial = {},
   offlineFrame,
+  nativeMic,
+  onDeviceTranscript,
   onMisfire,
   onVADResult,
   onSpeechStart,
@@ -127,12 +132,12 @@ export const useVADService = ({
   // callbacks once, when it is made. Both are read through this ref, so an event runs the current
   // render's handlers, the actions below keep one identity, and a render never starts or loads
   // anything.
-  const latestRef = useRef({ config, offlineFrame, onMisfire, onVADResult, onSpeechStart, onConfirmedSpeech, onSpeechEnd, onUnavailable })
+  const latestRef = useRef({ config, offlineFrame, onDeviceTranscript, onMisfire, onVADResult, onSpeechStart, onConfirmedSpeech, onSpeechEnd, onUnavailable })
   useLayoutEffect(() => {
-    latestRef.current = { config, offlineFrame, onMisfire, onVADResult, onSpeechStart, onConfirmedSpeech, onSpeechEnd, onUnavailable }
+    latestRef.current = { config, offlineFrame, onDeviceTranscript, onMisfire, onVADResult, onSpeechStart, onConfirmedSpeech, onSpeechEnd, onUnavailable }
   })
 
-  const [controller] = useState(() => {
+  const controller = useMemo(() => {
     const handleVADResult = (result: VADResult) => {
       // console.log('VAD Result:', result)
       setIsDetecting(result.isSpeech)
@@ -140,6 +145,27 @@ export const useVADService = ({
       // Call callback if provided
       latestRef.current.onVADResult?.(result)
     }
+
+    if (nativeMic) return createPocketMicController(nativeMic, {
+      listening: (on) => {
+        setIsListening(on)
+        if (!on) setIsDetecting(false)
+      },
+      start: () => {
+        setIsDetecting(true)
+        latestRef.current.onSpeechStart?.()
+      },
+      confirmed: () => latestRef.current.onConfirmedSpeech?.(),
+      end: (text) => {
+        setIsDetecting(false)
+        latestRef.current.onDeviceTranscript?.(text)
+      },
+      misfire: () => {
+        setIsDetecting(false)
+        latestRef.current.onMisfire?.()
+      },
+      unavailable: (error) => latestRef.current.onUnavailable?.(error)
+    })
 
     const created = createMicVADController({
       load: (streams) =>
@@ -167,7 +193,7 @@ export const useVADService = ({
       onUnavailable: (error) => latestRef.current.onUnavailable?.(error)
     })
     return created
-  })
+  }, [nativeMic])
 
   /** Loads the detector ahead of use. It does not open the microphone. */
   const initializeVAD = useCallback(() => controller.load(), [controller])
@@ -209,8 +235,8 @@ export const useVADService = ({
     return () => clearInterval(timer)
   }, [config.microphoneEnabled, config.vadEnabled, controller, isListening, stopListening])
 
-  // Cleanup on unmount
-  useEffect(() => {
+  // Retire the previous owner before the next input path can receive events.
+  useLayoutEffect(() => {
     return () => {
       void controller.release()
     }

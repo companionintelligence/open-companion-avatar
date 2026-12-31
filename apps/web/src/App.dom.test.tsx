@@ -440,6 +440,52 @@ describe('Android Pocket voice', () => {
     })
   })
 
+  it('takes final words from Android without opening WebView capture or a browser recognizer', async () => {
+    const open = vi.spyOn(navigator.mediaDevices, 'getUserMedia')
+    const listen = vi.spyOn(FakeRecognition.prototype, 'start')
+    const start = vi.fn(async (_: { session: string }) => ({ ready: true }))
+    const stop = vi.fn(async () => ({}))
+    const remove = vi.fn()
+    let voice!: (event: { session: string; turn: number; type: string; text?: string }) => void
+    const addListener = vi.fn((_: string, listener: typeof voice) => {
+      voice = listener
+      return { remove }
+    })
+    vi.stubGlobal('Capacitor', {
+      getPlatform: () => 'android',
+      isNativePlatform: () => true,
+      Plugins: {
+        PocketEars: { exchange: ears }, PocketNative: { exchange: native },
+        PocketMic: { start, stop, addListener }
+      }
+    })
+    loadDetector.mockClear()
+    AppConfigState.set({ ...initialAppConfig, autoSubmitEnabled: false })
+    const { unmount } = render(<App />)
+    await settle()
+    expect(start).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to listen' }))
+    await settle()
+    expect(start).toHaveBeenCalledOnce()
+    const { session } = start.mock.calls[0][0]
+    act(() => playing[0].onended?.())
+    await settle()
+    act(() => {
+      voice({ session, turn: 1, type: 'start' })
+      voice({ session, turn: 1, type: 'confirmed' })
+      voice({ session, turn: 1, type: 'end', text: 'tell me about the tape drives' })
+    })
+    await settle()
+    expect(screen.getByDisplayValue('tell me about the tape drives')).toBeTruthy()
+    expect(open).not.toHaveBeenCalled()
+    expect(ears).not.toHaveBeenCalled()
+    expect(listen).not.toHaveBeenCalled()
+    expect(loadDetector).not.toHaveBeenCalled()
+    unmount()
+    expect(stop).toHaveBeenCalledWith({ session })
+    expect(remove).toHaveBeenCalledOnce()
+  })
+
   it('waits for a mic tap and plays the introduction while local dictation is still starting', async () => {
     const open = vi.spyOn(navigator.mediaDevices, 'getUserMedia')
     const listen = vi.spyOn(FakeRecognition.prototype, 'start')

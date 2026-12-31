@@ -25,6 +25,7 @@ import { rememberExplanation, takenUp } from './llm/config/guide'
 import { dangersIn } from './llm/config/urgentReply'
 import { resetActiveFace } from './face/faceCompositorRegistry'
 import { beginTurn, mark as markLatency } from './telemetry/latency'
+import { pocketMic } from './stt/pocketMic'
 import { createPocketEars, usesPocketEars } from './stt/pocketEars'
 import { transcribeRemote } from './stt/remoteStt'
 import { GLB_ALL_CLIPS, VRMA_CLIPS } from './animation/config/animationClips'
@@ -352,6 +353,8 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     ...(pocket ? {mode: 'browser' as const, localVoiceOnly:true, recordings:undefined} : {})
   }
   const offlineMic = usesPocketEars(pocket)
+  const nativeMic = offlineMic ? pocketMic() : undefined
+  const nativeUtterance = useRef(false)
   // The remote flag suppresses the browser recognizer. Offline audio has its
   // own destination below, regardless of the saved transcription server.
   const sttConfig = { ...defaultSTTConfig, ...config.stt, ...(offlineMic && { remote: true }) }
@@ -720,6 +723,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
 
   /** Drops what the user has said that is not a turn yet, so that Stop or mic off is not followed by its reply. */
   const discardVoiceInput = () => {
+    nativeUtterance.current = false
     ear.current?.cancel()
     dropTranscripts()
     stt.actions.discard()
@@ -779,6 +783,10 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   useLayoutEffect(() => {
     if (!offlineMic || !vadConfig.microphoneEnabled) return
     turnsRef.current.dropTranscripts()
+    if (nativeMic) return () => {
+      nativeUtterance.current = false
+      turnsRef.current.dropTranscripts()
+    }
     const local = createPocketEars(() => dictationDenied.current?.('failed'))
     ear.current = local
     return () => {
@@ -786,7 +794,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       ear.current = null
       turnsRef.current.dropTranscripts()
     }
-  }, [offlineMic, vadConfig.microphoneEnabled])
+  }, [offlineMic, nativeMic, vadConfig.microphoneEnabled])
 
   /** `later` has words to send: each request still out ahead of it has TRANSCRIPT_HOLD_MS left, at most. */
   const limitTheWaitFor = (later: PendingTranscript) => {
@@ -803,7 +811,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
    * Utterances become turns in the order they were spoken, though a short one is often transcribed before
    * the long one ahead of it.
    */
-  const transcribeUtterance = (audio: ArrayBuffer) => {
+  const transcribeUtterance = (audio: ArrayBuffer | string) => {
     // With barge-in off the browser's recognizer is off while the avatar speaks; this is the same here.
     if (!appConfig.bargeInEnabled && (heardOverReplyRef.current || speakingNow())) {
       ear.current?.cancel()
@@ -813,7 +821,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     const utterance: PendingTranscript = { controller: new AbortController(), answered: false }
     const { signal } = utterance.controller
     transcribingRef.current.add(utterance)
-    const request = offlineMic
+    const request = typeof audio === 'string' ? Promise.resolve({ ok: true, text: audio }) : offlineMic
       ? (ear.current?.finish(signal, audio) ?? Promise.resolve({ ok: false, text: '' }))
       : transcribeRemote(audio, VAD_SAMPLE_RATE, {
           language: sttConfig.language.split('-')[0],
@@ -841,12 +849,20 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   // Initialize VAD service. It calls the handlers of the current render (see useVADService).
   const vad = useVADService({
     config: vadConfig,
-    offlineFrame: offlineMic ? (frame) => ear.current?.frame(frame) : undefined,
+    nativeMic,
+    onDeviceTranscript: (text) => {
+      if (!nativeMic || !nativeUtterance.current || !vadConfig.microphoneEnabled) return
+      nativeUtterance.current = false
+      beginTurn()
+      transcribeUtterance(text)
+    },
+    offlineFrame: offlineMic && !nativeMic ? (frame) => ear.current?.frame(frame) : undefined,
     onMisfire: () => ear.current?.cancel(),
     onVADResult: (result) => {
       callbacks.onVADResult?.(result)
     },
     onSpeechStart: () => {
+      nativeUtterance.current = !!nativeMic
       ear.current?.begin()
       // Browser recognition can finalize before the detector closes the utterance.
       if (!sttConfig.remote) beginTurn()
