@@ -3,6 +3,7 @@ import { SCENES } from '../../components/scene/environment/scenes'
 import { characterFor } from '../characters'
 import { juneRecording, tourReply } from '../llm/config/bay07'
 import { guideReply } from '../llm/config/guide'
+import { roomFacts } from '../llm/config/roomFacts'
 import { helpLine } from '../stage/stageReplies'
 import { recordingOf } from './recordings'
 import { tourPlayback } from './tourPlayback'
@@ -59,6 +60,14 @@ describe('Bay 07 recorded tour transport', () => {
     }
   })
 
+  it.each(roomFacts.filter(({ sceneId }) => sceneId === 'retrofutura'))('replays June’s answer to $question', ({ id, answer: text }) => {
+    const agent = tourAgent()
+    // The app answers these itself, as a notice with the entry's id (llmService.ts).
+    tourPlayback(agent, { ...answer, text, notice: true, roomFactId: id }, june)?.run()
+    expect(agent.actions.speak.mock.calls.map(([line]) => line).join(' ')).toBe(text)
+    expect(agent.actions.submitMessage).not.toHaveBeenCalled()
+  })
+
   it.each([{ ttsAudioQueue: 1 }, { llmThinking: true }, { ttsIsSpeaking: true }])('stops a turn at any stage %j', progress => {
     const agent = tourAgent()
     Object.assign(agent.state, progress)
@@ -94,7 +103,7 @@ describe('Bay 07 recorded tour transport', () => {
 
   it('ignores user text, reported or system messages, streams and unrecorded suffixes', () => {
     for (const update of [
-      { isUser: true }, { reported: true }, { notice: true }, { text: '' },
+      { isUser: true }, { reported: true }, { notice: true }, { reported: true, notice: true, roomFactId: 'retrofutura.tapes' }, { text: '' },
       { text: answer.text + '...' }, { text: answer.text + ' private' }, { text: 'Other words.' }
     ]) expect(tourPlayback(tourAgent(), { ...answer, ...update }, june)).toBeUndefined()
   })

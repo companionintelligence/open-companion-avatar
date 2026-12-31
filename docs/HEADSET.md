@@ -160,7 +160,7 @@ origin is moved until it is.
 ## Try it on a computer
 
 Start the page with `pnpm dev:web` and open <http://localhost:5173>. In a browser without a headset, an emulated Quest 3
-starts with the page, with controls for the head and the hands. At any other address it stays away.
+starts with the page, with controls for the head and the hands. At any other address, and in a build, it stays away.
 
 This visits a scene and two captured rooms in the emulated headset. It uses the panel by ray, pinch and fingertip, and
 loses its tracking half way through a walk. Then it turns round on the spot with a phone held out, which nobody should
