@@ -36,6 +36,28 @@ node scripts/pocket-bridge/serve.mjs --mirror "$MIRROR" --character nia \
 
 Supply the absolute path of the helper you compiled. At startup the bridge silently synthesizes “Ready.” while loading the portrait. This primes the selected voice. Other voices load on first use. The helper reads each request on stdin and returns the audio in memory. Stop or Reset cancels any active synthesis and the next reply starts a fresh worker. An unavailable voice or failed helper reports an error. Omit the flag to use the ordinary system preview instead. The Hub pool uses its own speech path.
 
+## Use native CPU inference for text
+
+The developer bridge can run the [Pocket native library](../../packages/pocket-native/) on the same computer as the portrait. Chromium still renders the animated face with WebGPU. A persistent Python 3 worker uses the C ABI directly with one CPU thread, no inference server and no Python package dependencies. Use Python 3 from a trusted local installation.
+
+For an Apple Silicon development build, set `LLAMA_CPP_DIR` to the pinned local llama.cpp checkout and `PACK` to the absolute path of the verified native pack. Run the following commands from the repository root. The pack must include `model.gguf`, `LLAMA-LICENSE` and `LIQUID-LICENSE`. Keep the portrait mirror and the pack outside the repository.
+
+```sh
+BUILD="$(mktemp -d)"
+cmake -S packages/pocket-native -B "$BUILD/mac" -DCMAKE_BUILD_TYPE=Release \
+  -DLLAMA_CPP_DIR="$LLAMA_CPP_DIR" -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod
+cmake --build "$BUILD/mac" --target pocket_native -j 2
+find "$BUILD/mac" -name 'lib*.a' -print0 | xargs -0 xcrun libtool -static -o "$BUILD/all.a"
+clang++ -dynamiclib -Xlinker -force_load -Xlinker "$BUILD/all.a" -o "$BUILD/libpocket_mac.dylib"
+node scripts/pocket-bridge/serve.mjs --mirror "$MIRROR" --character omar \
+  --native-library "$BUILD/libpocket_mac.dylib" --native-pack "$PACK" \
+  --mac-speech "$HOME/.local/bin/companion-pocket-speech"
+```
+
+Use a library built from trusted sources. The native worker verifies the model and both license files against [the native pack manifest](../../packages/pocket-native/stage-pack.py) before loading the library. A successful startup reports `runtime: "gguf"` and `vision: false` in `GET /v1/state`. This mode accepts text, rejects camera requests and cannot be combined with the Hub pool. A native error stops the turn. It never sends the prompt to the browser language model or a remote provider.
+
+The renderer and native model start together. A local exchange ends at the first sentence boundary or 48 generated tokens. The existing urgent-message guard runs before inference. Only the four most recent completed text exchanges can enter the next question, within the byte budget. The worker resets its model context each turn. Interrupting generation terminates the worker and the next question reopens it.
+
 ## Ask the local model
 
 With a verified full mirror, wait for the local chat control. Type a question, then a follow-up such as “What was a floppy disk used for?” and “What did it look like?” Use Stop to interrupt and Reset to forget the conversation. The bridge holds the last four completed text exchanges in memory. Switching portraits also forgets them. The previous clips are discarded on stop, reset or portrait change. The shared safety response runs before local inference.
@@ -63,6 +85,7 @@ Connect a native viewer with audio enabled. Press Enter in the terminal once per
 ## Check it
 
 ```sh
+python3 -I -B scripts/pocket-bridge/native_chat_test.py
 node --test scripts/pocket-bridge/*.check.mjs scripts/pocket-bridge/*.test.mjs scripts/strix-halo/*.check.mjs
 ```
 

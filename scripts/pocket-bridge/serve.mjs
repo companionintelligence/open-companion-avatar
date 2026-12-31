@@ -13,12 +13,19 @@ const { values, positionals } = parseArgs({
     mirror: { type: 'string' },
     character: { type: 'string', default: 'mara' },
     port: { type: 'string', default: '61773' },
+    'native-library': { type: 'string' },
+    'native-pack': { type: 'string' },
     'mac-speech': { type: 'string' },
     'pool-port': { type: 'string' }
   }
 })
 const validPort = (p) => /^\d{1,5}$/.test(p) && +p >= 1 && +p <= 65535
 const pool = values['pool-port']
+const library = values['native-library']
+const pack = values['native-pack']
+const native = library !== undefined || pack !== undefined ? { library, pack } : undefined
+if (native && (pool || !library || !pack))
+  throw Error('Use --native-library PATH and --native-pack DIR together for local chat only.')
 const speechPath = values['mac-speech']
 if (speechPath !== undefined && (!speechPath || pool || process.platform !== 'darwin'))
   throw Error('Use --mac-speech PATH only for local chat on macOS.')
@@ -30,7 +37,7 @@ if (
     : !validPort(pool) || !positionals.length || !['mara', 'leo'].includes(values.character))
 )
   throw Error(
-    'Use --mirror PATH/pocket-sdk [--character mara] [--port 61773] [--mac-speech PATH | --pool-port PORT turn1.pcm ...]'
+    'Use --mirror PATH/pocket-sdk [--character mara] [--port 61773] [--native-library PATH --native-pack DIR] [--mac-speech PATH | --pool-port PORT turn1.pcm ...]'
   )
 for (const file of positionals) {
   const meta = await stat(file)
@@ -49,6 +56,7 @@ const ready = worker?.synthesize('Ready.', voice).then(
 )
 const studio = await start({
   mirror: values.mirror,
+  native,
   port: Number(values.port),
   character: values.character,
   readonly: !!pool,

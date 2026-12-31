@@ -4,6 +4,7 @@ import { statSync, readFileSync, realpathSync, createReadStream } from 'node:fs'
 import { once } from 'node:events'
 import { extname, join, sep } from 'node:path'
 import { conversation } from './conversation.mjs'
+import { nativeChat } from './native-chat.mjs'
 import { chromium } from 'playwright'
 import { urgentReply } from '../../packages/core/src/services/llm/config/urgentReply.ts'
 import { listen, wav } from './protocol.mjs'
@@ -90,6 +91,7 @@ async function assets(mirror) {
 
 export async function start({
   mirror,
+  native,
   port = 61773,
   character = 'mara',
   synthesize,
@@ -114,20 +116,25 @@ export async function start({
     sequence = 0,
     latest = {}
   const models = Object.entries(lock.assets).filter(([key]) => key.startsWith('makers/brain/'))
+  if (native && readonly) throw Error('Native chat cannot be combined with a Hub session.')
+  const nativeModel = native ? nativeChat(native) : undefined
+  // Open the native pack and the Chromium renderer concurrently.
+  const nativeReady = nativeModel?.ready().catch(() => false)
   const localChat =
     !readonly &&
-    models.length > 0 &&
-    models.every(([path, [bytes]]) => statSync(join(mirror, path), { throwIfNoEntry: false })?.size === bytes)
-  const turns = conversation((question, name, history) =>
-    page.evaluate(
-      ([q, n, h, role]) => window.actor.chat(q, n, h, role),
-      [question, name, history, pocketGuide(name, question, history)]
-    )
-  )
+    (!!nativeModel ||
+      (models.length > 0 &&
+        models.every(([path, [bytes]]) => statSync(join(mirror, path), { throwIfNoEntry: false })?.size === bytes)))
+  const turns = conversation((question, name, history) => {
+    const role = pocketGuide(name, question, history)
+    if (nativeModel) return nativeModel.answer(question, history, role)
+    return page.evaluate(([q, n, h, role]) => window.actor.chat(q, n, h, role), [question, name, history, role])
+  })
   const tracks = new Map()
   const close = async () => {
     serial++
     turns.reset()
+    nativeModel?.close()
     controller?.abort()
     tracks.clear()
     for (const service of [server, web]) {
@@ -163,6 +170,7 @@ export async function start({
     }
   }
   async function ask(jpeg, line) {
+    if (nativeModel) throw Error('Native Pocket supports text only')
     const urgent = urgentReply(line)
     if (urgent) return urgent.response
     const answer = await page.evaluate(([jpeg, line]) => window.actor.ask(jpeg, line), [jpeg, line])
@@ -172,6 +180,7 @@ export async function start({
     if (cmd.op === 'stop' || cmd.op === 'reset') {
       if (cmd.op === 'reset') turns.reset()
       else turns.interrupt()
+      nativeModel?.cancel()
       controller?.abort()
       tracks.clear()
       pending = undefined
@@ -200,11 +209,19 @@ export async function start({
     play,
     ask,
     close,
-    state: () => ({ character, phase, text, audio, sequence, localChat }),
+    state: () => ({
+      character,
+      phase,
+      text,
+      audio,
+      sequence,
+      localChat,
+      ...(nativeModel ? { runtime: 'gguf', vision: false } : {})
+    }),
     frame: () => ({ ...latest, sequence }),
     sound: (id) => tracks.get(id),
     accept(cmd) {
-      if (readonly || (cmd.op === 'chat' && !localChat)) return false
+      if (readonly || (nativeModel && cmd.op === 'ask') || (cmd.op === 'chat' && !localChat)) return false
       if (
         !page ||
         phase === 'loading' ||
@@ -222,7 +239,7 @@ export async function start({
     }
   }
   try {
-    server = await listen(port, studio)
+    if (!nativeModel) server = await listen(port, studio)
     web = await assets(mirror)
     const origin = 'http://127.0.0.1:' + web.address().port
     browser = await chromium.launch({
@@ -269,6 +286,8 @@ export async function start({
     })
     // Compile the same local guard used on every turn during the first portrait load.
     await Promise.all([select(character), Promise.resolve().then(() => urgentReply('Hello.'))])
+    if (nativeModel && !(await nativeReady)) throw Error('Native Pocket could not verify or open the local pack.')
+    if (nativeModel) server = await listen(port, studio)
     return studio
   } catch (e) {
     await close()
