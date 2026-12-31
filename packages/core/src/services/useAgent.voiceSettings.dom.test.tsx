@@ -62,7 +62,12 @@ const config = ({ server = OLD_SERVER, autoSubmitEnabled = true } = {}): AgentCo
   bargeInEnabled: true
 })
 
-/** Chat requests sent, oldest first. Each is answered at once with an empty reply. */
+// Only completed replies enter the history sent to the next request.
+const answer = 'data: {"type":"chunk","content":"Okay."}\n\n'
+const done = 'data: {"type":"done"}\n\n'
+const reply = vi.fn(() => answer + done)
+
+/** Chat requests sent, oldest first. */
 let requests: Array<{ url: string; messages: Array<{ role: string; content: string }> }>
 
 let options: VADOptions
@@ -111,12 +116,11 @@ beforeEach(async () => {
     return Promise.resolve<FakeVad>(createFakeVad(given))
   })
   requests = []
+  reply.mockReset()
   vi.stubGlobal('SpeechRecognition', FakeRecognition)
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     requests.push({ url, messages: JSON.parse(String(init.body)).messages })
-    // A done-only stream triggers empty-answer recovery. Exercise successful
-    // turns so the following recognition must include the committed history.
-    return new Response('data: {"type":"chunk","content":"Okay."}\n\ndata: {"type":"done"}\n\n')
+    return new Response(reply())
   })
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -167,6 +171,18 @@ describe('speech after a settings change, with the same browser recognizer', () 
     expect(requests.at(-1)!.messages.map((message) => message.content)).toEqual(
       expect.arrayContaining(['first', 'my name is Ada', 'what is my name'])
     )
+  })
+
+  it('omits an unanswered turn from the next request while keeping the completed one', async () => {
+    const agent = await mount()
+    reply.mockReturnValueOnce(done)
+    await agent.say('unanswered')
+    await agent.say('my name is Ada')
+    await agent.say('what is my name')
+
+    expect(requests).toHaveLength(3)
+    const sent = requests.at(-1)!.messages.filter(({ role }) => role === 'user')
+    expect(sent.map(({ content }) => content)).toEqual(['my name is Ada', 'what is my name'])
   })
 
   it('is reported to the callbacks given now', async () => {
