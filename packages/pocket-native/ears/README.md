@@ -13,6 +13,25 @@ An unused recognizer expires after 30 seconds. Leaving the page, pausing the app
 3. Each event includes a session ID, turn number and type. A tentative `start` can end in a `misfire`. Only sustained sound with evidence of voicing triggers `confirmed` for interruption. A short word may produce an `end` with final text even without confirmation. Sustained speech normally closes after 280 ms of quiet. Short or hesitant speech gets 480 ms. The WebView receives no microphone frames or partial words.
 4. Call `PocketMic.stop({ session })` and remove the listener when finished. Pausing, navigating away or destroying the activity stops active capture. An obsolete stop or permission result cannot take over a newer session.
 
+## Recognition timing
+
+The detector still sees every 20 ms frame. The worker groups up to four frames per Vosk call and flushes the final partial packet immediately, without padding. A cancelled or rejected turn discards remaining samples. Once the worker posts final text, it opens the next empty decoder on the same queue while the audio thread keeps reading. The next question can use that decoder without waiting for initialization at speech onset. A failed preparation retries on demand.
+
+Only successful `end` events include these timing fields. All are elapsed integer milliseconds. No timestamps or raw microphone samples cross the bridge. The intervals overlap, so do not add the columns together.
+
+| Field | What it measures |
+| --- | --- |
+| `endpointMs` | Trailing quiet samples counted by the detector, in 20 ms steps. |
+| `queueMs`, `queuePeakMs` | Time from recorder read completion to worker processing for the last frame and the longest wait since onset. |
+| `decoderStartMs` | Time spent opening this decoder on the session worker. A decoder claimed from initial standby reports zero. |
+| `decoderOnsetMs` | Time spent synchronously opening a missing decoder inside the onset callback. Check queue delays too if frames arrived during preparation. |
+| `decoderMs` | Accumulated time in Vosk feed calls across the turn, including any final partial packet. |
+| `finalizeMs` | Partial packet flush and recognizer finalization. |
+| `deliveryMs` | Posting the event from the decoder worker through dispatch on the Android UI thread. |
+| `nativeTailMs` | Last frame classified as voiced, measured from its read completion to UI dispatch. This excludes subsequent WebView and JavaScript callbacks. |
+
+For a long tail, first compare quiet duration with the queue, finalization and UI delays. Compare native dispatch with the replay harness's independently measured time to the JavaScript callback. The detector's last voiced frame can differ from the known last sample of a test clip. Report only durations in shared diagnostics and keep transcripts and session identifiers private.
+
 ## First-turn performance
 
 On Android, selecting Pocket allows the local model worker to initialize the two bundled Flite voices on the speech queue. Preparation does not play a sound. The WebView also compiles the common language checks in short batches. Every visitor message still goes through all the ordinary checks before generation, even if preparation has just started.

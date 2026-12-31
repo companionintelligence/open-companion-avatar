@@ -1,5 +1,7 @@
 package com.companionintelligence.avatar;
 
+import java.util.Arrays;
+
 /** Segments 20 ms, 16 kHz, mono S16LE frames. One instance per local microphone session. */
 final class PocketEndpoint {
     static final int BYTES = 640;
@@ -10,12 +12,40 @@ final class PocketEndpoint {
     private int write, count, onset, total, voiced, pitched, quiet;
     private boolean confirmed, paused;
     private double floor = 45;
+    private long lastVoiced;
+
+    // Keep detection at 20 ms. Amortize JNI calls over 80 ms without waiting for
+    // another frame at the endpoint. The decoder consumes each returned packet synchronously.
+    static final class Packets {
+        private final byte[] data = new byte[4 * BYTES];
+        private int used;
+
+        byte[] append(byte[] frame) {
+            System.arraycopy(frame, 0, data, used, BYTES);
+            used += BYTES;
+            if (used < data.length) return null;
+            used = 0;
+            return data;
+        }
+
+        byte[] tail() {
+            if (used == 0) return null;
+            byte[] tail = Arrays.copyOf(data, used);
+            clear();
+            return tail;
+        }
+
+        void clear() {
+            used = 0;
+            Arrays.fill(data, (byte) 0);
+        }
+    }
 
     interface Sink {
         void begin() throws Exception;
         void feed(byte[] pcm) throws Exception;
         void confirmed();
-        void finish(boolean valid) throws Exception;
+        void finish(boolean valid, int quietMs, long lastVoicedNs) throws Exception;
     }
 
     PocketEndpoint(Sink sink) { this.sink = sink; }
@@ -37,7 +67,7 @@ final class PocketEndpoint {
     }
 
     // Input ownership transfers to this instance, including the pre-roll ring.
-    void frame(byte[] pcm) throws Exception {
+    void frame(byte[] pcm, long receivedNs) throws Exception {
         if (pcm.length != BYTES) throw new IllegalArgumentException();
         int mean = 0;
         for (int i = 0; i < samples.length; i++) {
@@ -82,6 +112,7 @@ final class PocketEndpoint {
             total++;
         }
         if (candidate) {
+            lastVoiced = receivedNs;
             if (quiet >= 7) paused = true;
             quiet = 0;
             voiced++;
@@ -97,7 +128,7 @@ final class PocketEndpoint {
         // continuous input below OfflineEar's one-minute limit.
         int tail = paused || voiced < 12 ? 24 : 14;
         if (quiet >= tail || total >= 2900) {
-            sink.finish(voiced >= 4);
+            sink.finish(voiced >= 4, quiet * 20, lastVoiced);
             total = voiced = pitched = quiet = 0;
             confirmed = paused = false;
         }

@@ -28,7 +28,14 @@ import java.util.concurrent.TimeUnit;
     @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO })
 })
 public final class PocketMic extends Plugin {
-    private static final byte[] END = new byte[0];
+    private static final class Frame {
+        final byte[] pcm = new byte[PocketEndpoint.BYTES];
+        long received;
+    }
+
+    private static final Frame END = new Frame();
+
+    private static long ms(long nanos) { return TimeUnit.NANOSECONDS.toMillis(nanos); }
     private static final String UNAVAILABLE = "OFFLINE_UNAVAILABLE";
     private static final String DENIED = "PERMISSION_DENIED";
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
@@ -224,9 +231,12 @@ public final class PocketMic extends Plugin {
         volatile PocketCapture source;
         volatile int turn;
         OfflineEar ear;
+        boolean primed;
+        final PocketEndpoint.Packets packets = new PocketEndpoint.Packets();
+        long queued, peakQueue, decodeTime, decoderStart, onsetWait;
         // Up to three seconds of jitter while the first decoder starts. Never drop a word
         // silently or let a stalled consumer grow memory without bound.
-        final ArrayBlockingQueue<byte[]> audio = new ArrayBlockingQueue<>(150);
+        final ArrayBlockingQueue<Frame> audio = new ArrayBlockingQueue<>(150);
 
         Session(String id, PluginCall request) { this.id = id; this.request = request; }
 
@@ -240,9 +250,10 @@ public final class PocketMic extends Plugin {
                 try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO); }
                 catch (SecurityException restricted) { /* Continue at the default priority. */ }
                 while (!cancelled) {
-                    byte[] pcm = new byte[PocketEndpoint.BYTES];
-                    source.read(pcm);
-                    if (!audio.offer(pcm)) break;
+                    Frame frame = new Frame();
+                    source.read(frame.pcm);
+                    frame.received = System.nanoTime();
+                    if (!audio.offer(frame)) break;
                 }
             } catch (Exception failed) {
                 // A closed or disconnected input ends the session without a partial result.
@@ -266,7 +277,8 @@ public final class PocketMic extends Plugin {
             if (cancelled && prior == null) return;
             try (OfflineEar engine = prior != null ? prior : new OfflineEar(getContext())) {
                 ear = engine;
-                if (prior == null) engine.start();
+                if (prior == null) prime();
+                else primed = true;
                 if (cancelled) return;
                 if (!granted()) throw new SecurityException();
                 source = new PocketCapture(getContext());
@@ -277,12 +289,15 @@ public final class PocketMic extends Plugin {
                     getBridge().executeOnMainThread(() -> started(reader));
                     PocketEndpoint endpoint = new PocketEndpoint(this);
                     while (!cancelled) {
-                        byte[] frame = audio.take();
+                        Frame frame = audio.take();
                         if (frame == END) throw new IOException();
-                        endpoint.frame(frame);
+                        queued = System.nanoTime() - frame.received;
+                        peakQueue = Math.max(peakQueue, queued);
+                        endpoint.frame(frame.pcm, frame.received);
                     }
                 } finally {
                     cancelled = true;
+                    packets.clear();
                     source.stop();
                     try { reader.join(); } finally { source.close(); }
                 }
@@ -301,28 +316,77 @@ public final class PocketMic extends Plugin {
             return data;
         }
 
-        private void emit(String type, String text) {
-            JSObject data = event(type, text);
+        private void dispatch(JSObject data, long lastVoicedNs) {
+            long posted = System.nanoTime();
             getBridge().executeOnMainThread(() -> {
                 if (owner != this) return;
                 if (!resumed || !local() || !granted()) { cancel(); return; }
+                if (lastVoicedNs != 0) {
+                    long now = System.nanoTime();
+                    data.put("deliveryMs", ms(now - posted));
+                    data.put("nativeTailMs", ms(now - lastVoicedNs));
+                }
                 notifyListeners("voice", data);
             });
         }
 
-        @Override public void begin() throws Exception {
-            if (++turn > 1) ear.start();
-            emit("start", null);
+        private void prime() throws Exception {
+            long before = System.nanoTime();
+            ear.start();
+            decoderStart = System.nanoTime() - before;
+            primed = true;
         }
 
-        @Override public void feed(byte[] pcm) throws Exception { ear.feed(pcm); }
-        @Override public void confirmed() { emit("confirmed", null); }
+        @Override public void begin() throws Exception {
+            turn++;
+            peakQueue = queued;
+            decodeTime = 0;
+            onsetWait = 0;
+            if (!primed) {
+                prime();
+                onsetWait = decoderStart;
+            }
+            primed = false;
+            dispatch(event("start", null), 0);
+        }
 
-        @Override public void finish(boolean valid) throws Exception {
-            if (!valid) ear.cancel();
+        private void decode(byte[] packet) throws Exception {
+            if (packet == null) return;
+            long before = System.nanoTime();
+            ear.feed(packet);
+            decodeTime += System.nanoTime() - before;
+        }
+
+        @Override public void feed(byte[] pcm) throws Exception { decode(packets.append(pcm)); }
+        @Override public void confirmed() { dispatch(event("confirmed", null), 0); }
+
+        @Override public void finish(boolean valid, int quietMs, long lastVoicedNs) throws Exception {
+            long before = System.nanoTime();
+            if (valid) decode(packets.tail());
+            else ear.cancel();
+            packets.clear();
             String text = valid ? ear.finish() : "";
-            if (text.isEmpty()) emit("misfire", null);
-            else emit("end", text);
+            long finalized = System.nanoTime();
+            if (text.isEmpty()) {
+                dispatch(event("misfire", null), 0);
+            } else {
+                JSObject data = event("end", text);
+                data.put("endpointMs", quietMs);
+                data.put("queueMs", ms(queued));
+                data.put("queuePeakMs", ms(peakQueue));
+                data.put("decoderMs", ms(decodeTime));
+                data.put("decoderStartMs", ms(decoderStart));
+                data.put("decoderOnsetMs", ms(onsetWait));
+                data.put("finalizeMs", ms(finalized - before));
+                dispatch(data, lastVoicedNs);
+            }
+
+            // Post the result first. Prepare a new empty decoder on this same worker
+            // while the reader continues buffering, before the next speech onset.
+            if (!cancelled && !text.isEmpty()) {
+                try { prime(); }
+                catch (Exception unavailable) { ear.cancel(); } // Retry once at the next onset.
+            }
         }
     }
 }

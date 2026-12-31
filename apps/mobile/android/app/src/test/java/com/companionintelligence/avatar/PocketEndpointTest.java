@@ -15,7 +15,18 @@ public class PocketEndpointTest implements PocketEndpoint.Sink {
     @Override public void begin() { events.add("start"); }
     @Override public void feed(byte[] frame) { frames.add(frame); }
     @Override public void confirmed() { events.add("confirmed"); }
-    @Override public void finish(boolean valid) { events.add(valid ? "decode" : "misfire"); }
+    private int tail;
+    private long voiced;
+    @Override public void finish(boolean valid, int quietMs, long lastVoicedNs) {
+        events.add(valid ? "decode" : "misfire");
+        tail = quietMs;
+        voiced = lastVoicedNs;
+    }
+
+    private long tick;
+    private void frame(byte[] pcm) throws Exception {
+        endpoint.frame(pcm, tick += 20_000_000L);
+    }
 
     private static void sample(byte[] pcm, int index, int value) {
         pcm[2 * index] = (byte) value;
@@ -31,7 +42,7 @@ public class PocketEndpointTest implements PocketEndpoint.Sink {
     }
 
     private void send(int frames, int amplitude) throws Exception {
-        for (int i = 0; i < frames; i++) endpoint.frame(tone(amplitude));
+        for (int i = 0; i < frames; i++) frame(tone(amplitude));
     }
 
     @Test public void ignoresStaticClicksAndBroadbandNoise() throws Exception {
@@ -39,7 +50,7 @@ public class PocketEndpointTest implements PocketEndpoint.Sink {
         for (int i = 0; i < 50; i++) {
             byte[] noise = new byte[PocketEndpoint.BYTES];
             for (int n = 0; n < noise.length / 2; n++) sample(noise, n, 1000 + random.nextInt(800) - 400);
-            endpoint.frame(noise);
+            frame(noise);
         }
         send(6, 250); // Above the initial gate but below the newly learned floor.
         send(1, 12000);
@@ -51,7 +62,7 @@ public class PocketEndpointTest implements PocketEndpoint.Sink {
     @Test public void feedsOnlyTheMostRecentPreRollInChronologicalOrder() throws Exception {
         send(20, 0);
         byte[] first = tone(17);
-        endpoint.frame(first);
+        frame(first);
         send(9, 0);
         send(2, 3000);
         assertEquals(Arrays.asList("start"), events);
@@ -76,7 +87,7 @@ public class PocketEndpointTest implements PocketEndpoint.Sink {
                 sample(noise, n, value);
                 sample(noise, n + 1, value);
             }
-            endpoint.frame(noise);
+            frame(noise);
         }
         send(24, 0);
         assertEquals(Arrays.asList("start", "decode"), events);
@@ -113,6 +124,48 @@ public class PocketEndpointTest implements PocketEndpoint.Sink {
         assertEquals(Arrays.asList("start", "confirmed", "decode"), events);
     }
 
+    @Test public void timingUsesCaptureBoundariesAndResetsBetweenTurns() throws Exception {
+        send(20, 2400);
+        long firstWordEnded = tick;
+        send(14, 0);
+        assertEquals(firstWordEnded, voiced);
+        assertEquals(280, tail);
+        send(7, 2400);
+        long secondWordEnded = tick;
+        tick += 50_000_000L; // A scheduler stall changes elapsed time, not audio duration.
+        send(24, 0);
+        assertEquals(secondWordEnded, voiced);
+        assertEquals(480, tail);
+    }
+
+    @Test public void nativePacketsRetainEverySampleAndFlushWithoutPadding() {
+        PocketEndpoint.Packets packets = new PocketEndpoint.Packets();
+        byte[] out = null;
+        for (int i = 1; i <= 4; i++) {
+            assertNull(out);
+            out = packets.append(tone(100 * i));
+        }
+        assertEquals(4 * PocketEndpoint.BYTES, out.length);
+        for (int i = 0; i < 4; i++) {
+            assertArrayEquals(tone(100 * (i + 1)), Arrays.copyOfRange(out,
+                i * PocketEndpoint.BYTES, (i + 1) * PocketEndpoint.BYTES));
+        }
+        assertNull(packets.tail());
+        assertNull(packets.append(tone(500)));
+        assertArrayEquals(tone(500), packets.tail());
+        assertNull(packets.tail());
+    }
+
+    @Test public void discardedSpeechCannotEnterAnotherPacket() {
+        PocketEndpoint.Packets packets = new PocketEndpoint.Packets();
+        packets.append(tone(900));
+        packets.append(tone(1200));
+        packets.clear();
+        assertNull(packets.tail());
+        packets.append(tone(0));
+        assertArrayEquals(tone(0), packets.tail());
+    }
+
     @Test public void continuousInputStaysBelowTheRecognizerLimit() throws Exception {
         send(2900, 9000);
         assertEquals(Arrays.asList("start", "confirmed", "decode"), events);
@@ -121,6 +174,6 @@ public class PocketEndpointTest implements PocketEndpoint.Sink {
 
     @Test(expected = IllegalArgumentException.class)
     public void refusesPartialFrames() throws Exception {
-        endpoint.frame(new byte[PocketEndpoint.BYTES - 1]);
+        frame(new byte[PocketEndpoint.BYTES - 1]);
     }
 }
