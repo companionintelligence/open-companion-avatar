@@ -100,6 +100,13 @@ with it.
   model has been run in the desktop app yet, so the switch stays until one has
   (`packages/core/src/services/connection/connectionHealth.ts`).
 - There is no updater: install a new release over the old one.
+- Windows shows the publisher Companion Intelligence. Up to 0.3.0 it was `ci`, and the installers remember their folder
+  under that name, so an upgrade from 0.3.0 works like this ([test](tests/publisher.test.mjs)):
+  - `setup.exe` replaces an install by `setup.exe`, in the same folder. A silent install (`/S`) uses the default folder:
+    if 0.3.0 is in another one, end the command with `/D=` and that folder.
+  - The MSI replaces an install by the MSI. It uses the default folder, also if 0.3.0 was in another one.
+  - `setup.exe` does not see an install by the MSI. Uninstall that one first, or both stay installed.
+  - The app's settings stay, unless you tick "Delete the application data" while 0.3.0 is uninstalled.
 - `identifier` is `computer.ci.avatar`, which v0.2.0 ships with. Changing it later moves the app's data
   folder, so users would lose their settings; the owner decides before any store or signed release
   (`STORE-PREP.md`).

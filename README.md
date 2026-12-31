@@ -166,8 +166,9 @@ Each other build is named **Avatar**, plus what sets it apart from the other Ava
 | | **Avatar server** | Linux, Apple silicon Macs | `apps/proxy` and the web app, as containers | [Docker / CI Hub](#docker--ci-hub) |
 
 App IDs did not change with the names: `com.companionintelligence.avatar` (phones, Vision Pro),
-`computer.ci.avatar` (desktop) and `com.companionintelligence.avatar.unity` (Unity). The desktop installers keep
-upgrading an installed "Avatar Companion" 0.2.0, and the release files, the snap and the package-manager names
+`computer.ci.avatar` (desktop) and `com.companionintelligence.avatar.unity` (Unity). The MSI, deb and rpm packages
+replace an installed "Avatar Companion" 0.2.0 ([test](apps/desktop/tests/native-config.test.mjs)). `setup.exe` and the
+macOS DMG install beside it, so remove the old app yourself. The release files, the snap and the package-manager names
 stay `avatar-companion`.
 
 ## Documentation
