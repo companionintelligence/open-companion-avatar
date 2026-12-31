@@ -23,9 +23,14 @@ if (!env.AVATAR_MUSEUM_SPEECH_SOCKET && !env.AVATAR_TTS_PYTHON)
 const inference = env.HALO_HUB_SOCKET ? 'pool' : 'dedicated'
 if (inference === 'pool' && (!env.HALO_LISTEN_SOCKET || env.HALO_OLLAMA_SOCKET || env.HALO_OLLAMA_PORT))
   throw Error('Hub mode requires a private listener and no dedicated Ollama settings')
+const pocket = env.HALO_POCKET === '1' && !env.AVATAR_MUSEUM_SPEECH_SOCKET &&
+  Boolean(env.AVATAR_TTS_PYTHON) && isAbsolute(env.AVATAR_JUNE_ONNX_DIR || '')
 const hubWarmup = env.HALO_HUB_WARMUP
-if (hubWarmup && (!env.HALO_HUB_SOCKET || !['june', 'sasha'].includes(hubWarmup)))
-  throw Error('Hub warmup requires a private broker and a known presenter')
+// Reject invalid configuration before launching workers or touching the broker.
+// Keep the heavier session import concurrent with local speech startup.
+const enabled = pocket ? ['june', 'sasha', 'mara', 'leo'] : ['june', 'sasha']
+if (hubWarmup && (inference !== 'pool' || !enabled.includes(hubWarmup)))
+  throw Error('Hub warmup requires a private broker and an enabled presenter')
 const llm = env.HALO_HUB_SOCKET
   ? poolModel({ socketPath: env.HALO_HUB_SOCKET, report })
   : localModel({ socketPath: env.HALO_OLLAMA_SOCKET, port: Number(env.HALO_OLLAMA_PORT || 11434) })
@@ -45,8 +50,8 @@ async function recognize(bytes, signal) {
   const result = await asr.call({ pcm: bytes.toString('base64'), retry_silence: true }, signal)
   return result.no_speech === true ? null : result.text
 }
-async function synthesize(text, signal) {
-  return timedSpeech(await tts.call({ text, voice: 'bf_emma' }, signal))
+async function synthesize(text, signal, voice = 'bf_emma') {
+  return timedSpeech(await tts.call({ text, voice }, signal))
 }
 function report(metrics) {
   if (env.HALO_METRICS === '1') console.log(JSON.stringify(metrics))
@@ -75,8 +80,8 @@ async function start() {
     overlapCatalog: inference === 'pool',
     urgentReply: async text => (await safety).urgentReply(text),
     warmup: hubWarmup ? async () => {
-      const { june, persona } = await session
-      await llm.warmup(hubWarmup === 'june' ? june : persona, deadline)
+      const { warmupPresenter } = await session
+      await warmupPresenter(llm, hubWarmup, { inference, pocket }, deadline)
     } : undefined
   }, deadline).then((profile) => {
     if (!resident) renderer = rendererBridge()
@@ -110,7 +115,7 @@ async function listen(session, voice) {
   })
   wss.on('connection', (ws) => {
     if (wss.clients.size > 1) return ws.close(1013, 'Studio in use')
-    attach(ws, { inference, recognize, synthesize, answer: llm.answer, report, renderer })
+    attach(ws, { pocket, inference, recognize, synthesize, answer: llm.answer, report, renderer })
   })
   const socket = env.HALO_LISTEN_SOCKET
   if (socket) {

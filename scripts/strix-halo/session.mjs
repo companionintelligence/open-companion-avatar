@@ -17,13 +17,32 @@ const exhibits = new Map([
 ])
 const cancelled = () => Error('Closed presenter turn')
 
+// Keep warmup and the first real turn byte-identical through the system
+// prefix. Neither client fields nor operator-provided text enter a guide.
+const sasha = { guide: persona }
+const portraits = new Map([
+  ['mara', { guide: june.replace('You are June', 'You are Mara'), voice: 'af_heart' }],
+  ['leo', { guide: june.replace('You are June', 'You are Leo'), voice: 'am_michael' }]
+])
+function presenter(name, pocket) {
+  if (name === 'sasha') return sasha
+  if (name === 'june') return { guide: june }
+  if (pocket && portraits.has(name)) return portraits.get(name)
+  throw Error('Unknown or disabled presenter')
+}
+
+export async function warmupPresenter(llm, name, { inference, pocket }, signal) {
+  if (inference !== 'pool') throw Error('Presenter warmup requires the Hub pool')
+  await llm.warmup(presenter(name, pocket).guide, signal)
+}
+
 // A turn remains interruptible after its final packet until the visitor opens the next turn.
 // Only the portion that played to completion may enter the next prompt.
-export function attach(ws, { inference = 'dedicated', recognize, answer, synthesize, renderer, report = () => {} }) {
+export function attach(ws, { pocket = false, inference = 'dedicated', recognize, answer, synthesize, renderer, report = () => {} }) {
   let current,
     unsubscribe,
     closed = false,
-    guide = persona,
+    speaker,
     allowVideo = true
   const history = []
   function send(packet) {
@@ -57,7 +76,7 @@ export function attach(ws, { inference = 'dedicated', recognize, answer, synthes
       playback: new ReplyPlayback(id),
       controller: new AbortController()
     }
-    send({ event: 'ready', id, renderer: guide === june ? 'rig' : current.flash ? 'both' : 'gaussian' })
+    send({ event: 'ready', id, renderer: speaker !== sasha ? 'rig' : current.flash ? 'both' : 'gaussian' })
     if (current.flash) sendIdle(id)
   }
   function sendIdle(id) {
@@ -120,7 +139,7 @@ export function attach(ws, { inference = 'dedicated', recognize, answer, synthes
     if (!silence && !exhibit) send({ event: 'heard', id, text: question })
     const safe = urgentReply(question)
     turn.safety = Boolean(safe)
-    const messages = [{ role: 'system', content: guide }, ...history, { role: 'user', content: question }]
+    const messages = [{ role: 'system', content: speaker.guide }, ...history, { role: 'user', content: question }]
     const phrases = silence
       ? ["I didn't catch that. Please try again."]
       : safe
@@ -134,7 +153,7 @@ export function attach(ws, { inference = 'dedicated', recognize, answer, synthes
     for await (const text of phrases) {
       check()
       firstPhraseMs ??= time()
-      const { bytes, timings } = await synthesize(text, signal)
+      const { bytes, timings } = await synthesize(text, signal, speaker.voice)
       check()
       const samples = bytes.length / 2
       if (
@@ -193,11 +212,10 @@ export function attach(ws, { inference = 'dedicated', recognize, answer, synthes
       }
       if (data.length > 1024) throw Error('Invalid control')
       const msg = JSON.parse(data.toString())
-      if (msg.op === 'boot' && !current && (msg.name === 'sasha' || msg.name === 'june')) {
-        // June renders the timed visemes on the client. The resident video
-        // worker is bound to Sasha’s portrait and must never join her stream.
-        guide = msg.name === 'june' ? june : persona
-        allowVideo = guide !== june && msg.flash !== false
+      if (msg.op === 'boot' && !current) {
+        speaker = presenter(msg.name, pocket)
+        // The resident video worker is bound to Sasha's portrait.
+        allowVideo = speaker === sasha && msg.flash !== false
         send({ event: 'intro', via: inference, canInterrupt: true, exhibits: true })
         reserve()
         if (allowVideo && msg.hotJoin === true && !current.flash) unsubscribe = renderer?.onWarm(hotJoin)

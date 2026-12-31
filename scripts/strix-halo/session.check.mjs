@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
 import { setImmediate as flush } from 'node:timers/promises'
 import { urgentReply } from '../../packages/core/src/services/llm/config/urgentReply.ts'
-import { attach, persona } from './session.mjs'
+import { attach, persona, warmupPresenter } from './session.mjs'
 import { prepareVoice, waitForVoice } from './startup.mjs'
 
 const first = 'What is in the archive?'
@@ -14,6 +14,7 @@ const clip = { bytes: Buffer.alloc(480, 5), timings: { visemes: ['aa'] } }
 // The socket and all three workers stay in process. A single event-loop tick
 // drains the promise chains unless a test deliberately holds a worker open.
 function fixture({
+  pocket = false,
   inference,
   renderer,
   questions = [first, second],
@@ -35,6 +36,7 @@ function fixture({
     ws.emit('close')
   }
   attach(ws, {
+    pocket,
     inference,
     renderer,
     recognize,
@@ -511,4 +513,73 @@ test('expired startup never submits a readiness request', async () => {
     /expired/
   )
   assert.deepEqual(calls, [])
+})
+
+test('bind opt-in Pocket guides to fixed voices and keep Sasha video out of their turns', async () => {
+  for (const [name,voice] of [['mara','af_heart'],['leo','am_michael']]) {
+    const voices=[]
+    const s=fixture({pocket:true,renderer:{ready:true,idle:'wrong identity'},synthesize:(_text,_signal,key)=>{
+      voices.push(key)
+      return clip
+    }})
+    s.control({op:'boot',name,flash:true,voice:'arbitrary',prompt:'untrusted',hotJoin:true})
+    for (const i of [1,2]){
+      if (i===2)s.control({op:'next'})
+      assert.equal(s.packets.at(-1).renderer,'rig')
+      s.audio()
+      await flush()
+      const guide=s.prompts.at(-1)[0].content
+      assert.match(guide,new RegExp('You are '+name,'i'))
+      assert.ok(!guide.includes('untrusted'))
+    }
+    assert.deepEqual(voices,Array(4).fill(voice))
+    assert.ok(!s.events().includes('idle'))
+  }
+})
+
+test('reject Pocket without the worker flag and reject unknown presenter IDs',()=>{
+  for(const [pocket,name] of [[false,'mara'],[false,'leo'],[true,'../mara']]){
+    const s=fixture({pocket})
+    s.control({op:'boot',name})
+    assert.equal(s.ws.closed?.code,1011)
+  }
+})
+
+test('Hub warmup uses the same fixed prefix as the first live turn for each presenter', async () => {
+  for (const name of ['june', 'sasha', 'mara', 'leo']) {
+    const options = { inference: 'pool', pocket: ['mara', 'leo'].includes(name) }
+    const signal = AbortSignal.timeout(3000)
+    const calls = []
+    await warmupPresenter({ warmup: (...args) => calls.push(args) }, name, options, signal)
+    const s = fixture(options)
+    s.control({ op: 'boot', name, prompt: 'untrusted', voice: 'untrusted' })
+    s.audio()
+    await flush()
+    const system = s.prompts[0][0]
+    assert.equal(system.role, 'system')
+    assert.deepEqual(calls, [[system.content, signal]])
+    assert.match(system.content, new RegExp('^You are ' + name + ',', 'i'))
+    assert.ok(!system.content.includes('untrusted'))
+  }
+})
+
+test('disabled presenters and non-Hub routes cannot send a warmup', async () => {
+  const calls = []
+  const llm = { warmup: (...args) => calls.push(args) }
+  for (const name of ['mara', 'leo']) {
+    await assert.rejects(warmupPresenter(llm, name, { inference: 'pool', pocket: false }), /disabled/)
+    await assert.rejects(warmupPresenter(llm, name, { inference: 'dedicated', pocket: true }), /Hub pool/)
+  }
+  for (const name of ['../mara', 'Sasha', 'constructor', '']) {
+    await assert.rejects(warmupPresenter(llm, name, { inference: 'pool', pocket: true }), /Unknown/)
+  }
+  assert.deepEqual(calls, [])
+})
+
+test('a failed Pocket Hub probe cannot open the readiness gate', async () => {
+  const llm = { warmup: async () => { throw Error('Missing placement receipt') } }
+  await assert.rejects(
+    warmupPresenter(llm, 'mara', { inference: 'pool', pocket: true }),
+    /Missing placement receipt/
+  )
 })
