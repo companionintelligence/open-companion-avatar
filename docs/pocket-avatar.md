@@ -4,6 +4,8 @@
 
 In a [packed build](../scripts/pocket-assets/README.md#build-an-app-with-a-pinned-local-model), choose **Settings → Replies come from → Pocket AI · on this device → Save**. Type a question. The current 3D avatar stays in the room. The first question loads the model. A compatible local system voice can read replies, and captions still work without one. Microphone transcription is a separate setting. For a fully local test use the keyboard and leave the mic off.
 
+While the model prepares a reply, the nonimmersive room renders on demand and requests a frame every 200 ms to keep the avatar moving. This frees GPU time for inference. Normal rendering resumes at the first sentence or when the turn ends. Immersive sessions keep their XR frame loop. The [standalone WebXR client](../apps/vanilla-client/README.md) also has an optional text build.
+
 The Pocket provider keeps four complete question and answer pairs in memory. Clearing the conversation, changing the avatar or switching reply sources drops that context. Private turns never populate a later server prompt. Pocket disables the online cast and studio improvisation. The urgent-message response and explicit room guide entries still take priority. A missing model or unsupported device produces an error. If the worker makes no progress for 90 seconds, the app stops that turn and offers a retry. Switching to the Hub is a separate choice.
 
 The model is Liquid AI's LFM2.5-VL-450M. It can misstate facts, especially in follow-ups. Prefer the museum's recorded descriptions for precise labels. The Studio and bridge use small exhibit notes for common questions. General questions are generated locally. Pocket TTS is an independent speech service with a similar name.

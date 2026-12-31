@@ -36,8 +36,12 @@ function fixture(onSentence?: () => void) {
 
 describe('Pocket chat', () => {
   it('streams sentences once and keeps the last four completed exchanges separate from server history', async () => {
-    const { model, inputs, end } = fixture()
     const request = params('first')
+    const { model, inputs, end } = fixture(() => {
+      // The second sentence is still pending. Animate the first at full speed.
+      expect(request.setThinking).toHaveBeenNthCalledWith(1, true)
+      expect(request.setThinking).toHaveBeenNthCalledWith(2, false)
+    })
     expect(await model.answer(request, 'June')).toEqual({ success: true, fullResponse: 'First. Second.' })
     expect(vi.mocked(request.responseCallback!).mock.calls.map(([r]) => [r.breath, r.final])).toEqual([
       ['First.', false],

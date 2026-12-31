@@ -110,6 +110,8 @@ export class PocketModel {
         if (stale()) return cancelled
         if (!sentence.trim()) continue
         progress()
+        // Restore normal animation as soon as there is something to say.
+        if (!response) setThinking?.(false)
         const breath = (response ? ' ' : '') + sentence.trim()
         response += breath
         responseCallback?.({ text: response, breath, ready: true, final: false, interrupt })

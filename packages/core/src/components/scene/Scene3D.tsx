@@ -61,6 +61,7 @@ const Field = lazy(() => twice(() => import('./environment/live/Field')))
 const RoomPartner = lazy(() => twice(() => import('./environment/live/RoomPartner')))
 
 interface Scene3DProps {
+  pocketWaiting?: boolean
   talk?: JuneTalk
   sceneConfig: SceneConfig
   visemeService?: ReturnType<typeof useVisemeService>
@@ -417,13 +418,26 @@ const SceneContent = ({
   )
 }
 
-const Scene3DComponent = ({ talk, sceneConfig, visemeService, emoteService, animationService, ttsService, setXRStore, onSceneActionsReady }: Scene3DProps) => {
+// The same GPU can be painting the room and compiling Pocket's first kernels.
+// Even in demand mode, explicitly tick the rig so gaze and breathing continue.
+function PocketFrames() {
+  const invalidate = useThree((state) => state.invalidate)
+  useEffect(() => {
+    const timer = setInterval(() => invalidate(), 200)
+    return () => clearInterval(timer)
+  }, [invalidate])
+  return null
+}
+
+const Scene3DComponent = ({ talk, pocketWaiting, sceneConfig, visemeService, emoteService, animationService, ttsService, setXRStore, onSceneActionsReady }: Scene3DProps) => {
   // The XR store is an external state container. Recreating it on every render
   // makes the parent callback fire again, which recreates the store and can
   // spiral into a maximum-update-depth loop in the canonical app.
   // The emulator starts on any page served from localhost, and every native shell is. Left on, it
   // rewrites the user agent and the layout inside the app. A shell has no WebXR to emulate anyway.
   const store = useMemo(() => createHeadsetStore(!isNativeShell() && !requestsWebGPU()), [])
+  const immersive = useHeadset(store, (state) => Boolean(state.session))
+  const paced = pocketWaiting && !immersive
   // Close this scene’s session even if the browser permission sheet is still open at unmount.
   useEffect(() => () => void store.releaseSession(), [store])
   const { capabilities, quality, startQuality } = useRendererConfig()
@@ -488,15 +502,14 @@ const Scene3DComponent = ({ talk, sceneConfig, visemeService, emoteService, anim
         // WebKit exposes canvas children to VoiceOver even while rendering.
         // The capability gate above handles actual WebGL failures.
         fallback={<span>3D avatar scene</span>}
-        // NOTE: frameloop must stay "always" (the default). The avatar pipeline animates every
-        // frame — mixer, blink, gaze, lip-sync, spring bones — none of which call invalidate().
-        // Under frameloop="demand" the whole avatar froze at rest and only ticked while the
-        // camera was being dragged. (Review: docs/ANIMATION-SYSTEM-REVIEW.md, C2.)
+        // Always animate outside a pending local reply, including every immersive XR frame.
+        frameloop={paced ? 'demand' : 'always'}
         performance={{
           min: capabilities.isMobile ? 0.5 : 0.75, // Lower threshold on mobile
           max: 1,
         }}
       >
+        {paced && <PocketFrames />}
         {/* What waits for a file in here has a Suspense of its own. This one is for whatever has not: the canvas
             would hand its wait on to the page, which then takes no press and no letter until the file is there. */}
         <Suspense fallback={null}>

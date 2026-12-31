@@ -289,6 +289,7 @@ export const App = () => {
       <div className={`viewport-container relative h-screen w-full${controlsOpen ? ' controls-open' : ''}`}>
         <ReplyAnnouncer characterName={avatarName} conversation={agent.services.conversation.state} />
         <Viewport3D
+          pocketWaiting={llmSettings.llm_provider === 'pocket' && agent.state.llmThinking}
           talk={talk}
           sceneConfig={activeSceneConfig}
           visemeService={agent.services.visemes}
