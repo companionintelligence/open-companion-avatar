@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { Matrix4, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Vector3 } from 'three'
 import { Panel } from '../walk/panel'
 import { inputKind } from '../walk/inputs'
-import { choosePointer, releaseAction } from './menuInput'
+import { choosePointer, HandPresses, releaseAction } from './menuInput'
 import { floorPoint, frontOf } from './spatialInput'
 import type { Anchor } from './presenceFraming'
 import type { PresenterSession } from './session'
@@ -33,7 +33,7 @@ export default function PresenceMenu({ session, mode, onMode, place, status, han
       head: new Vector3(),
       look: new Vector3(),
       init: false,
-      presses: new Map<XRInputSource, { action?: string; point?: Vector3 }>(),
+      presses: new HandPresses<XRInputSource, { action?: string; point?: Vector3 }>(),
       active: undefined as XRInputSource | undefined,
     }),
     [],
@@ -50,6 +50,7 @@ export default function PresenceMenu({ session, mode, onMode, place, status, han
     const button = panel.pick(ray)
     const floor = button ? null : floorPoint(ray.ray.origin, ray.ray.direction, head)
     const press = ui.presses.get(input)
+    if (press === null) return undefined
     const action = press
       ? press.action && press.point
         ? releaseAction(press.action, button?.action, ray.ray.distanceToPoint(press.point))
@@ -66,12 +67,12 @@ export default function PresenceMenu({ session, mode, onMode, place, status, han
     const start = (e: XRInputSourceEvent) => {
       const input = e.inputSource
       if (inputKind(input) !== 'hand') return
-      ui.presses.delete(input)
+      ui.presses.end(input)
       const hit = point(e.frame, input)
-      if (hit) ui.presses.set(input, { action: hit.action, point: hit.target })
+      ui.presses.start(input, hit ? { action: hit.action, point: hit.target } : null)
     }
     const end = (e: XRInputSourceEvent) => {
-      ui.presses.delete(e.inputSource)
+      ui.presses.end(e.inputSource)
     }
     const select = (e: XRInputSourceEvent) => {
       const hit = point(e.frame, e.inputSource)
@@ -108,7 +109,13 @@ export default function PresenceMenu({ session, mode, onMode, place, status, han
       session.discard()
       session.interrupt()
     }
-    const cancel = () => ui.presses.clear()
+    const cancel = () => ui.presses.cancel()
+    const changed = (e: XRInputSourcesChangeEvent) => {
+      for (const input of e.removed) {
+        if (ui.presses.get(input) !== undefined) ui.presses.start(input, null)
+        if (ui.active === input) ui.active = undefined
+      }
+    }
     const reset = () => {
       cancel()
       ui.init = false
@@ -118,7 +125,7 @@ export default function PresenceMenu({ session, mode, onMode, place, status, han
     xr.addEventListener('selectstart', start)
     xr.addEventListener('selectend', end)
     xr.addEventListener('visibilitychange', cancel)
-    xr.addEventListener('inputsourceschange', cancel)
+    xr.addEventListener('inputsourceschange', changed)
     xr.addEventListener('select', select)
     xr.addEventListener('squeeze', stop)
     return () => {
@@ -126,13 +133,13 @@ export default function PresenceMenu({ session, mode, onMode, place, status, han
       xr.removeEventListener('selectstart', start)
       xr.removeEventListener('selectend', end)
       xr.removeEventListener('visibilitychange', cancel)
-      xr.removeEventListener('inputsourceschange', cancel)
+      xr.removeEventListener('inputsourceschange', changed)
       xr.removeEventListener('select', select)
       xr.removeEventListener('squeeze', stop)
     }
   })
   useEffect(() => {
-    ui.presses.clear()
+    ui.presses.cancel()
     panel.reset()
   }, [mode, panel, ui])
   useEffect(() => {
