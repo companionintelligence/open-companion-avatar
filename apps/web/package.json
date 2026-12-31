@@ -28,7 +28,7 @@
     "@hexafield/simple-store": "^1.0.1",
     "@react-three/drei": "^10.6.1",
     "@react-three/fiber": "^9.3.0",
-    "@react-three/xr": "^6.6.29",
+    "@react-three/xr": "^6.6.32",
     "@sentry/react": "^10.69.0",
     "lucide-react": "^1.23.0",
     "meshoptimizer": "0.22.0",

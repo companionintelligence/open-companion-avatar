@@ -123,7 +123,7 @@ package manager's own `licenses` command.
 
 ## SEE LICENSE IN LICENSE
 
-1. [`@react-three/xr`](https://github.com/pmndrs/xr) `6.6.30` — runtime
+1. [`@react-three/xr`](https://github.com/pmndrs/xr) `6.6.32` — runtime
 
 ## See package metadata
 
