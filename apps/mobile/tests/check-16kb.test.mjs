@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,13 +30,17 @@ function elf64(...alignments) {
   return buffer;
 }
 
-function zipOf(files) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'avatar-16kb-'));
+function zipOf(files, folder = 'avatar-16kb-') {
+  const dir = mkdtempSync(path.join(os.tmpdir(), folder));
   for (const [name, data] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     writeFileSync(path.join(dir, name), data);
   }
-  execFileSync('zip', ['-q', '-r', 'test.zip', ...Object.keys(files)], { cwd: dir });
+  // Windows has no zip, but its own tar writes such archives.
+  const [zip, options] = process.platform === 'win32'
+    ? [path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-c', '-f']]
+    : ['zip', ['-q', '-r']];
+  execFileSync(zip, [...options, 'test.zip', ...Object.keys(files)], { cwd: dir });
   return { dir, zip: path.join(dir, 'test.zip') };
 }
 
@@ -80,13 +84,22 @@ test('flags a 64-bit library aligned to less than 16 KB', () => {
   }
 });
 
+test('reads a package in a folder with letters that are not in the code page of Windows', () => {
+  const { dir, zip } = zipOf({ 'lib/arm64-v8a/libgood.so': elf64(0x4000) }, 'avatar 16kb 名前 ');
+  try {
+    assert.deepEqual(checkNativeLibs(zip).map((r) => [r.entry, r.ok]), [['lib/arm64-v8a/libgood.so', true]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('passes an AAB without native libraries without needing bundletool, and fails closed with them', () => {
   const bare = zipOf({ 'base/dex/classes.dex': Buffer.from('dex') });
   const libs = zipOf({ 'base/lib/arm64-v8a/libfoo.so': elf64(0x4000) });
   try {
     const aab = (zip) => {
       const file = zip.replace(/\.zip$/, '.aab');
-      execFileSync('cp', [zip, file]);
+      copyFileSync(zip, file);
       const env = { ...process.env };
       delete env.BUNDLETOOL;
       return spawnSync(process.execPath, [script, file], { encoding: 'utf8', env });
@@ -98,6 +111,30 @@ test('passes an AAB without native libraries without needing bundletool, and fai
   } finally {
     rmSync(bare.dir, { recursive: true, force: true });
     rmSync(libs.dir, { recursive: true, force: true });
+  }
+});
+
+test('does not call an empty, cut-off or damaged bundle ready', () => {
+  const { dir, zip } = zipOf({ 'base/dex/classes.dex': Buffer.from('dex') });
+  try {
+    const whole = readFileSync(zip);
+    const end = whole.length - 22; // the record that says where the list of files is, and how many there are
+    const list = whole.readUInt32LE(end + 16);
+    const file = path.join(dir, 'damaged.aab');
+    for (const [damage, bytes] of Object.entries({
+      'an empty file': Buffer.alloc(0),
+      'only zeros': Buffer.alloc(1024),
+      'last byte missing': whole.subarray(0, -1),
+      'end record missing': whole.subarray(0, end),
+      'zeros for the list of files': Buffer.from(whole).fill(0, list, end),
+      'no files': Buffer.from('PK\x05\x06'.padEnd(22, '\0'), 'latin1'),
+      'data in front': Buffer.concat([Buffer.alloc(100), whole])
+    })) {
+      writeFileSync(file, bytes);
+      assert.equal(spawnSync(process.execPath, [script, file]).status, 2, damage);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
