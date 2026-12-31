@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         if (BuildConfig.POCKET_NATIVE) {
             registerPlugin(PocketNative.class);
             registerPlugin(PocketEars.class);
+            registerPlugin(PocketMic.class);
         }
         super.onCreate(state);
     }

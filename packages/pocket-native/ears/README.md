@@ -1,6 +1,13 @@
 # Offline English dictation in Android Pocket
 
-This optional pack adds an ARM64 decoder to the Android [Pocket build](../README.md). The app keeps its existing voice activity detector. On a microphone tap, the shell prepares the bundled [Vosk](https://alphacephei.com/vosk/) model in app-private storage and processes 16 kHz audio in memory. A missing decoder stops dictation and leaves typing available. A change between local and network speech disarms the microphone. The Android permission prompt still applies.
+This optional pack adds offline English microphone input to the ARM64 Android [Pocket build](../README.md). Select Pocket, then tap the microphone. On first use Android may ask for microphone permission. After permission is granted, the bundled [Vosk](https://alphacephei.com/vosk/) model is prepared in app-private storage. Leave the mic off to type. Missing assets, a denied permission or a disconnected input leave typing available. Switching between local and network speech disarms the microphone.
+
+## How a turn works
+
+1. The [app controller](../../core/src/services/stt/pocketMic.ts) subscribes to `voice` and calls `PocketMic.start({ session })` with a fresh random ID. [PocketMic](../../../apps/mobile/android/app/src/main/java/com/companionintelligence/avatar/PocketMic.java) is registered only in a native Pocket build and accepts starts from the foreground bundled app at `https://localhost/`. It resolves with `{ ready: true }` once the local decoder and recorder are running.
+2. An Android audio thread reads 20 ms frames of 16 kHz mono PCM from AudioRecord. A separate worker runs [voice detection](../../../apps/mobile/android/app/src/main/java/com/companionintelligence/avatar/PocketEndpoint.java) and Vosk. The detector tracks background volume and retains up to 240 ms of input so the first consonant reaches the decoder. A full three-second queue ends capture with an error to avoid silently losing words.
+3. Each event includes a session ID, turn number and type. A tentative `start` can end in a `misfire`. Only sustained sound with evidence of voicing triggers `confirmed` for interruption. A short word may produce an `end` with final text even without confirmation. Sustained speech normally closes after 280 ms of quiet. Short or hesitant speech gets 480 ms. The WebView receives no microphone frames or partial words.
+4. Call `PocketMic.stop({ session })` and remove the listener when finished. Pausing, navigating away or destroying the activity stops active capture. An obsolete stop or permission result cannot take over a newer session.
 
 ## Build
 
@@ -32,22 +39,28 @@ VOSK_MODEL_ZIP="$EAR_INPUTS/en.zip" python3 -B -m unittest -v test_store_model.p
 ## Verify
 
 - Start with networking disabled. Select Pocket, keep the microphone off and type a question. Then opt in to the mic and wait for the Android permission prompt. Verify the spoken question, transcript, reply, and a follow-up. Turn the mic off while speaking and confirm that the unfinished utterance cannot start a new turn.
-- For emulation without capture, open the developer console of the local QA shell and use the plugin contract below. Replay synthetic test voices from local files. Keep earlier misrecognitions in your benchmark. Do not publish private recordings.
-- Check the real VAD controller and speech routing with the tests below. The VAD tests cover a 320 ms clear tail after sustained speech and retain the normal pause window for hesitant speech.
+- Deny permission, then grant it on a fresh tap. Switch apps while speaking and confirm that returning does not silently reopen the microphone. Try a short word, an interruption and a question with a pause.
+- To exercise the live pipeline without a microphone, replace only `PocketCapture` in a private scratch build. Supply one 640-byte signed little-endian PCM frame every 20 ms and continue with silence after each clip. Keep that test source and recordings out of release builds. File replay omits the hardware microphone, acoustic echo and permission checks.
+- List elapsed time from mic tap to readiness separately from the end of the last spoken word to the first audible answer. Include the silence tail, recognition, generation and speech playback in the second interval. Keep first-use extraction and any permission prompt visible in the first interval. Retain failed and slow turns.
+
+Run the Android endpoint tests and controller checks from the repository root.
 
 ```sh
-pnpm exec vitest run packages/core/src/services/stt/pocketEars.node.test.ts \
-  packages/core/src/services/vad/adaptiveEndpoint.node.test.ts \
+(cd apps/mobile/android && ./gradlew :app:testDebugUnitTest --tests com.companionintelligence.avatar.PocketEndpointTest)
+pnpm exec vitest run packages/core/src/services/stt/pocketMic.node.test.ts \
+  packages/core/src/services/stt/pocketEars.node.test.ts \
   packages/core/src/services/useAgent.voiceTurns.dom.test.tsx
 ```
 
-### File input
+### Decoder-only file input
+
+The separate `PocketEars` interface exercises the recognizer in isolation. It bypasses the Android recording thread and voice detector. Avoid running it during a live mic session.
 
 For each decoder create one random session string. Await each call to `window.Capacitor.Plugins.PocketEars.exchange({ session, turn, op, data })`. Use a new positive turn number for each utterance.
 
 1. Call **warm** once, then **begin**.
 2. Send **feed** with `data` containing standard base64 for signed little-endian 16-bit mono PCM at 16 kHz, with no WAV header. Use 4,096-byte packets at 128 ms intervals for real-time input. The last packet can be shorter. The maximum duration is 60 seconds.
 3. Read the text field from **finish**, or discard using **cancel**. Repeat from **begin** for a follow-up. Always call **close** at the end.
-4. Submit the actual returned text to Pocket. Time from the end of the audio to the first substantive answer. File injection at this boundary bypasses microphone capture and VAD. Measure those separately.
+4. Submit the actual returned text to Pocket. Time from the end of the audio to the first substantive answer. Label these timings as decoder-only input.
 
 Unity can embed the same assets and both shared libraries, plus [OfflineEar.java](../../../apps/mobile/android/app/src/main/java/computer/ci/avatar/OfflineEar.java). Preserve the Java class and its public and native methods under shrinking. Construct with an Android Context and serialize warm, start, feed, finish and close on an attached worker. Keep capture permission and session ownership in the host.

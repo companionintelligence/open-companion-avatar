@@ -1,0 +1,253 @@
+package com.companionintelligence.avatar;
+
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebView;
+import androidx.annotation.Keep;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.WebViewListener;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+import computer.ci.avatar.OfflineEar;
+import java.io.IOException;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Offline capture for the bundled app. Only turn boundaries and completed text cross the bridge. */
+@Keep
+@CapacitorPlugin(name = "PocketMic", permissions = {
+    @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO })
+})
+public final class PocketMic extends Plugin {
+    private static final byte[] END = new byte[0];
+    private static final String UNAVAILABLE = "OFFLINE_UNAVAILABLE";
+    private static final String DENIED = "PERMISSION_DENIED";
+    private final ExecutorService decoder = Executors.newSingleThreadExecutor();
+    private final ExecutorService control = Executors.newSingleThreadExecutor();
+
+    // Session ownership, permission results and all bridge delivery are serialized on the UI thread.
+    private Session owner;
+    private boolean resumed, observing;
+    private final WebViewListener navigation = new WebViewListener() {
+        @Override public void onPageStarted(WebView view) { cancel(); }
+        @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            cancel();
+            return false;
+        }
+    };
+
+    private boolean local() {
+        if (decoder.isShutdown()) return false;
+        String url = getBridge().getWebView().getUrl();
+        return url != null && url.startsWith("https://localhost/");
+    }
+
+    private boolean granted() {
+        return !PocketCapture.needsPermission() ||
+            getContext().checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    // Never open a permission dialog independently of the explicit microphone start action.
+    @Override @PluginMethod public void requestPermissions(PluginCall call) {
+        call.reject("Use microphone start", DENIED);
+    }
+
+    @PluginMethod public void start(PluginCall call) {
+        getBridge().executeOnMainThread(() -> {
+            String id = call.getString("session", "");
+            if (!resumed || !local() || owner != null || id.isEmpty() || id.length() > 128) {
+                call.reject("Microphone unavailable", UNAVAILABLE);
+                return;
+            }
+            owner = new Session(id, call);
+            if (granted()) {
+                launch();
+            } else {
+                owner.waiting = true;
+                try { requestPermissionForAlias("mic", call, "onMicPermission"); }
+                catch (RuntimeException denied) { finish(owner, DENIED); }
+            }
+        });
+    }
+
+    @PermissionCallback private void onMicPermission(PluginCall call) {
+        if (owner == null || !owner.waiting || owner.request != call) return;
+        owner.waiting = false;
+        if (!granted()) finish(owner, DENIED);
+        else if (resumed) launch(); // Android may deliver permission before onResume.
+    }
+
+    private void launch() {
+        if (!local()) { cancel(); return; }
+        if (!granted()) { finish(owner, DENIED); return; }
+        owner.launched = true;
+        decoder.execute(owner);
+    }
+
+    @PluginMethod public void stop(PluginCall call) {
+        getBridge().executeOnMainThread(() -> {
+            if (owner != null && owner.id.equals(call.getString("session", ""))) {
+                finish(owner, null);
+                // Resolve behind the hardware stop, without blocking the WebView thread.
+                control.execute(() -> getBridge().executeOnMainThread(call::resolve));
+            } else {
+                call.resolve();
+            }
+        });
+    }
+
+    private void cancel() { if (owner != null) finish(owner, "CANCELLED"); }
+
+    private void finish(Session session, String error) {
+        if (owner != session) return;
+        owner = null;
+        session.cancelled = true;
+        session.wakeDecoder();
+        PocketCapture source = session.source;
+        if (source != null) control.execute(source::stop);
+        if (!session.ready) {
+            session.request.reject("Microphone unavailable", error == null ? "CANCELLED" : error);
+        } else if (error != null && local()) {
+            notifyListeners("voice", session.event("error", null));
+        }
+    }
+
+    @Override protected void handleOnResume() {
+        resumed = true;
+        if (!observing) {
+            getBridge().addWebViewListener(navigation);
+            observing = true;
+        }
+        if (owner != null && !owner.waiting && !owner.launched) launch();
+    }
+
+    @Override protected void handleOnPause() {
+        resumed = false;
+        // A system permission dialog can pause this activity. No worker exists at that point.
+        if (owner != null && owner.launched) cancel();
+    }
+
+    @Override protected void handleOnStop() { cancel(); }
+
+    @Override protected void handleOnDestroy() {
+        resumed = false;
+        cancel();
+        if (observing) getBridge().removeWebViewListener(navigation);
+        decoder.shutdown();
+        control.shutdown();
+    }
+
+    private final class Session implements Runnable, PocketEndpoint.Sink {
+        final String id;
+        final PluginCall request;
+        boolean waiting, launched, ready;
+        volatile boolean cancelled;
+        volatile PocketCapture source;
+        volatile int turn;
+        OfflineEar ear;
+        // Up to three seconds of jitter while the first decoder starts. Never drop a word
+        // silently or let a stalled consumer grow memory without bound.
+        final ArrayBlockingQueue<byte[]> audio = new ArrayBlockingQueue<>(150);
+
+        Session(String id, PluginCall request) { this.id = id; this.request = request; }
+
+        void wakeDecoder() {
+            audio.clear();
+            audio.offer(END);
+        }
+
+        private void capture() {
+            try {
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO); }
+                catch (SecurityException restricted) { /* Continue at the default priority. */ }
+                while (!cancelled) {
+                    byte[] pcm = new byte[PocketEndpoint.BYTES];
+                    source.read(pcm);
+                    if (!audio.offer(pcm)) break;
+                }
+            } catch (Exception failed) {
+                // A closed or disconnected input ends the session without a partial result.
+            } finally { wakeDecoder(); }
+        }
+
+        private void started(Thread reader) {
+            if (owner != this) return;
+            if (!granted()) { PocketMic.this.finish(this, DENIED); return; }
+            if (!resumed || !local()) { cancel(); return; }
+            ready = true;
+            JSObject reply = new JSObject();
+            reply.put("ready", true);
+            request.resolve(reply);
+            reader.start();
+        }
+
+        @Override public void run() {
+            if (cancelled) return;
+            try (OfflineEar engine = new OfflineEar(getContext())) {
+                ear = engine;
+                engine.start();
+                if (cancelled) return;
+                if (!granted()) throw new SecurityException();
+                source = new PocketCapture(getContext());
+                Thread reader = new Thread(this::capture, "PocketMic-input");
+                try {
+                    if (cancelled) return;
+                    source.start();
+                    getBridge().executeOnMainThread(() -> started(reader));
+                    PocketEndpoint endpoint = new PocketEndpoint(this);
+                    while (!cancelled) {
+                        byte[] frame = audio.take();
+                        if (frame == END) throw new IOException();
+                        endpoint.frame(frame);
+                    }
+                } finally {
+                    cancelled = true;
+                    source.stop();
+                    try { reader.join(); } finally { source.close(); }
+                }
+            } catch (Exception | LinkageError failure) {
+                String code = failure instanceof SecurityException ? DENIED : UNAVAILABLE;
+                getBridge().executeOnMainThread(() -> PocketMic.this.finish(this, code));
+            }
+        }
+
+        JSObject event(String type, String text) {
+            JSObject data = new JSObject();
+            data.put("session", id);
+            data.put("turn", turn);
+            data.put("type", type);
+            if (text != null) data.put("text", text);
+            return data;
+        }
+
+        private void emit(String type, String text) {
+            JSObject data = event(type, text);
+            getBridge().executeOnMainThread(() -> {
+                if (owner != this) return;
+                if (!resumed || !local() || !granted()) { cancel(); return; }
+                notifyListeners("voice", data);
+            });
+        }
+
+        @Override public void begin() throws Exception {
+            if (++turn > 1) ear.start();
+            emit("start", null);
+        }
+
+        @Override public void feed(byte[] pcm) throws Exception { ear.feed(pcm); }
+        @Override public void confirmed() { emit("confirmed", null); }
+
+        @Override public void finish(boolean valid) throws Exception {
+            if (!valid) ear.cancel();
+            String text = valid ? ear.finish() : "";
+            if (text.isEmpty()) emit("misfire", null);
+            else emit("end", text);
+        }
+    }
+}
