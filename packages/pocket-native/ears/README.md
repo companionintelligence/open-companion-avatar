@@ -17,6 +17,8 @@ An unused recognizer expires after 30 seconds. Leaving the page, pausing the app
 
 On Android, selecting Pocket allows the local model worker to initialize the two bundled Flite voices on the speech queue. Preparation does not play a sound. The WebView also compiles the common language checks in short batches. Every visitor message still goes through all the ordinary checks before generation, even if preparation has just started.
 
+Android synthesizes responses on its native speech queue. A dedicated Web Worker decodes the synthesizer output, trims trailing silence, adjusts tempo without shifting pitch and transfers the resulting WAV to the existing Web Audio playback and lip-sync queue. The worker has no access to visitor audio. Its pending work is retired on page exit, a worker failure or a 10-second timeout. Older shells without Worker support keep their in-page output converter.
+
 For an emulator replay, substitute only the Android capture source in an isolated test build. Feed paced mono 16 kHz PCM in 20 ms frames. Confirm the test build has no microphone permission and no default network. Check that the WebView sees voice events without calling getUserMedia or sending PocketEars packets. Time these intervals separately.
 
 - App process launch to an interactive scene
