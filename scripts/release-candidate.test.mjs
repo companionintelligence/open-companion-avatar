@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { auditFiles, matrix } from "./release-candidate.mjs";
 
 const file = (path) =>
@@ -63,12 +63,78 @@ it.each([
   writeFileSync(join(dir, name), "x");
   expect(() => auditFiles(dir)).toThrow();
 });
-const audit = (path) => {
+const audit = (path, content = "x") => {
   dir = mkdtempSync(join(tmpdir(), "june-"));
   mkdirSync(dirname(join(dir, path)), { recursive: true });
-  writeFileSync(join(dir, path), "x");
+  writeFileSync(join(dir, path), content);
   return auditFiles(dir).map((entry) => entry.path);
 };
+/** A tenth of a second of 16 kHz speech, as the apps record it. */
+const recording = () => {
+  const wav = Buffer.alloc(44 + 3200);
+  wav.write("RIFF");
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24);
+  wav.writeUInt32LE(32000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(3200, 40);
+  for (let i = 0; i < 1600; i++)
+    wav.writeInt16LE(Math.round(9000 * Math.sin(i / 6)), 44 + i * 2);
+  return wav;
+};
+it.each(["assets/Visitor-DYNcA1mU.js", "assets/Visitor-DQ0-zT_n.js"])(
+  "lets the program file that draws a visitor through: %s",
+  (path) => {
+    expect(audit(path, "export{e as Visitor};")).toEqual([path]);
+  },
+);
+it.each([
+  "visitor.wav",
+  "visitor-0.wav",
+  "visitor.pcm",
+  "assets/Visitor-DYNcA1mU.wav",
+  "assets/Visitor-DYNcA1mU.mp3",
+  "assets/Visitor-DYNcA1mU.webm",
+  "assets/Visitor-DYNcA1mU.pcm",
+  "assets/Visitor-DYNcA1mU.json",
+  "assets/Visitor-DYNcA1mU.js.pcm",
+  "assets/Visitor-DYNcA1mU.js/0.pcm",
+  "assets/visitor-DYNcA1mU.js",
+  "assets/Visitor-1.js",
+  "assets/Visitor.js",
+  "assets/voices/Visitor-DYNcA1mU.js",
+  "Visitor-DYNcA1mU.js",
+  // Under the program's own name it is still a recording.
+  "assets/Visitor-DYNcA1mU.js",
+])("keeps a recording of a visitor out: %s", (path) => {
+  expect(() => audit(path, recording())).toThrow(/unexpected payload/);
+});
+it("excuses only the word visitor in that program file", () => {
+  expect(() => audit("assets/Visitor-juneqa_1.js")).toThrow(/unexpected payload/);
+});
+it("lets every part that the apps load on demand through, under the name Vite gives it", () => {
+  const parts = new Set();
+  for (const app of ["apps/web", "apps/vision-pro", "packages/core"]) {
+    const src = new URL(`../${app}/src/`, import.meta.url);
+    for (const name of readdirSync(src, { recursive: true })) {
+      if (!/\.tsx?$/.test(name) || /\.(?:test|stories)\./.test(name)) continue;
+      const code = readFileSync(new URL(name.replaceAll("\\", "/"), src), "utf8");
+      for (const [, path] of code.matchAll(/\bimport\(\s*["'](\.[^"']+)["']\s*\)/g))
+        parts.add(`assets/${basename(path).replace(/\.\w+$/, "")}-DYNcA1mU.js`);
+    }
+  }
+  expect(parts).toContain("assets/Visitor-DYNcA1mU.js");
+  dir = mkdtempSync(join(tmpdir(), "june-"));
+  mkdirSync(join(dir, "assets"));
+  for (const part of parts) writeFileSync(join(dir, part), "x");
+  expect(auditFiles(dir)).toHaveLength(parts.size);
+});
 it.each([
   "assets/environments/bay07.wav",
   "assets/environments/bay07/june-10.mp3",
