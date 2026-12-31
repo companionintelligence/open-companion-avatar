@@ -34,7 +34,7 @@ export const sheetCardStyle: CSSProperties = {
 export const sheetButtonStyle: CSSProperties = {
   background: 'transparent',
   // --border is nearly invisible on the card; a button has to read as one.
-  border: '0.0625rem solid color-mix(in srgb, var(--card-foreground) 35%, transparent)',
+  border: '0.0625rem solid var(--card-foreground-35)',
   color: 'var(--card-foreground)',
   minHeight: '2.75rem',
   padding: '0.55rem 1rem',
