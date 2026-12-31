@@ -90,6 +90,7 @@ describe('SettingsPanel layout', () => {
       })
     })
     vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('speechSynthesis', Object.assign(new EventTarget(), { getVoices: () => [] }))
 
     render(<SettingsPanel isOpen onClose={vi.fn()} />)
     await screen.findByRole('button', { name: 'Check connection' })
@@ -255,6 +256,21 @@ describe('SettingsPanel layout', () => {
         AvatarState.set(avatar)
       })
       localStorage.removeItem(TTS_OVERRIDES_KEY)
+    }
+  })
+
+  // As in the Android app, whose web view has no speechSynthesis.
+  it('does not offer the voices of the device where the app cannot use them', () => {
+    const original = TTSSettingsState.get()
+    try {
+      TTSSettingsState.set({ ...original, mode: 'browser', voice: '' })
+      render(<SettingsPanel isOpen onClose={vi.fn()} />)
+      const kind = screen.getByRole('combobox', { name: 'Kind of voice' })
+      expect(within(kind).queryByRole('option', { name: 'Voices of this device' })).toBeNull()
+      expect(kind).toHaveDisplayValue('Recorded lines only')
+      expect(kind).toHaveAccessibleDescription(/can’t use the voices of this device/)
+    } finally {
+      act(() => TTSSettingsState.set(original))
     }
   })
 

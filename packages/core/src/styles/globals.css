@@ -259,6 +259,10 @@
     --caption-width: clamp(16rem, 100% - 45rem, 42rem);
   }
 }
+/* A notice has the place of the captions, and can be about their words. They go above it. */
+.viewport-container:has(> .notice) {
+  --above-notice: calc(var(--caption-bottom) + 9rem);
+}
 /* In the row, the pill stands beside the message box, and grows away from it. The strip makes room for a long message. */
 @media (min-width: 1240px) {
   :not(.with-gallery) > .viewport-container:not(.controls-open, :has([data-xr])) {
@@ -1268,6 +1272,10 @@
 }
 .gallery button:active {
   background: color-mix(in srgb, var(--primary) 26%, var(--card));
+}
+.gallery button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .gallery button:focus-visible,
 .gallery a:focus-visible {

@@ -78,6 +78,7 @@ import { MemoryHistorySection } from './MemoryHistorySection'
 import { VoicePicker } from './VoicePicker'
 import { PERSONALITY_OPTIONS } from '../../services/animation/config/personalityConfig'
 import { PersonalitySettingsState, setPersonalityPreference } from '../../services/animation/personalityState'
+import { hasDeviceVoices } from '../../services/tts/deviceVoice'
 import { hearVoice } from '../../services/tts/hearVoice'
 import { defaultTTSConfig, MOBILE_STORE_BUILD, type TTSConfigOverrides } from '../../services/tts/ttsConfig'
 
@@ -891,7 +892,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
           settings={ttsSettings}
           onChange={updateTTSSettings}
           character={characterFor(avatarState.selectedModel)}
-          deviceVoices={browserVoices}
+          deviceVoices={hasDeviceVoices() ? browserVoices : undefined}
           piperVoices={localVoices}
           hear={hearVoice}
           isXR={isXR}

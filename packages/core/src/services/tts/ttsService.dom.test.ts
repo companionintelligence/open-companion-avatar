@@ -613,6 +613,54 @@ describe('the voice of the device', () => {
   })
 })
 
+/** As in the web view of the Android app, which has no speechSynthesis. */
+describe('a page that cannot use the voices of its device', () => {
+  it('reports what nobody has recorded, and nothing for a recorded line, which is heard', async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      mockFetchResponse(undefined, { headers: { 'Content-Type': 'audio/mpeg' } })
+    )
+    const onNoDeviceVoice = vi.fn()
+    const config: Partial<TTSConfig> = { mode: 'browser', recordings: 'june' }
+    const { result } = renderHook(() => useTTSService({ config, onNoDeviceVoice }))
+    await act(async () => {
+      await result.current.actions.speak('Those reels hold magnetic tape.')
+    })
+    await flush()
+    expect(MockAudioContext.startedSources).toHaveLength(1)
+    act(() => MockAudioContext.startedSources[0].stop())
+    await flush()
+    expect(onNoDeviceVoice).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await result.current.actions.speak('Nobody has recorded this sentence.')
+    })
+    await flush()
+    expect(MockAudioContext.startedSources).toHaveLength(1)
+    expect(onNoDeviceVoice).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the answer to the button that tries a voice', async () => {
+    const { hearVoice } = await import('./hearVoice')
+    const onNoDeviceVoice = vi.fn()
+    renderHook(() => useTTSService({ config: { mode: 'browser' }, onNoDeviceVoice }))
+    await act(async () => {
+      expect(await hearVoice()).toBe(false)
+    })
+    expect(onNoDeviceVoice).not.toHaveBeenCalled()
+  })
+
+  it('does not speak of the device when a server was to speak and did not', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse('down', { status: 502 }))
+    const onNoDeviceVoice = vi.fn()
+    const { result } = renderHook(() => useTTSService({ config: { mode: 'remote' }, onNoDeviceVoice }))
+    await act(async () => {
+      await result.current.actions.speak('Hello there.')
+    })
+    await flush()
+    expect(onNoDeviceVoice).not.toHaveBeenCalled()
+  })
+})
+
 describe('trying a voice', () => {
   it.each([
     ['oscar', '/assets/voices/oscar/2c1a6ccd.mp3'],

@@ -49,6 +49,7 @@ import {
   ControlOverlay,
   OnboardingOverlay,
   MicrophoneNotice,
+  VoiceNotice,
   SafetySheet,
   openSafety,
   microphoneProblem,
@@ -63,7 +64,6 @@ import {
   AppConfigState,
   type AppConfig,
   useAppConfig,
-  useBack,
   defaultVadConfig,
   defaultSTTConfig,
   defaultLLMConfig,
@@ -439,8 +439,18 @@ export const App = () => {
     : null
   // Nothing is heard here but recorded lines, so a reply stays on the picture to be read, as in a tour.
   const unheard = voiceless !== undefined && agentConfig.tts.mode === 'browser'
+  // A small world tells its story in the same place, so there a reply makes room for it once it can have been read,
+  // which begins when the notice about it has gone.
+  const [readReply, setReadReply] = useState<string>()
+  const replyId = world && unheard && voiceless === 'known' && lastReply && !lastReply.isUser ? lastReply.id : undefined
+  const replyLength = lastReply?.text.length ?? 0
+  useEffect(() => {
+    if (!replyId) return
+    const timer = setTimeout(() => setReadReply(replyId), Math.max(6000, replyLength * 80))
+    return () => clearTimeout(timer)
+  }, [replyId, replyLength])
   // Its words go from the picture when another avatar takes over. The chat still has them.
-  const standing = (tour || (unheard && !world)) && lastReply && !lastReply.isUser && !lastReply.reported && lastReply.by === avatarName ? lastReply.text : ''
+  const standing = (tour || (unheard && !(world && lastReply?.id === readReply))) && lastReply && !lastReply.isUser && !lastReply.reported && lastReply.by === avatarName ? lastReply.text : ''
 
   /**
    * The conversation's declared state machine.
@@ -505,7 +515,6 @@ export const App = () => {
     )
     rememberOnboarded()
   }, [llmSettings.llm_provider])
-  useBack(micProblem !== null, () => setMicProblem(null))
 
   return (
     <div className={studio ? 'app-container studio-shell' : galleryOpen ? 'app-container with-gallery' : 'app-container'}>
@@ -548,7 +557,7 @@ export const App = () => {
           )}
           ask={agent.actions.submitMessage} /> : !world && <LogoOverlay />)}
         {world && !company && !galleryOpen && !controlsOpen && !moveOpen && !inRoom && !showOnboarding && (
-          <DioramaControls id={world} story={story} showDialogue={!transcriptOpen && !voiceCaption}
+          <DioramaControls id={world} story={story} showDialogue={!transcriptOpen && !voiceCaption && !standing}
             join={() => { agent.actions.stopSpeaking(); story.participate() }} />
         )}
         <div className="transcript">
@@ -625,12 +634,12 @@ export const App = () => {
             text={voiceCaption || (controlsOpen ? '' : standing)}
             speaker={visitorSpeaks ? 'user' : 'avatar'}
             style={{
-              bottom: 'var(--caption-bottom)',
+              bottom: 'max(var(--caption-bottom), var(--above-notice, 0rem))',
               width: 'var(--caption-width)',
               boxSizing: 'border-box',
               // A model's reply can be longer than a phone is high. It stays below the avatar's face and scrolls.
               ...(unheard && {
-                maxHeight: 'clamp(9rem, 60% - var(--caption-bottom), 22rem)',
+                maxHeight: 'clamp(9rem, 60% - max(var(--caption-bottom), var(--above-notice, 0rem)), 22rem)',
                 overflowY: 'auto',
                 pointerEvents: 'auto'
               })
@@ -666,6 +675,7 @@ export const App = () => {
           />
         )}
         <MicrophoneNotice problem={micProblem} onDismiss={() => setMicProblem(null)} />
+        <VoiceNotice open={unheard && voiceless === 'told' && !micProblem} onDismiss={() => setVoiceless('known')} />
         <CrisisHelp onAllNumbers={openSafety} />
         <SafetySheet characterName={avatarName} scripted={!modelAnswers} />
         <ConsentSheet generatedNotice={modelAnswers} />
