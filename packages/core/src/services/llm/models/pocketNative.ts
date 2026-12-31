@@ -8,6 +8,7 @@ type Request = {
   turn?: number
   system?: string
   question?: string
+  first?: boolean
 }
 type Result = { data?: string; done?: boolean }
 export type Exchange = (req: Request) => Promise<Result>
@@ -52,9 +53,13 @@ export function nativeSDK(call: Exchange) {
         const current = () => !signal.aborted && turn === serial
         const decoder = new TextDecoder('utf-8', { fatal: true })
         let buffer = ''
-        await call({ op: 'begin', session, turn, question, system: profile?.role ?? '' })
+        // Current Android shells can return the first chunk with begin.
+        // Older and Apple bridges still acknowledge with an empty result.
+        const start = await call({ op: 'begin', session, turn, question, system: profile?.role ?? '', first: true })
+        let first = start.data || start.done ? start : undefined
         while (current()) {
-          const result = await call({ op: 'next', session, turn })
+          const result = first ?? await call({ op: 'next', session, turn })
+          first = undefined
           if (!current()) return
           const bytes = Uint8Array.from(atob(result.data ?? ''), (s) => s.charCodeAt(0))
           if (!result.done && !bytes.length) throw Error('Empty native fragment')

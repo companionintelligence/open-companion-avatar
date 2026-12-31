@@ -25,6 +25,30 @@ describe('Pocket native streaming', () => {
     expect(send.mock.calls[1][0]).toMatchObject({ system: 'guide', question: 'where?' })
   })
 
+  it('plays a complete begin reply once without a trailing read', async () => {
+    const send = vi.fn<Exchange>(async () => ({ data: btoa('Rome.'), done: true }))
+    const brain = nativeSDK(send).onDevice()
+    const turn = brain('where?', [], new AbortController().signal)
+    expect((await turn.next()).value).toBe('Rome.')
+    expect((await turn.next()).done).toBe(true)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls[0][0]).toMatchObject({ op: 'begin', first: true })
+  })
+
+  it('preserves partial UTF-8 from begin and ignores cancelled first chunks', async () => {
+    const send = vi.fn<Exchange>(async (r) => r.op === 'begin'
+      ? { data: btoa('caf\xc3') } : { data: btoa('\xa9.'), done: true })
+    const brain = nativeSDK(send).onDevice()
+    const turn = brain('where?', [], new AbortController().signal)
+    expect((await turn.next()).value).toBe('café.')
+    expect((await turn.next()).done).toBe(true)
+    const stop = new AbortController()
+    const pending = brain('where?', [], stop.signal).next()
+    stop.abort()
+    expect((await pending).done).toBe(true)
+    expect(send.mock.calls.map(([r]) => r.op)).toEqual(['begin', 'next', 'begin'])
+  })
+
   it('drops an interrupted fragment and refuses empty progress', async () => {
     const stop = new AbortController()
     const brain = nativeSDK(async (r) => {

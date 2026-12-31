@@ -339,8 +339,8 @@ export const App = () => {
   useEffect(() => {
     return () => { noticeVisit.current = undefined }
   }, [scene?.id, selectedModel, sessionState, llmSettings, ttsSettings, company, inRoom, immersive, voiceInputFree])
-  const meetGuide = () => {
-    if (!voiceInputFree || !aiNoticeDue() || agent.services.tts.actions.getQueueStatus().isProcessing) return
+  const introduce = () => {
+    if (!aiNoticeDue() || agent.services.tts.actions.getQueueStatus().isProcessing) return
     const visit = Symbol()
     noticeVisit.current = visit
     void resumeAudioGraph().catch(() => {})
@@ -348,6 +348,21 @@ export const App = () => {
       if (visit === noticeVisit.current && !document.hidden) aiNoticeTold()
     })
   }
+
+  const meetGuide = () => { if (voiceInputFree) introduce() }
+
+  // A tap explicitly starts an offline conversation. Speak the introduction
+  // while Android prepares dictation. Only completed, audible playback counts.
+  // Keep the normal first-answer notice on interruption or a failed start.
+  const wasListening = useRef(false)
+  useEffect(() => {
+    const starting = appState.microphone && !wasListening.current
+    wasListening.current = appState.microphone
+    if (starting && usesPocketEars(pocket) && !showOnboarding && !company && !document.hidden &&
+        (!talk || talk.stage === 'idle') && !agent.state.llmThinking && !agent.state.ttsIsSpeaking) {
+      introduce()
+    }
+  })
 
   // The visitor has entered an immersive visit and can hear the introduction
   // while looking around. Keep the first-turn notice due if playback fails,
