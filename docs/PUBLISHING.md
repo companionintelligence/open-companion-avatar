@@ -58,9 +58,12 @@ Not prepared: Chocolatey and the AUR. A Flatpak can be built for a local reposit
 
    ```bash
    gh workflow run native-release.yml --repo companionintelligence/Companion-Avatar \
-     --ref main -f tag=vX.Y.Z -f android_signing=auto -f publish=true
+     --ref main -f tag=vX.Y.Z -f android_signing=skip -f publish=true
    ```
 
+   Use `android_signing=keystore` only once the four keystore secrets are set
+   ([RELEASE-PIPELINES.md](RELEASE-PIPELINES.md#secrets)). A publishing run refuses an APK with a throwaway key:
+   Android installs no later version over it, and people who remove it lose their settings.
    `-f macos_signing=developer-id` and `-f windows_signing=azure` sign the desktop installers
    ([RELEASE-PIPELINES.md](RELEASE-PIPELINES.md#secrets)).
 

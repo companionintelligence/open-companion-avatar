@@ -6,7 +6,7 @@ name: Native release
 # run and nothing is published. Manual dispatch only, like every workflow in this repo (docs/CI.md):
 #
 #   gh workflow run native-release.yml --repo companionintelligence/Companion-Avatar \
-#     --ref main -f tag=v0.2.0 -f android_signing=auto -f publish=true
+#     --ref main -f tag=v0.2.0 -f android_signing=skip -f publish=true
 #
 # What a release contains:
 #   Windows  NSIS installer (.exe) and .msi; unsigned, or with windows_signing=azure signed by Azure
@@ -22,8 +22,10 @@ name: Native release
 #              auto       the keystore secrets when all four are set, else a throwaway key
 #              keystore   the keystore secrets; missing ones fail a publishing run
 #              skip       no Android build in this release
-#            The file name says which key signed it (...-keystore-signed.apk or
-#            ...-throwaway-signed.apk), and the release notes give its certificate.
+#            A throwaway key is for a dry run: Android installs no later version over such an app, so
+#            a publishing run that would sign with one fails. The file name says which key signed it
+#            (...-keystore-signed.apk or ...-throwaway-signed.apk), and the release notes give its
+#            certificate.
 #   Always   LICENSE, THIRD-PARTY-NOTICES.txt (generated from the lockfiles) and SHA256SUMS.txt.
 #   The store builds for Google Play and iOS are mobile-release.yml.
 #
@@ -74,7 +76,7 @@ on:
         default: false
         type: boolean
       android_signing:
-        description: Android signing key
+        description: Android signing key (throwaway is a dry run)
         required: true
         default: throwaway
         type: choice
@@ -137,10 +139,16 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          ANDROID_SIGNING: ${{ inputs.android_signing }}
         run: |
           set -euo pipefail
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::The tag must look like v0.2.0 or v0.2.0-rc.1, not '$TAG'."
+            exit 1
+          fi
+          # The Android job refuses this too, and auto when it finds no keystore secrets, but only after the builds.
+          if [ "$PUBLISH" = true ] && [ "$ANDROID_SIGNING" = throwaway ]; then
+            echo "::error::An APK with a throwaway key is not published: no later version could update it. Use android_signing=keystore with its four secrets, or publish with android_signing=skip."
             exit 1
           fi
           version="${TAG#v}"
@@ -609,6 +617,11 @@ jobs:
             fi
             echo "::warning::Not signed with the release key, these secrets are missing:$missing. Using a throwaway key."
             mode=throwaway
+          fi
+          # Android installs no later version over such an app, and removing it deletes what is in it.
+          if [ "$PUBLISH" = true ] && [ "$mode" = throwaway ]; then
+            echo "::error::An APK with a throwaway key is not published: no later version could update it. Use android_signing=keystore with its four secrets, or publish with android_signing=skip."
+            exit 1
           fi
           echo "Android signing: $mode"
 

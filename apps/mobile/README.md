@@ -100,7 +100,7 @@ The GitHub workflow supports these signing choices.
 - `keystore`: the release key, from the repository secrets `AVATAR_KEYSTORE_BASE64` (the keystore,
   base64), `AVATAR_KEYSTORE_PASSWORD`, `AVATAR_KEY_ALIAS` and `AVATAR_KEY_PASSWORD`. The job decodes the
   keystore into the runner's temp folder and passes the four values to Gradle as the variables above.
-- `throwaway` (default) makes a temporary key for a dry run.
+- `throwaway` (default) makes a temporary key for a dry run. A run that publishes refuses it.
 - `auto` (optional): `keystore` when all four secrets are set, else `throwaway`.
 - `skip`: no APK.
 
