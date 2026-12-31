@@ -67,7 +67,19 @@ Not prepared: Chocolatey and the AUR. A Flatpak can be built for a local reposit
    `-f macos_signing=developer-id` and `-f windows_signing=azure` sign the desktop installers
    ([RELEASE-PIPELINES.md](RELEASE-PIPELINES.md#secrets)).
 
-4. Render the package-manager files from that release's checksums. Add `-f macos_notarized=true` only
+   For a release candidate, `vX.Y.Z-rc.N`, the commit must already have that name as `tag` in `release/candidate.json`.
+   This run does not compare the two, but step 4 refuses any other candidate. A final version needs no change there.
+
+4. Publish the two container images from the tag that step 3 has made. Never make that tag yourself, not even for the
+   images: step 3 refuses a tag that exists, so the installers could no longer be published under it. A run on a branch
+   names the images only after its commit ([test](../scripts/container-tags.test.mjs)).
+
+   ```bash
+   gh workflow run docker-publish.yml --repo companionintelligence/Companion-Avatar --ref vX.Y.Z -f publish=true
+   gh workflow run publish-proxy.yml --repo companionintelligence/Companion-Avatar --ref vX.Y.Z -f publish=true
+   ```
+
+5. Render the package-manager files from that release's checksums. Add `-f macos_notarized=true` only
    when the macOS app really was notarized:
 
    ```bash
@@ -77,7 +89,7 @@ Not prepared: Chocolatey and the AUR. A Flatpak can be built for a local reposit
 
    The files are in the run's `package-manifests-v0.3.0` artifact. To render them without GitHub:
    `node scripts/package-manifests.mjs --tag v0.3.0 --sums SHA256SUMS.txt --out manifests`.
-5. Build the snap, and publish only after a person has tried the artifact:
+6. Build the snap, and publish only after a person has tried the artifact:
 
    ```bash
    gh workflow run snap-build.yml --repo companionintelligence/Companion-Avatar --ref main
@@ -103,7 +115,7 @@ uses [macos-appstore.sh](../apps/desktop/scripts/macos-appstore.sh). Test the sa
 ### iOS
 
 ```bash
-VITE_XR_PACKAGE=mobile pnpm --filter @ci-avatar/mobile build:web:store
+pnpm --filter @ci-avatar/mobile build:web:store
 pnpm --filter @ci-avatar/mobile sync:ios
 IOS_BUILD_NUMBER=<new integer> IOS_VERSION=1.3 APPLE_TEAM_ID=<10 characters> \
   IOS_PROFILE_NAME="<installed App Store profile>" apps/mobile/scripts/ios-store-build.sh signed
@@ -129,7 +141,7 @@ the app chats with.
 ### Android
 
 ```bash
-VITE_XR_PACKAGE=mobile pnpm --filter @ci-avatar/mobile build:web:store
+pnpm --filter @ci-avatar/mobile build:web:store
 pnpm --filter @ci-avatar/mobile exec cap sync android
 pnpm --filter @ci-avatar/mobile run notices
 KEYSTORE_PATH=... KEYSTORE_PASSWORD=... KEY_ALIAS=... KEY_PASSWORD=... apps/mobile/scripts/android-release.sh
