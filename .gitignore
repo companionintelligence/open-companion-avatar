@@ -37,3 +37,7 @@ test-results/
 # Local release rehearsal output
 output/playwright/
 output/release/
+
+# Optional, checksum-verified Pocket Avatar runtime and local models.
+/apps/web/public/pocket/
+/apps/web/public/assets/phonon-*/

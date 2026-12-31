@@ -1,5 +1,7 @@
 # Neural portraits and scenes
 
+See [Neural window](NEURAL-WINDOW.md) for the Hub launcher, camera, local dictation and Pocket Avatar integration. [Browser checks](../scripts/check-neural-window.mjs) cover both portrait renderers.
+
 ## Try the presenters
 
 | Goal | In Avatar | What to observe |

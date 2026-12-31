@@ -671,6 +671,7 @@ export const App = () => {
           setEditing(true)
         } : undefined}
         duet
+        neural
         name={avatarName}
         scene={sceneFor(scene?.id)}
         scripted={llmSettings.llm_provider === 'script'}

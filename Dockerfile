@@ -20,6 +20,8 @@ RUN npm install --global corepack@0.36.0 && corepack enable
 WORKDIR /app
 COPY . .
 RUN pnpm install --frozen-lockfile
+# Include the complete, hash-verified on-device kit in the Hub web image.
+RUN node scripts/pocket-avatar.mjs --vision
 # Vite envs are baked in at build time. Pass these as --build-arg to point the
 # image at an LLM/TTS backend. The /config.json that the container writes when it
 # starts wins over them, except for the address of a Pocket TTS server.

@@ -62,9 +62,12 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const People: Story = {
-  args: { duet: true, openStudio: fn() },
+  args: { duet: true, neural: true, openStudio: fn() },
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole('button', { name: /Avatar Studio/ })).toBeVisible()
+    const mini = await within(canvasElement).findByRole('link', { name: /Neural window/ })
+    await expect(mini).toHaveAttribute('href', '?mini=neural')
+    await expect(mini).toHaveAttribute('rel', 'noopener noreferrer')
     await expect(await within(canvasElement).findByRole('link', { name: /Two voices/ })).toHaveAttribute('href', '?duet=1')
   }
 }
