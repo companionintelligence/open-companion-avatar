@@ -61,6 +61,7 @@ const Field = lazy(() => twice(() => import('./environment/live/Field')))
 const RoomPartner = lazy(() => twice(() => import('./environment/live/RoomPartner')))
 
 interface Scene3DProps {
+  androidPocket?: boolean
   pocketWaiting?: boolean
   talk?: JuneTalk
   sceneConfig: SceneConfig
@@ -429,7 +430,7 @@ function PocketFrames() {
   return null
 }
 
-const Scene3DComponent = ({ talk, pocketWaiting, sceneConfig, visemeService, emoteService, animationService, ttsService, setXRStore, onSceneActionsReady }: Scene3DProps) => {
+const Scene3DComponent = ({ talk, androidPocket, pocketWaiting, sceneConfig, visemeService, emoteService, animationService, ttsService, setXRStore, onSceneActionsReady }: Scene3DProps) => {
   // The XR store is an external state container. Recreating it on every render
   // makes the parent callback fire again, which recreates the store and can
   // spiral into a maximum-update-depth loop in the canonical app.
@@ -440,7 +441,7 @@ const Scene3DComponent = ({ talk, pocketWaiting, sceneConfig, visemeService, emo
   const paced = pocketWaiting && !immersive
   // Close this scene’s session even if the browser permission sheet is still open at unmount.
   useEffect(() => () => void store.releaseSession(), [store])
-  const { capabilities, quality, startQuality } = useRendererConfig()
+  const { capabilities, quality, startQuality } = useRendererConfig(androidPocket && !immersive)
   const worldGroupRef = useRef<THREE.Group>(null)
   const recenterSceneRef = useRef<(() => void) | undefined>(undefined)
   const [lost, setLost] = useState(false)

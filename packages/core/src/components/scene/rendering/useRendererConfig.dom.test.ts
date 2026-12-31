@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { PictureState, rememberPicture } from './pictureLevels'
+import { PictureState, rememberedPicture, rememberPicture } from './pictureLevels'
 import { useRendererConfig } from './useRendererConfig'
 
 const RENDERER_NAME = 0x9246
@@ -67,6 +67,46 @@ describe('the quality of the picture', () => {
     rememberPicture({ pixelRatio: 1, shadows: true, full: false })
     const result = start()
     expect(result.current.quality).toMatchObject({ pixelRatio: 2, useShadows: true })
+  })
+
+  describe('Android Pocket', () => {
+    beforeEach(() => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Android')
+      vi.stubGlobal('innerWidth', 1280)
+    })
+
+    it('starts a tablet without shadows, then allows normal adaptation', () => {
+      const { result } = renderHook(() => useRendererConfig(true))
+      expect(result.current.capabilities?.isTablet).toBe(true)
+      expect(result.current.quality).toMatchObject({ pixelRatio: 1, useShadows: false })
+      expect(result.current.startQuality).toMatchObject({ pixelRatio: 1.5, useShadows: true })
+      expect(rememberedPicture()).toBeNull()
+      act(() => PictureState.set({ pixelRatio: 1.5, shadows: true }))
+      expect(result.current.quality).toMatchObject({ pixelRatio: 1.5, useShadows: true })
+    })
+
+    it('keeps a measured limit but ignores an unfinished trial', () => {
+      const better = { pixelRatio: 1.5, shadows: true }
+      rememberPicture({ ...better, full: false })
+      const first = renderHook(() => useRendererConfig(true))
+      expect(first.result.current.quality).toMatchObject({ pixelRatio: 1, useShadows: false })
+      first.unmount()
+      rememberPicture({ ...better, full: true })
+      const { result } = renderHook(() => useRendererConfig(true))
+      expect(result.current.quality).toMatchObject({ pixelRatio: 1.5, useShadows: true })
+    })
+
+    it('leaves a regular Android tablet at its own quality', () => {
+      expect(start().current.quality).toMatchObject({ pixelRatio: 1.5, useShadows: true })
+    })
+
+    it.each(['low', 'medium', 'high', 'capture'])('respects %s even in Pocket', (mode) => {
+      if (mode === 'capture') window.__CI_CAPTURE_MODE__ = true
+      else history.replaceState(null, '', '/?quality=' + mode)
+      const { result } = renderHook(() => useRendererConfig(true))
+      expect(result.current.startQuality).toBeNull()
+      expect(result.current.quality).toMatchObject({ pixelRatio: mode === 'high' ? 2 : 1.5, useShadows: mode !== 'low' })
+    })
   })
 
   it.each([

@@ -10,6 +10,7 @@ import type { useTTSService } from '../../services/tts/ttsService'
 import { Scene3D, type SceneActions } from './Scene3D'
 
 interface viewport3DProps {
+  androidPocket?: boolean
   pocketWaiting?: boolean
   talk?: JuneTalk
   sceneConfig: SceneConfig
@@ -23,6 +24,7 @@ interface viewport3DProps {
 
 const viewport3DComponent = ({
   sceneConfig,
+  androidPocket,
   pocketWaiting,
   talk,
   visemeService,
@@ -56,6 +58,7 @@ const viewport3DComponent = ({
         }}
       >
         <Scene3D
+          androidPocket={androidPocket}
           pocketWaiting={pocketWaiting}
           talk={talk}
           sceneConfig={sceneConfig}

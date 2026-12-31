@@ -538,6 +538,7 @@ export const App = () => {
         <h1 className="visually-hidden">{pageName}</h1>
         <ReplyAnnouncer characterName={avatarName} conversation={agent.services.conversation.state} />
         <Viewport3D
+          androidPocket={localMic}
           pocketWaiting={preparingInput || (pocket && agent.state.llmThinking)}
           talk={talk}
           sceneConfig={activeSceneConfig}
