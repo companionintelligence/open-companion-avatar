@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   AI_NOTICE, aiNoticeDue, aiNoticeTold, AppConfigState, AvatarState,
-  initialAppConfig, LLMSettingsState, TTSSettingsState, sceneFor
+  initialAppConfig, LLMSettingsState, StageState, TTSSettingsState, sceneFor
 } from '@ci-avatar/core'
 
 import { ConsentStore } from '../../../packages/core/src/services/consent/remoteConsent'
@@ -22,8 +22,9 @@ vi.mock('../../../packages/core/src/components/scene/Viewport3D', () => ({ Viewp
 vi.mock('../../../packages/core/src/components/scene/Scene3D', () => ({ Scene3D: () => null }))
 vi.mock('../../../packages/core/src/components/scene/avatar/AvatarModel', () => ({ AvatarModel: () => null }))
 vi.mock('../../../packages/core/src/services/vad/vadAssets', () => ({ vadAssetPaths: () => ({}) }))
+const loadDetector = vi.fn(async (streams: MicStreamHooks) => createFakeVad(streams))
 vi.mock('../../../packages/core/node_modules/@ricky0123/vad-web', () => ({
-  MicVAD: { new: async (streams: MicStreamHooks) => createFakeVad(streams) }
+  MicVAD: { new: (streams: MicStreamHooks) => loadDetector(streams) }
 }))
 
 const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)))
@@ -378,6 +379,65 @@ describe('Android Pocket voice', () => {
   afterEach(() => {
     __resetAudioGraph()
     aiNoticeTold(-Infinity)
+  })
+
+  describe('idle detector loading', () => {
+    const idle = vi.fn<(work: () => void) => number>(() => 41)
+    const cancel = vi.fn()
+    const stage = StageState.get()
+    const ready = () => act(() => StageState.set({ ...stage, ready: true }))
+
+    beforeEach(() => {
+      loadDetector.mockClear()
+      vi.stubGlobal('requestIdleCallback', idle.mockClear())
+      vi.stubGlobal('cancelIdleCallback', cancel.mockClear())
+    })
+
+    afterEach(() => {
+      act(() => StageState.set(stage))
+    })
+
+    it('loads only after stage readiness, reuses the detector on a mic tap and releases it on unmount', async () => {
+      const open = vi.spyOn(navigator.mediaDevices, 'getUserMedia')
+      const { unmount } = render(<App />)
+      expect(idle).not.toHaveBeenCalled()
+      ready()
+      expect(idle).toHaveBeenCalledOnce()
+      expect(loadDetector).not.toHaveBeenCalled()
+      await act(async () => idle.mock.calls[0][0]())
+      expect(loadDetector).toHaveBeenCalledOnce()
+      const detector = await loadDetector.mock.results[0].value
+      expect(detector.starts).toBe(0)
+      expect(open).not.toHaveBeenCalled()
+      expect(ears).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Tap to listen' }))
+      await settle()
+      expect(loadDetector).toHaveBeenCalledOnce()
+      expect(detector.starts).toBe(1)
+      expect(open).toHaveBeenCalledOnce()
+      unmount()
+      await wait(0)
+      expect(detector.destroyed).toBe(true)
+      expect(detector.listening).toBe(false)
+    })
+
+    it('cancels a pending idle callback on unmount', () => {
+      const { unmount } = render(<App />)
+      ready()
+      expect(idle).toHaveBeenCalledOnce()
+      unmount()
+      expect(cancel).toHaveBeenCalledWith(41)
+      expect(loadDetector).not.toHaveBeenCalled()
+    })
+
+    it('skips detector loading if the page hides before the idle callback', async () => {
+      render(<App />)
+      ready()
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+      await act(async () => idle.mock.calls[0][0]())
+      expect(loadDetector).not.toHaveBeenCalled()
+    })
   })
 
   it('waits for a mic tap and plays the introduction while local dictation is still starting', async () => {
