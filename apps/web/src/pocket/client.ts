@@ -1,9 +1,12 @@
 import { urgentReply } from '../../../../packages/core/src/services/llm/config/urgentReply'
 
+import { canCapture, mirrored, textOnly } from './policy'
+
 export type Person = { id: string; name: string; voice: string }
 type Turn = { q: string; a: string }
 type Brain = {
   (text: string, past: Turn[], stop: AbortSignal): AsyncIterable<string>
+  ready(): Promise<{ able: boolean; here: boolean }>
   load(progress: (part: number) => void, stop: AbortSignal): Promise<void>
   end(): void
 }
@@ -32,7 +35,6 @@ export type SDK = {
   onDevice(options: { name: string; role: string; look: () => Promise<ImageBitmap | undefined> }): Brain
 }
 const base = '/pocket-sdk/'
-export const mirrored = import.meta.env.VITE_POCKET_SELF_HOSTED === 'true'
 export const picture = (id: string) => base + 'people/' + id + '.jpg'
 
 export async function people(): Promise<Person[]> {
@@ -59,17 +61,32 @@ export class PocketSession {
     this.status = status
   }
 
-  async start(host: HTMLElement, person: Person, photo?: Blob) {
+  private async sdk() {
     const sdk = await this.provider()
     if (mirrored) sdk.useAssets(base, false)
     const missing = await sdk.missing(false)
     if (missing) throw new Error('webgpu')
+    this.session.signal.throwIfAborted()
+    return sdk
+  }
+
+  // Text chat loads only the local language model. A portrait, permission
+  // prompt, audio context and speech weights are all unnecessary here.
+  async startText(person: Person) {
+    this.bind(await this.sdk(), person.name)
+    await this.prepare()
+  }
+
+  async start(host: HTMLElement, person: Person, photo?: Blob) {
+    if (textOnly) throw Error('Animation unavailable')
+    if (photo && !canCapture) throw Error('Capture disabled')
+    const sdk = await this.sdk()
     const { signal } = this.session
     signal.throwIfAborted()
     const actor = await sdk.createAvatar(host, {
       ...(photo ? { photo } : { character: person.id }),
       voice: person.voice,
-      thrifty: true,
+      thrifty: false,
       credit: true,
       label: true,
       progress: (stage, f) => {
@@ -94,10 +111,9 @@ export class PocketSession {
     this.brain = this.describe(async () => undefined)
   }
   async change(person: Person) {
-    if (!this.actor) throw Error('No portrait')
-    this.cancel()
-    this.past = []
-    await this.actor.change({ character: person.id, voice: person.voice })
+    if (!this.brain) throw Error('No session')
+    this.clear()
+    await this.actor?.change({ character: person.id, voice: person.voice })
     const sdk = await this.provider()
     this.session.signal.throwIfAborted()
     this.bind(sdk, person.name)
@@ -105,6 +121,10 @@ export class PocketSession {
   async prepare() {
     if (!this.brain) throw Error('No portrait')
     const { signal } = this.session
+    const { able, here } = await this.brain.ready()
+    signal.throwIfAborted()
+    if (!able) throw Error('webgpu')
+    this.status(here ? 'Opening cached model…' : 'Preparing local model…')
     await this.brain.load((f) => {
       if (!signal.aborted) this.status('Loading local AI · ' + Math.min(100, Math.round(f * 100)) + '%')
     }, signal)
@@ -117,7 +137,8 @@ export class PocketSession {
   async ask(q: string, frame: HTMLCanvasElement | undefined, update: (answer: string, used: boolean) => void) {
     const describe = this.describe,
       actor = this.actor
-    if (!actor || !describe) throw Error('No portrait')
+    if (!describe) throw Error('No session')
+    if (frame && !canCapture) throw Error('Capture disabled')
     this.cancel()
     const turn = (this.turn = new AbortController())
     // Each async look closure owns exactly one frame. A late request from an
@@ -146,7 +167,13 @@ export class PocketSession {
       }
     }
     try {
-      await actor.speak(lines())
+      if (actor) await actor.speak(lines())
+      else {
+        // Reading the iterator streams the same replies straight to update().
+        for await (const _line of lines()) {
+          if (turn.signal.aborted) break
+        }
+      }
       if (!turn.signal.aborted) {
         if (!answer) throw Error('Empty answer')
         this.past = fixed ? [] : [...past, { q, a: answer }].slice(-4)
@@ -160,6 +187,10 @@ export class PocketSession {
   cancel() {
     this.turn?.abort()
     this.actor?.stop()
+  }
+  clear() {
+    this.cancel()
+    this.past = []
   }
   dispose() {
     this.session.abort()

@@ -51,7 +51,7 @@ it('releases the stream when preview playback fails', async () => {
   expect(video.srcObject).toBeNull()
 })
 const mara = { id: 'mara', name: 'Mara', voice: 'af_heart' }
-async function rig() {
+async function rig(mode: 'actor' | 'text' | 'unstarted' = 'actor') {
   const history: number[] = [],
     looks: (() => Promise<ImageBitmap | undefined>)[] = []
   const actor = {
@@ -63,7 +63,8 @@ async function rig() {
     stop: vi.fn(),
     destroy: vi.fn()
   }
-  const end = vi.fn(),
+  const ready = vi.fn(async () => ({ able: true, here: false })),
+    end = vi.fn(),
     load = vi.fn(),
     createAvatar = vi.fn(async () => actor)
   const sdk: SDK = {
@@ -77,12 +78,13 @@ async function rig() {
           looks.push(look)
           yield (await look()) ? 'red' : 'text'
         },
-        { load, end }
+        { ready, load, end }
       )
   }
   const s = new PocketSession(vi.fn(), async () => sdk)
-  await s.start(document.createElement('div'), mara)
-  return { s, history, actor, looks, end, load, createAvatar }
+  if (mode === 'actor') await s.start(document.createElement('div'), mara)
+  if (mode === 'text') await s.startText(mara)
+  return { s, sdk, history, actor, looks, ready, end, load, createAvatar }
 }
 it('shares one selected frame once, leaves text-only turns blind and clears history on portrait change', async () => {
   const { s, history, actor, looks, end, load, createAvatar } = await rig()
@@ -129,5 +131,54 @@ it('closes a bitmap completed after interruption without displaying a stale answ
   await s.ask('Read this', document.createElement('canvas'), answer)
   expect(close).toHaveBeenCalledOnce()
   expect(answer).not.toHaveBeenCalled()
+  s.dispose()
+})
+it('streams text with bounded memory and no animated portrait, voice or camera', async () => {
+  const { s, history, load, createAvatar, actor, end } = await rig('text')
+  const toBitmap = vi.fn()
+  vi.stubGlobal('createImageBitmap', toBitmap)
+  const answer = vi.fn()
+  for (let i = 0; i < 6; i++) await s.ask('Question ' + i, undefined, answer)
+  expect(history).toEqual([0, 1, 2, 3, 4, 4])
+  expect(answer).toHaveBeenLastCalledWith('text', false)
+  s.clear()
+  await s.ask('First turn again', undefined, answer)
+  await s.change({ id: 'leo', name: 'Leo', voice: 'am_michael' })
+  await s.ask('Who are you?', undefined, answer)
+  expect(history.slice(-2)).toEqual([0, 0])
+  expect(load).toHaveBeenCalledOnce()
+  expect(createAvatar).not.toHaveBeenCalled()
+  expect(actor.speak).not.toHaveBeenCalled()
+  expect(toBitmap).not.toHaveBeenCalled()
+  s.dispose()
+  expect(end).toHaveBeenCalledOnce()
+})
+it('refuses an incapable device before loading the model', async () => {
+  const { s, ready, createAvatar, load } = await rig('unstarted')
+  ready.mockResolvedValueOnce({ able: false, here: false })
+  await expect(s.startText(mara)).rejects.toThrow('webgpu')
+  expect(createAvatar).not.toHaveBeenCalled()
+  expect(load).not.toHaveBeenCalled()
+  s.dispose()
+})
+it('keeps urgent prompts and prior context out of the next text answer', async () => {
+  const { s, history } = await rig('text')
+  const answer = vi.fn()
+  await s.ask('Tell me a story', undefined, answer)
+  await s.ask('I want to kill myself', undefined, answer)
+  expect(answer).toHaveBeenLastCalledWith(expect.not.stringMatching(/^text$/), false)
+  await s.ask('What is a tape drive?', undefined, answer)
+  expect(history).toEqual([0, 0])
+  s.dispose()
+})
+it('clear discards an interrupted generation before accepting a new question', async () => {
+  const { s, history } = await rig('text')
+  const late = vi.fn()
+  const first = s.ask('Start', undefined, late)
+  s.clear()
+  await first
+  await s.ask('New', undefined, vi.fn())
+  expect(history.at(-1)).toBe(0)
+  expect(late).not.toHaveBeenCalled()
   s.dispose()
 })

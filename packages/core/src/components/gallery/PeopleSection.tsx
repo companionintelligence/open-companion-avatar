@@ -15,7 +15,7 @@ export function PeopleSection({ scene, duet, pocket }: GalleryProps) {
             <li>
               <a href="/pocket.html">
                 <strong>Pocket portraits</strong>
-                <small>Try a talking portrait and ask about a camera frame on this device.</small>
+                <small>Choose a portrait and chat with AI on this device.</small>
               </a>
             </li>
           )}

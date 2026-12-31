@@ -23,6 +23,9 @@ main {
   max-width: 1110px;
   margin: auto;
   padding: 24px clamp(16px, 4vw, 54px) 44px;
+  padding-top: max(24px, env(safe-area-inset-top));
+  padding-bottom: max(44px, env(safe-area-inset-bottom));
+  padding-inline: max(clamp(16px, 4vw, 54px), env(safe-area-inset-left), env(safe-area-inset-right));
 }
 a {
   color: inherit;
@@ -121,7 +124,9 @@ h2 {
   padding: 6%;
   background: linear-gradient(transparent 55%, #041416df);
 }
-.card h2 {
+.card .name {
+  font-weight: 700;
+  letter-spacing: -0.035em;
   font-size: clamp(2rem, 4vw, 3.1rem);
   line-height: 1.22;
 }
@@ -204,6 +209,14 @@ footer,
   font-size: 0.84rem;
   line-height: 1.55;
 }
+.clear {
+  margin-left: auto;
+  padding-inline: 10px;
+  font-size: 0.88rem;
+}
+.panel .row {
+  flex-wrap: wrap;
+}
 .devices {
   border-top: 1px solid var(--line);
   padding-top: 18px;
@@ -234,6 +247,7 @@ details button {
   display: none;
 }
 .history {
+  overflow-wrap: anywhere;
   max-height: 185px;
   overflow: auto;
 }
@@ -308,7 +322,7 @@ footer {
 @media (max-width: 720px) {
   main {
     max-width: 525px;
-    padding-top: 16px;
+    padding-top: max(16px, env(safe-area-inset-top));
   }
   header {
     font-size: 0.9rem;
@@ -328,6 +342,15 @@ footer {
   .portrait {
     width: min(100%, 46svh);
     margin: auto;
+  }
+  .silent .portrait {
+    width: min(100%, 25svh);
+  }
+  .silent .card {
+    display: none;
+  }
+  .silent video {
+    width: 50%;
   }
   .panel {
     gap: 10px;
