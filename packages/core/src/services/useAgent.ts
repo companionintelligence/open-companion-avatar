@@ -22,7 +22,7 @@ import { defaultTTSConfig, type TTSConfig, type WhisperData } from './tts/ttsCon
 import { defaultSTTConfig, type STTConfig } from './stt/sttConfig'
 import { defaultLLMConfig, type LLMConfig } from './llm/config/llmConfig'
 import { rememberExplanation, takenUp } from './llm/config/guide'
-import { dangersIn } from './llm/config/urgentReply'
+import { dangersIn, prepareTurnChecks } from './llm/config/urgentReply'
 import { resetActiveFace } from './face/faceCompositorRegistry'
 import { beginTurn, mark as markLatency } from './telemetry/latency'
 import { pocketMic } from './stt/pocketMic'
@@ -343,6 +343,28 @@ const cancelCueTurn = (turn: CueTurn) => {
 
 
 
+// Compiling the first set of language checks on an Android WebView can delay
+// dispatch after recognition. Start on a later task and yield between batches.
+// Every turn still runs the full synchronous checks, even if preparation was interrupted.
+let preparedChecks = false
+function prepareAndroidTurns() {
+  if (preparedChecks) return
+  const steps = prepareTurnChecks()
+  let timer = window.setTimeout(batch, 0)
+  function batch() {
+    if (document.hidden) return
+    const until = performance.now() + 6
+    do {
+      if (steps.next().done) {
+        preparedChecks = true
+        return
+      }
+    } while (performance.now() < until)
+    timer = window.setTimeout(batch, 10)
+  }
+  return () => window.clearTimeout(timer)
+}
+
 export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {}): AgentService => {
   const [personalitySettings] = useSimpleStore(PersonalitySettingsState)
   const [{ selectedModel: avatar }] = useSimpleStore(AvatarState)
@@ -355,6 +377,12 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   const offlineMic = usesPocketEars(pocket)
   const nativeMic = offlineMic ? pocketMic() : undefined
   const nativeUtterance = useRef(false)
+  useEffect(() => {
+    if (!nativeMic || document.hidden) return
+    // Model files only. A mic tap remains the sole path to permission and capture.
+    void nativeMic.prepare?.({}).catch(() => {})
+    return prepareAndroidTurns()
+  }, [nativeMic])
   // The remote flag suppresses the browser recognizer. Offline audio has its
   // own destination below, regardless of the saved transcription server.
   const sttConfig = { ...defaultSTTConfig, ...config.stt, ...(offlineMic && { remote: true }) }

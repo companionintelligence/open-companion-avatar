@@ -13,6 +13,19 @@ An unused recognizer expires after 30 seconds. Leaving the page, pausing the app
 3. Each event includes a session ID, turn number and type. A tentative `start` can end in a `misfire`. Only sustained sound with evidence of voicing triggers `confirmed` for interruption. A short word may produce an `end` with final text even without confirmation. Sustained speech normally closes after 280 ms of quiet. Short or hesitant speech gets 480 ms. The WebView receives no microphone frames or partial words.
 4. Call `PocketMic.stop({ session })` and remove the listener when finished. Pausing, navigating away or destroying the activity stops active capture. An obsolete stop or permission result cannot take over a newer session.
 
+## First-turn performance
+
+On Android, selecting Pocket allows the local model worker to initialize the two bundled Flite voices on the speech queue. Preparation does not play a sound. The WebView also compiles the common language checks in short batches. Every visitor message still goes through all the ordinary checks before generation, even if preparation has just started.
+
+For an emulator replay, substitute only the Android capture source in an isolated test build. Feed paced mono 16 kHz PCM in 20 ms frames. Confirm the test build has no microphone permission and no default network. Check that the WebView sees voice events without calling getUserMedia or sending PocketEars packets. Time these intervals separately.
+
+- App process launch to an interactive scene
+- Mic tap to capture ready, including any outstanding preparation
+- Last voiced visitor sample to final transcript
+- Final transcript to dispatch, first generated phrase and first non-silent scheduled answer
+
+A scheduled Web Audio sample is a playback estimate. Check acoustic onset separately on hardware. Keep failed and incomplete trials in the report, separate recording overhead from timing runs and identify which caches were retained.
+
 ## Build
 
 Use the private output directory from the Pocket build. Place these three original files in an input directory outside Git.

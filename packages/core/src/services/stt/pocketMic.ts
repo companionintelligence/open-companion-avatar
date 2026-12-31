@@ -9,6 +9,7 @@ type VoiceEvent = {
 }
 type Handle = { remove: () => Promise<void> | void }
 export interface PocketMic {
+  prepare?: (options: Record<string, never>) => Promise<unknown>
   addListener: (name: 'voice', callback: (event: VoiceEvent) => void) => Handle | Promise<Handle>
   start: (options: { session: string }) => Promise<{ ready: boolean }>
   stop: (options: { session: string }) => Promise<unknown>

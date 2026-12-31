@@ -443,6 +443,7 @@ describe('Android Pocket voice', () => {
   it('takes final words from Android without opening WebView capture or a browser recognizer', async () => {
     const open = vi.spyOn(navigator.mediaDevices, 'getUserMedia')
     const listen = vi.spyOn(FakeRecognition.prototype, 'start')
+    const prepare = vi.fn(async () => ({}))
     const start = vi.fn(async (_: { session: string }) => ({ ready: true }))
     const stop = vi.fn(async () => ({}))
     const remove = vi.fn()
@@ -456,13 +457,14 @@ describe('Android Pocket voice', () => {
       isNativePlatform: () => true,
       Plugins: {
         PocketEars: { exchange: ears }, PocketNative: { exchange: native },
-        PocketMic: { start, stop, addListener }
+        PocketMic: { prepare, start, stop, addListener }
       }
     })
     loadDetector.mockClear()
     AppConfigState.set({ ...initialAppConfig, autoSubmitEnabled: false })
     const { unmount } = render(<App />)
     await settle()
+    expect(prepare).toHaveBeenCalledOnce()
     expect(start).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Tap to listen' }))
     await settle()

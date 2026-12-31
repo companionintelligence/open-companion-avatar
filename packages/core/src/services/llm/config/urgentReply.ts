@@ -179,6 +179,13 @@ function said(...phrases: string[]) {
   }
   return {
     in: (words: string) => groups.some((match) => match(words)),
+    *prepare() {
+      // Run only the ordinary no-match path. Exact checks still run on real input.
+      for (const match of groups) {
+        match('hello')
+        yield
+      }
+    },
     /** As with one alternation, remove the leftmost match, keeping the first rule on a tie. */
     cutFrom(words: string) {
       let first: RegExpExecArray | null = null
@@ -753,6 +760,16 @@ const emergency = said(
  * person to talk to for another reason, or says the same in words that only the longer list here knows.
  */
 export type Danger = 'emergency' | 'self-harm' | 'despair'
+
+/** Let a local host spread lazy RegExp compilation across frames. This never classifies a visitor or sends a reply. */
+export function* prepareTurnChecks() {
+  const text = plain('hello')
+  yield
+  mentionsSelfHarm(text)
+  yield
+  yield* emergency.prepare()
+  yield* despair.prepare()
+}
 
 /**
  * What a message tells of, the most urgent first. An overdose is an emergency and self-harm. A robbery is an emergency

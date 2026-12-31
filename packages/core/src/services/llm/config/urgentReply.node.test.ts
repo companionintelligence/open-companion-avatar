@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dangersIn, unclearReply, urgentReply } from './urgentReply'
+import { dangersIn, prepareTurnChecks, unclearReply, urgentReply } from './urgentReply'
 
 /** A message on each line. Most were written without a look at what the app listens for, so leave their spelling alone. */
 const messages = (text: string) => text.trim().split(/\n\s*/)
@@ -970,4 +970,14 @@ describe('ordinary words around a cry for help', () => {
     const said = [...before.map((words) => `${words} ${cry}`), ...after.map((words) => `${cry} ${words}`)]
     expect(said.filter((message) => urgentReply(message) !== answer)).toEqual([])
   })
+})
+
+it('keeps every check available before, during and after local preparation', () => {
+  const messages = ['hello', 'My dad collapsed', 'I hurt myself', 'I want to die', 'What is on the green screen?']
+  const before = messages.map(dangersIn)
+  const steps = prepareTurnChecks()
+  expect(steps.next().done).toBe(false)
+  expect(messages.map(dangersIn)).toEqual(before)
+  expect(Array.from(steps).length).toBeGreaterThan(2)
+  expect(messages.map(dangersIn)).toEqual(before)
 })

@@ -29,6 +29,24 @@ public final class PocketNative extends Plugin {
     // Only the serialized language worker writes this scratch space.
     private final byte[] fragment = new byte[16384];
     private boolean legacyChunks;
+    private boolean voicesPrepared;
+
+    // Touch the bundled voices on their own queue when the local model is first
+    // selected. No audio is played or returned and no microphone is involved.
+    private void prepareVoices() {
+        if (voicesPrepared || voices.isShutdown()) return;
+        voicesPrepared = true;
+        for (int index = 0; index < 2; ++index) {
+            final int voice = index;
+            try {
+                voices.execute(() -> {
+                    if (voices.isShutdown()) return;
+                    try { speech("Hi.".getBytes(StandardCharsets.UTF_8), voice); }
+                    catch (RuntimeException | LinkageError ignored) { /* A real request still reports errors. */ }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException closing) { return; }
+        }
+    }
     private long handle;
     private String owner = "";
     private int turn = -1;
@@ -162,6 +180,7 @@ public final class PocketNative extends Plugin {
                 System.loadLibrary("pocket_jni");
                 handle = openPack();
                 if (handle == 0) throw new IllegalStateException();
+                prepareVoices();
             } else if (!id.equals(owner)) {
                 reset(handle);
             }
