@@ -81,11 +81,11 @@ iPhone and iPad build that went to Apple on December 25, 2026 does not have what
 - **Take Photo or Video** and **Record** in Avatar Studio ended the iPhone app.
 - The iPhone app could stay blank after iOS had stopped its page to free memory.
 - The microphone said **Listening** where nothing could turn speech into text. Now it goes off, and the page says why.
-- A reply that a device has no voice for stays on the picture to be read. The Android app says so once.
+- A reply that a device has no voice for stays on the picture to be read. The app says so once.
 - The Android and macOS apps said that a file was saved when nothing was. Now they say what to do instead.
 - **Room replay** did nothing in the phone and desktop apps.
 - The sign-in ended when the connection dropped for a moment.
-- An address that you empty in Settings stays empty. Before, the old one came back.
+- When you empty an address in Settings, the app uses its usual server again. Before, the old address came back.
 - When Ollama does not answer, the app names what to add to `OLLAMA_ORIGINS`, or says that it needs an https address.
 - An Android phone with an old Android System WebView stayed on the start screen. Now the app says what to update.
 - Moving to a new Android phone no longer copies the app's settings.
