@@ -815,6 +815,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
         callbacks.onCastInterrupt?.()
         turnsRef.current.cancelTurn()
       }
+      stt.actions.expectWords()
     },
     onSpeechEnd: (audio: ArrayBuffer) => {
       // This trace measures processing after the detector closes. Acoustic

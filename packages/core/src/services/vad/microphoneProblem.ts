@@ -5,7 +5,7 @@
  *   - `unheard`: the server could not transcribe what was just said, and the microphone is still on;
  *   - `denied`: they, or their device, refused the microphone;
  *   - `speech-denied`: speech recognition is refused or turned off, so nothing can be transcribed;
- *   - `speech-down`: the browser recognizes speech with a service that it cannot reach;
+ *   - `speech-down`: there is a recognizer, and it cannot reach its service or never returns a word;
  *   - `missing`: there is no microphone to use;
  *   - `failed`: anything else, such as a voice detector that did not load.
  */

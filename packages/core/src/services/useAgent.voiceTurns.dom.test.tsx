@@ -1388,6 +1388,7 @@ describe('speech recognition that is refused', () => {
     ['not-allowed', [['speech-denied']]],
     ['service-not-allowed', [['speech-denied']]],
     ['audio-capture', [['missing']]],
+    ['language-not-supported', [['speech-down']]],
     ['no-speech', []],
     ['network', []]
   ])('%s is reported to the app as %j', async (error, reports) => {
@@ -1447,6 +1448,129 @@ describe('speech recognition that is refused', () => {
       await flush()
       await fail()
       expect(onSpeechRecognitionDenied.mock.calls).toEqual([['speech-down']])
+    })
+  })
+
+  // Android's web view has a recognizer even where nothing answers behind it: it starts, and ends without an error.
+  describe('without a word or an error', () => {
+    /** Somebody says something, and the recognizer does with it what `answer` has it do. */
+    const say = async (answer?: (recognizer: FakeRecognition) => void) => {
+      await act(async () => {
+        mic().options.onSpeechStart()
+      })
+      await flush()
+      await act(async () => {
+        mic().options.onSpeechRealStart()
+        answer?.(FakeRecognition.instances[0])
+      })
+      await act(async () => {
+        mic().options.onSpeechEnd(new Float32Array(160))
+      })
+      await flush()
+    }
+    const end = (recognizer: FakeRecognition) => recognizer.stop()
+
+    it('is reported after the third time in a row that somebody spoke', async () => {
+      const onSpeechRecognitionDenied = vi.fn()
+      const { agent } = await mountAgent(config(), { onSpeechRecognitionDenied })
+      await say(end)
+      await say(end)
+      expect(onSpeechRecognitionDenied).not.toHaveBeenCalled()
+      await say(end)
+      expect(onSpeechRecognitionDenied.mock.calls).toEqual([['speech-down']])
+      expect(agent().state.sttAllowed).toBe(false)
+    })
+
+    it('counts no sentence that is still being said when the recognizer ends late for the one before', async () => {
+      const onSpeechRecognitionDenied = vi.fn()
+      const { agent } = await mountAgent(config(), { onSpeechRecognitionDenied })
+      // Asked to stop, a real recognizer ends a moment later, often only when the next sentence has begun.
+      vi.spyOn(FakeRecognition.prototype, 'stop').mockImplementation(function (this: FakeRecognition) {
+        this.running = false
+      })
+      const begin = async () => {
+        await act(async () => {
+          mic().options.onSpeechStart()
+        })
+        await flush()
+        await act(async () => {
+          mic().options.onSpeechRealStart()
+        })
+      }
+      const quiet = async () => {
+        await act(async () => {
+          mic().options.onSpeechEnd(new Float32Array(160))
+        })
+        await flush()
+      }
+      const late = async () => {
+        await act(async () => {
+          FakeRecognition.instances[0].onend?.()
+        })
+        await flush()
+      }
+      await begin()
+      for (let i = 0; i < 2; i++) {
+        await quiet()
+        await begin()
+        await late()
+      }
+      expect(onSpeechRecognitionDenied, 'two sentences without a word').not.toHaveBeenCalled()
+      expect(agent().state.sttAllowed).toBe(true)
+      await quiet()
+      await late()
+      expect(onSpeechRecognitionDenied.mock.calls).toEqual([['speech-down']])
+    })
+
+    it('is reported too when the recognizer never ends', async () => {
+      const onSpeechRecognitionDenied = vi.fn()
+      await mountAgent(config(), { onSpeechRecognitionDenied })
+      await say()
+      // It hears the request to stop, and does nothing.
+      FakeRecognition.instances[0].onend = null
+      for (let i = 0; i < 4; i++) await say()
+      expect(onSpeechRecognitionDenied.mock.calls).toEqual([['speech-down']])
+    })
+
+    it('is no trouble once a word has been recognized, or while there are only noises', async () => {
+      const onSpeechRecognitionDenied = vi.fn()
+      await mountAgent(config(), { onSpeechRecognitionDenied })
+      for (let i = 0; i < 4; i++) {
+        await act(async () => {
+          mic().options.onSpeechStart()
+        })
+        await flush()
+        await act(async () => {
+          mic().options.onVADMisfire()
+        })
+        await flush()
+      }
+      await say(end)
+      await say(end)
+      await say((recognizer) => recognizer.final('hello'))
+      // Somebody hums.
+      for (let i = 0; i < 4; i++) await say(end)
+      expect(onSpeechRecognitionDenied).not.toHaveBeenCalled()
+    })
+
+    it('does not count what Stop has dropped', async () => {
+      const onSpeechRecognitionDenied = vi.fn()
+      const mounted = await mountAgent(config(), { onSpeechRecognitionDenied })
+      for (let i = 0; i < 4; i++) {
+        await act(async () => {
+          mic().options.onSpeechStart()
+        })
+        await flush()
+        await act(async () => {
+          mic().options.onSpeechRealStart()
+        })
+        await act(async () => {
+          mounted.agent().actions.stopSpeaking()
+          mic().options.onSpeechEnd(new Float32Array(160))
+        })
+        await flush()
+      }
+      expect(onSpeechRecognitionDenied).not.toHaveBeenCalled()
     })
   })
 })
