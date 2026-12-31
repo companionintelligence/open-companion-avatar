@@ -2,9 +2,9 @@
 
 [Using Pocket](../../docs/pocket-avatar.md) · [Offline voices](speech/README.md) · [Browser pack](../../scripts/pocket-assets/README.md)
 
-Use this optional build to keep the guide, conversation state and synthesized answers on the device. The mobile shell renders the existing 3D avatar and feeds text to a bundled CPU model. The native room on visionOS has its own guide control. Keep the mic off for keyboard-only tests. Local speech recognition, camera inference and the separate talking portrait studio are outside this pack.
+Use this optional build to keep the guide, conversation state and synthesized answers on the device. The mobile shell renders the existing 3D avatar and feeds text to a bundled CPU model. The native room on visionOS has its own guide control. Keep the mic off for keyboard-only tests. Android can add [offline speech recognition](ears/README.md) separately. Camera inference and the talking portrait studio use separate integrations.
 
-On mobile, selecting Pocket starts model preparation. The speech path prepares the fixed AI notice and plays it before the first answer. It can synthesize the reply while the notice plays. Replies use two bundled English Flite voices with a faster base tempo for long utterances. The model requires no Hub login. Switching to a network provider takes a separate user action. Switching away from Pocket drops the context. Stock source builds can omit the private pack.
+On mobile, selecting Pocket starts model preparation. The speech path prepares the fixed AI notice. An immersive Pocket session can play it on entry or after AR placement. If it does not finish, it is still due on the first turn. It can synthesize the reply while the notice plays. Replies use two bundled English Flite voices with a faster base tempo for long utterances. The model requires no Hub login. Switching to a network provider takes a separate user action. Switching away from Pocket drops the context. Stock source builds can omit the private pack.
 
 ## Prepare a private build
 
@@ -27,12 +27,20 @@ unset POCKET_PACK
 
 ```sh
 bash packages/pocket-native/build-android.sh "$OUT/android"
+# Optional fast path for ARM CPUs with dot product instructions.
+POCKET_DOTPROD=ON bash packages/pocket-native/build-android.sh "$OUT/dot"
 export POCKET_NATIVE_DIR="$OUT/pack"
-bash packages/pocket-native/stage-android.sh "$PACK" "$OUT/android" "$POCKET_NATIVE_DIR" "$SPEECH"
-(cd apps/mobile/android && ./gradlew :app:assembleDebug)
+bash packages/pocket-native/stage-android.sh "$PACK" "$OUT/android" "$POCKET_NATIVE_DIR" "$SPEECH" "$OUT/dot"
+# Optional voice input. See ears/README.md for the three pinned EAR_INPUTS files.
+bash packages/pocket-native/ears/stage-android.sh "$EAR_INPUTS" "$POCKET_NATIVE_DIR"
+(cd apps/mobile/android && POCKET_PRIVATE_QA=1 ./gradlew :app:assembleDebug)
 ```
 
-This creates a private ARM64 debug APK targeting API 26 and up. The first use extracts the uncompressed model to app-private storage. Allow room for that extra copy. Verify the debug signature and 16 KiB alignment. Check install, first question, follow-up, background/resume and offline audio on the target. Plan asset delivery and size validation before a Play build. Headsets running a Unity player require the separate Unity integration.
+The QA flag adds a separate .pocketqa debug application ID for Android ARM64, API 26 and up. Omit the dot product build and last staging argument for a portable-only APK. Otherwise JNI selects the optimized library once, only when the CPU advertises support and the complete API loads. Keep both libraries from the same revision.
+
+The shell opens the signed, uncompressed model at its Android asset offset. Aligned offsets allow memory mapping. Other offsets use buffered reads. Only the fallback for compressed or inaccessible assets needs a second 229 MB on disk. Dictation has its own first-use setup. The shell prepares the system prompt when Pocket is selected and reuses matching tokens across turns. Flite runs on a separate queue.
+
+Verify the debug signature and 16 KiB alignment. Check install, first question, follow-up, background/resume and offline audio on the target. Plan asset delivery and size validation before a Play build. Headsets running a Unity player require the separate Unity integration.
 
 ### iPhone, iPad and Vision Pro
 
@@ -55,6 +63,16 @@ cmake --build "$OUT/linux" --target pocket_native
 ```
 
 The [local portrait bridge](../../scripts/pocket-bridge/README.md) can use libpocket_mac.dylib. Linux builds produce libpocket_native.so. The C API in pocket_native.h is also the boundary used by the Unity and Unreal integrations. Package the correct platform libraries, notices and model with each player.
+
+## Runtime checks
+
+On a Mac, after building the library, run the following check with the verified GGUF. It tests aligned and unaligned archive entries, invalid offsets, changing instructions, follow-ups, cancellation and reset.
+
+```sh
+python3 packages/pocket-native/check-runtime.py "$OUT/libpocket_mac.dylib" "$PACK/model.gguf"
+```
+
+The standalone android-probe.cpp tests a disposable model copy in a new native process. Its cold option checks model page residency. It cannot measure Android activity startup, rendering, dictation or speaker playback.
 
 ## Timing a reply
 

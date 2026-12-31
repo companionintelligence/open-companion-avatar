@@ -53,11 +53,12 @@ export class PocketModel {
 
   // Load only after the visitor selects Pocket. An interrupted preparation
   // must never revive an old conversation or close a newer worker.
-  prepare() {
+  prepare(name?: string) {
     if (this.prepared) return
     const pending = this.load().then(async (sdk) => {
       if (this.prepared === pending) {
-        const brain = (this.active = sdk.onDevice())
+        const profile = name ? { name, role: pocketGuide(name, '', []) } : undefined
+        const brain = (this.active = sdk.onDevice(profile))
         await brain.load()
       }
       return sdk

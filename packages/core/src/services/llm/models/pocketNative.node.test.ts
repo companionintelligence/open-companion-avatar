@@ -21,6 +21,7 @@ describe('Pocket native streaming', () => {
     brain.end()
     expect(send.mock.calls.map(([r]) => r.op)).toEqual(['warm', 'begin', 'next', 'next', 'next', 'reset', 'close'])
     expect(new Set(send.mock.calls.map(([r]) => r.session)).size).toBe(1)
+    expect(send.mock.calls[0][0]).toMatchObject({ op: 'warm', system: 'guide' })
     expect(send.mock.calls[1][0]).toMatchObject({ system: 'guide', question: 'where?' })
   })
 

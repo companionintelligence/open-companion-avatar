@@ -338,7 +338,7 @@ export const App = () => {
   const voiceInputFree = !appState.microphone && (!talk || talk.stage === 'idle')
   useEffect(() => {
     return () => { noticeVisit.current = undefined }
-  }, [scene?.id, selectedModel, sessionState, llmSettings, ttsSettings, company, inRoom, voiceInputFree])
+  }, [scene?.id, selectedModel, sessionState, llmSettings, ttsSettings, company, inRoom, immersive, voiceInputFree])
   const meetGuide = () => {
     if (!voiceInputFree || !aiNoticeDue() || agent.services.tts.actions.getQueueStatus().isProcessing) return
     const visit = Symbol()
@@ -348,6 +348,25 @@ export const App = () => {
       if (visit === noticeVisit.current && !document.hidden) aiNoticeTold()
     })
   }
+
+  // The visitor has entered an immersive visit and can hear the introduction
+  // while looking around. Keep the first-turn notice due if playback fails,
+  // is interrupted or the session exits before the entire line has played.
+  const introducedSession = useRef<XRSession | undefined>(undefined)
+  useEffect(() => {
+    const state = xrStore?.getState()
+    if (!immersive || !state?.session) {
+      introducedSession.current = undefined
+      return
+    }
+    if (introducedSession.current === state.session) return
+    // Entering AR stops the old scene's audio. Wait for the visitor to place
+    // the guide, then introduce it once, even if tracking is lost and restored.
+    if (state.mode === 'immersive-ar' && room.state !== 'here') return
+    introducedSession.current = state.session
+    if (pocket && !showOnboarding && !company && !agent.state.llmThinking &&
+        !document.hidden && state.session.visibilityState !== 'hidden') meetGuide()
+  })
 
   const engine = llmSettings.llm_provider === 'mlc' ? agent.services.llm.state.engine : null
   const startCast = (watching: boolean | 'handoff', arrival?: {source: VisitId; step:number}) => {

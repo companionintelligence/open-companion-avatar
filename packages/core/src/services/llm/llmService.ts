@@ -175,7 +175,7 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
     if (!usingPocket) return
     cancel()
     pocket.clear()
-    pocket.prepare()
+    pocket.prepare(characterName(AvatarState.get().selectedModel) ?? 'Companion')
     return () => {
       cancel()
       pocket.dispose()

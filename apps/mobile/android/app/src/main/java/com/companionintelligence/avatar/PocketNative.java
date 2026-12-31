@@ -1,5 +1,8 @@
 package com.companionintelligence.avatar;
 
+import android.content.res.AssetFileDescriptor;
+import android.system.Os;
+import android.os.Build;
 import android.util.Base64;
 import androidx.annotation.Keep;
 import com.getcapacitor.JSObject;
@@ -20,19 +23,49 @@ import java.util.concurrent.Executors;
 public final class PocketNative extends Plugin {
     private static final String SHA = "1093f1331319199bbcacdbd7ecc9aa6e5678db6b55073948d0f508be90c8ab68";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    // Flite has its own static voices. Serialize those calls independently
+    // so a disclosure or the first phrase can play while inference runs.
+    private final ExecutorService voices = Executors.newSingleThreadExecutor();
     private long handle;
     private String owner = "";
     private int turn = -1;
 
-    private static native long open(byte[] path);
+    private static native long open(byte[] path, int threads);
+
+    // On virtual CPUs a busy XR compositor can deschedule a worker at the
+    // token barrier. Keep one decoding thread there and leave room for audio.
+    private static int threadCount() {
+        if (Build.HARDWARE.equals("ranchu") || Build.HARDWARE.equals("goldfish")
+                || Build.DEVICE.contains("emulator")) return 1;
+        return Math.min(2, Runtime.getRuntime().availableProcessors());
+    }
+    private static native int prepare(long handle, byte[] system);
     private static native byte[] speech(byte[] text, int voice);
     private static native int begin(long handle, byte[] system, byte[] question);
     private static native int next(long handle, byte[] bytes);
     private static native void reset(long handle);
     private static native void close(long handle);
 
+    private long openPack() throws Exception {
+        // Ask Android for the signed asset. The file descriptor may refer to
+        // a split APK, so deriving the path from sourceDir is insufficient.
+        try (AssetFileDescriptor asset = getContext().getAssets().openFd("PocketPack/model.gguf")) {
+            if (asset.getLength() == 229313568L && asset.getStartOffset() > 0) {
+                String apk = Os.readlink("/proc/self/fd/" + asset.getParcelFileDescriptor().getFd());
+                if (apk.endsWith(".apk")) {
+                    String location = apk + "@" + asset.getStartOffset();
+                    long loaded = open(location.getBytes(StandardCharsets.UTF_8), threadCount());
+                    if (loaded != 0) return loaded;
+                }
+            }
+        } catch (java.io.IOException | android.system.ErrnoException ignored) {
+            // Compressed or inaccessible descriptor. Use the verified copy.
+        }
+        return open(model().getAbsolutePath().getBytes(StandardCharsets.UTF_8), threadCount());
+    }
+
     private File model() throws Exception {
-        // mmap needs a real path. Install once, atomically, outside Android backup.
+        // Compressed pack fallback. Install once outside Android backup.
         File dir = getContext().getNoBackupFilesDir();
         File file = new File(dir, "pocket-" + SHA + ".gguf");
         if (file.length() == 229313568L) return file;
@@ -66,6 +99,7 @@ public final class PocketNative extends Plugin {
         if (worker.isShutdown()) return;
         worker.execute(this::release);
         worker.shutdown();
+        voices.shutdown();
     }
 
     @PluginMethod public void exchange(PluginCall call) {
@@ -86,7 +120,8 @@ public final class PocketNative extends Plugin {
             call.reject("Unavailable");
             return;
         }
-        worker.execute(() -> {
+        ExecutorService queue = "speech".equals(call.getString("op", "")) ? voices : worker;
+        queue.execute(() -> {
             if (worker.isShutdown()) return;
             try {
                 JSObject reply = run(call);
@@ -121,12 +156,18 @@ public final class PocketNative extends Plugin {
         if (op.equals("warm")) {
             if (handle == 0) {
                 System.loadLibrary("pocket_jni");
-                handle = open(model().getAbsolutePath().getBytes(StandardCharsets.UTF_8));
+                handle = openPack();
                 if (handle == 0) throw new IllegalStateException();
             }
             if (!id.equals(owner)) reset(handle);
             owner = id;
             turn = -1;
+            String role = call.getString("system", "");
+            byte[] prompt = role.getBytes(StandardCharsets.UTF_8);
+            if (prompt.length > 0 && prompt.length <= 4096 && role.indexOf(0) < 0) {
+                // Optional optimization. begin() always verifies the real prefix.
+                prepare(handle, prompt);
+            }
             return result;
         }
         if (!id.equals(owner) || handle == 0) throw new IllegalStateException();

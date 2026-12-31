@@ -34,7 +34,9 @@ android {
         }
         sourceSets.main.assets.srcDir(new File(pocketDir, 'assets'))
         sourceSets.main.jniLibs.srcDir(new File(pocketDir, 'jniLibs'))
-        androidResources { noCompress += 'gguf' }
+        // Keep the native model seekable and avoid inflating the offline
+        // dictation archive twice on its first use.
+        androidResources { noCompress += ['gguf', 'voskpack'] }
     }
     namespace = "com.companionintelligence.avatar"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -74,6 +76,12 @@ android {
         }
     }
     buildTypes {
+        debug {
+            if (pocketDir && System.getenv('POCKET_PRIVATE_QA') == '1') {
+                applicationIdSuffix ".pocketqa"
+                versionNameSuffix "-pocketqa"
+            }
+        }
         release {
             if (releaseSigning) {
                 signingConfig signingConfigs.release

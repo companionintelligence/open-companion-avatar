@@ -9,7 +9,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(android.os.Bundle state) {
-        if (BuildConfig.POCKET_NATIVE) registerPlugin(PocketNative.class);
+        if (BuildConfig.POCKET_NATIVE) {
+            registerPlugin(PocketNative.class);
+            registerPlugin(PocketEars.class);
+        }
         super.onCreate(state);
     }
 

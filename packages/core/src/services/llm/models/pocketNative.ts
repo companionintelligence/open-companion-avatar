@@ -32,8 +32,8 @@ export function nativeSDK(call: Exchange) {
   const session = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('-')
   let serial = 0
   let warm: Promise<Result> | undefined
-  const load = async () => {
-    warm ??= call({ op: 'warm', session }).catch((error) => {
+  const load = async (system?: string) => {
+    warm ??= call({ op: 'warm', session, system }).catch((error) => {
       warm = undefined
       throw error
     })
@@ -73,7 +73,7 @@ export function nativeSDK(call: Exchange) {
       }
       return Object.assign(chat, {
         ready: async () => ({ able: true, here: true }),
-        load,
+        load: () => load(profile?.role),
         reset,
         end() {
           ++serial
@@ -85,7 +85,7 @@ export function nativeSDK(call: Exchange) {
   }
 }
 
-// The Apple offline voice pack returns raw mono PCM. Reuse the existing
+// The native offline voice pack returns raw mono PCM. Reuse the existing
 // Web Audio queue for volume, mouth movement, playback and interruption.
 export async function pocketWave(text: string, voice: string, port = pocketPort()) {
   if (!port) return
