@@ -1,5 +1,5 @@
 // Begin the opt-in local portrait read before initializing the framework and services.
-import './studio/portrait/device'
+import { portraitStartup } from './studio/portrait/device'
 import { StrictMode, type ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -87,7 +87,8 @@ async function page(): Promise<ReactElement> {
     const { LiveStories } = await import('./live/LiveStories')
     return <LiveStories />
   }
-  const visit = visitSettings(await loadRuntimeConfig())
+  const [runtime] = await Promise.all([loadRuntimeConfig(), portraitStartup])
+  const visit = visitSettings(runtime)
   LLMSettingsState.set(visit.llm)
   TTSSettingsState.set(visit.tts)
   STTSettingsState.set(visit.stt)

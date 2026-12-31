@@ -1,4 +1,4 @@
-import { claimFiles, restoreAtLaunch, validateSelection } from './read'
+import { claimFiles, recoveringShortcut, restoreAtLaunch, validateSelection } from './read'
 export { directPortrait, forgetPortrait, hasPortrait, pinPortrait, portraitLink, restoreAtLaunch, validateSelection } from './read'
 
 async function restore() {
@@ -19,13 +19,20 @@ async function restore() {
 
 // Start once per document. StrictMode replays effects, so only a mounted
 // consumer may claim an import. Discard abandoned results after startup.
-let pending = restoreAtLaunch ? restore().catch(() => null) : undefined
-if (pending) {
+function start() {
   // A visit that never reaches Studio must not retain a decoded private mesh.
   window.addEventListener('pagehide', () => {
     void takePortrait()?.then(pack => pack?.dispose())
   }, { once: true })
+  return restore().catch(() => null)
 }
+let pending = restoreAtLaunch ? start() : undefined
+
+// Resolve the initial body selection before React mounts. Decoding the portrait
+// still runs in parallel with rendering June and the room.
+export const portraitStartup = recoveringShortcut?.then(() => {
+  if (restoreAtLaunch) pending = start()
+})
 
 export function awaitingPortrait() {
   return !!pending

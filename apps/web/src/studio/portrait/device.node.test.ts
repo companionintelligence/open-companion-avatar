@@ -77,3 +77,96 @@ describe('early portrait storage', () => {
     expect(open).not.toHaveBeenCalled()
   })
 })
+
+describe('recovering a pin after WebView exits before flushing localStorage', () => {
+  const marker = 'ci.studio.portrait.pinned.v1'
+  const onboarding = 'ci_avatar_onboarded'
+  function profile() {
+    vi.resetModules()
+    const hints = new Map([[onboarding, 'true']])
+    const localStorage = {
+      getItem: (k: string) => hints.get(k) ?? null,
+      setItem: (k: string, v: string) => hints.set(k, v),
+      removeItem: (k: string) => hints.delete(k)
+    }
+    const location = { pathname: '/', search: '?studio=1&portrait=1' }
+    const self = {}
+    vi.stubGlobal('window', { self, top: self, location, localStorage, addEventListener: vi.fn() })
+    vi.stubGlobal('localStorage', localStorage)
+    const stored = new Map<string, unknown>()
+    const get = vi.fn((k: string) => ({ result: stored.get(k) }))
+    const put = vi.fn((value: unknown, k: string) => stored.set(k, value))
+    const remove = vi.fn((k: string) => stored.delete(k))
+    const abort = vi.fn()
+    const transaction = vi.fn(() => {
+      const tx = { objectStore: () => ({ get, put, delete: remove }), abort, oncomplete: () => {} }
+      queueMicrotask(() => tx.oncomplete())
+      return tx
+    })
+    const databases = vi.fn(async () => [{ name: 'ci.studio.local' }])
+    const open = vi.fn(() => {
+      const req = { result: { transaction, close: vi.fn() }, onsuccess: () => {} }
+      queueMicrotask(() => req.onsuccess())
+      return req
+    })
+    vi.stubGlobal('indexedDB', { open, databases })
+    return { hints, location, stored, databases, open, transaction, get, put, abort }
+  }
+
+  it('commits permission with the pack and recovers before requesting any files', async () => {
+    const { hints, transaction, get, stored } = profile()
+    await pinPortrait([new File(['head'], 'head.glb')])
+    expect(transaction).toHaveBeenCalledExactlyOnceWith('portraits', 'readwrite', { durability: 'strict' })
+    expect(stored.get(marker)).toBe(true)
+    hints.delete(marker)
+    const storage = await import('./read')
+    await storage.recoveringShortcut
+    expect(storage.restoreAtLaunch).toBe(true)
+    expect(get.mock.calls).toEqual([[marker], ['june']])
+    expect(await storage.claimFiles()).toBe(stored.get('june'))
+    expect(storage.hasPortrait()).toBe(true)
+
+    await storage.forgetPortrait()
+    expect(stored.size).toBe(0)
+    expect(storage.hasPortrait()).toBe(false)
+    get.mockClear()
+    vi.resetModules()
+    const after = await import('./read')
+    await after.recoveringShortcut
+    expect(get.mock.calls).toEqual([[marker]])
+    expect(after.claimFiles()).toBeUndefined()
+  })
+
+  it('aborts the transaction and rolls back the hint if queuing the file write throws', async () => {
+    const { put, abort } = profile()
+    put.mockImplementationOnce(() => new Map()).mockImplementationOnce(() => { throw Error('quota') })
+    await expect(pinPortrait([new File(['head'], 'head.glb')])).rejects.toThrow('quota')
+    expect(abort).toHaveBeenCalledOnce()
+    expect(hasPortrait()).toBe(false)
+  })
+
+  it('cannot infer permission from a stored file alone', async () => {
+    const { stored, get } = profile()
+    stored.set('june', [new File(['head'], 'head.glb')])
+    const storage = await import('./read')
+    await storage.recoveringShortcut
+    expect(get.mock.calls).toEqual([[marker]])
+    expect(storage.restoreAtLaunch).toBe(false)
+    expect(storage.claimFiles()).toBeUndefined()
+  })
+
+  it('does not create storage on a new profile', async () => {
+    const { open, databases } = profile()
+    databases.mockResolvedValue([])
+    await (await import('./read')).recoveringShortcut
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('keeps the database closed when onboarding was cleared', async () => {
+    const { hints, databases, stored } = profile()
+    hints.delete(onboarding)
+    stored.set(marker, true)
+    await (await import('./read')).recoveringShortcut
+    expect(databases).not.toHaveBeenCalled()
+  })
+})

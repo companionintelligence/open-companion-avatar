@@ -3,6 +3,7 @@
 // synchronous so the app can start opening IndexedDB before React mounts.
 import { wasOnboarded } from '../../lib/onboardingFlag'
 
+const database = 'ci.studio.local'
 const store = 'portraits'
 const key = 'june'
 const marker = 'ci.studio.portrait.pinned.v1'
@@ -25,7 +26,7 @@ export function directPortrait(search: string) {
 function transact<T>(mode: IDBTransactionMode, run: (slot: IDBObjectStore) => IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
     let blocked = false
-    const request = indexedDB.open('ci.studio.local', 1)
+    const request = indexedDB.open(database, 1)
     request.onupgradeneeded = () => request.result.createObjectStore(store)
     request.onblocked = () => {
       blocked = true
@@ -36,8 +37,15 @@ function transact<T>(mode: IDBTransactionMode, run: (slot: IDBObjectStore) => ID
       const db = request.result
       try {
         if (blocked) return
-        const tx = db.transaction(store, mode)
-        const action = run(tx.objectStore(store))
+        const tx = db.transaction(store, mode, mode === 'readwrite' ? { durability: 'strict' } : undefined)
+        let action: IDBRequest<T>
+        try {
+          action = run(tx.objectStore(store))
+        } catch (error) {
+          // A later request may throw synchronously after an earlier write was queued.
+          tx.abort()
+          throw error
+        }
         tx.oncomplete = () => resolve(action.result)
         tx.onabort = () => reject(tx.error || Error('Local storage unavailable.'))
       } catch (error) {
@@ -65,7 +73,12 @@ export async function pinPortrait(files: File[]) {
   const prior = hasPortrait()
   localStorage.setItem(marker, '1')
   try {
-    await transact('readwrite', slot => slot.put(copy, key))
+    // WebView may acknowledge localStorage several seconds before it reaches
+    // disk. Record the explicit permission alongside the selected files.
+    await transact('readwrite', slot => {
+      slot.put(true, marker)
+      return slot.put(copy, key)
+    })
   } catch (err) {
     if (!prior) localStorage.removeItem(marker)
     throw err
@@ -73,24 +86,45 @@ export async function pinPortrait(files: File[]) {
 }
 
 export async function forgetPortrait() {
-  await transact('readwrite', slot => slot.delete(key))
+  await transact('readwrite', slot => {
+    slot.delete(marker)
+    return slot.delete(key)
+  })
   localStorage.removeItem(marker)
 }
 
-export const restoreAtLaunch = typeof window !== 'undefined' && window.self === window.top &&
-  ['/', '/index.html'].includes(window.location?.pathname) &&
-  directPortrait(window.location.search) && wasOnboarded() && hasPortrait()
+function eligible() {
+  return typeof window !== 'undefined' && window.self === window.top &&
+    ['/', '/index.html'].includes(window.location?.pathname) &&
+    directPortrait(window.location.search) && wasOnboarded()
+}
+
+export let restoreAtLaunch = eligible() && hasPortrait()
 
 // The guarded HTML request and the application share this module instance.
 // Leave no file references on window. No parser or rendering dependencies
 // belong in this chunk. A failed early read uses the normal recovery UI.
-let read = restoreAtLaunch
-  ? transact<unknown>('readonly', slot => slot.get(key)).catch(() => null)
-  : undefined
-if (read) {
+function startRead() {
   performance.mark?.('studio:portrait-read')
   window.addEventListener('pagehide', () => { read = undefined }, { once: true })
+  return transact<unknown>('readonly', slot => slot.get(key)).catch(() => null)
 }
+let read = restoreAtLaunch ? startRead() : undefined
+
+// Only a direct, onboarded launch may recover a missing synchronous hint.
+// Don't create a DB for a new visitor or fetch any files to infer permission.
+async function recoverShortcut() {
+  if (localStorage.getItem(marker) !== null) return
+  if (!(await indexedDB.databases()).some(db => db.name === database)) return
+  if (await transact<unknown>('readonly', slot => slot.get(marker)) !== true) return
+  if (!eligible() || localStorage.getItem(marker) !== null) return
+  localStorage.setItem(marker, '1')
+  restoreAtLaunch = true
+  read = startRead()
+}
+export const recoveringShortcut = !restoreAtLaunch && eligible()
+  ? recoverShortcut().catch(() => undefined)
+  : undefined
 
 export function claimFiles() {
   const files = read
