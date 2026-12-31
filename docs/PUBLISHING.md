@@ -25,7 +25,7 @@ The manual release workflows, their dry-run defaults and the secrets they read a
 | GitHub pre-release | Windows NSIS and MSI, macOS dmg, Linux deb and rpm, Android APK, notices, `SHA256SUMS.txt` | `native-release.yml` and manual release assembly | [v0.3.0](https://github.com/companionintelligence/Companion-Avatar/releases/tag/v0.3.0) is published (2026-12-14) | Windows and Linux unsigned; Android APK uses a temporary key. The release notes record how the assets were assembled and checked |
 | macOS, direct | dmg, Developer ID signed, notarized, stapled | `apps/desktop/scripts/desktop-notarize.sh`, or `native-release.yml` with `macos_signing=developer-id` | v0.3.0 universal DMG signed, notarized and stapled ([release](https://github.com/companionintelligence/Companion-Avatar/releases/tag/v0.3.0)) | New releases still require a Developer ID identity and notary credentials |
 | Mac App Store | Sandboxed `.pkg` | [Mac build helper](../apps/desktop/STORE-BUILDS.md#mac) | Separate local preflight for Store and TestFlight | Confirm app identity, profile, sandbox and review eligibility |
-| iOS | App Store or TestFlight build | `apps/mobile/scripts/ios-store-build.sh` | 1.2, build 504004, has been in the App Store for iPhone and iPad since December 21, 2026 | A signed build of 1.3, its texts and screenshots, and the review |
+| iOS | App Store or TestFlight build | `apps/mobile/scripts/ios-store-build.sh` | 1.3 has been in the App Store for iPhone and iPad since December 30, 2026 | For the next release, a higher version and build number, a signed build, its texts and screenshots, and the review |
 | Google Play | `.aab` | `apps/mobile/scripts/android-release.sh` | Release AAB and APK build, sign, pass the 16 KB check ([DEVICE-QA.md](DEVICE-QA.md)) | Upload keystore, Play App Signing, listing, data safety form, privacy policy |
 | Windows, direct | NSIS `.exe` and `.msi`, Authenticode signed | `native-release.yml` with `windows_signing=azure`, or `apps/desktop/scripts/desktop-build-windows.mjs` on Windows | CI builds both unsigned | Azure Artifact Signing or a code-signing certificate (`WINDOWS_CERTIFICATE_THUMBPRINT`); without either SmartScreen warns |
 | Microsoft Store | MSIX candidate | [Windows workflow](../.github/workflows/windows-store.yml) | Manifest fixture checked | Partner Center identity, Windows build, WACK and flight |
@@ -49,7 +49,8 @@ Not prepared: Chocolatey and the AUR. A Flatpak can be built for a local reposit
    The iOS version is separate: `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in
    `apps/mobile/ios/App/App.xcodeproj/project.pbxproj`. `release/candidate.json` has all of them, and
    `node apps/mobile/scripts/check-release.mjs` fails when one disagrees. Every upload needs a build number
-   above the last one of any Apple platform: iPhone and iPad 1.2 has 504004, the Mac draft 504005.
+   above the last one of any Apple platform: iPhone and iPad have used 504006 and 504007, the Mac draft 504005.
+   iPhone and iPad also need a version above 1.3, which is already in the App Store.
    `ios_version` in `mobile-release.yml` is required for TestFlight uploads.
 2. Run `pnpm test`, `pnpm lint` and the shells' tests: `pnpm --filter @ci-avatar/desktop test:native`
    and `pnpm --filter @ci-avatar/mobile test:native`.

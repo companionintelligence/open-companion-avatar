@@ -4,9 +4,9 @@
 
 ## 1.3 review
 
-On December 25, 2026, [App Store Connect](https://appstoreconnect.apple.com/apps/6757939947/distribution/ios/version/inflight) showed iOS **1.3 (504007)** waiting for review with **manual release**. The submission contained only the iOS version, with seven screenshots in each of three display sizes. Version 1.2 remained live.
+On December 25, 2026, [App Store Connect](https://appstoreconnect.apple.com/apps/6757939947/distribution/ios/version/inflight) showed iOS **1.3 (504007)** waiting for review with **manual release**. The submission contained only the iOS version, with seven screenshots in each of three display sizes. Version 1.2 remained live until 1.3 was released on December 30, 2026 (UTC), the date in Apple's [US listing](https://apps.apple.com/us/app/companion-avatar/id6757939947).
 
-Build 504006 was uploaded and excluded from review after Continue stalled in iPhone Simulator. The replacement used `IOS_BUILD_NUMBER=504007` for iOS only. The shared candidate number stays at 504006. Reserve a fresh build number for any subsequent upload.
+Build 504006 was uploaded and excluded from review after Continue stalled in iPhone Simulator. The replacement used `IOS_BUILD_NUMBER=504007` for iOS only. The shared candidate number stays at 504006. Reserve a fresh build number above 504007 for any subsequent upload, and raise the version above 1.3, which is already released.
 
 The [startup checks](tests/ios-startup.test.mjs) cover the two disabled Capacitor plugin probes. The [first gesture tests](../web/src/App.dom.test.tsx) cover audio activation in recorded mode and when a user switches to a device voice. The [tour test](tests/ios-tour/README.md) passed from clean installs on iPhone 17 Pro Max and iPad Pro 13-inch M5 simulators running iOS 27.0. It reads the tape-drive reply in Chat and checks that onboarding stays dismissed on restart. This run did not verify physical devices, live inference or microphone access.
 

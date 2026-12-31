@@ -43,7 +43,7 @@ No model, headset or microphone is needed for the rooms and their guided tours. 
 
 **Version 1.3** adds rooms to walk around in and people to meet there. June is still on the night shift in Bay 07. Maya has a kitchen, Theo a bicycle workshop, Iris an observatory and Felix a record shop, and each of them shows you round with [recorded lines](packages/core/src/services/tts/recordings.node.test.ts). Tap the floor, or write “come closer” or “sit down”, and the avatar does it ([a whole visit, in a browser](tests/scenarios/visit.spec.ts)). The message box says that the avatar is not a person ([check](tests/scenarios/safety.spec.ts)). Open-ended chat uses a separately configured service.
 
-The [candidate](release/candidate.json) is **v1.3.0-rc.1**, Apple **1.3**, build **504006**. The web version runs at [opencompanion.org](https://opencompanion.org). Apple received [iOS 1.3 build 504007](apps/mobile/STORE-PREP-IOS.md#13-review) for review on December 25, 2026 with manual release selected. Version 1.2, build 504004, has been in the App Store for iPhone and iPad since December 21, 2026, and does not have the four new rooms. The Mac App Store draft holds 1.2 with build 504005. Google Play has a private store listing draft. Check each destination for its actual available version. [What changed](CHANGELOG.md) · [Release steps](docs/RELEASE-JUNE.md) · [28 distribution targets](docs/RELEASE-MATRIX.md) · [Store copy and campaign](docs/STORE-JUNE.md)
+The [candidate](release/candidate.json) is **v1.3.0-rc.1**, Apple **1.3**, build **504006**. The web version runs at [opencompanion.org](https://opencompanion.org). Version 1.3 has been in the App Store for iPhone and iPad since December 30, 2026. Apple received it for review as [build 504007](apps/mobile/STORE-PREP-IOS.md#13-review) on December 25. The next iOS upload needs a higher version and build number. The Mac App Store draft holds 1.2 with build 504005. Google Play has a private store listing draft. Check each destination for its actual available version. [What changed](CHANGELOG.md) · [Release steps](docs/RELEASE-JUNE.md) · [28 distribution targets](docs/RELEASE-MATRIX.md) · [Store copy and campaign](docs/STORE-JUNE.md)
 
 For a clean preview of the production build, run the commands below and open http://127.0.0.1:4173/?env=retrofutura for June, or the address of [another scene](docs/SCENES.md).
 
@@ -256,7 +256,7 @@ web build comes first.
 | Web | Vite, React, three.js | `pnpm --filter @ci-avatar/web build` | `apps/web/dist` | Deployed at [opencompanion.org](https://opencompanion.org) |
 | Docker | nginx, and the proxy | [Docker / CI Hub](#docker--ci-hub) | Two images on GHCR | Published |
 | macOS, Windows, Linux | Tauri 2 | `pnpm --filter @ci-avatar/desktop build` | dmg, NSIS and MSI, deb and rpm | v0.3.0 pre-release |
-| iOS | Capacitor 8, Xcode | `sync:ios`, then `xcodebuild` | `.app`, `.xcarchive`, `.ipa` | 1.2 is in the App Store. 1.3 is the next candidate |
+| iOS | Capacitor 8, Xcode | `sync:ios`, then `xcodebuild` | `.app`, `.xcarchive`, `.ipa` | 1.3 is in the App Store. The next build needs a higher version |
 | Android | Capacitor 8, Gradle | `cap sync android`, then `./gradlew` | `.apk`, `.aab` | v0.3.0 pre-release APK |
 | Snap | snapcraft | [`snap-build.yml`](.github/workflows/snap-build.yml) | `.snap` | Written, not built yet |
 | Vision Pro | WebSpatial | `pnpm --filter @ci-avatar/vision-pro build:avp` | `.ipa` under `apps/vision-pro/build` | Needs a Mac with the visionOS SDK ([steps](apps/vision-pro/APP_STORE_PUBLISHING.md)) |
@@ -494,7 +494,7 @@ workflow with their own credentials. The runbook, with what every channel still 
 | --- | --- | --- | --- |
 | GitHub pre-release | Desktop installers and optional APK | [`native-release.yml`](.github/workflows/native-release.yml) | v0.3.0 published; see its signing details above |
 | macOS | dmg, Developer ID signed and notarized | `native-release.yml`, or `apps/desktop/scripts/desktop-notarize.sh` | 1.2.0 universal DMG verified locally with notarization and stapling |
-| iOS | App Store and TestFlight build | [`mobile-release.yml`](.github/workflows/mobile-release.yml), or `apps/mobile/scripts/ios-archive.sh` | 1.2 has been in the App Store for iPhone and iPad since December 21, 2026. 1.3 is the next candidate |
+| iOS | App Store and TestFlight build | [`mobile-release.yml`](.github/workflows/mobile-release.yml), or `apps/mobile/scripts/ios-archive.sh` | 1.3 has been in the App Store for iPhone and iPad since December 30, 2026. The next build needs a higher version |
 | Android | `.aab` for Google Play | `mobile-release.yml`, or `apps/mobile/scripts/android-release.sh` | 1.2.0 signed for upload. Draft created. Play enrollment and testing pending |
 | Windows | Signed NSIS and MSI | `native-release.yml`, or `apps/desktop/scripts/desktop-build-windows.mjs` | Needs Azure Artifact Signing or a code-signing certificate |
 | Snap | `avatar-companion` | [`snap-build.yml`](.github/workflows/snap-build.yml) | Written, not built yet; needs `snapcraft register` |
