@@ -123,6 +123,17 @@ describe('local overrides storage', () => {
     expect(readLocalOverrides()).toEqual({ ollama_url: 'http://a', ollama_model: 'llama3.1:8b' })
   })
 
+  // Otherwise the server that somebody took out of Settings is back at the next start.
+  it('forgets a value whose field was emptied, so the setting of the server or the build counts again', () => {
+    writeLocalOverrides({ proxy_url: 'https://old.example/api/chat', proxy_model: 'small' })
+    expect(writeLocalOverrides({ proxy_url: '' })).toEqual({ proxy_model: 'small' })
+    expect(readLocalOverrides()).toEqual({ proxy_model: 'small' })
+    expect(resolveLLMConfig({ llm: { proxy_url: 'https://own.example/api/chat' } }).proxy_url).toBe(
+      'https://own.example/api/chat'
+    )
+    expect(resolveLLMConfig().proxy_url).toBe(defaultLLMConfig.proxy_url)
+  })
+
   it('clears overrides on reset', () => {
     writeLocalOverrides({ ollama_url: 'http://a' })
     clearLocalOverrides()

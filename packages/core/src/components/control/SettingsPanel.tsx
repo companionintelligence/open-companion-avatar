@@ -444,6 +444,10 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
       }
       writeLocalOverrides(changes)
       LLMSettingsState.set((prev) => ({ ...prev, ...changes }))
+      // What was emptied is from now on what it will be after a restart.
+      if (Object.values(changes).includes('')) {
+        void loadRuntimeConfig().then((runtime) => LLMSettingsState.set((prev) => resolveLLMConfig(runtime, prev)))
+      }
     }
     onClose()
   }
