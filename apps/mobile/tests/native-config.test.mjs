@@ -122,10 +122,21 @@ test('Android panels can use a pointing device without a physical touchscreen', 
   assert.doesNotMatch(manifest, /android:resizeableActivity="false"/);
 });
 
-test('Android does not back up the app data to Google', () => {
+test('Android does not back up the app data to Google, or copy it to a new phone', async () => {
   // The WebView's storage holds the chat settings and the endpoint the user picked.
   const application = manifest.match(/<application\b[^>]*>/s)?.[0] ?? '';
   assert.match(application, /android:allowBackup="false"/);
+  // From Android 12 on a transfer from phone to phone does not ask allowBackup, only these rules. A place
+  // that they do not name is copied.
+  assert.match(application, /android:dataExtractionRules="@xml\/data_extraction_rules"/);
+  const rules = await readFile(path.join(here, '../android/app/src/main/res/xml/data_extraction_rules.xml'), 'utf8');
+  assert.doesNotMatch(rules, /<include\b/);
+  for (const way of ['cloud-backup', 'device-transfer']) {
+    const left = rules.match(new RegExp(`<${way}>([^]*?)</${way}>`))?.[1] ?? '';
+    const places = [...left.matchAll(/<exclude domain="(\w+)" path="\." \/>/g)].map((match) => match[1]);
+    const own = ['root', 'file', 'database', 'sharedpref'];
+    assert.deepEqual(places.sort(), [...own, 'external', ...own.map((place) => `device_${place}`)].sort(), way);
+  }
 });
 
 test('the Android app carries the third-party notices', () => {
