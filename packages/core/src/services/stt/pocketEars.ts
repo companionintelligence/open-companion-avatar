@@ -24,7 +24,7 @@ function pcm(frames: Float32Array[]) {
       data += String.fromCharCode(sample & 255, (sample >> 8) & 255)
     }
   }
-  return btoa(data)
+  return data
 }
 
 /** One controller per opt-in. VAD delivers 32 ms frames, including the trailing silence. */
@@ -35,16 +35,19 @@ export function createPocketEars(unavailable: () => void, call: Exchange = excha
   let frames: Float32Array[] = []
   let closed = false
   let delivered = false
+  let sentFirstPacket = false
   let release: (() => void) | undefined
   let queue = Promise.resolve()
   // Submit only one packet at a time. A backlogged worker must not cause an
   // unbounded queue or keep delivering audio after the mic has been closed.
   let pending = 0
+  let tail: { data: string; packets: number } | undefined
   function close() {
     if (closed) return
     closed = true
     release?.()
     frames = []
+    tail = undefined
     void call({ session, turn, op: 'close' }).catch(() => {})
   }
   function fail() {
@@ -52,14 +55,28 @@ export function createPocketEars(unavailable: () => void, call: Exchange = excha
     close()
     unavailable()
   }
-  function send(op: Packet['op'], data?: string) {
-    const packet = { op, data, turn, session }
+  function send(op: Packet['op'], data?: string, coalesce = false) {
+    // Charge every logical packet against the safety limit, even when combined.
     if (closed || ++pending > 96) {
       fail()
       return Promise.resolve(undefined)
     }
+    // Only combine adjacent PCM still waiting on the bridge. Never wait for
+    // more audio. Four 128 ms packets at 16 kHz mono fit in 16 KiB of PCM16.
+    if (coalesce && data && tail && tail.packets < 4 && tail.data.length + data.length <= 16384) {
+      tail.data += data
+      tail.packets++
+      return Promise.resolve(undefined)
+    }
+    const batch = data === undefined ? undefined : { data, packets: 1 }
+    tail = coalesce ? batch : undefined
+    const packet: Packet = { op, turn, session }
     const request = queue.then(async () => {
       if (closed) return
+      if (batch) {
+        if (tail === batch) tail = undefined
+        packet.data = btoa(batch.data)
+      }
       // The WebView can be torn down while a decoder is running. Bound each
       // outstanding call and settle the queue immediately when leaving a visit.
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -76,13 +93,13 @@ export function createPocketEars(unavailable: () => void, call: Exchange = excha
         release = undefined
       }
     })
-    queue = request.then(() => { --pending }, fail)
+    queue = request.then(() => { pending -= batch?.packets ?? 1 }, fail)
     return request.catch(() => undefined)
   }
   function feed() {
     if (!turn || !frames.length) return
     delivered = true
-    void send('feed', pcm(frames))
+    void send('feed', pcm(frames), sentFirstPacket)
     frames = []
   }
   function cancel() {
@@ -98,12 +115,16 @@ export function createPocketEars(unavailable: () => void, call: Exchange = excha
       if (!turn) {
         // Keep only the same 256 ms pre-roll as the detector plus its onset frame.
         if (frames.length > 9) frames.shift()
-      } else if (frames.length >= 4) feed()
+      } else if (frames.length >= 4) {
+        feed()
+        sentFirstPacket = true
+      }
     },
     begin() {
       if (closed) return
       if (turn) cancel()
       delivered = false
+      sentFirstPacket = false
       turn = ++sequence
       void send('begin')
       feed()

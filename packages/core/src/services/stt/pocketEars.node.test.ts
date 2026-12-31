@@ -35,6 +35,100 @@ describe('Android Pocket dictation', () => {
     ear.close()
     expect(received.at(-1)?.op).toBe('close')
   })
+  it('sends immediately when idle and batches only waiting PCM in exact sample order', async () => {
+    vi.useFakeTimers()
+    let release!: () => void
+    const blocked = new Promise<void>(resolve => { release = resolve })
+    const blocks: Buffer[] = []
+    const ear = createPocketEars(vi.fn(), async ({ op, data }) => {
+      if (op === 'feed') {
+        blocks.push(Buffer.from(data!, 'base64'))
+        if (blocks.length === 2) await blocked
+      }
+      return { text: 'ok' }
+    })
+    const expected = Buffer.alloc(43 * 512 * 2)
+    const samples = new Float32Array(512)
+    ear.begin()
+    for (let i = 0; i < 43; i++) {
+      for (let j = 0; j < samples.length; j++) {
+        const index = i * samples.length + j
+        samples[j] = (index - 11000) / 32768
+        expected.writeInt16LE(index - 11000, index * 2)
+      }
+      ear.frame(samples)
+      if (i === 3 || i === 7) {
+        await vi.advanceTimersByTimeAsync(0)
+        expect(blocks).toHaveLength((i + 1) / 4)
+      }
+    }
+    const reply = ear.finish(new AbortController().signal)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(blocks).toHaveLength(2)
+    release()
+    expect(await reply).toEqual({ ok: true, text: 'ok' })
+    expect(blocks.map(b => b.length)).toEqual([4096, 4096, 16384, 16384, 3072])
+    expect(Buffer.concat(blocks).equals(expected)).toBe(true)
+    ear.close()
+  })
+  it('separates pre-roll, first packets and canceled turns even behind a busy worker', async () => {
+    const calls: string[] = []
+    const sessions = new Set<string>()
+    const ear = createPocketEars(vi.fn(), async ({ op, turn, session, data }) => {
+      sessions.add(session)
+      calls.push(op + turn + (data ? ':' + atob(data).length : ''))
+      return {}
+    })
+    for (let i = 0; i < 2; i++) {
+      ear.frame(new Float32Array(512))
+      ear.begin()
+      for (let j = 0; j < 12; j++) ear.frame(new Float32Array(512))
+      if (!i) ear.cancel()
+    }
+    await ear.finish(new AbortController().signal)
+    expect(calls).toEqual([
+      'warm0', 'begin1', 'feed1:1024', 'feed1:4096', 'feed1:8192', 'cancel1',
+      'begin2', 'feed2:1024', 'feed2:4096', 'feed2:8192', 'finish2'
+    ])
+    expect(sessions.size).toBe(1)
+    ear.close()
+  })
+  it('counts every queued packet toward 96 and releases its full charge after dispatch', async () => {
+    vi.useFakeTimers()
+    const failed = vi.fn()
+    const ear = createPocketEars(failed, async () => ({}))
+    const packet = () => {
+      for (let i = 0; i < 4; i++) ear.frame(new Float32Array(512))
+    }
+    ear.begin()
+    for (let i = 0; i < 94; i++) packet() // warm + begin + 94
+    expect(failed).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(0)
+    for (let i = 0; i < 96; i++) packet()
+    expect(failed).not.toHaveBeenCalled()
+    packet()
+    expect(failed).toHaveBeenCalledTimes(1)
+    expect((await ear.finish(new AbortController().signal)).ok).toBe(false)
+  })
+  it('times out a stalled batch after 8 seconds and discards later audio and finish', async () => {
+    vi.useFakeTimers()
+    const failed = vi.fn()
+    const calls: string[] = []
+    const ear = createPocketEars(failed, async ({ op, data }) => {
+      calls.push(op)
+      if (data && atob(data).length === 16384) await new Promise(() => {})
+      return { text: 'stale' }
+    })
+    ear.begin()
+    for (let i = 0; i < 24; i++) ear.frame(new Float32Array(512))
+    const reply = ear.finish(new AbortController().signal)
+    await vi.advanceTimersByTimeAsync(7999)
+    expect(failed).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await reply).toEqual({ ok: false, text: '' })
+    expect(failed).toHaveBeenCalledTimes(1)
+    expect(calls).toEqual(['warm', 'begin', 'feed', 'feed', 'close'])
+  })
   it('rejects a stale result and never sends queued audio after close', async () => {
     let release!: () => void
     const blocked = new Promise<void>(resolve => { release = resolve })
