@@ -1,49 +1,19 @@
-import { MathUtils, SkinnedMesh, type Object3D } from 'three'
-import { portraitMaterial } from './realClothShell'
+import { SkinnedMesh, type Object3D } from 'three'
+import { garmentParticles, portraitMaterial } from './realClothShell'
 
 // Portable v1 consumers identify a garment by its node name. Keep the
 // editable model unchanged and prepare only the disposable export scene.
 export function prepareFittedExport(root: Object3D, wind: number) {
   const mesh = root.getObjectByName('Wardrobe')
   if (!(mesh instanceof SkinnedMesh) || mesh.userData.workshopFabric?.cut !== 'portrait') return
-  const { look, pins } = mesh.userData.workshopFabric
+  const { look } = mesh.userData.workshopFabric
   const fit = portraitMaterial(look)!
-  const { position } = mesh.geometry.attributes
   const index = mesh.geometry.index!
   const eye = mesh.skeleton.getBoneByName('LeftEye')
   const eyeHeight = eye
     ? mesh.skeleton.boneInverses[mesh.skeleton.bones.indexOf(eye)].clone().invert().elements[13]
     : 1.6
-  const hip = mesh.skeleton.getBoneByName('Hips')!.position.y
-  // Start with welded UV seams. Only reduce dense garments, never crossing
-  // the particle budget shared by the engine adapters.
-  const vertices: number[] = []
-  const particleByVertex: number[] = []
-  const cells = new Map<string, number>()
-  for (let cell = 0.00001; ; cell = Math.max(0.012, cell * 1.35)) {
-    cells.clear()
-    vertices.length = 0
-    for (let i = 0; i < position.count; i++) {
-      const key = [0, 1, 2].map((k) => Math.round(position.getComponent(i, k) / cell)).join('/')
-      if (!cells.has(key)) {
-        cells.set(key, vertices.length)
-        vertices.push(i)
-      }
-      particleByVertex[i] = cells.get(key)!
-    }
-    if (vertices.length <= 8192) break
-    if (cell > 0.1) throw Error('The garment exceeds the portable cloth budget.')
-  }
-  // Attach shoulders, collar and waistband. Leave more travel at hems
-  // and cuffs. Each duplicate in a welded seam shares one binding.
-  const inverseMass = vertices.map((i) => {
-    const y = position.getY(i)
-    const sleeve = MathUtils.smoothstep(Math.abs(position.getX(i)), 0.16, 0.44)
-    const body = MathUtils.smoothstep(eyeHeight - y, 0.18, 0.48)
-    const waist = MathUtils.smoothstep(Math.abs(y - hip - 0.035), 0.012, 0.12)
-    return Math.max(0.66 * sleeve, body * waist)
-  })
-  for (const i of pins) inverseMass[particleByVertex[i]] = 0
+  const { vertices, particleByVertex, inverseMass } = garmentParticles(mesh)
   // A hinge connects two triangles across one shared edge. Its opposite
   // corners form the bending spring, independent of UV cuts.
   const edges = new Map<number, number>()

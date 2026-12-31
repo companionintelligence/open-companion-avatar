@@ -62,3 +62,48 @@ describe('portrait corneas', () => {
     material.dispose()
   })
 })
+
+it('distinguishes the corneal highlight from the softer eye surface and shades the fitted lid margins', () => {
+  const recipe = people[4].recipe
+  const { points } = humanForm(new Scene(), recipe)
+  const [geometry, material] = eyes(points, recipe.iris)
+  try {
+    expect(material).toHaveProperty('isMeshPhysicalMaterial', true)
+    expect(material.clearcoat).toBeGreaterThan(0.35)
+    expect(material.clearcoatRoughness).toBeLessThan(material.roughness * 0.68)
+    const { position, color } = geometry.attributes
+    // Move the central upper lid down. The lash shadow above the eye must
+    // darken the same point without transferring to the opposite side.
+    const lowered = points.slice()
+    lowered[3 * 6785 + 1] -= 0.0014
+    const [other, otherMaterial] = eyes(lowered, recipe.iris)
+    try {
+      const at = (g: typeof geometry) => {
+        let best = Infinity
+        let value = 0
+        for (let i = 0; i < position.count; i++) {
+          const p = g.attributes.position
+          const distance = Math.hypot(
+            p.getX(i) - points[3 * 6785],
+            p.getY(i) - points[3 * 6785 + 1] + 0.0028,
+          )
+          if (distance < best) {
+            best = distance
+            value = g.attributes.color.getY(i)
+          }
+        }
+        return value
+      }
+      expect(at(other)).toBeLessThan(at(geometry) - 0.07)
+      expect(other.attributes.color.getY(color.count - 1)).toBe(color.getY(color.count - 1))
+    } finally {
+      other.dispose()
+      otherMaterial.map?.dispose()
+      otherMaterial.dispose()
+    }
+  } finally {
+    geometry.dispose()
+    material.map?.dispose()
+    material.dispose()
+  }
+})

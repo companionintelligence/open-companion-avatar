@@ -22,6 +22,7 @@ it.each(cuts)(
     if (style === 'none') {
       expect(mesh).toBeUndefined()
       expect(head.getObjectByName('HairRoots')).toBeUndefined()
+      expect(head.getObjectByName('HairWisps')).toBeUndefined()
       expect(head.getObjectByName('HairFibres')).toBeUndefined()
       return
     }
@@ -78,7 +79,11 @@ it.each(['waves', 'bob'] as const)(
     const z = (midpoint(14070) + midpoint(14566)) / 2
     const width = points[11998 * 3]
     const depth = points[5320 * 3 + 2] - z
-    for (const part of [mesh!, head.getObjectByName('HairFibres') as Mesh]) {
+    for (const part of [
+      mesh!,
+      head.getObjectByName('HairFibres') as Mesh,
+      head.getObjectByName('HairWisps') as Mesh,
+    ]) {
       const { position } = part.geometry.attributes
       let clearance = Infinity
       for (let i = 0; i < position.count; i++) {
@@ -189,4 +194,118 @@ it('keeps the dense bob underlayer visible in a portrait-size mip', () => {
     if (opacity / (32 * 32 * 255) > material.alphaTest) visible++
   }
   expect(visible).toBeGreaterThanOrEqual(4)
+})
+
+it.each(cuts.filter((style) => style !== 'none'))(
+  'fills the crown, nape and both temples with fine, individually tapered %s wisps',
+  (style) => {
+    const { head, points } = groom(style)
+    const wisps = head.getObjectByName('HairWisps') as Mesh
+    expect(wisps).toBeInstanceOf(Mesh)
+    const {
+      attributes: { position },
+      index,
+    } = wisps.geometry
+    expect(position.count).toBeLessThan(65536)
+    expect(index!.array).toBeInstanceOf(Uint16Array)
+    const eye = points[13606 * 3 + 1]
+    const middle = (points[14070 * 3 + 2] + points[14566 * 3 + 2]) / 2
+    const sectors = new Uint16Array(16)
+    const p = new Vector3(),
+      q = new Vector3()
+    let crown = 0,
+      nape = 0,
+      left = 0,
+      right = 0,
+      roots = 0,
+      tips = 0
+    let width = 0
+    const triangles = index!.array
+    for (let i = 0; i < triangles.length; i += 3) {
+      const a = triangles[i],
+        b = triangles[i + 1],
+        c = triangles[i + 2]
+      if (a % 3 || Math.max(b, c) !== a + 2 || Math.min(b, c) !== a + 1) continue
+      p.fromBufferAttribute(position, a)
+      const span = p.distanceTo(q.fromBufferAttribute(position, b))
+      if (c > b) {
+        if (span <= 0 || span >= width * 0.15) throw Error('Missing fine taper')
+        tips++
+      } else {
+        if (span <= 0 || span > 0.00011) throw Error('Oversized hair root')
+        width = span
+        roots++
+        const angle = Math.atan2(p.x, p.z - middle)
+        sectors[Math.floor((8 * angle) / Math.PI + 8) % 16]++
+        if (p.y > eye + 0.075) crown++
+        if (p.y < eye - 0.024 && Math.abs(angle) > 2.5) nape++
+        if (p.y < eye + 0.025 && Math.abs(Math.abs(angle) - 1.35) < 0.36) {
+          if (p.x < 0) left++
+          else right++
+        }
+      }
+    }
+    expect(Math.min(crown, left, right, nape, ...sectors)).toBeGreaterThan(5)
+    expect(roots).toEqual(tips)
+    expect(roots).toEqual(wisps.userData.fibres)
+    expect(roots).toBeGreaterThan(1600)
+  },
+)
+
+it('rounds the individual shafts on dense locks with opposing tangent-space normals', () => {
+  vi.stubGlobal('Image', class {})
+  try {
+    const material = groom('waves').mesh!.material as MeshPhysicalMaterial
+    expect(material.normalMap).toBeInstanceOf(DataTexture)
+    const { width, height, data } = (material.normalMap as DataTexture).image
+    const base = (material.map as DataTexture).image
+    expect([width, height]).toEqual([base.width, base.height])
+    let negative = 0,
+      positive = 0
+    for (let i = 0; i < data!.length; i += 4) {
+      if (base.data![i + 3] < 110) continue
+      if (data![i] < 90) negative++
+      if (data![i] > 166) positive++
+    }
+    expect(Math.min(negative, positive)).toBeGreaterThan(12000)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+// The knot stands proud of the head. Normals facing away from the head
+// centre instead of around the knot produced a black, saw-toothed edge.
+it('lights both sides of the bun around its own axis', () => {
+  const { position, normal, uv } = groom('bun').mesh!.geometry.attributes
+  let sampled = 0,
+    facing = 0
+  for (let i = 0; i < position.count; i += 2) {
+    if (uv.getY(i) || Math.abs(uv.getY(i + 2) - 1 / 14) > 0.0001) continue
+    // Inspect the widest part of each twisted loop near a quarter turn.
+    const j = i + 12
+    const x = (position.getX(j) + position.getX(j + 1)) / 2
+    if (Math.abs(x) < 0.02) continue
+    const nx = (normal.getX(j) + normal.getX(j + 1)) / 2
+    sampled++
+    if (Math.sign(x) * nx > 0.5) facing++
+  }
+  expect(sampled).toBeGreaterThan(70)
+  expect(facing / sampled).toBeGreaterThan(0.9)
+})
+
+it.each(['waves', 'bob'] as const)('seeds a soft band of fine %s hairs across the part', (cut) => {
+  const { head, points } = groom(cut, cut === 'bob' ? 2 : 0)
+  const { index, attributes } = (head.getObjectByName('HairWisps') as Mesh).geometry
+  const front = points[5320 * 3 + 2]
+  const eye = points[13606 * 3 + 1]
+  const x = cut === 'bob' ? 0.016 : 0.004
+  const sides = [0, 0]
+  for (let i = 0; i < index!.count; i += 3) {
+    const root = index!.getX(i)
+    if (index!.getX(i + 1) !== root + 2 || index!.getX(i + 2) !== root + 1) continue
+    const p = new Vector3().fromBufferAttribute(attributes.position, root)
+    if (Math.abs(p.x - x) < 0.016 && p.y > eye + 0.037 && p.y < eye + 0.067 && p.z > front - 0.022)
+      sides[Number(p.x > x)]++
+  }
+  expect(Math.min(...sides)).toBeGreaterThan(50)
 })

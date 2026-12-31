@@ -98,7 +98,7 @@ it('reopens a detailed Workshop GLB and attaches the head while leaving wardrobe
   const bust = skin.geometry
   const original = host.geometry
   const scalp = scene.getObjectByName('HairRoots')!
-  const hidden = ['Eyes', 'Brows', 'Mouth', 'Lashes', 'HairStrands', 'HairFibres', 'Glass', 'Frames']
+  const hidden = ['Eyes', 'Brows', 'Mouth', 'Lashes', 'HairStrands', 'HairFibres', 'HairWisps', 'Glass', 'Frames']
   scalp.visible = false
   scene.rotation.y = 0.72
   scene.scale.setScalar(1.1)

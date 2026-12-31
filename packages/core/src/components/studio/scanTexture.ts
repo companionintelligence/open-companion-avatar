@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three'
 import { fitSplats } from './scanSplat'
+import { correctExposure } from './scanExposure'
 import { fitRadiance } from './scanRadiance'
 import { levelSeams } from './scanSeams'
 import { outlineMatch } from './scanChecks'
@@ -342,19 +343,27 @@ function pad(pixels: Uint8ClampedArray, size: number) {
   return queue
 }
 
-export function paint(surface: Surface, cameras: Camera[], size = 4096) {
+export function projectCameras(surface: Surface, cameras: Camera[], tileW: number, tileH: number) {
   const { positions, indices } = surface
   const g = new BufferGeometry()
   g.setAttribute('position', new BufferAttribute(positions, 3))
   g.setIndex(new BufferAttribute(indices, 1))
   g.computeVertexNormals()
   const normals = g.attributes.normal.array as Float32Array
+  const projections = cameras.map((view, i) => project(surface, view, normals, i === 0, tileW, tileH))
+  return { projections, normals }
+}
+
+/** Consumes the scan worker’s transferred colour buffers, including detail crops. */
+export function paint(surface: Surface, cameras: Camera[], size = 4096) {
+  const { positions, indices } = surface
   const hd = cameras.some((c, i) => c.details || (i > 0 && c.portrait))
   const { cols, rows, priorities } = atlasLayout(cameras.length, !!cameras[0].portrait || hd)
   const layout = detailLayout(size, cameras.length, rows)
   const tileW = Math.floor(size / cols),
     tileH = hd ? layout.bodyHeight : Math.floor(size / rows)
-  const projections = cameras.map((view, i) => project(surface, view, normals, i === 0, tileW, tileH))
+  const { projections, normals } = projectCameras(surface, cameras, tileW, tileH)
+  correctExposure(projections)
   const colors = balance(projections, positions, indices, normals)
   const { field } = colors
   const selected = coherentViews(

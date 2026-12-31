@@ -186,6 +186,13 @@ node scripts/test-engine-cloth.mjs --babylon "$BJS" \
 
 Use your own animated Studio GLBs in place of those fixture names. The [checks](../scripts/engine-cloth/check.mjs) require at least two garments, compare opposite hip movements in bind space and verify a response to wind. The example expects a cape for the initial rear view. The [browser runner](../scripts/test-engine-cloth.mjs) also checks rendered output, action switching, mobile width, reopening the sample, rejection of invalid inputs and the absence of HTTP requests.
 
+To check a fitted Workshop export, set `BJS` and `PC` to the local Babylon.js and PlayCanvas `node_modules` directories from the examples above. The [offline browser test](../scripts/test-fitted-cloth.mjs) checks motion in Three.js, Babylon.js and PlayCanvas. The [attachment tests](../packages/creator/src/portableFabric.test.ts) also exercise all nine fitted outfits.
+
+```sh
+pnpm --filter @ci-avatar/creator check:face
+node scripts/test-fitted-cloth.mjs --babylon "$BJS" --playcanvas "$PC" packages/creator/dist/proof/Animated-face.glb
+```
+
 ## Godot 4
 
 The [Godot integration test](../scripts/verify-godot-cloth.gd) runs an exported action and two new actions on the same avatar. It uses the [single-file GDScript component](../packages/core/studio-assets/CompanionCloth.gd) and Godot's built-in GLTFDocument and AnimationPlayer. You can run it entirely within a Godot project.
@@ -257,7 +264,9 @@ The [importer](../packages/core/studio-assets/CompanionClothImporter.cs) preserv
 ### Scope
 
 - Use a self-contained Studio GLB up to 96 MiB with version 1 cloth settings and solver data. All inputs are local. The importer rejects linked buffers and images. Unity itself needs a working editor installation and license.
-- This is a Studio-specific conversion. It supports indexed skinned triangle meshes, embedded PNG or JPEG base colors, and linear skeletal animation. It uses a Generic rig. Clips from an unrelated skeleton need retargeting. Recheck materials when changing render pipelines.
+- The [fitted-human test](../scripts/VerifyUnityCloth.cs) checks a single combined garment, sparse jaw deltas, animated face weights, rigid attachments and vertex colours. Unity's standard materials use a mean tint for untextured strands. The original per-vertex colours remain on the mesh for custom shaders.
+- The [importer](../packages/core/studio-assets/CompanionClothImporter.cs) sets up continuous capsule contacts and selects separated particles for [Unity self-collision](https://docs.unity.com/en-us/engine/6000.3/script-reference/unityengine/cloth/setselfandintercollisionindices). Thin surfaces can still cross between samples. Inspect cuffs and hems after replacing a clip.
+- This is a Studio-specific conversion. It supports indexed triangle meshes, embedded PNG or JPEG base colours and linear skeletal and facial animation. It uses a Generic rig. Clips from an unrelated skeleton need retargeting. Recheck materials when changing render pipelines.
 - Cloth motion depends on the host solver. Check cuffs, collars and fast turns on each new movement. Dense scans can be expensive. A plain GLB viewer needs support for the file's physics extension to simulate new motion. A recorded take carries the cloth movement for that take.
 - For Blender's separate native import path, install [companion_cloth.py](../packages/core/studio-assets/companion_cloth.py) and use **File → Import → Companion avatar with cloth (.glb)**. The [Blender test](../scripts/test-blender-cloth.py) reopens the saved scene without the add-on and applies replacement movements.
 
@@ -269,7 +278,7 @@ Run the [headless test](../scripts/test-unity-cloth.py) with one or more animate
 python3 scripts/test-unity-cloth.py \
   --unity "$HOME/Unity/Hub/Editor/6000.7.1f1/Editor/Unity" \
   --package-dir "$HOME/Downloads/Studio-cloth" \
-  studio-scan.glb full-turn-live.glb full-turn-baked.glb
+  studio-scan.glb full-turn-live.glb full-turn-baked.glb Animated-face.glb
 ```
 
 The [test harness](../scripts/VerifyUnityCloth.cs) plays the generated clip and samples opposite hip movements on two additional instances. It checks that every garment has fixed and free particles, the fixed particles follow the animation within 0.5 mm, and each garment responds to the reversed movement by more than 0.1 mm relative to its pins. It also checks the collision references, embedded texture, removal of recorded cloth shapes and preservation of the jaw shape on a Studio head.

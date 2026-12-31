@@ -67,12 +67,14 @@ public sealed class CompanionClothImporter
     [Serializable] class Attribution { public string copyright; }
     [Serializable] class Buffer { public string uri; }
     [Serializable] class View { public int buffer, byteOffset, byteLength, byteStride; }
-    [Serializable] class Accessor { public int bufferView = -1, byteOffset, count, componentType; public bool normalized; public string type; }
+    [Serializable] class Accessor { public int bufferView = -1, byteOffset, count, componentType; public bool normalized; public string type; public Sparse sparse; }
+    [Serializable] class Sparse { public int count; public DataRange indices, values; }
+    [Serializable] class DataRange { public int bufferView = -1, byteOffset, componentType; }
     [Serializable] class Scene { public Settings extras; }
     [Serializable] class Settings { public Outfit companionCloth; public Solver companionClothSolver; }
     [Serializable] class Outfit { public int version; public string fabric; public float breeze; }
     [Serializable] class Solver { public int version; public Panels[] panels; public Capsule[] capsules; public Fabrics fabrics; }
-    [Serializable] class Panels { public string node; public int[] particleByVertex; public float[] inverseMass; public float travel; public int columns; }
+    [Serializable] class Panels { public string node; public int[] particleByVertex; public float[] inverseMass; public float travel, selfCollisionDistance; public int columns; }
     [Serializable] class Capsule { public string start, end; public float radius; }
     [Serializable] class Fabrics { public Fabric Cotton, Silk, Denim; }
     [Serializable] class Fabric { public float stretch, bend, drag, pressure; }
@@ -89,11 +91,11 @@ public sealed class CompanionClothImporter
     [Serializable] class Geometry { public Primitive[] primitives; public Shapes extras; }
     [Serializable] class Shapes { public string[] targetNames; }
     [Serializable] class Primitive { public int indices = -1, material = -1, mode = 4; public Attributes attributes; public Attributes[] targets; }
-    [Serializable] class Attributes { public int POSITION = -1, NORMAL = -1, JOINTS_0 = -1, WEIGHTS_0 = -1, TEXCOORD_0 = -1; }
+    [Serializable] class Attributes { public int POSITION = -1, NORMAL = -1, JOINTS_0 = -1, WEIGHTS_0 = -1, TEXCOORD_0 = -1, COLOR_0 = -1; }
     [Serializable] class Image { public string uri; public int bufferView = -1; }
     [Serializable] class Map { public int source; }
     [Serializable] class Surface { public string name, alphaMode; public float alphaCutoff = .5f; public Pbr pbrMetallicRoughness; public bool doubleSided; }
-    [Serializable] class Pbr { public float[] baseColorFactor; public float roughnessFactor = 1; public TextureRef baseColorTexture; }
+    [Serializable] class Pbr { public float[] baseColorFactor; public float roughnessFactor = 1, metallicFactor; public TextureRef baseColorTexture; }
     [Serializable] class TextureRef { public int index; }
     [Serializable] class Take { public string name; public Channel[] channels; public Sampler[] samplers; }
     [Serializable] class Channel { public int sampler; public Target target; }
@@ -146,15 +148,64 @@ public sealed class CompanionClothImporter
 
     int I32(int index) => BitConverter.ToInt32(bytes, index);
 
+    int PackedStart(DataRange range, int count, int stride)
+    {
+        Require(range != null && (uint)range.bufferView < doc.bufferViews.Length, "Missing sparse range.");
+        var view = doc.bufferViews[range.bufferView];
+        Require(view.byteStride == 0 && range.byteOffset >= 0 &&
+            range.byteOffset + (long)count * stride <= view.byteLength, "Invalid sparse range.");
+        return offset + view.byteOffset + range.byteOffset;
+    }
+
     // Decode float and normalized integer attributes, including quantized
     // normals. Counts, offset and stride are checked before allocation.
     float[] Values(int accessorIndex, string shape)
     {
+        Require((uint)accessorIndex < doc.accessors.Length, "Missing accessor.");
         Accessor a = doc.accessors[accessorIndex];
-        Require(a.type == shape && a.count > 0 && a.count <= 2000000 && a.bufferView >= 0, "Unsupported mesh or keyframe layout.");
-        View v = doc.bufferViews[a.bufferView];
+        Require(a.type == shape && a.count > 0 && a.count <= 2000000, "Unsupported mesh or keyframe layout.");
         int size = shape == "SCALAR" ? 1 : shape == "VEC2" ? 2 : shape == "VEC3" ? 3 : shape == "VEC4" ? 4 : 16;
         int width = a.componentType <= 5121 ? 1 : a.componentType <= 5123 ? 2 : 4;
+        // Workshop writes sparse float VEC3 deltas for facial expressions.
+        // An omitted base view means zero deltas everywhere except the listed vertices.
+        var patch = a.sparse;
+        int ids = 0, deltas = 0, indexWidth = 0;
+        if (patch != null)
+        {
+            Require(shape == "VEC3" && a.componentType == 5126 && !a.normalized &&
+                patch.count > 0 && patch.count <= a.count && patch.indices != null, "Unsupported sparse attribute.");
+            int encoding = patch.indices.componentType;
+            Require(encoding == 5121 || encoding == 5123 || encoding == 5125, "Invalid sparse index type.");
+            indexWidth = encoding == 5121 ? 1 : encoding == 5123 ? 2 : 4;
+            ids = PackedStart(patch.indices, patch.count, indexWidth);
+            deltas = PackedStart(patch.values, patch.count, 12);
+        }
+        Require((uint)a.bufferView < doc.bufferViews.Length ||
+            (patch != null && a.bufferView == -1 && a.byteOffset == 0), "Missing base attribute.");
+        float[] result = a.bufferView >= 0 ? ReadBase(a, size, width) : new float[a.count * size];
+        if (patch != null)
+        {
+            int previous = -1;
+            for (int i = 0; i < patch.count; ++i)
+            {
+                int p = ids + indexWidth * i;
+                int vertex = indexWidth == 1 ? bytes[p] : indexWidth == 2 ? BitConverter.ToUInt16(bytes, p) : I32(p);
+                Require(vertex > previous && vertex < a.count, "Invalid sparse vertex order.");
+                previous = vertex;
+                for (int k = 0; k < 3; ++k)
+                {
+                    float x = BitConverter.ToSingle(bytes, deltas + i * 12 + k * 4);
+                    Require(!float.IsNaN(x) && !float.IsInfinity(x), "Non-finite sparse delta.");
+                    result[vertex * 3 + k] = x;
+                }
+            }
+        }
+        return result;
+    }
+
+    float[] ReadBase(Accessor a, int size, int width)
+    {
+        View v = doc.bufferViews[a.bufferView];
         int stride = v.byteStride == 0 ? size * width : v.byteStride;
         Require(stride >= size * width && a.byteOffset >= 0 &&
             a.byteOffset + (long)(a.count - 1) * stride + size * width <= v.byteLength, "Invalid accessor range.");
@@ -263,7 +314,7 @@ public sealed class CompanionClothImporter
         return map;
     }
 
-    Material MaterialAsset(int index)
+    Material MaterialAsset(int index, Color tint)
     {
         if (materials.TryGetValue(index, out var existing)) return existing;
         var surface = doc.materials[index];
@@ -277,8 +328,11 @@ public sealed class CompanionClothImporter
         var pbr = surface.pbrMetallicRoughness;
         if (pbr.baseColorTexture != null) mat.mainTexture = ImageAsset(doc.textures[pbr.baseColorTexture.index].source);
         var f = pbr.baseColorFactor;
-        if (f != null) mat.color = new Color(f[0], f[1], f[2], f[3]).gamma;
-        if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0);
+        var baseColor = f == null ? Color.white : new Color(f[0], f[1], f[2], f[3]);
+        // Standard and Lit do not multiply vertex colours. Keep the detailed
+        // colours on the mesh and give untextured hair and lashes their mean tint.
+        mat.color = (pbr.baseColorTexture == null ? baseColor * tint : baseColor).gamma;
+        if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", pbr.metallicFactor);
         if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 1 - pbr.roughnessFactor);
         if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 1 - pbr.roughnessFactor);
         if (surface.doubleSided && mat.HasProperty("_Cull")) mat.SetFloat("_Cull", (float)CullMode.Off);
@@ -298,7 +352,6 @@ public sealed class CompanionClothImporter
     {
         Node node = doc.nodes[index];
         Geometry source = doc.meshes[node.mesh];
-        Skin skin = doc.skins[node.skin];
         Require(source.primitives.Length == 1 && source.primitives[0].mode == 4, "Use indexed Studio triangle meshes.");
         var p = source.primitives[0];
         var attr = p.attributes;
@@ -323,6 +376,35 @@ public sealed class CompanionClothImporter
             mesh.uv = uv;
         }
 
+        Color tint = Color.white;
+        if (attr.COLOR_0 >= 0)
+        {
+            int size = doc.accessors[attr.COLOR_0].type == "VEC3" ? 3 : 4;
+            var channels = Values(attr.COLOR_0, size == 3 ? "VEC3" : "VEC4");
+            Require(channels.Length == vertices.Length * size, "Invalid vertex colours.");
+            var colors = new Color[vertices.Length];
+            tint = Color.clear;
+            for (int i = 0; i < vertices.Length; ++i)
+            {
+                int v = size * i;
+                colors[i] = new Color(channels[v], channels[v + 1], channels[v + 2], size == 4 ? channels[v + 3] : 1);
+                tint += colors[i];
+            }
+            tint /= vertices.Length;
+            mesh.colors = colors;
+        }
+        var material = MaterialAsset(p.material, tint);
+        var owner = transforms[index].gameObject;
+        if (node.skin < 0)
+        {
+            // Scalp roots, earrings and charms move with their parent bone.
+            // They require no skin and must never become cloth particles.
+            Require(attr.JOINTS_0 < 0 && attr.WEIGHTS_0 < 0 && p.targets == null, "Missing skin for a deforming mesh.");
+            owner.AddComponent<MeshFilter>().sharedMesh = mesh;
+            owner.AddComponent<MeshRenderer>().sharedMaterial = material;
+            return null;
+        }
+        Skin skin = doc.skins[node.skin];
         float[] bind = Values(skin.inverseBindMatrices, "MAT4");
         var inverse = new Matrix4x4[skin.joints.Length];
         var reflection = Matrix4x4.Scale(new Vector3(-1, 1, 1));
@@ -357,13 +439,16 @@ public sealed class CompanionClothImporter
         // Leave expressions editable. Discard only recorded garment frames.
         if (p.targets != null && source.extras?.targetNames != null)
         {
+            Require(source.extras.targetNames.Length == p.targets.Length, "Missing blend shapes.");
             for (int i = 0; i < p.targets.Length; ++i)
             {
                 string shape = source.extras.targetNames[i];
                 if (shape.StartsWith("Cloth_", StringComparison.Ordinal)) continue;
                 var target = p.targets[i];
-                if (target.POSITION >= 0)
-                    mesh.AddBlendShapeFrame(shape, 100, Vectors(target.POSITION), target.NORMAL >= 0 ? Vectors(target.NORMAL) : null, null);
+                if (target.POSITION < 0) continue;
+                Require(doc.accessors[target.POSITION].count == vertices.Length &&
+                    (target.NORMAL < 0 || doc.accessors[target.NORMAL].count == vertices.Length), "Invalid shape dimensions.");
+                mesh.AddBlendShapeFrame(shape, 100, Vectors(target.POSITION), target.NORMAL >= 0 ? Vectors(target.NORMAL) : null, null);
             }
         }
         mesh.RecalculateBounds();
@@ -372,7 +457,7 @@ public sealed class CompanionClothImporter
         renderer.bones = skin.joints.Select(i => transforms[i]).ToArray();
         renderer.rootBone = root.transform;
         renderer.quality = SkinQuality.Bone4;
-        renderer.sharedMaterial = MaterialAsset(p.material);
+        renderer.sharedMaterial = material;
         renderer.updateWhenOffscreen = true;
         return renderer;
     }
@@ -455,6 +540,40 @@ public sealed class CompanionClothImporter
         cloth.clothSolverFrequency = cape ? 120 : 80;
         cloth.externalAcceleration = new Vector3(-1, 0, -.42f) * Mathf.Clamp(fabric.pressure * outfit.breeze / 100, 0, 25);
         cloth.capsuleColliders = colliders;
+        cloth.enableContinuousCollision = true;
+        cloth.useVirtualParticles = 1f;
+        if (panel.selfCollisionDistance > 0)
+        {
+            cloth.selfCollisionDistance = Mathf.Clamp(panel.selfCollisionDistance, .001f, .02f);
+            cloth.selfCollisionStiffness = .65f;
+            cloth.SetSelfAndInterCollisionIndices(ContactSamples(particles, cloth.selfCollisionDistance));
+        }
+    }
+
+    // Keep neighbouring samples outside the repulsion radius at rest. This
+    // avoids stretching tightly tessellated cuffs and welded seams on load.
+    static List<uint> ContactSamples(Vector3[] particles, float distance)
+    {
+        float spacing = distance * 1.1f;
+        var selected = new List<uint>();
+        var grid = new Dictionary<Vector3Int, List<Vector3>>();
+        for (int i = 0; i < particles.Length; ++i)
+        {
+            Vector3 p = particles[i];
+            var cell = Vector3Int.FloorToInt(p / spacing);
+            bool near = false;
+            for (int x = -1; x <= 1 && !near; ++x)
+            for (int y = -1; y <= 1 && !near; ++y)
+            for (int z = -1; z <= 1 && !near; ++z)
+                if (grid.TryGetValue(cell + new Vector3Int(x, y, z), out var neighbours))
+                    foreach (var q in neighbours)
+                        if ((q - p).sqrMagnitude < spacing * spacing) { near = true; break; }
+            if (near) continue;
+            if (!grid.TryGetValue(cell, out var bucket)) grid.Add(cell, bucket = new List<Vector3>());
+            bucket.Add(p);
+            selected.Add((uint)i);
+        }
+        return selected;
     }
 
     AnimationClip Motion(Take take, int index)
@@ -464,28 +583,37 @@ public sealed class CompanionClothImporter
         foreach (var channel in take.channels)
         {
             string target = channel.target.path;
-            if (target == "weights") continue;
+            bool weights = target == "weights";
             bool rotation = target == "rotation";
             string property = rotation ? "localRotation" : target == "translation" ? "localPosition" : "localScale";
             var sampler = take.samplers[channel.sampler];
             Require(string.IsNullOrEmpty(sampler.interpolation) || sampler.interpolation == "LINEAR",
                 "Only Studio linear tracks are supported.");
+            int node = channel.target.node;
+            var names = weights ? doc.meshes[doc.nodes[node].mesh].extras?.targetNames : null;
+            if (weights && (names == null || names.All(name => name.StartsWith("Cloth_", StringComparison.Ordinal)))) continue;
             float[] times = Values(sampler.input, "SCALAR");
-            float[] values = Values(sampler.output, rotation ? "VEC4" : "VEC3");
-            string path = AnimationUtility.CalculateTransformPath(transforms[channel.target.node], root.transform);
-            int n = rotation ? 4 : 3;
+            float[] values = Values(sampler.output, weights ? "SCALAR" : rotation ? "VEC4" : "VEC3");
+            string path = AnimationUtility.CalculateTransformPath(transforms[node], root.transform);
+            int n = weights ? names.Length : rotation ? 4 : 3;
+            Require(values.Length == (long)times.Length * n, "Invalid animation dimensions.");
+            for (int i = 1; i < times.Length; ++i)
+                Require(times[i] > times[i - 1], "Invalid animation sample times.");
             for (int axis = 0; axis < n; ++axis)
             {
-                float sign = (rotation && (axis == 1 || axis == 2)) || (axis == 0 && target == "translation") ? -1 : 1;
+                if (weights && names[axis].StartsWith("Cloth_", StringComparison.Ordinal)) continue;
+                bool reflect = (rotation && (axis == 1 || axis == 2)) || (axis == 0 && target == "translation");
+                float factor = weights ? 100 : reflect ? -1 : 1;
                 var keys = new Keyframe[times.Length];
                 for (int i = 0; i < times.Length; ++i)
                 {
                     int k = i * n + axis;
                     float incoming = i > 0 ? (values[k] - values[k - n]) / (times[i] - times[i - 1]) : 0;
                     float outgoing = i + 1 < times.Length ? (values[k + n] - values[k]) / (times[i + 1] - times[i]) : 0;
-                    keys[i] = new Keyframe(times[i], values[k] * sign, incoming * sign, outgoing * sign);
+                    keys[i] = new Keyframe(times[i], values[k] * factor, incoming * factor, outgoing * factor);
                 }
-                clip.SetCurve(path, typeof(Transform), property + "." + "xyzw"[axis], new AnimationCurve(keys));
+                if (weights) clip.SetCurve(path, typeof(SkinnedMeshRenderer), "blendShape." + names[axis], new AnimationCurve(keys));
+                else clip.SetCurve(path, typeof(Transform), property + "." + "xyzw"[axis], new AnimationCurve(keys));
             }
         }
         clip.EnsureQuaternionContinuity();
@@ -513,10 +641,10 @@ public sealed class CompanionClothImporter
             {
                 var node = doc.nodes[i];
                 if (node.mesh < 0) continue;
-                Require(node.skin >= 0, "Only Studio skinned meshes are supported.");
                 var renderer = SkinMesh(i);
                 var panel = solver.panels.FirstOrDefault(p => p.node == node.name);
                 if (panel == null) continue;
+                Require(renderer != null, "A garment must have a skin.");
                 Dress(renderer, node, panel);
                 count++;
             }

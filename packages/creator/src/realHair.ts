@@ -30,13 +30,20 @@ function random(seed: number) {
 
 // The shared atlas contains dense, sparse and wispy locks. Hair colour and
 // occlusion are vertex attributes, so dyes don't require extra textures.
-let atlas: Uint8Array | undefined
+let atlas: { color: Uint8Array; normals: Uint8Array } | undefined
 function fibres() {
   const width = 256,
     height = 384,
     stride = width * 4
   if (!atlas) {
     const data = new Uint8Array(height * stride * 4)
+    // Round each painted shaft across U. Neutral normals in the gaps keep
+    // the mip average flat at portrait distance instead of darkening edges.
+    const normals = new Uint8Array(data.length)
+    for (let i = 0; i < normals.length; i += 4) {
+      normals[i] = normals[i + 1] = 128
+      normals[i + 2] = normals[i + 3] = 255
+    }
     const rand = random(137)
     for (let tile = 0; tile < 4; tile++) {
       const count = [222, 146, 86, 34][tile]
@@ -62,7 +69,12 @@ function fibres() {
             const tone = Math.round(shade + 12 * sin(7 * t + phase))
             const l = Math.round(mix(data[j], tone, data[j + 3] ? alpha / 255 : 1))
             data[j] = data[j + 1] = data[j + 2] = l
-            data[j + 3] = Math.max(data[j + 3], alpha)
+            if (alpha >= data[j + 3]) {
+              const nx = 0.83 * Math.max(-1, Math.min(1, (u - x) / (w + 0.3)))
+              normals[j] = Math.round(127.5 * (nx + 1))
+              normals[j + 2] = Math.round(127.5 * (sqrt(1 - nx * nx) + 1))
+              data[j + 3] = alpha
+            }
           }
         }
       }
@@ -79,16 +91,20 @@ function fibres() {
         else data[k] = data[k + 1] = data[k + 2] = last || 161
       }
     }
-    atlas = data
+    atlas = { color: data, normals }
   }
-  const map = new DataTexture(atlas, stride, height)
+  function texture(bytes: Uint8Array) {
+    const map = new DataTexture(bytes, stride, height)
+    map.generateMipmaps = true
+    map.minFilter = LinearMipmapLinearFilter
+    map.magFilter = LinearFilter
+    map.anisotropy = 4
+    map.needsUpdate = true
+    return map
+  }
+  const map = texture(atlas.color)
   map.colorSpace = SRGBColorSpace
-  map.generateMipmaps = true
-  map.minFilter = LinearMipmapLinearFilter
-  map.magFilter = LinearFilter
-  map.anisotropy = 4
-  map.needsUpdate = true
-  return map
+  return { map, normalMap: typeof Image === 'undefined' ? null : texture(atlas.normals) }
 }
 
 // HM08 landmark coordinates in the current bind pose. Fit radial residuals
@@ -196,7 +212,7 @@ function line(yaw: number) {
   )
 }
 
-function cap(on: ReturnType<typeof scalp>['on'], dye: Color) {
+function cap(on: ReturnType<typeof scalp>['on'], dye: Color, parted: boolean) {
   const positions: number[] = [],
     indices: number[] = []
   const W = 112,
@@ -204,7 +220,10 @@ function cap(on: ReturnType<typeof scalp>['on'], dye: Color) {
   for (let row = 0; row <= H; row++) {
     for (let col = 0; col < W; col++) {
       const a = (col / W - 0.5) * tau
-      const v = on(polar(a, ((line(a) - 0.093) * row) / H), row === H ? -0.001 : 0.0016)
+      // Bring the shadow layer under the front of the part. Loose strands
+      // otherwise leave isolated bright flecks of scalp between dark roots.
+      const inset = parted ? mix(0.022, 0.093, smooth(abs(a) * 2.4)) : 0.093
+      const v = on(polar(a, ((line(a) - inset) * row) / H), row === H ? -0.001 : 0.0016)
       positions.push(v.x, v.y, v.z)
       if (row > 0) {
         const i = row * W + col,
@@ -247,7 +266,10 @@ export function realHair(
       ? strandRig(scene, head, center, style)
       : undefined
   const strands = strandGroom(dye, center, long ? clear : undefined, rig?.fibre)
-  head.attach(cap(on, dye))
+  // A second 16-bit mesh retains submillimetre detail around the full
+  // silhouette. The strands share the two-link chains of the existing rig.
+  const wisps = strandGroom(dye, center, long ? clear : undefined, rig?.wisp, 'HairWisps')
+  head.attach(cap(on, dye, long))
   const positions: number[] = [],
     normals: number[] = [],
     tangents: number[] = [],
@@ -266,6 +288,7 @@ export function realHair(
     tile: number,
     curve: (t: number) => Vector3,
     detail = 0,
+    origin = center,
   ) {
     const samples = Array.from({ length: count + 1 }, (_, i) => curve(i / count))
     const path =
@@ -281,7 +304,10 @@ export function realHair(
               .addScaledVector(samples[Math.min(count, i + 2)], 0.065)
           })
         : samples
-    if (detail) strands.follow(path, width, detail)
+    if (detail) {
+      strands.follow(path, width, detail)
+      wisps.follow(path, width, Math.min(20, detail))
+    }
     rig?.ribbon(path)
     const tint = dye.clone().multiplyScalar(0.77 + rand() * 0.76)
     const twist = (rand() - 0.5) * (long ? 0.92 : 1.2)
@@ -294,8 +320,10 @@ export function realHair(
         .clone()
         .sub(path[Math.max(0, i - 1)])
         .normalize()
-      const normal = v.clone().sub(center)
-      normal.y = Math.max(0, normal.y)
+      // The bun has an independent radial frame. Its underside curves
+      // below its centre even when it is high above the main scalp.
+      const normal = v.clone().sub(origin)
+      if (origin === center) normal.y = Math.max(0, normal.y)
       normal.normalize()
       const across = tangent.clone().cross(normal)
       if (across.lengthSq() < 0.015) across.copy(last || tangent.clone().cross(up))
@@ -308,7 +336,10 @@ export function realHair(
       if (lit.dot(normal) < 0) lit.negate()
       const lum = 0.33 + 0.75 * smooth(t * 6) - depth
       const index = positions.length / 3
-      const w = width * (0.057 + 0.46 * smooth(t * 4.5)) * (1 - 0.61 * smooth((t - 0.65) * 2.7))
+      // Keep the volume through the jaw, then narrow loose ends so a
+      // distant mip cannot turn every card into a broad, flat spike.
+      const taper = long && count >= 14 ? 0.86 : 0.61
+      const w = width * (0.057 + 0.46 * smooth(t * 4.5)) * (1 - taper * smooth((t - 0.65) * 2.7))
       for (const side of [-1, 1]) {
         const p = v.clone().addScaledVector(across, w * side)
         if (long) clear(p)
@@ -363,9 +394,12 @@ export function realHair(
       style === 'crop' || (style === 'sweep' && i % 2 === 0) ? 8 : 0,
     )
   }
+  // Tuck short upward hairs behind the outward-combed wisps at the
+  // part. Otherwise a stray vertical strand bisects the forehead.
+  const tuck = (yaw: number) => (long ? smooth((0.65 - abs(yaw)) * 3) : 0)
   for (let i = 0; i < (long ? 340 : 570); i++) {
     const a = tau * (i / (long ? 340 : 570) - 0.5)
-    const pitch = line(a) - rand() * 0.034 - 0.003
+    const pitch = line(a) - rand() * 0.034 - 0.003 - 0.038 * tuck(a)
     const amplitude = (rand() - 0.5) * 0.08
     const length = 0.12 + rand() * 0.22
     const rise = 0.001 + rand() * 0.002
@@ -379,7 +413,7 @@ export function realHair(
   for (let i = 0; i < 790; i++) {
     const a = (rand() - 0.5) * (i < 350 ? 2.64 : tau)
     const edge = line(a)
-    const pitch = edge - 0.003 + (rand() + rand() - 1) * 0.055
+    const pitch = edge - 0.003 - 0.055 * tuck(a) + (rand() + rand() - 1) * 0.055
     const front = smooth((1.8 - abs(a)) * 0.9)
     const height = (0.14 + rand() * 0.24) * (0.68 + 0.32 * front)
     const rise = 0.002 + rand() * 0.003
@@ -393,6 +427,33 @@ export function realHair(
       )
     })
     strands.fibre(path, true)
+  }
+  // Tufts straddling the perimeter. Comb the rear down the nape, the
+  // temples back behind the ear, and the forehead away from the part.
+  // Offsets vary within each tuft so the edge does not read as a seam.
+  const tuft = random(5201)
+  for (let group = 0; group < 176; group++) {
+    const yaw = tau * ((group + tuft()) / 176 - 0.5)
+    const rear = smooth((abs(yaw) - 1.77) * 1.9)
+    const reach = 0.1 + 0.17 * tuft()
+    const turn = 0.045 + 0.16 * tuft()
+    const bend = (tuft() - 0.5) * 0.11
+    const start = line(yaw) + 0.038 * (tuft() - 0.5) - 0.082 * rear - 0.055 * tuck(yaw)
+    for (let strand = 0; strand < 5; strand++) {
+      const root = yaw + 0.017 * (tuft() - 0.5)
+      const angle =
+        turn * Math.tanh(5 * (root - (style === 'bob' ? 0.16 : 0))) + 0.05 * (tuft() - 0.5)
+      const pitch = start + 0.058 * (tuft() - 0.32)
+      const length = reach * (0.74 + 0.44 * tuft())
+      const rise = 0.0018 + 0.0034 * tuft()
+      const path = Array.from({ length: 6 }, (_, i) => {
+        const t = i / 5
+        const a = root + t * angle * (1 - 0.76 * rear) + bend * sin(PI * t)
+        const h = pitch + length * mix(-1, 0.86, rear) * t
+        return on(polar(a, h), -0.00024 + rise * sin(2.48 * t))
+      })
+      wisps.fibre(path, true)
+    }
   }
   // Finer, short hairs at the temples comb in small groups. Let a few
   // curl back across the hairline before lifting away from the skin.
@@ -529,12 +590,33 @@ export function realHair(
             .addScaledVector(knot, -r * cos(turn))
         },
         15,
+        base,
       )
     }
   }
   if (long) {
     const waves = style === 'waves'
     const partX = waves ? 0.043 : 0.163
+    // Spread the front of the part into a shallow arch. Stagger the
+    // follicles across its edge and comb them outwards along the brow.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 120; i++) {
+        const root = partX + side * (0.004 + 0.225 * tuft() ** 1.5)
+        const pitch = 0.924 + 0.074 * tuft() + 0.012 * sin(root * 25)
+        const span = 0.13 + 0.26 * tuft()
+        const lift = 0.002 + 0.005 * tuft()
+        const bend = 0.014 + 0.03 * tuft()
+        wisps.fibre(
+          Array.from({ length: 8 }, (_, k) => {
+            const t = k / 7
+            const yaw = root + side * span * t
+            const arc = pitch + bend * sin(PI * t) - 0.042 * t * t
+            return on(polar(yaw, arc), -0.0004 + lift * sin(2.55 * t))
+          }),
+          true,
+        )
+      }
+    }
     // Short roots on either side of the part follow the direction of
     // growth. Their arc fills the transition to the longer combed layers.
     for (const side of [-1, 1])
@@ -592,7 +674,7 @@ export function realHair(
             const h = polar(a * side, 1.57)
             const curve = root.lerp(h, d)
             curve.y += sin(d * PI) * (waves ? 0.18 : 0.13)
-            curve.z += sin(PI * d) * (waves ? 0.35 : 0.44) * part
+            curve.z += sin(PI * d) * (waves ? 0.35 : 0.44) * part * mix(0.2, 1, smooth(3.5 * d))
             const volume = 0.42 + 0.58 * smooth((d - 0.26) * 2.3)
             const p = on(
               curve,
@@ -627,7 +709,7 @@ export function realHair(
             mix(partX, side * end, d) +
             bend * sin(PI * t) +
             side * 0.037 * sin(2 * PI * d + group) * t
-          const angle = pitch + (0.702 + bend) * t ** 1.37 + 0.12 * sin(PI * t)
+          const angle = pitch + (0.702 + bend) * t ** 1.37 + 0.12 * sin(PI * t) ** 2
           const v = on(polar(theta, angle), -0.0004 + lift * sin(t * 2.3))
           v.x += side * 0.005 * sin(group + 6 * t) * t
           const fall = t ** 3
@@ -642,7 +724,7 @@ export function realHair(
     // Loose face-framing fibres follow a softer arc than the main layers.
     for (const side of [-1, 1])
       for (let i = 0; i < 48; i++) {
-        const part = partX
+        const part = partX + side * 0.09 * tuft()
         const lift = rand() * 0.009
         const overlap = rand()
         const fall = rand() * 0.046 + (i % 4 === 0 ? 0.047 : 0)
@@ -654,7 +736,8 @@ export function realHair(
           (t) => {
             const d = Math.min(1, t / 0.76)
             const theta = part + side * d * (angle - part * side)
-            const pitch = 0.874 + 0.104 * overlap + 0.72 * d * d + 0.126 * overlap * sin(d * PI)
+            const pitch =
+              0.874 + 0.104 * overlap + 0.72 * d * d + 0.093 * overlap * sin(d * PI) ** 2
             const v = on(polar(theta, pitch), 0.0004 + (0.009 + lift) * smooth(d * 2.2))
             const f = smooth((t - 0.65) / 0.35)
             v.y -= fall * f
@@ -674,7 +757,7 @@ export function realHair(
   geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2))
   geometry.setIndex(indices)
   const material = new MeshPhysicalMaterial({
-    map: fibres(),
+    ...fibres(),
     anisotropy: 0.74,
     roughness: long ? 0.36 : 0.46,
     specularIntensity: long ? 0.95 : 0.76,
@@ -684,6 +767,7 @@ export function realHair(
   })
   // Reuse the fibre albedo to break up the specular band. The browser
   // exporter shares the same image between the base and specular slots.
+  material.normalScale.setScalar(0.56)
   if (typeof Image !== 'undefined') material.specularColorMap = material.map
   const hair = new Mesh(geometry, material)
   hair.name = 'HairStrands'
@@ -692,9 +776,13 @@ export function realHair(
   const fibresMesh = strands.finish()
   fibresMesh.material.transparent = true
   fibresMesh.material.opacity = 0.43
-  if (rig) rig.finish(hair, fibresMesh)
+  const fineMesh = wisps.finish()
+  fineMesh.material.transparent = true
+  fineMesh.material.opacity = 0.55
+  if (rig) rig.finish(hair, fibresMesh, fineMesh)
   else {
     head.attach(hair)
     head.attach(fibresMesh)
+    head.attach(fineMesh)
   }
 }

@@ -54,6 +54,7 @@ export function portraitBody(root: Object3D) {
       'HairRoots',
       'HairStrands',
       'HairFibres',
+      'HairWisps',
       'Frames',
       'Glass',
       'Jewelry',

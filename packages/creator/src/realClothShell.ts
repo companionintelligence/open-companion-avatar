@@ -28,6 +28,54 @@ type Panel = 'torso' | 'arm' | 'leg'
 type Ring = { x: number; z: number; rx: number; rz: number }
 type Shell = { base: number; low: number; high: number; rings: Ring[]; cols: number }
 
+// Both the fitted cage and portable particles use the same attachments.
+// Measure the shoulder and belt in bind pose even if a clip is playing.
+function garmentMobility(mesh: SkinnedMesh) {
+  const { position } = mesh.geometry.attributes
+  const height = (name: string, fallback: number) => {
+    const i = mesh.skeleton.bones.findIndex((b) => b.name === name)
+    return i < 0 ? fallback : mesh.skeleton.boneInverses[i].clone().invert().elements[13]
+  }
+  const eye = height('LeftEye', 1.6)
+  const hip = height('Hips', 0.9)
+  return (i: number) => {
+    const y = position.getY(i)
+    const sleeve = smoothstep(Math.abs(position.getX(i)), 0.16, 0.44)
+    const body = smoothstep(eye - y, 0.18, 0.48)
+    const waist = smoothstep(Math.abs(y - hip - 0.035), 0.012, 0.12)
+    return Math.max(0.66 * sleeve, body * waist)
+  }
+}
+
+export function garmentParticles(mesh: SkinnedMesh) {
+  const { position } = mesh.geometry.attributes
+  const pins: number[] = mesh.userData.workshopFabric?.pins ?? []
+  // Start with welded UV seams. Only reduce dense garments, never crossing
+  // the particle budget shared by the engine adapters.
+  const vertices: number[] = []
+  const particleByVertex: number[] = []
+  const cells = new Map<string, number>()
+  for (let cell = 0.00001; ; cell = Math.max(0.012, cell * 1.35)) {
+    cells.clear()
+    vertices.length = 0
+    for (let i = 0; i < position.count; i++) {
+      const key = [0, 1, 2].map((k) => Math.round(position.getComponent(i, k) / cell)).join('/')
+      if (!cells.has(key)) {
+        cells.set(key, vertices.length)
+        vertices.push(i)
+      }
+      particleByVertex[i] = cells.get(key)!
+    }
+    if (vertices.length <= 8192) break
+    if (cell > 0.1) throw Error('The garment exceeds the portable cloth budget.')
+  }
+  // Attach shoulders, collar and waistband. Leave more travel at hems
+  // and cuffs. Each duplicate in a welded seam shares one binding.
+  const inverseMass = vertices.map(garmentMobility(mesh))
+  for (const i of pins) inverseMass[particleByVertex[i]] = 0
+  return { vertices, particleByVertex, inverseMass }
+}
+
 export function portraitShell(mesh: SkinnedMesh, look: Cut) {
   const material = portraitMaterial(look)
   if (!material) return
@@ -197,7 +245,11 @@ export function portraitShell(mesh: SkinnedMesh, look: Cut) {
       }
     }
   }
+  // Dense outfits group several render vertices under one exported particle.
+  // Respect the entire welded group, including UV duplicates of each pin.
+  const { particleByVertex, inverseMass } = garmentParticles(mesh)
   for (let i = 0; i < n; i++) {
+    if (!inverseMass[particleByVertex[i]]) continue
     const x = position.getX(i),
       y = position.getY(i),
       z = position.getZ(i),

@@ -278,7 +278,7 @@ export function createPreview(
     const human = !!workshop?.portrait
     basic.visible = key.visible = rim.visible = !human
     humanLights.group.visible = renderer.shadowMap.enabled = human
-    if (human) humanLights.setup(current.root, close)
+    if (human) humanLights.setup(current.root, close, (angle * Math.PI) / 180)
     const rabbit = workshop?.family === 'rabbit'
     const trackFace = close && (workshop || detailed) && current.leftEye && current.rightEye
     if (trackFace) {

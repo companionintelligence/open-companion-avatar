@@ -2,7 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { sparseExpressions } from './realSparse'
-import { AnimationMixer, Float32BufferAttribute, Mesh, Scene, Vector3 } from 'three'
+import {
+  AnimationMixer,
+  Float32BufferAttribute,
+  Mesh,
+  MeshPhysicalMaterial,
+  Scene,
+  Vector3,
+} from 'three'
 import { createAvatar, disposeAvatar, people, poseAvatar, animationClips } from './index'
 import { analyzeVoice, bindVoiceClip, applyVoiceFrame } from './humanVoice'
 import { expressionRelief, skinField } from './realSkin'
@@ -60,7 +67,7 @@ describe('portrait surface and acting', () => {
     }
   })
 
-  it('packs and restores every expression’s animated surface normals in the GLB', async () => {
+  it('restores animated normals, skin visibility and the moving corneal finish in GLB', async () => {
     vi.stubGlobal(
       'FileReader',
       class {
@@ -74,15 +81,36 @@ describe('portrait surface and acting', () => {
     )
     const scene = createAvatar(people[0].recipe)
     const face = scene.getObjectByName('Expression') as Mesh
+    const eye = scene.getObjectByName('Eyes') as Mesh
+    const cornea = (eye.material as MeshPhysicalMaterial).clone()
+    cornea.map = null // No image encoder is needed to exercise the material extensions.
     const probe = new Mesh(face.geometry)
+    const eyeProbe = new Mesh(eye.geometry, cornea)
     try {
       const writer = new GLTFExporter()
       sparseExpressions(writer)
-      const bytes = (await writer.parseAsync(probe, { binary: true })) as ArrayBuffer
+      const bytes = (await writer.parseAsync([probe, eyeProbe], { binary: true })) as ArrayBuffer
       const loaded = await new GLTFLoader().parseAsync(bytes, '')
       const { meshes, accessors } = loaded.parser.json
       const [{ targets }] = meshes[0].primitives
       const restored = loaded.scene.children[0] as Mesh
+      const restoredEye = loaded.scene.children[1] as Mesh
+      expect(restoredEye.material).toMatchObject({
+        clearcoat: cornea.clearcoat,
+        clearcoatRoughness: cornea.clearcoatRoughness,
+        ior: cornea.ior,
+        vertexColors: true,
+      })
+      expect(restoredEye.geometry.morphAttributes.normal).toHaveLength(10)
+      for (const [from, to] of [
+        [eye, restoredEye],
+        [face, restored],
+      ]) {
+        const color = from.geometry.attributes.color.array
+        const copy = to.geometry.attributes.color.array
+        expect(color.length).toBe(copy.length)
+        expect(copy.every((v, i) => v === color[i])).toBe(true)
+      }
       expect(targets).toHaveLength(66)
       for (const [i, t] of targets.entries()) {
         expect(accessors[t.NORMAL].sparse).toBeDefined()
@@ -91,9 +119,12 @@ describe('portrait surface and acting', () => {
         expect(copy.length).toBe(original.length)
         expect(copy.every((v, k) => v === original[k])).toBe(true)
       }
+      restoredEye.geometry.dispose()
+      for (const material of [restoredEye.material].flat()) material.dispose()
       restored.geometry.dispose()
       for (const material of [restored.material].flat()) material.dispose()
     } finally {
+      cornea.dispose()
       for (const material of [probe.material].flat()) material.dispose()
       disposeAvatar(scene)
       vi.unstubAllGlobals()

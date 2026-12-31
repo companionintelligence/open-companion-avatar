@@ -239,6 +239,7 @@ it('runs a direct fitted Workshop GLB in the portable and Three.js cloth adapter
   solver.reset()
   const { readStudioGLB, createCloth, createPose } = await import('../../../studio-assets/CompanionClothPortable.mjs')
   const model = readStudioGLB(bytes)
+  expect(gltf.parser.json.extensionsUsed).toContain('KHR_materials_clearcoat')
   expect(model.settings.breeze).toBe(65)
   expect(model.clips.at(-1)?.name).toBe('Performance')
   const cloth = createCloth(model)

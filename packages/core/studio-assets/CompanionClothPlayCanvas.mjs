@@ -29,6 +29,7 @@ const extensions = new Set([
   'KHR_materials_ior',
   'KHR_materials_sheen',
   'KHR_materials_anisotropy',
+  'KHR_materials_clearcoat',
   'KHR_materials_unlit',
   'VRMC_springBone'
 ])

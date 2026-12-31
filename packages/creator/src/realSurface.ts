@@ -1,9 +1,11 @@
 import { BufferAttribute, Vector3, type BufferGeometry } from 'three'
+import { bakeSkinVisibility } from './realSkinVisibility'
 
 // Curved edge interpolation on the head. Split both triangles sharing an edge,
 // including the transition to the unsplit neck. Copy every morph to the new
 // vertices, so lips and eyelids retain their attachment through the full clip.
 export function refineHead(g: BufferGeometry, eyeY: number) {
+  bakeSkinVisibility(g, eyeY)
   const { position, normal } = g.attributes
   const n = position.count
   const pairs: number[] = [],

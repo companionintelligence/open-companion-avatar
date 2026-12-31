@@ -200,7 +200,7 @@ export function labScene() {
     camera.left = -camera.right
     camera.updateProjectionMatrix()
     const hide: Mesh[] = []
-    lights.setup(root, close)
+    lights.setup(root, close, a)
     if (shoes || mode === 'outfit' || mode === 'hair') {
       root.traverse((m) => {
         if (!(m instanceof Mesh) || !m.visible) return

@@ -69,7 +69,7 @@ export function buildPortrait(scene: Scene, r: Recipe) {
           ctx.drawImage(img, 0, 0)
           if (!normal && p.identity && patch) applyPortraitBake(ctx, p.identity.skin, patch.pixels)
           if (!normal) paintMakeup(ctx, r)
-          refineSkin(ctx, normal, patch)
+          refineSkin(ctx, normal, patch, r.age)
           map.image = c
         } else map.image = img
         map.needsUpdate = true

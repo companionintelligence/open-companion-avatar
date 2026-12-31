@@ -30,6 +30,46 @@ function field(step: number, random: () => number) {
   }
 }
 
+// Resting folds are stored with the skin, independently of the geometry
+// channels that deepen them in motion. Evaluate on the actual HM08 chart.
+// A broad shoulder on both sides preserves a rounded profile in raking light.
+const fold = (d: number) => 0.33 * bell(d * 0.5) - bell(d)
+function restingFolds(u: number, v: number, fine: number, mottling: number, flush: number) {
+  const wobble = 0.33 * fine + 0.7 * mottling + 1.16 * flush
+  let h = 0
+  if (u < 172) {
+    const arch = u + 0.0026 * (v - 39) ** 2 + wobble
+    const forehead =
+      0.48 * fold((arch - 112) / 1.35) +
+      0.37 * fold((arch - 94 - 0.04 * v) / 1.21) +
+      0.23 * fold((arch - 82) / 1.09)
+    h += forehead * (1 - smooth(v, 43, 108))
+    h += fold((v - 10 + 0.012 * (u - 146) ** 2 + wobble) / 1.8) * bell((u - 149) / 15) * 0.49
+  }
+  if (u > 161 && u < 274) {
+    const x = v - 94
+    if (x > 0) {
+      const y = u - 205 + wobble
+      const fan =
+        0.47 * fold((y - 0.38 * x) / 1.16) +
+        0.35 * fold((y + 0.09 * x - 1) / 1.04) +
+        0.31 * fold((y - 0.79 * x) / 1.36)
+      h += fan * smooth(x, 2, 13) * (1 - smooth(x, 20, 44))
+    }
+    const trough = u + 0.009 * (v - 64) ** 2 + wobble
+    h +=
+      (0.43 * fold((trough - 231) / 2.1) + 0.24 * fold((trough - 224) / 1.25)) * bell((v - 68) / 32)
+  }
+  if (u > 274 && u < 400) {
+    const cheek = v - 55 + 0.0049 * (u - 355) ** 2 + wobble
+    h +=
+      (0.64 * fold(cheek / 2.9) + 0.18 * fold((cheek - 6) / 1.52)) *
+      smooth(u, 275, 306) *
+      (1 - smooth(u, 343, 400))
+  }
+  return h * (0.89 + 0.31 * mottling + 0.2 * flush)
+}
+
 // Seed an irregular distribution of pores. Use the same relief for highlights
 // and albedo. Independent noise in the two maps looks like crawling dust.
 function surface() {
@@ -40,6 +80,7 @@ function surface() {
   const warm = new Float32Array(size)
   const roughness = new Uint8ClampedArray(size)
   const relief = new Float32Array(size)
+  const folds = new Float32Array(size)
   for (let i = 0; i < 44000; i++) {
     const x = 2 + Math.floor(random() * (width - 4))
     const y = 2 + Math.floor(random() * (height - 4))
@@ -76,6 +117,7 @@ function surface() {
         mottling = middle(col, row),
         flush = broad(col, row)
       const tint = 0.32 * fine + 0.51 * mottling + 0.58 * flush
+      folds[i] = fade * restingFolds(u, v, fine, mottling, flush)
       const grooves =
         lip *
         Math.sin(
@@ -89,6 +131,11 @@ function surface() {
       const tear = bell((u - 216 + 0.006 * (v - 70) ** 2) / 3.2) * bell((v - 70) / 34)
       const underEye = bell((u - 229 + 0.006 * (v - 70) ** 2) / 13) * bell((v - 70) / 32)
       const dry = (1 - lip) * (1 - 0.7 * orbit)
+      // Soft transitions along the philtrum and lip margin. These cues
+      // should stay on the UV island when rounding the mouth for speech.
+      const philtrum = bell((u - 309) / 12) * (0.24 * bell((v - 8) / 3.7) - 0.29 * bell(v / 6))
+      const chinFold = bell((u - 393 + 0.008 * v * v + mottling) / 4.5) * bell(v / 24)
+      const lid = bell((u - 197 - 0.013 * (v - 71) ** 2) / 1.62) * bell((v - 70) / 24)
 
       const pore =
         (pores[i] + 0.27) * (0.48 + 0.54 * cheek + 0.78 * nose + 0.39 * forehead) * (1 - 0.8 * lip)
@@ -97,7 +144,10 @@ function surface() {
         (dry * (0.385 * pore + 0.105 * grain + 0.04 * fine) -
           0.67 * crease +
           0.32 * ridge +
-          0.175 * grooves)
+          0.216 * grooves +
+          philtrum -
+          0.18 * chinFold -
+          0.16 * lid)
       relief[i] = t
       pigment[i] =
         fade *
@@ -107,10 +157,13 @@ function surface() {
           0.14 * crease +
           0.044 * ridge -
           0.14 * corner +
-          0.025 * grooves)
+          0.033 * grooves +
+          0.216 * philtrum -
+          0.067 * chinFold -
+          0.179 * lid)
       warm[i] =
         fade *
-        (0.048 * cheek +
+        (0.053 * cheek +
           0.051 * nose +
           0.026 * orbit +
           0.068 * tear +
@@ -138,7 +191,7 @@ function surface() {
           0.88,
         )
     }
-  return { pigment, warm, roughness, relief }
+  return { pigment, warm, roughness, relief, folds }
 }
 let cache: ReturnType<typeof surface> | undefined
 export function skinField() {
@@ -205,27 +258,38 @@ export function refineSkin(
   ctx: CanvasRenderingContext2D,
   normal: boolean,
   photo?: ReturnType<typeof portraitSurface>,
+  age = 0,
 ) {
   const patch = ctx.getImageData(left, top, width, height)
   const p = patch.data
-  const { pigment, warm } = skinField()
+  const { pigment, warm, folds } = skinField()
+  const strength = smooth(age, 4, 96)
   const relief = photo?.relief ?? skinField().relief
   for (let i = width; i < size - width; i++) {
     const k = i * 4
     const captured = photo ? photo.pixels[k + 3] / 255 : 0
+    // Never write an individual's age or captured texture back into the
+    // shared chart. Trust the photo over synthetic lines in covered areas.
+    const line = strength * (1 - 0.82 * captured)
     if (normal) {
       // The template normal map also encodes the donor's facial marks.
       // Suppress them under observed skin and keep them in uncovered areas.
       const base = (1 - 0.76 * captured) / 127
-      const x = (p[k] - 128) * base + (relief[i - 1] - relief[i + 1]) * 0.39
-      const y = (p[k + 1] - 128) * base + (relief[i + width] - relief[i - width]) * 0.39
+      const x =
+        (p[k] - 128) * base +
+        (relief[i - 1] - relief[i + 1]) * 0.39 +
+        (folds[i - 1] - folds[i + 1]) * line * 0.78
+      const y =
+        (p[k + 1] - 128) * base +
+        (relief[i + width] - relief[i - width]) * 0.39 +
+        (folds[i + width] - folds[i - width]) * line * 0.78
       const z = Math.max(0.65, (p[k + 2] - 128) / 127)
       const scale = 127 / Math.hypot(x, y, z)
       p[k] = 128 + scale * x
       p[k + 1] = 128 + scale * y
       p[k + 2] = 128 + scale * z
     } else {
-      const value = 1 + pigment[i] * (1 - 0.65 * captured)
+      const value = 1 + pigment[i] * (1 - 0.65 * captured) + 0.32 * line * folds[i]
       const flush = warm[i] * (1 - 0.55 * captured)
       p[k] *= value + flush * 0.47
       p[k + 1] *= value - flush * 0.5
@@ -271,8 +335,6 @@ export function skinRoughness(personal?: Uint8ClampedArray) {
 // A narrow groove and a pair of softer ridges, parameterized in millimetres.
 // Fold the actual surface before computing animated normals and attaching
 // brows and lashes, so standard morph-target playback carries the detail.
-const fold = (d: number) => 0.33 * bell(d * 0.5) - bell(d)
-
 export function expressionRelief(geometry: BufferGeometry, points: Float32Array, age: number) {
   const { position, normal } = geometry.attributes
   const targets = new Map(geometry.morphAttributes.position!.map((t) => [t.name, t]))
