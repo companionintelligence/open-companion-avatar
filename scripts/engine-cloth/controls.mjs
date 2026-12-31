@@ -29,7 +29,7 @@ export function demo({ stage, view, load }) {
       $('wind').value = session.cloth.settings.breeze
       $('level').value = $('wind').value + '%'
       $('sample').hidden = !file
-      $('name').textContent = file?.name || (embeddedTake ? 'Embedded avatar' : 'Example avatar with cape')
+      $('name').textContent = file?.name || (embeddedTake ? 'Embedded avatar' : 'Example avatar')
       document.querySelector('fieldset').disabled = false
       view(!file && !embeddedTake)
       play()

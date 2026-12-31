@@ -91,11 +91,12 @@ async function rejects(input, word) {
   check(rejected, 'Unexpected result for invalid input')
 }
 
-window.verifyFile = async (file, fitted = false) => {
+window.verifyFile = async (file, fitted) => {
   const input = await file.arrayBuffer()
   const length = new DataView(input).getUint32(12, true)
   const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(input, 20, length)))
   const { panels } = doc.scenes[doc.scene ?? 0].extras.companionClothSolver
+  fitted ??= Boolean(doc.scenes[doc.scene ?? 0].extras.avatarWorkshop?.portrait)
   const initial = app.assets.list().length
   doc.buffers[0].uri = 'https://example.invalid/linked.bin'
   await rejects(replacementHeader(input, doc), 'External')

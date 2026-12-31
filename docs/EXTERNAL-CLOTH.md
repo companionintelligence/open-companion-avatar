@@ -8,7 +8,7 @@ For a standalone page, enable cloth and choose **Download live HTML** in Motion 
 
 For the separate developer example, unzip the folder and open `index.html` in a WebGL 2 browser. Keep `demo.js` beside it. The [plain WebGL scene](../scripts/portable-cloth/demo.mjs), [PlayCanvas scene](../scripts/playcanvas-cloth/demo.mjs), [Babylon.js scene](../scripts/engine-cloth/babylon.mjs) and [Three.js scene](../scripts/engine-cloth/demo.mjs) create two opposite pivot turns after import. The tests above open these files directly with network access disabled.
 
-- Choose **Turn left** or **Turn right** and use **Back** to watch the cape.
+- Choose **Turn left** or **Turn right** and use **Back** to watch the garment from behind. The [WebGL 2](../scripts/test-portable-cloth.mjs) and [PlayCanvas](../scripts/test-playcanvas-cloth.mjs) examples can start with a fitted Workshop export.
 - Choose **Hold pose** and change **Breeze** to isolate the wind. Set **Fabric** to **Off** for ordinary skeletal deformation.
 - Choose **Open a local GLB** to try an original Studio file up to 96 MiB. Use an export with version 1 cloth constraints and its original mesh order.
 

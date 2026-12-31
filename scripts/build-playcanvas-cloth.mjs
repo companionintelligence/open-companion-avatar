@@ -26,8 +26,9 @@ const avatar = await readFile(args.glb)
 if (avatar.toString('ascii', 0, 4) !== 'glTF' || avatar.length > 96 * 1024 * 1024)
   throw new Error('Choose a local Studio GLB up to 96 MiB.')
 const header = JSON.parse(avatar.toString('utf8', 20, 20 + avatar.readUInt32LE(12)))
-if (!header.scenes[header.scene ?? 0].extras?.companionClothSolver?.panels?.some((p) => p.node === 'Studio_Cape'))
-  throw new Error('Use a Studio GLB with a cape as the initial example.')
+const panels = header.scenes[header.scene ?? 0].extras?.companionClothSolver?.panels
+if (!panels?.some((p) => p.inverseMass?.some((w) => w > 0)))
+  throw new Error('Choose a Studio or Workshop export with movable clothing as the initial example.')
 await mkdir(example, { recursive: true })
 const html = await readFile(resolve(common, 'index.html'), 'utf8')
 await writeFile(
