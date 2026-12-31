@@ -1,0 +1,5 @@
+# Text files have LF endings on every computer. Git for Windows otherwise checks them out with CRLF, and then
+# no shell script runs in a container, in WSL or in CI.
+* text=auto eol=lf
+# Stored with the CRLF endings that Windows wants here.
+*.bat -text
