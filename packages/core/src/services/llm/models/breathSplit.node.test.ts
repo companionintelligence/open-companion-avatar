@@ -292,7 +292,7 @@ describe('proxy speech before socket close', () => {
   it('ends a hidden-only response without speaking or writing history', async () => {
     const { send, pending, responseCallback, updateMessages } = open()
     send('data: {"type":"chunk","content":"<think>MASK."}\n\ndata: {"type":"done"}\n\n')
-    await expect(pending).resolves.toMatchObject({ success: false })
+    await expect(pending).resolves.toEqual({ success: false })
     expect(responseCallback).not.toHaveBeenCalled()
     expect(updateMessages).not.toHaveBeenCalled()
   })

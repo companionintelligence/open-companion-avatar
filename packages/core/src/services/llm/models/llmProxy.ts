@@ -196,7 +196,9 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
     }
     if (!fullResponse) {
       setThinking?.(false)
-      return { success: false, error: new Error('Proxy returned no visible reply') }
+      // A stream that completed without visible speech is not a failed connection.
+      // Let the conversation service handle its normal empty-answer recovery.
+      return { success: false }
     }
     updateMessages?.(userMessage, fullResponse)
     setThinking?.(false)
