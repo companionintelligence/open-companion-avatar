@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
 // The static (Cloudflare Pages) generator. Untyped .mjs on purpose — it is build
 // tooling, not app code — and imported here only to pin the two to one answer.
@@ -24,6 +24,9 @@ import { buildConfig } from '../scripts/pages-config.mjs'
  */
 const SCRIPT = join(import.meta.dirname, '40-render-config.sh')
 const workdir = mkdtempSync(join(tmpdir(), 'render-config-'))
+
+// Every case starts at least one shell. On a busy Windows machine a single case has taken 43 seconds.
+vi.setConfig({ testTimeout: 60_000 })
 
 afterAll(() => rmSync(workdir, { recursive: true, force: true }))
 

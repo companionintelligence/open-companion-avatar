@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { delimiter, join } from 'node:path'
 import react from '@vitejs/plugin-react-swc'
 import { defineConfig } from 'vitest/config'
 
@@ -24,6 +26,13 @@ import { defineConfig } from 'vitest/config'
 // Node 25 and later define their own localStorage, which is undefined unless a file is named for it, and
 // it hides jsdom's.
 const domArgv = ['--no-experimental-webstorage']
+
+// Some tests start sh or openssl. On Windows both come with Git. Git Bash finds them, but PowerShell may find only git.
+if (process.platform === 'win32') {
+  // For example C:/Program Files/Git/mingw64/libexec/git-core
+  const core = spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout?.trim()
+  if (core) process.env.PATH = [process.env.PATH, join(core, '../../../bin'), join(core, '../../bin')].join(delimiter)
+}
 
 export default defineConfig({
   resolve: {
