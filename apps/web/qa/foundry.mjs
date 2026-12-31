@@ -142,7 +142,10 @@ try {
   assert(!bodies.has('/assets/avatars/rocketbox/Male_Adult_07.hd.glb'))
   await page.evaluate((source) => localStorage.setItem('ci_avatar_selected_model', source), maya)
   bodies.clear()
+  // Observe the request even if a selection assertion fails and the browser
+  // closes before the waiter settles. Preserve the original assertion failure.
   const saved = page.waitForResponse((response) => new URL(response.url()).pathname === maya)
+  void saved.catch(() => {})
   await page.goto(origin + '/?studio=1', { waitUntil: 'domcontentloaded' })
   await intro.or(find('#studio-name')).first().waitFor()
   if (await intro.isVisible()) await intro.click()
@@ -163,10 +166,16 @@ try {
     await fitted()
     await find('[data-portrait-pin]').click()
     await pinned.waitFor()
-    // A direct saved link may preview June without changing the room default.
+    // A direct saved link should fetch only June while preserving the room default.
+    bodies.clear()
     await page.goto(shortcut)
     await fitted()
     await pinned.waitFor()
+    assert.equal(page.url(), shortcut)
+    await page.reload()
+    await fitted()
+    await pinned.waitFor()
+    assert.deepEqual([...bodies], [june])
     assert.equal(await page.evaluate(() => localStorage.getItem('ci_avatar_selected_model')), maya)
     assert(await page.evaluate(() => performance.getEntriesByName('studio:portrait-drawn').length > 0))
     await btn('Forget saved portrait').click()

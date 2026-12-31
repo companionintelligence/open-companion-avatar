@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { detectWebGL2 } from '../../../platform/capabilities'
 import { detectCapabilities, getPortraitDetail, getRenderQuality } from './RendererConfig'
 
 // iPadOS 13+ sends a Mac user agent in Safari and in WKWebView by default.
@@ -35,6 +36,19 @@ afterEach(() => {
 })
 
 describe('device tier', () => {
+  it('shares the initial graphics probe and checks again on the next mount', async () => {
+    asDevice(ANDROID_XR_UA, 0, 1024)
+    const make = vi.spyOn(document, 'createElement')
+    expect(detectWebGL2()).toBe(true)
+    expect(detectCapabilities().maxTextureSize).toBe(16384)
+    expect(make).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
+    expect(detectWebGL2()).toBe(true)
+    expect(make).toHaveBeenCalledTimes(2)
+    make.mockRestore()
+  })
+
+
   it.each([
     ['11-inch iPad, landscape', 1194],
     ['iPad mini, portrait, narrower than the tablet width test', 744],

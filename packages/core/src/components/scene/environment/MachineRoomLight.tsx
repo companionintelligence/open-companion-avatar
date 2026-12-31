@@ -3,12 +3,16 @@
  * (DatacenterDiorama), so these lamps fall on the companion alone and can be set for faces: a warm key from the front
  * right, a soft fill, and a cool rim in the room's teal that lifts the shoulders off the background.
  *
- * What skin, eyes and cloth reflect is generated from the room's own lamps, so nothing has to be fetched for it.
+ * Android XR uses the same lamp reflections filtered at build time. The live lights also serve as an offline fallback.
  */
 import { Environment, Lightformer } from '@react-three/drei'
-import { useLayoutEffect, type Ref } from 'react'
-import type { DirectionalLight } from 'three'
+import { useLoader } from '@react-three/fiber'
+import { Suspense, useLayoutEffect, type Ref } from 'react'
+import { CubeUVReflectionMapping, LinearFilter, SRGBColorSpace, TextureLoader, type DirectionalLight } from 'three'
 
+import lamps from './machineLights.json'
+import { machineReflections } from './machineReflections'
+import { EnvironmentBoundary } from './StudioEnvironment'
 import { angleCounts } from '../avatar/drawnLight'
 
 const KEY = { position: [3, 5, 5], color: '#fff1e2', intensity: 3.6 } as const
@@ -36,20 +40,45 @@ const face = (self: { lookAt: (x: number, y: number, z: number) => void }) => se
  */
 const REFLECTED = (
   <>
-    <color attach="background" args={['#23363c']} />
-    {[-1.6, 1.6].map((x) => (
-      <Lightformer key={x} form="rect" intensity={5} color="#e6f4f6" position={[x, 3, 0.4]} scale={[1, 2.4, 1]} onUpdate={face} />
+    <color attach="background" args={[lamps.background]} />
+    {lamps.panels.map(({ color, position, intensity, size }, i) => (
+      <Lightformer
+        key={i}
+        form="rect"
+        intensity={intensity}
+        color={color}
+        position={[position[0], position[1], position[2]]}
+        scale={[size[0], size[1], 1]}
+        onUpdate={face}
+      />
     ))}
-    <Lightformer form="rect" intensity={3.4} color="#fff3e4" position={[2.4, 1.4, 4]} scale={[3, 2.4, 1]} onUpdate={face} />
-    <Lightformer form="rect" intensity={1.6} color="#eaf4ff" position={[-3.4, 0.8, 3]} scale={[2.6, 3, 1]} onUpdate={face} />
-    <Lightformer form="rect" intensity={1.5} color="#23b5ab" position={[0, 0.8, -5]} scale={[8, 1.6, 1]} onUpdate={face} />
-    <Lightformer form="rect" intensity={0.5} color="#8d9a9c" position={[0, -3, 0]} scale={[9, 9, 1]} onUpdate={face} />
   </>
 )
+
+const intensity = 0.8
+const liveReflections = () => (
+  <Environment frames={1} resolution={lamps.resolution} background={false} environmentIntensity={intensity}>
+    {REFLECTED}
+  </Environment>
+)
+
+function BakedReflections() {
+  const map = useLoader(TextureLoader, machineReflections)
+  if (map.image.width !== lamps.resolution * 3 || map.image.height !== lamps.resolution * 4) {
+    throw new Error('Incompatible machine room reflection map')
+  }
+  map.mapping = CubeUVReflectionMapping
+  map.flipY = false
+  map.colorSpace = SRGBColorSpace
+  map.minFilter = LinearFilter
+  map.generateMipmaps = false
+  return <Environment map={map} background={false} environmentIntensity={intensity * lamps.range} />
+}
 
 export interface MachineRoomLightProps {
   /** Given the key light, for whoever moves it along with a companion that walks about. */
   keyLight?: Ref<DirectionalLight>
+  bakedReflections?: boolean
   castShadow: boolean
   mapSize: number
   /** The companion's size, which the shadow has to cover. */
@@ -62,7 +91,7 @@ export interface MachineRoomLightProps {
   toon: boolean
 }
 
-export function MachineRoomLight({ keyLight, castShadow, mapSize, figure, toon }: MachineRoomLightProps) {
+export function MachineRoomLight({ keyLight, castShadow, mapSize, figure, toon, bakedReflections }: MachineRoomLightProps) {
   // A cartoon's one lamp counts in full, whichever way it faces: by its angle, the face would come out grey.
   useLayoutEffect(() => {
     angleCounts.value = 0
@@ -100,9 +129,13 @@ export function MachineRoomLight({ keyLight, castShadow, mapSize, figure, toon }
       </directionalLight>
       <directionalLight position={FILL.position} color={FILL.color} intensity={toon ? 0 : FILL.intensity} />
       <directionalLight position={RIM.position} color={RIM.color} intensity={toon ? 0 : RIM.intensity} />
-      <Environment frames={1} resolution={128} background={false} environmentIntensity={0.8}>
-        {REFLECTED}
-      </Environment>
+      {bakedReflections ? (
+        <EnvironmentBoundary fallback={liveReflections()}>
+          <Suspense fallback={null}>
+            <BakedReflections />
+          </Suspense>
+        </EnvironmentBoundary>
+      ) : liveReflections()}
     </>
   )
 }

@@ -80,12 +80,15 @@ export async function forgetPortrait() {
 async function restore() {
   // Start the decoder and IDB requests in parallel. Use the normal parser and
   // limits even though this particular pack lives on the device.
-  const [files, {loadPack}] = await Promise.all([
+  performance.mark?.('studio:portrait-restore')
+  const [files, { loadPack }] = await Promise.all([
     transact<unknown>('readonly', slot => slot.get(key)),
     import('./pack')
   ])
   validateSelection(files)
+  performance.mark?.('studio:portrait-files')
   const pack = await loadPack(files, 'light')
+  performance.mark?.('studio:portrait-decoded')
   if (!pack.prepared) {
     pack.dispose()
     throw Error('The saved portrait is no longer compatible.')

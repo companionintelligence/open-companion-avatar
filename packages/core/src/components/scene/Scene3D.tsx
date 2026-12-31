@@ -23,6 +23,7 @@ import { resolveAvatarScale } from '../avatar/avatarSizing'
 import { characterName } from '../../services/characters'
 import { StageState, awaitAvatar, direct, enterStage, leaveStage } from '../../services/stage'
 import { MachineRoomLight } from './environment/MachineRoomLight'
+import { preloadMachineReflections } from './environment/machineReflections'
 import { hasJourney } from './environment/live/episodes'
 import { sceneFor } from './environment/scenes'
 import { dioramaView } from './environment/dioramas/view'
@@ -267,6 +268,7 @@ const SceneContent = ({
         <MachineRoomLight
           key={contextReturns}
           keyLight={lightRef}
+          bakedReflections={capabilities.isAndroidXR}
           castShadow={useShadows}
           mapSize={shadowMapSize}
           figure={figure}
@@ -474,6 +476,13 @@ const Scene3DComponent = ({ talk, sceneConfig, visemeService, emoteService, anim
       resize: (size) => void direct({ do: 'size', size })
     })
   }, [onSceneActionsReady, store])
+
+  // Decode the room's local light atlas while R3F creates the canvas.
+  useLayoutEffect(() => {
+    if (capabilities?.isAndroidXR && capabilities.hasWebGL2 && sceneConfig.environment === 'datacenter-1970s') {
+      preloadMachineReflections()
+    }
+  }, [capabilities, sceneConfig.environment])
 
   // The device could not be read, or cannot draw the scene.
   if (!capabilities || !quality || !capabilities.hasWebGL2) return <GraphicsFallback />

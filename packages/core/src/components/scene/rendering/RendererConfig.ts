@@ -8,6 +8,8 @@
  */
 
 import * as THREE from 'three'
+import { probeWebGL2 } from '../../../platform/capabilities'
+import { androidXR } from './androidXR'
 
 export interface DeviceCapabilities {
   isDesktop: boolean
@@ -76,7 +78,7 @@ export const detectCapabilities = (): DeviceCapabilities => {
   const isMobile =
     isIPadAsMac || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
   // A wide Android XR window still shares its graphics budget with the headset compositor.
-  const isAndroidXR = /\bAndroid XR\b/i.test(navigator.userAgent)
+  const isAndroidXR = androidXR(navigator.userAgent)
   const isTablet = isIPadAsMac || (!isAndroidXR && /iPad|Android/i.test(navigator.userAgent) && window.innerWidth > 768)
   const isDesktop = !isMobile && !isTablet
   // Vision Pro's Safari reads like an iPad too. It has WebXR, which iPadOS does not.
@@ -84,8 +86,7 @@ export const detectCapabilities = (): DeviceCapabilities => {
   const isIPhone = /iPhone|iPod/i.test(navigator.userAgent)
 
   // Check WebGL2 support
-  const canvas = document.createElement('canvas')
-  const gl = canvas.getContext('webgl2')
+  const gl = probeWebGL2()
   const hasWebGL2 = !!gl
 
   // Get max texture size

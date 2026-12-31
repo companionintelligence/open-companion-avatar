@@ -102,6 +102,7 @@ import { mark as markLatency } from '../../../services/telemetry/latency'
 import { setVoicePosition } from '../../../services/tts/audioGraph'
 import { begin } from '../../../services/stage'
 import { requestsWebGPU } from '../rendering/guideRenderer'
+import { portraitPhase } from '../rendering/androidXR'
 
 // Default to a fully-rigged RPM pro model (visemes + ARKit morphs) so the default
 // companion lip-syncs and shows facial emotion.
@@ -346,6 +347,7 @@ const AvatarModelComponent = ({
   void loadClipFile(getIdleClip(avatarCatalog).path)
   const gltf = useLoader(GLTFLoader, selectedModel, rendererIsNodeBased ? setUpNodeLoader : setUpLoader)
 
+  if (source === JUNE) portraitPhase('body-decoded')
   const isVRM = isVrmSource(selectedModel)
   // A VRM says itself which way it was made, and is turned round below.
   if (!isVRM) turnToFront(gltf.scene)
@@ -471,6 +473,7 @@ const AvatarModelComponent = ({
     if (!avatarScene || !animationService || !animationsEnabled) return
 
     animationService.actions.setup(actions, mixer, idleClip, rest)
+    if (source === JUNE) portraitPhase('animation-ready')
 
     let raf = 0
     const REVEAL_TIMEOUT_MS = 6000
@@ -486,7 +489,10 @@ const AvatarModelComponent = ({
     const view = { renderer, camera: viewerCamera, scene, intoBuffer: internal.priority > 0, signal: gone.signal }
     // Only WebGL can be asked whether its programs are ready
     const ready = rendererIsNodeBased ? Promise.resolve() : sendToGraphicsCard(avatarScene, view)
-    void ready.then(revealWhenAnimating, revealWhenAnimating)
+    void ready.then(() => {
+      if (!gone.signal.aborted && !rendererIsNodeBased && source === JUNE) portraitPhase('gpu-ready')
+      revealWhenAnimating()
+    }, revealWhenAnimating)
 
     return () => {
       gone.abort()
@@ -1158,7 +1164,11 @@ function showDefaultAvatar(source: string) {
 const { selectedModel: firstModel } = AvatarState.get()
 const firstHead = headRequests.get(firstModel)
 const firstBody = firstHead ? neuralBodyFor(firstModel) : !isOrbAvatarSource(firstModel) ? firstModel : undefined
-if (firstBody && !requestsWebGPU()) {
+// Studio can replace the last room guide with June when restoring a saved
+// portrait. Let Studio select the model before fetching a different rig.
+const launch = typeof location !== 'undefined' ? new URLSearchParams(location.search) : undefined
+const waitForStudio = firstModel !== JUNE && launch?.get('studio') === '1' && launch.get('portrait') === '1'
+if (firstBody && !waitForStudio && !requestsWebGPU()) {
   useLoader.preload(GLTFLoader, firstBody, setUpLoader)
   if (!isAnimalAvatar(firstBody)) void loadClipFile(getIdleClip(catalogOf(firstBody)).path)
   if (firstHead) {

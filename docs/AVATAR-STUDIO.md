@@ -150,6 +150,25 @@ PORT=5173 HEAD_GLB="$HOME/PrivateAvatar/guide.glb" TRIALS=10 LIMIT_MS=2000 node 
 
 The timing check measures initial consent and import separately. Each subsequent trial launches a fresh Chromium process with the same temporary profile. The test disables HTTP caching and service workers, keeps the locally saved pack and waits for the frame after the portrait draws. Every saved launch must beat the limit. The test deletes the profile on exit. This checks a simulated Android XR viewport. Measure native activity startup, immersive session entry and first audible reply separately.
 
+### Measure the Android XR app window
+
+Use the [Android XR emulator benchmark](../apps/web/qa/android-xr/README.md) for the packaged WebView. It verifies the emulator identity, performs a separate first import and force-stops the test app before each timed launch. Both host and process time must be under the threshold. A missed or incomplete launch fails the run. The [benchmark tests](../apps/web/qa/android-xr/test_benchmark.py) exercise these checks. The QA APK includes a private portrait and must stay local.
+
+Start with the first slow phase in the JSON report.
+
+| Measurement | What it covers |
+| --- | --- |
+| `activityMs` | Creation of the Android process through activity startup |
+| `loadingMs` minus `activityMs` | Initializing WebView before navigation |
+| `studio:portrait-restore`, `files`, `decoded` | Storage read, loader initialization and the prepared head and hair |
+| `body-decoded`, `animation-ready`, `gpu-ready` | The body, animation and GPU preparation on Android XR |
+| `bound`, `rendered`, `drawn` | Attachment, the skin mesh drawing and the next animation frame |
+| `processMs` minus `nativeDrawMs` | WebView visual-state callback and Android draw acknowledgement |
+
+The phase names in the middle rows share the prefix `studio:portrait-`. Browser marks use the navigation clock. Loading the body and restoring a portrait can overlap, so adding their individual times would overstate the total. A visible portrait is one milestone. Test immersive session entry, first interaction, cold model loading and speech playback separately.
+
+The [preload tests](../apps/web/src/lib/portraitPreload.node.test.ts) check which public assets the saved shortcut starts early. After changing the room lights, run `node packages/core/bake-machine-reflections.mjs --write` and then `node packages/core/bake-machine-reflections.mjs --check` to compare the Android XR reflection texture with the live lights.
+
 ## Design sources
 
 [Soulgem](https://github.com/1337hero/soulgem/tree/f288cd98b284e24f1c197ee4b6541d539e18da47) informed the character and voice workflow and the decision to begin playback before complete timing analysis. [Splat Foundry](https://github.com/1337hero/splat-foundry/tree/c947334c317abca9369bd06c5dd375f3a3d25151) informed the separation of appearance correction, motion, fitting and offline compute. The implementation uses Companion's own runtime. No source, portraits or training weights from those projects are bundled.

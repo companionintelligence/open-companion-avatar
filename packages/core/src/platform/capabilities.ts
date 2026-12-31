@@ -14,14 +14,28 @@ export interface Capabilities {
   webSpeech: boolean
 }
 
-export function detectWebGL2(): boolean {
-  if (typeof document === 'undefined') return false
+// The graphics boundary and quality selector both run on mount. Reuse their
+// disposable probe in the same task, but never cache availability across a
+// reload, a context loss or a later mount. The scene still owns its own canvas.
+let probe: { page: Document; context: WebGL2RenderingContext } | undefined
+
+export function probeWebGL2(): WebGL2RenderingContext | null {
+  if (typeof document === 'undefined') return null
+  if (probe?.page === document && !probe.context.isContextLost?.()) return probe.context
   try {
-    const canvas = document.createElement('canvas')
-    return !!canvas.getContext('webgl2')
+    const context = document.createElement('canvas').getContext('webgl2')
+    if (context) {
+      probe = { page: document, context }
+      queueMicrotask(() => { probe = undefined })
+    }
+    return context
   } catch {
-    return false
+    return null
   }
+}
+
+export function detectWebGL2(): boolean {
+  return !!probeWebGL2()
 }
 
 async function detectXR(): Promise<Pick<Capabilities, 'webxr' | 'immersiveVr' | 'immersiveAr' | 'handTracking'>> {

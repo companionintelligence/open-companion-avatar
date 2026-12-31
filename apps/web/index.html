@@ -28,6 +28,36 @@
         }
       })()
     </script>
+    <!-- Queue June's public meshes during module startup on a saved Android XR launch.
+         The head stays in IndexedDB. Never put a file name or local URL in a hint. -->
+    <script id="studio-xr-preload">
+      (() => {
+        if (window.top !== window || !['/', '/index.html'].includes(location.pathname)) return
+        if (!/Android XR/i.test(navigator.userAgent)) return
+        const params = new URLSearchParams(location.search)
+        if (params.get('studio') !== '1' || params.get('portrait') !== '1') return
+        for (const key of params.keys()) if (!['studio', 'portrait', 'qa'].includes(key)) return
+        const network = navigator.connection
+        if (network?.saveData || ['2g', 'slow-2g'].includes(network?.effectiveType) || navigator.deviceMemory <= 2) return
+        try {
+          if (!localStorage.getItem('ci_avatar_onboarded') ||
+              localStorage.getItem('ci.studio.portrait.pinned.v1') !== '1') return
+        } catch { return }
+        for (const path of [
+          '/assets/avatars/rocketbox/Female_Adult_07.hd.glb',
+          '/assets/animations/rocketbox/rocketbox-anims-female.glb',
+          '/assets/environments/machine-room-02.small.glb'
+        ]) {
+          const hint = document.createElement('link')
+          hint.rel = 'preload'
+          hint.as = 'fetch'
+          hint.crossOrigin = 'anonymous'
+          hint.fetchPriority = 'low'
+          hint.href = path
+          document.head.append(hint)
+        }
+      })()
+    </script>
     <link rel="icon" type="image/svg+xml" href="/icons/avatar-icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <!-- viewport-fit=cover lets env(safe-area-inset-*) report the notch and home indicator in the native shells. -->

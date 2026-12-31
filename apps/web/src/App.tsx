@@ -1,4 +1,4 @@
-import { restoreAtLaunch } from './studio/portrait/device'
+import { awaitingPortrait, restoreAtLaunch } from './studio/portrait/device'
 import { StudioPerformance, StudioPortrait, type Performance as StudioRole } from '@ci-avatar/core/services/studio'
 import { useImprovements } from './ensemble/useImprovements'
 import { CastPanel } from './ensemble/CastPanel'
@@ -16,6 +16,7 @@ import { ConversationMachine, toDisplayStatus } from '@ci-avatar/engine'
 
 import {
   Viewport3D,
+  JUNE,
   isDiorama,
   keepScene,
   openScene,
@@ -150,7 +151,9 @@ export const App = () => {
 
   const [scene] = useState(openScene)
   useEffect(() => {
-    if (scene) keepScene(scene.id)
+    // Studio is a preview. Remembering the background room here changes the
+    // shortcut URL and makes a previously selected guide reopen as its host.
+    if (scene && new URLSearchParams(location.search).get('studio') !== '1') keepScene(scene.id)
   }, [scene])
   // What the tab, a bookmark and a screen reader call the page. The usual scene goes by the name of the app.
   const named = scene && ![sceneConfig.environment, 'none'].includes(scene.id)
@@ -242,11 +245,17 @@ export const App = () => {
   const performers = company?.show ?? (duet && !world ? driving?.cast : undefined)
   const finishes = useImprovements(scene?.id, performance?.life)
   const studio = editing && !showOnboarding && !immersive && !inRoom && !company
+  // The first-run card still gates the editor. Mount the intended room behind
+  // it once instead of compiling an unused tour and switching on Continue.
+  const studioRoom = studio || (editing && showOnboarding && !immersive && !inRoom && !company)
+  // If the last guide used another body, wait for Studio's initial choice
+  // before mounting the canvas. Avoid decoding and compiling a discarded rig.
+  const waitForJune = studio && !preview && awaitingPortrait() && selectedModel !== JUNE
   const activeSceneConfig = useMemo(
-    () => studio
+    () => studioRoom
       ? { ...sceneConfig, environment: 'datacenter-1970s' as const, bayFraming: crop, lightingPreset: preview?.light }
       : scene ? { ...sceneConfig, lightingPreset: liveRole?.light, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, visitor, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : liveRole ? { ...sceneConfig, lightingPreset: liveRole.light } : sceneConfig,
-    [studio, crop, preview?.light, liveRole, scene, framing, playback, company, outing, performance, stage, driving, performers, visitor, finishes]
+    [studioRoom, crop, preview?.light, liveRole, scene, framing, playback, company, outing, performance, stage, driving, performers, visitor, finishes]
   )
   // Why voice input last failed to start, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
@@ -499,16 +508,18 @@ export const App = () => {
       <main className={controlsOpen ? 'viewport-container controls-open' : 'viewport-container'}>
         <h1 className="visually-hidden">{pageName}</h1>
         <ReplyAnnouncer characterName={avatarName} conversation={agent.services.conversation.state} />
-        <Viewport3D
-          talk={talk}
-          sceneConfig={activeSceneConfig}
-          visemeService={agent.services.visemes}
-          emoteService={agent.services.emotes}
-          animationService={agent.services.animations}
-          ttsService={agent.services.tts}
-          setXRStore={setXRStore}
-          onSceneActionsReady={setSceneActions}
-        />
+        {!waitForJune && (
+          <Viewport3D
+            talk={talk}
+            sceneConfig={activeSceneConfig}
+            visemeService={agent.services.visemes}
+            emoteService={agent.services.emotes}
+            animationService={agent.services.animations}
+            ttsService={agent.services.tts}
+            setXRStore={setXRStore}
+            onSceneActionsReady={setSceneActions}
+          />
+        )}
         {!studio && <>
         {scene && driving && <TouchControls key={touchKey} drive={driving} scene={outing ?? scene}
           name={avatarName || 'Companion'} cast={cast} company={company}
@@ -654,6 +665,7 @@ export const App = () => {
             const url = new URL(location.href)
             if (url.searchParams.has('studio')) {
               url.searchParams.delete('studio')
+              if (url.searchParams.get('portrait') === '1') url.searchParams.delete('portrait')
               history.replaceState(history.state, '', url)
             }
           }} />
