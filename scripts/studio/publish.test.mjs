@@ -46,7 +46,8 @@ test(
     const publication = approve()
     assert.equal(publication.status, 0, publication.stderr)
     assert.deepEqual(readShelf(JSON.parse(raw())), [guide])
-    assert.equal(statSync(shelf).mode & 0o777, 0o644)
+    // Windows keeps no such modes: Node reports 0o666 there for every file that can be written.
+    if (process.platform !== 'win32') assert.equal(statSync(shelf).mode & 0o777, 0o644)
     const before = raw()
     writeFileSync(file, JSON.stringify({ ...guide, name: 'RENE\u0301E', role: 'Different' }))
     assert.match(approve().stderr, /already exists/)

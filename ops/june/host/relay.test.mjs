@@ -51,7 +51,8 @@ test('requires explicit bounded inputs and rejects arbitrary settings', () => {
   ])
     assert.throws(() => validate(row))
 })
-test('only accepts an owner-only regular secret file in a private directory', () => {
+const noOwner = process.platform === 'win32' && 'Windows has neither user ids nor owner-only file modes'
+test('only accepts an owner-only regular secret file in a private directory', { skip: noOwner }, () => {
   const tmp = mkdtempSync(join(tmpdir(), 'relay-'))
   try {
     const path = join(tmp, 'secret')

@@ -50,6 +50,10 @@ pnpm test:coverage  # vitest run --coverage
 Scope a run to one project with Vitest's own `--project` flag, e.g.
 `pnpm test --project core-dom`.
 
+On Windows this runs in Git Bash and in PowerShell. Tests that need Unix sockets, user ids or file modes are skipped there,
+[these](scripts/rooms/dedicated.test.mjs) for example. The two that link to a file, for the [presenter](scripts/live-presenter/host.test.mjs)
+and the [export](scripts/turnexport/export.test.mjs), run only if Windows allows such links, for example in Developer Mode.
+
 ### CI gating
 
 `.github/workflows/test.yml` runs when somebody starts it ([docs/CI.md](docs/CI.md)), and its
@@ -86,7 +90,7 @@ one of the projects above, so `pnpm test` still needs no browser.
   witness that passes means axe is not running at `'error'`.
 - The first run needs Playwright's Chromium:
   `pnpm --filter @ci-avatar/web exec playwright install chromium`.
-- Storybook telemetry is off: `core.disableTelemetry` in `main.ts`, and the script sets
+- Storybook telemetry is off: `core.disableTelemetry` in `main.ts`, and `vitest.config.ts` sets
   `STORYBOOK_DISABLE_TELEMETRY=1`.
 
 The suite is registered as `component-stories` in `.agent-configs/specs.toml`.

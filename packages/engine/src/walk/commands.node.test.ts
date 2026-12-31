@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { hear, isStop, MOVES, type Action, type Vocabulary } from './commands'
 
@@ -2214,7 +2215,7 @@ describe('in the visitor’s own room, where nothing has a name', () => {
 test('no pattern looks behind, which iPhones cannot read before iOS 16.4', () => {
   const folder = new URL('.', import.meta.url)
   const files = (readdirSync(folder, { recursive: true }) as string[]).filter((name) => name.endsWith('.ts'))
-  expect(files).toContain('grammar/phrasing.ts')
+  expect(files).toContain(join('grammar', 'phrasing.ts'))
   for (const file of files) expect(readFileSync(new URL(file, folder), 'utf8'), file).not.toMatch(/\(\?<[=!]/)
 })
 

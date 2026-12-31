@@ -165,8 +165,9 @@ test.describe('Avatar Visual & Animation Matrix', () => {
     await waitForHarness(page, 'Greg')
     await waitForSettledIdle(page)
 
+    // Slowly: the clip lasts 1.2 seconds, and on a busy computer it would begin again by itself between the looks below.
     await page.evaluate(() => {
-      window.__harness?.playAnimation('Clapping', { loopCount: Infinity, blendTime: 250 })
+      window.__harness?.playAnimation('Clapping', { loopCount: Infinity, blendTime: 250, speed: 0.1 })
     })
     // Until the clip is current and has run a little, rather than a fixed 700 ms.
     await page.waitForFunction(
