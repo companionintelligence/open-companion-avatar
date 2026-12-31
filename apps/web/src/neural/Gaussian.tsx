@@ -9,12 +9,19 @@ interface GaussianProps {
   speech: { text: string; start: number; duration: number } | null
   thinking: boolean
   onError: () => void
+  onReady?: () => void
 }
 
-function Bust({ name, speech, thinking }: GaussianProps) {
+function Bust({ name, speech, thinking, onReady }: GaussianProps) {
   const uniforms = useMemo(() => createOrbUniforms(COMPANION_PALETTE), [])
   const motion = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)'), [])
   const { camera, size } = useThree()
+  // Suspense commits the bust only after the head and expression data load.
+  useEffect(() => {
+    if (!onReady) return
+    const frame = requestAnimationFrame(onReady)
+    return () => cancelAnimationFrame(frame)
+  }, [onReady])
   // At a metre from the lens the capture fills 41 cm vertically. Pull back on
   // narrow screens and keep the eyes (1 cm above the pivot) at 42% from the top.
   const height = Math.max(0.41, (0.28 * size.height) / size.width)

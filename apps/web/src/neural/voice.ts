@@ -8,7 +8,7 @@ export function localVoices() {
   return window.speechSynthesis?.getVoices().filter((voice) => voice.localService && /^en(-|$)/i.test(voice.lang)) ?? []
 }
 
-const voicesByHead = { jane: 'Everly', jack: 'Easton', john: 'Hugh', sasha: 'Imogen' }
+export const voicesByHead = { jane: 'Everly', jack: 'Easton', john: 'Hugh', sasha: 'Imogen' }
 export function playLine(
   face: Face | undefined,
   text: string,

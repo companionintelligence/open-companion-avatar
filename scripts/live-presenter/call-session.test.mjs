@@ -1,0 +1,319 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import test from 'node:test'
+import { setImmediate as tick } from 'node:timers/promises'
+import { serveCall } from './call-session.mjs'
+
+const model = 'gemma4:e4b'
+const pcm = Buffer.alloc(24000, 3).toString('base64')
+const show = { details: { format: 'gguf' } }
+const row = (content, done = false) =>
+  JSON.stringify({ model, message: { role: 'assistant', content }, done }) + '\n'
+
+function call(t, opts = {}) {
+  const sent = [],
+    requests = []
+  let portrait,
+    closed = 0
+  const ws = Object.assign(new EventEmitter(), {
+    readyState: 1,
+    bufferedAmount: 0,
+    send: (value) => sent.push(JSON.parse(value)),
+    close() {
+      this.readyState = 3
+      this.emit('close')
+    },
+  })
+  t.after(() => ws.close())
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const body = JSON.parse(init.body)
+    requests.push({ url, init, body })
+    if (url.endsWith('/show')) return Response.json(opts.show?.() ?? show)
+    if (url.endsWith('/generate'))
+      return Response.json({ model, done: true, done_reason: 'load', response: '' })
+    return (
+      opts.chat?.(init.signal) ?? new Response(row('Two plus two is four. ') + row('Try another one!', true))
+    )
+  })
+  const renderer = {
+    transcribe: async () => 'What is two plus two?',
+    speak: async (_text, audio) => audio(pcm),
+    close: () => closed++,
+    ...opts.renderer,
+  }
+  serveCall(ws, {
+    model: opts.model ?? model,
+    createRenderer: async (name, send, signal) => {
+      portrait = send
+      return opts.create?.(name, signal, renderer) ?? renderer
+    },
+  })
+  const send = (p) =>
+    ws.emit('message', Buffer.isBuffer(p) ? p : Buffer.from(JSON.stringify(p)), Buffer.isBuffer(p))
+  if (opts.boot !== false) send({ op: 'boot', name: 'jane', model: 'malicious:cloud', ...opts.boot })
+  return {
+    ws,
+    sent,
+    send,
+    requests,
+    closed: () => closed,
+    portrait: (image) => portrait(image),
+    events: () => sent.map((p) => p.event),
+    chats: () => requests.filter((r) => r.url.endsWith('/chat')).map((r) => r.body.messages),
+  }
+}
+
+test('host speaks the opening sentence before the answer finishes streaming, with continuous sample offsets', async (t) => {
+  let finish
+  const c = call(t, {
+    chat: () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            const bytes = new TextEncoder().encode(row('Café sounds good. '))
+            controller.enqueue(bytes.slice(0, bytes.indexOf(195) + 1))
+            controller.enqueue(bytes.slice(bytes.indexOf(195) + 1))
+            finish = () => {
+              controller.enqueue(new TextEncoder().encode(row('See you there!', true)))
+              controller.close()
+            }
+          },
+        })
+      ),
+  })
+  await tick()
+  assert.deepEqual(c.events(), ['intro', 'ready'])
+  assert.equal(c.sent[0].via, 'dedicated')
+  assert.equal(c.sent[0].canInterrupt, true)
+  assert.equal(c.sent[1].renderer, 'gaussian')
+  c.ws.bufferedAmount = 1024 ** 2
+  c.portrait('stale')
+  c.ws.bufferedAmount = 0
+  c.portrait('fresh')
+  c.send(Buffer.alloc(16000, 10))
+  await tick()
+  assert.deepEqual(c.events(), ['intro', 'ready', 'portrait', 'heard', 'speech'])
+  assert.deepEqual(c.sent[2], { event: 'portrait', jpeg: 'fresh' })
+  assert.equal(c.sent[3].text, 'What is two plus two?')
+  assert.equal(c.sent[4].text, 'Café sounds good.')
+  finish()
+  await tick()
+  assert.deepEqual(c.events().slice(-2), ['speech', 'spoken'])
+  const id = c.sent[1].id
+  for (const [i, item] of c.sent.slice(4, 6).entries()) {
+    assert.equal(item.id, id)
+    assert.equal(item.pcm, pcm)
+    assert.equal(item.rate, 24000)
+    assert.equal(item.seq, i)
+    assert.equal(item.offset, i * 12000)
+    assert.deepEqual(item.timings.visemes, [])
+  }
+  assert.ok(
+    c.requests.every(
+      ({ url, init, body }) =>
+        url.startsWith('http://127.0.0.1:11434/api/') && init.redirect === 'error' && body.model === model
+    )
+  )
+  const req = c.requests.at(-1).body
+  assert.equal(req.stream, true)
+  assert.equal(req.think, false)
+  assert.equal(req.messages.at(-1).content, 'What is two plus two?')
+  assert.ok(c.requests.slice(0, -1).every(({ body }) => !body.messages && !body.prompt))
+})
+
+test('a follow-up remembers at most four turns, including only completely heard phrases after interruption', async (t) => {
+  const c = call(t, { boot: { name: 'mara' } })
+  await tick()
+  for (let i = 0; i < 6; i++) {
+    if (i) c.send({ op: 'next' })
+    c.send({ op: 'ask', text: 'Turn ' + i })
+    await tick()
+    assert.equal(c.sent.at(-1).event, 'spoken')
+    if (i === 4) {
+      const id = c.sent.at(-1).id
+      c.send({ op: 'interrupt', id, heardSamples: 12001 })
+      assert.deepEqual(c.sent.at(-1), { event: 'interrupted', id })
+    }
+  }
+  const messages = c.chats().at(-1)
+  assert.equal(messages.length, 10)
+  assert.match(messages[0].content, /Mara/)
+  assert.equal(messages[1].content, 'Turn 1')
+  assert.equal(messages.at(-2).content, 'Two plus two is four. [Interrupted by visitor]')
+})
+
+test('interrupt aborts recognition or generation, ignores late callbacks and accepts another turn', async (t) => {
+  let last, late, done
+  const c = call(t, {
+    renderer: {
+      transcribe: (_pcm, signal) =>
+        new Promise((resolve) => {
+          last = signal
+          done = resolve
+        }),
+      speak: (_text, send, signal) =>
+        new Promise((resolve) => {
+          last = signal
+          late = send
+          done = resolve
+        }),
+    },
+  })
+  await tick()
+  for (const input of [Buffer.alloc(8000, 55), { op: 'ask', text: 'Another' }]) {
+    const id = c.sent.at(-1).id
+    c.send(input)
+    await tick()
+    assert.equal(last.aborted, false)
+    c.send({ op: 'interrupt', id, heardSamples: 0 })
+    assert.equal(last.aborted, true)
+    assert.equal(c.sent.at(-1).event, 'interrupted')
+    c.send({ op: 'next' })
+    // ASR and TTS share one worker each. The phone can already be recording
+    // again, but cannot submit the next turn into a still-occupied worker.
+    assert.equal(c.sent.at(-1).event, 'interrupted')
+    late?.(pcm)
+    done('late')
+    await tick()
+    assert.equal(c.sent.at(-1).event, 'ready')
+    assert.notEqual(c.sent.at(-1).id, id)
+  }
+  assert.equal(c.chats().length, 1)
+  assert.ok(!c.events().includes('speech'))
+})
+
+test('empty microphone input returns to the listener without invoking chat or adding history', async (t) => {
+  const c = call(t, { renderer: { transcribe: async () => '  ' } })
+  await tick()
+  for (const b of [0, 2]) {
+    c.send(Buffer.alloc(8000, b))
+    await tick()
+    assert.equal(c.sent.at(-1).event, 'unheard')
+    c.send({ op: 'next' })
+  }
+  c.send({ op: 'ask', text: 'Hello' })
+  await tick()
+  assert.equal(c.chats().length, 1)
+  assert.equal(c.chats()[0].length, 2)
+})
+
+test('remote aliases cannot receive history, including if the operator replaces a local model mid-call', async (t) => {
+  let metadata = show
+  const c = call(t, { show: () => metadata })
+  await tick()
+  assert.equal(c.sent.at(-1).event, 'ready')
+  metadata = { ...show, remote_host: 'https://example.invalid' }
+  c.send({ op: 'ask', text: 'Secret' })
+  await tick()
+  assert.equal(c.chats().length, 0)
+  assert.deepEqual(c.sent.at(-1), { event: 'failure', code: 'model' })
+  assert.equal(c.closed(), 1)
+})
+
+test('a session closed during boot disposes a late renderer, with no media after disconnect', async (t) => {
+  let load, signal
+  const c = call(t, {
+    create: (_name, connection, renderer) =>
+      new Promise((resolve) => {
+        signal = connection
+        load = () => resolve(renderer)
+      }),
+  })
+  await tick()
+  c.ws.close()
+  assert.equal(signal.aborted, true)
+  load()
+  c.portrait('late')
+  await tick()
+  assert.equal(c.closed(), 1)
+  assert.ok(!c.events().includes('ready'))
+  assert.ok(!c.events().includes('portrait'))
+})
+
+test('a socket that never sends boot is closed before allocating a renderer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const c = call(t, { boot: false })
+  t.mock.timers.tick(5000)
+  assert.equal(c.ws.readyState, 3)
+  assert.equal(c.requests.length, 0)
+  assert.equal(c.closed(), 0)
+})
+
+test('voice activity resets the idle deadline, outgoing portrait traffic does not', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const c = call(t)
+  await tick()
+  t.mock.timers.tick(175000)
+  c.send({ op: 'ask', text: 'Hello' })
+  await tick()
+  t.mock.timers.tick(179000)
+  c.portrait('still moving')
+  assert.equal(c.ws.readyState, 1)
+  t.mock.timers.tick(1000)
+  assert.deepEqual(c.sent.at(-1), { event: 'failure', code: 'idle' })
+  assert.equal(c.closed(), 1)
+  c.portrait('late')
+  assert.equal(c.sent.at(-1).event, 'failure')
+})
+
+test('disconnect cancels a pending loopback model call and releases the renderer', async (t) => {
+  let pending
+  const c = call(t, {
+    chat: (signal) =>
+      new Promise((_resolve, reject) => {
+        pending = signal
+        signal.addEventListener('abort', () => reject(signal.reason))
+      }),
+  })
+  await tick()
+  c.send({ op: 'ask', text: 'Hello' })
+  await tick()
+  c.ws.close()
+  await tick()
+  assert.equal(pending.aborted, true)
+  assert.equal(c.closed(), 1)
+  assert.equal(c.sent.at(-1).event, 'heard')
+})
+
+test('a hung renderer times out, aborts and tears down once without logging input', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let signal
+  const c = call(t, {
+    renderer: {
+      transcribe: (_pcm, s) => {
+        signal = s
+        return new Promise(() => {})
+      },
+    },
+  })
+  await tick()
+  c.send(Buffer.alloc(8000, 1))
+  await tick()
+  t.mock.timers.tick(30000)
+  assert.equal(signal.aborted, true)
+  assert.deepEqual(c.sent.at(-1), { event: 'failure', code: 'audio' })
+  assert.equal(c.closed(), 1)
+})
+
+for (const [name, options, bad] of [
+  ['unsupported actor', { boot: { name: '__proto__' } }],
+  ['cloud tag', { model: 'other:cloud' }],
+  ['missing local weights', { show: () => ({}) }],
+  ['unbounded typed question', {}, { op: 'ask', text: 'x'.repeat(501) }],
+  ['early reservation', {}, { op: 'next' }],
+  ['odd PCM', {}, Buffer.alloc(8001)],
+  ['oversized PCM', {}, Buffer.alloc(640002)],
+  ['stale interrupt', {}, { op: 'interrupt', id: 'other', heardSamples: 0 }],
+  ['broken stream', { chat: () => new Response(row('secret')) }, { op: 'ask', text: 'Q' }],
+  ['renderer emits no audio', { renderer: { speak: async () => {} } }, { op: 'ask', text: 'Q' }],
+]) {
+  test('fail closed on ' + name, async (t) => {
+    const c = call(t, options)
+    await tick()
+    if (bad) c.send(bad)
+    await tick()
+    assert.equal(c.sent.at(-1).event, 'failure')
+    assert.equal(c.ws.readyState, 3)
+    assert.ok(!JSON.stringify(c.sent).includes('secret'))
+  })
+}

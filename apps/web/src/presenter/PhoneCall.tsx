@@ -1,0 +1,189 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowUp,
+  AudioLines,
+  LoaderCircle,
+  Mic,
+  PhoneOff,
+  RotateCcw,
+  ShieldCheck,
+  Square,
+  X,
+} from 'lucide-react'
+import { PresenterSession, type CallActor, type State } from './session'
+import './phone.css'
+
+const names = { jane: 'Jane', jack: 'Jack', john: 'John', sasha: 'Sasha', mara: 'Mara' } as const
+const cast = Object.keys(names) as CallActor[]
+const initial: State = { phase: 'Connecting', error: '', caption: '', idle: false, video: false }
+
+export function PhoneCall() {
+  const selection = new URLSearchParams(location.search).get('presenter')
+  const actor = cast.find((key) => key === selection) ?? 'jane'
+  const name = names[actor]
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const session = useRef<PresenterSession<CallActor> | undefined>(undefined)
+  const [state, setState] = useState(initial)
+  const [text, setText] = useState('')
+  const [ended, setEnded] = useState(false)
+
+  useEffect(() => {
+    document.title = name + ' · Companion call'
+    let call: PresenterSession<CallActor>
+    try {
+      session.current = call = new PresenterSession(actor, canvas.current!, setState)
+    } catch {
+      setState({ ...initial, phase: 'Offline', error: 'Check your browser’s audio settings and reconnect.' })
+      return
+    }
+    const end = () => {
+      call.close()
+      setEnded(true)
+    }
+    const hide = () => {
+      if (document.hidden) end()
+    }
+    document.addEventListener('visibilitychange', hide)
+    window.addEventListener('pagehide', end)
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('pagehide', end)
+      call.close()
+      session.current = undefined
+    }
+  }, [actor, name])
+
+  const { phase, idle, handsFree, caption, error } = state
+  const ready = phase === 'Ready'
+  const offline = phase === 'Offline' || ended
+  const replying = phase === 'Thinking' || phase === 'Speaking'
+  const instructions = {
+    Connecting: 'Connecting to your host…',
+    Ready: 'Ask one question or start a hands-free call.',
+    'Opening mic': 'Waiting for microphone access…',
+    Listening: handsFree ? 'Pause to send. Speak again to interrupt.' : 'Tap Send when you finish speaking.',
+    Thinking: 'Listening back…',
+    Speaking: name + ' is speaking…',
+    Offline: 'Call disconnected.',
+  }
+  return (
+    <main className="phone-call" data-phase={ended ? 'Offline' : phase}>
+      <header>
+        <img src="/assets/ci-logo-white-banner.svg" alt="Companion Intelligence" />
+        <span>
+          <ShieldCheck size={16} /> Private host
+        </span>
+        {!offline && (
+          <button
+            type="button"
+            aria-label="End call"
+            onClick={() => {
+              session.current?.close()
+              setEnded(true)
+            }}
+          >
+            <PhoneOff size={18} />
+          </button>
+        )}
+      </header>
+      <nav aria-label="Presenters">
+        {cast.map((id) => (
+          <a key={id} href={'/call?presenter=' + id} aria-current={actor === id ? 'page' : undefined}>
+            {names[id]}
+          </a>
+        ))}
+      </nav>
+      <div className="pc-picture" data-pocket={actor === 'mara'}>
+        <canvas ref={canvas} aria-label={name + ' portrait'} width={448} height={448} />
+        {!idle && !offline && <LoaderCircle className="pc-spinner" size={30} aria-label="Loading portrait" />}
+        <strong>{name}</strong>
+        <span role="status">
+          {handsFree && !offline && <Mic size={16} />}
+          {ended ? 'Disconnected' : phase}
+        </span>
+      </div>
+      <p aria-live="polite" className="pc-line">
+        {ended ? 'Call ended.' : error || caption || instructions[phase]}
+      </p>
+      <div className="pc-buttons">
+        {offline ? (
+          <button className="pc-primary" onClick={() => location.reload()}>
+            <RotateCcw />
+            Reconnect
+          </button>
+        ) : replying ? (
+          <button className="pc-primary" onClick={() => session.current?.interrupt()}>
+            <Square />
+            {handsFree ? 'Stop hands free' : 'Stop reply'}
+          </button>
+        ) : phase === 'Opening mic' || phase === 'Listening' ? (
+          <>
+            <button onClick={() => session.current?.discard()}>
+              <X />
+              {handsFree ? 'Stop hands free' : 'Discard'}
+            </button>
+            {!handsFree && (
+              <button
+                className="pc-primary"
+                disabled={phase !== 'Listening'}
+                onClick={() => session.current?.sendMic()}
+              >
+                <ArrowUp />
+                Send
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <button
+              className="pc-primary"
+              disabled={!ready}
+              onClick={() => void session.current?.listen(true)}
+            >
+              <AudioLines />
+              Hands free
+            </button>
+            <button disabled={!ready} onClick={() => void session.current?.listen()}>
+              <Mic />
+              Ask once
+            </button>
+          </>
+        )}
+      </div>
+      {!offline && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!ready || !text.trim()) return
+            session.current?.ask(text)
+            setText('')
+            event.currentTarget.querySelector('input')?.blur()
+          }}
+        >
+          <input
+            maxLength={500}
+            aria-label={'Message ' + name}
+            placeholder={'Message ' + name + '…'}
+            enterKeyHint="send"
+            autoComplete="off"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <button disabled={!ready || !text.trim()} aria-label="Send message">
+            <ArrowUp size={21} />
+          </button>
+        </form>
+      )}
+      <footer>
+        Your private host processes voice and text. Hands free sends speech when you pause. Calls end after 3
+        minutes of inactivity.
+        {actor === 'mara' && (
+          <>
+            {' '}
+            <a href="/credits/pocket-notices.txt">Pocket Avatar by Steve Darlow</a>
+          </>
+        )}
+      </footer>
+    </main>
+  )
+}
