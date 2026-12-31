@@ -11,3 +11,7 @@ capacitor-cordova-ios-plugins
 # Generated Config files
 App/App/capacitor.config.json
 App/App/config.xml
+
+# Local Pocket project and private weights from stage-apple.py
+App/App-Pocket.xcodeproj/
+App/Pocket-libpocket-*/

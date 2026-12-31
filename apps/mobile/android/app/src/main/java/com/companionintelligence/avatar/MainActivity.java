@@ -7,6 +7,12 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
+    @Override
+    protected void onCreate(android.os.Bundle state) {
+        if (BuildConfig.POCKET_NATIVE) registerPlugin(PocketNative.class);
+        super.onCreate(state);
+    }
+
     // SystemBars applies its own icon colour from a task it posts to the main thread, so ours
     // is queued behind it. Set directly, it would be overwritten.
     @Override

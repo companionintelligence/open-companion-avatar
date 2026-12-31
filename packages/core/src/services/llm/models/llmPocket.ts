@@ -1,5 +1,6 @@
 import type { LLMParams, LLMResult } from '../llmTypes'
 import { linkSignals, readLatestInterrupt } from '../llmInterrupt'
+import { nativeSDK, pocketPort } from './pocketNative'
 import { pocketGuide } from './pocketGuide'
 
 type Exchange = { q: string; a: string }
@@ -7,6 +8,7 @@ type Brain = {
   ready(): Promise<{ able: boolean; here: boolean }>
   load(progress?: (value: number) => void, signal?: AbortSignal): Promise<void>
   (question: string, past: Exchange[], signal: AbortSignal): AsyncIterable<string>
+  reset?(): void
   end(): void
 }
 type SDK = {
@@ -17,11 +19,14 @@ type SDK = {
 const path = '/pocket-sdk/'
 const entry = path + 'pocket-avatar.js'
 export const pocketAvailable = () =>
+  !!pocketPort() ||
   import.meta.env.VITE_POCKET_SELF_HOSTED === 'true' ||
   import.meta.env.VITE_POCKET_PACKED === 'true' ||
   import.meta.env.VITE_POCKET_TEXT_PACKED === 'true'
 
 async function localSDK(): Promise<SDK> {
+  const port = pocketPort()
+  if (port) return nativeSDK(port)
   if (!pocketAvailable()) throw Error('This build has no local Pocket model.')
   const sdk: SDK = await import(/* @vite-ignore */ entry)
   sdk.useAssets(path, false)
@@ -39,19 +44,39 @@ export class PocketModel {
   private pairs: Exchange[] = []
   private active?: Brain
   private turn?: AbortController
+  private prepared?: Promise<SDK>
   private readonly load: () => Promise<SDK>
 
   constructor(load: () => Promise<SDK> = localSDK) {
     this.load = load
   }
 
+  // Load only after the visitor selects Pocket. An interrupted preparation
+  // must never revive an old conversation or close a newer worker.
+  prepare() {
+    if (this.prepared) return
+    const pending = this.load().then(async (sdk) => {
+      if (this.prepared === pending) {
+        const brain = (this.active = sdk.onDevice())
+        await brain.load()
+      }
+      return sdk
+    })
+    this.prepared = pending
+    void pending.catch(() => {
+      if (this.prepared === pending) this.prepared = undefined
+    })
+  }
+
   clear() {
+    this.active?.reset?.()
     this.turn?.abort()
     this.turn = undefined
     this.pairs = []
   }
 
   dispose() {
+    this.prepared = undefined
     this.clear()
     this.active?.end()
     this.active = undefined
@@ -81,12 +106,15 @@ export class PocketModel {
         turn.abort()
         const worker = this.active
         this.active = undefined
+        this.prepared = undefined
         worker?.end()
       }, 90000)
     }
     const generate = async (): Promise<LLMResult> => {
-      const sdk = await this.load()
+      if (this.prepared) statusCallback?.({ color: 'loading', text: 'Starting Pocket…' })
+      const sdk = await (this.prepared ?? this.load())
       if (stale()) return cancelled
+      this.prepared = Promise.resolve(sdk)
       const brain = (this.active = sdk.onDevice({ name, role: pocketGuide(name, userMessage, this.pairs) }))
       // The SDK reports each downloaded block. Thousands of redundant React
       // updates and console messages compete with the room's animation loop.

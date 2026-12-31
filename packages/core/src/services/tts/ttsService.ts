@@ -12,6 +12,8 @@ import { isIOSShell } from '../../config/nativeShell'
 import { inBay07 } from '../llm/config/bay07'
 import { cleanText } from './textUtils'
 import { takeJuneNotice } from './hostedNotice'
+import { AI_NOTICE } from '../safety/aiNotice'
+import { pocketPort, pocketWave } from '../llm/models/pocketNative'
 import { CUT_OFF, deviceVoice } from './deviceVoice'
 import { offerVoice, type SayNow } from './hearVoice'
 import { recordingOf, type LineTimings } from './recordings'
@@ -123,6 +125,14 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
   // The configured voice, or else the default of the engine in config.mode. A string, so the callbacks
   // that read it keep their identity across renders.
   const voice = voiceFor(config)
+  // Render the fixed disclosure while loading the selected local model.
+  // Nothing is played or marked as heard until the normal turn queue asks.
+  const localNotice = useRef<{ voice: string; bytes: Promise<ArrayBuffer | undefined> } | undefined>(undefined)
+  useEffect(() => {
+    if (!config.localVoiceOnly || !pocketPort()) return
+    localNotice.current = { voice, bytes: pocketWave(AI_NOTICE, voice).catch(() => undefined) }
+    return () => { localNotice.current = undefined }
+  }, [voice, config.localVoiceOnly])
   const [revision, setRevision] = useState(0)
   const bumpRevision = useCallback(() => setRevision((value) => value + 1), [])
   const isProcessing = useRef(false)
@@ -548,6 +558,13 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
         if (config.mode === 'remote') {
           await generateRemoteAudio(message)
         } else if (config.mode === 'browser') {
+          if (config.localVoiceOnly) {
+            const cached = localNotice.current
+            const prepared = message.text === AI_NOTICE && cached?.voice === voice ? await cached.bytes : undefined
+            const wave = prepared ?? await pocketWave(message.text, voice).catch(() => undefined)
+            if (message.controller.signal.aborted) return
+            if (wave) message.audio = wave
+          }
           const recording = recordingOf(config.recordings, message.text)
           if (recording) {
             try {
@@ -602,7 +619,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
         message.error = errMessage
       }
     },
-    [config.recordings, config.mode, generateRemoteAudio, generateBrowserAudio, generateLocalAudio, generatePocketAudio, generateSyntheticAudio, generateTimedAudio]
+    [voice, config.localVoiceOnly, config.recordings, config.mode, generateRemoteAudio, generateBrowserAudio, generateLocalAudio, generatePocketAudio, generateSyntheticAudio, generateTimedAudio]
   )
 
   const startGeneration = useCallback(
@@ -613,10 +630,10 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
   // The proxy's modes make one breath ahead: while one plays, the audio of the next is asked for. So the gap
   // between two breaths is not the time it takes to synthesize the second. A recording is fetched ahead too.
   const generateAhead = useCallback(() => {
-    if (config.mode !== 'remote' && config.mode !== 'headtts' && !config.recordings) return
+    if (config.mode !== 'remote' && config.mode !== 'headtts' && !config.recordings && !config.localVoiceOnly) return
     const [playing, next] = messageQueue.current
     if (playing?.status === 'playing' && next) void startGeneration(next)
-  }, [config.mode, config.recordings, startGeneration])
+  }, [config.mode, config.recordings, config.localVoiceOnly, startGeneration])
 
   // Process the queue sequentially
   const processQueue = useCallback(async () => {
@@ -992,7 +1009,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
 
   // Keep the voice list warm so the first utterance can honour the voice.
   useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || (config.localVoiceOnly && isIOSShell())) return
     const refresh = () => {
       const voices = speechSynthesis.getVoices()
       if (voices.length > 0) cachedVoicesRef.current = voices
@@ -1000,7 +1017,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
     refresh()
     speechSynthesis.addEventListener?.('voiceschanged', refresh)
     return () => speechSynthesis.removeEventListener?.('voiceschanged', refresh)
-  }, [])
+  }, [config.localVoiceOnly])
 
   // Cleanup requests and worker on unmount
   useEffect(() => {

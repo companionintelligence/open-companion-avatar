@@ -1,0 +1,164 @@
+package com.companionintelligence.avatar;
+
+import android.util.Base64;
+import androidx.annotation.Keep;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@Keep
+@CapacitorPlugin(name = "PocketNative")
+public final class PocketNative extends Plugin {
+    private static final String SHA = "1093f1331319199bbcacdbd7ecc9aa6e5678db6b55073948d0f508be90c8ab68";
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private long handle;
+    private String owner = "";
+    private int turn = -1;
+
+    private static native long open(byte[] path);
+    private static native byte[] speech(byte[] text, int voice);
+    private static native int begin(long handle, byte[] system, byte[] question);
+    private static native int next(long handle, byte[] bytes);
+    private static native void reset(long handle);
+    private static native void close(long handle);
+
+    private File model() throws Exception {
+        // mmap needs a real path. Install once, atomically, outside Android backup.
+        File dir = getContext().getNoBackupFilesDir();
+        File file = new File(dir, "pocket-" + SHA + ".gguf");
+        if (file.length() == 229313568L) return file;
+        File tmp = File.createTempFile("pocket", ".part", dir);
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream src = getContext().getAssets().open("PocketPack/model.gguf");
+                 FileOutputStream out = new FileOutputStream(tmp)) {
+                byte[] buffer = new byte[262144];
+                for (int n; (n = src.read(buffer)) > 0;) {
+                    digest.update(buffer, 0, n);
+                    out.write(buffer, 0, n);
+                }
+                out.getFD().sync();
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest.digest()) hex.append(String.format("%02x", b & 255));
+            if (!SHA.contentEquals(hex) || !tmp.renameTo(file)) throw new IllegalStateException();
+            return file;
+        } finally { tmp.delete(); }
+    }
+
+    private void release() {
+        if (handle != 0) close(handle);
+        owner = "";
+        handle = 0;
+        turn = -1;
+    }
+
+    @Override protected void handleOnDestroy() {
+        if (worker.isShutdown()) return;
+        worker.execute(this::release);
+        worker.shutdown();
+    }
+
+    @PluginMethod public void exchange(PluginCall call) {
+        getBridge().executeOnMainThread(() -> dispatch(call));
+    }
+
+    // Called only on the UI thread. A slow load can outlive the activity or
+    // its navigation. Never deliver old answers outside the local shell.
+    private boolean activePage() {
+        if (worker.isShutdown()) return false;
+        String url = getBridge().getWebView().getUrl();
+        return url != null && url.startsWith("https://localhost/");
+    }
+
+    private void dispatch(PluginCall call) {
+        if (worker.isShutdown()) return;
+        if (!activePage()) {
+            call.reject("Unavailable");
+            return;
+        }
+        worker.execute(() -> {
+            if (worker.isShutdown()) return;
+            try {
+                JSObject reply = run(call);
+                getBridge().executeOnMainThread(() -> {
+                    if (activePage()) call.resolve(reply);
+                });
+            } catch (Exception | LinkageError error) {
+                getBridge().executeOnMainThread(() -> {
+                    if (activePage()) call.reject("Local model unavailable");
+                });
+            }
+        });
+    }
+
+    private JSObject run(PluginCall call) throws Exception {
+        String op = call.getString("op", "");
+        String id = call.getString("session", "");
+        int serial = call.getInt("turn", -1);
+        if (id.isEmpty() || id.length() > 64) throw new IllegalArgumentException();
+        JSObject result = new JSObject();
+        if (op.equals("speech")) {
+            String line = call.getString("question", "");
+            byte[] text = line.getBytes(StandardCharsets.UTF_8);
+            if (text.length == 0 || text.length > 1024 || line.indexOf(0) >= 0) throw new IllegalArgumentException();
+            System.loadLibrary("pocket_jni");
+            byte[] pcm = speech(text, serial);
+            if (pcm == null) throw new IllegalStateException();
+            result.put("data", Base64.encodeToString(pcm, Base64.NO_WRAP));
+            result.put("done", true);
+            return result;
+        }
+        if (op.equals("warm")) {
+            if (handle == 0) {
+                System.loadLibrary("pocket_jni");
+                handle = open(model().getAbsolutePath().getBytes(StandardCharsets.UTF_8));
+                if (handle == 0) throw new IllegalStateException();
+            }
+            if (!id.equals(owner)) reset(handle);
+            owner = id;
+            turn = -1;
+            return result;
+        }
+        if (!id.equals(owner) || handle == 0) throw new IllegalStateException();
+        switch (op) {
+            case "reset":
+                reset(handle);
+                turn = -1;
+                break;
+            case "close":
+                release();
+                break;
+            case "begin":
+                turn = -1;
+                String system = call.getString("system", "");
+                String question = call.getString("question", "");
+                if (serial < 0 || system.length() > 4096 || question.length() > 4096 ||
+                    system.indexOf(0) >= 0 || question.indexOf(0) >= 0 ||
+                    begin(handle, system.getBytes(StandardCharsets.UTF_8), question.getBytes(StandardCharsets.UTF_8)) != 0)
+                    throw new IllegalArgumentException();
+                turn = serial;
+                break;
+            case "next":
+                if (turn < 0 || turn != serial) throw new IllegalStateException();
+                byte[] bytes = new byte[16384];
+                int n = next(handle, bytes);
+                if (n < 0) { turn = -1; throw new IllegalStateException(); }
+                if (n == 0) turn = -1;
+                result.put("done", n == 0);
+                result.put("data", Base64.encodeToString(bytes, 0, n, Base64.NO_WRAP));
+                break;
+            default: throw new IllegalArgumentException();
+        }
+        return result;
+    }
+}

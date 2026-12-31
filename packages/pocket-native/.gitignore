@@ -1,0 +1,6 @@
+/build/
+*.gguf
+*.a
+*.so
+*.dylib
+__pycache__/

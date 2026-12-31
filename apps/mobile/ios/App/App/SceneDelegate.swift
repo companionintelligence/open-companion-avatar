@@ -44,6 +44,12 @@ private final class StudioController: CAPBridgeViewController {
         // Capacitor replaces the content controller after webViewConfiguration returns.
         // Install on the final controller, before Capacitor injects its bridge.
         if skipPluginProbes { installPluginFlags(on: configuration.userContentController) }
+        #if POCKET_NATIVE
+        if let model = Bundle.main.path(forResource: "model", ofType: "gguf", inDirectory: "PocketPack") {
+            configuration.userContentController.addScriptMessageHandler(
+                PocketPage(model), contentWorld: .page, name: "PocketNative")
+        }
+        #endif
         startup?.observeMount(in: configuration.userContentController)
         if let entryDocument {
             let view = StudioWebView(frame: frame, configuration: configuration)

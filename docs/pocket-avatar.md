@@ -2,7 +2,9 @@
 
 ## Chat on this device
 
-In a [packed build](../scripts/pocket-assets/README.md#build-an-app-with-a-pinned-local-model), choose **Settings → Replies come from → Pocket AI · on this device → Save**. Type a question. The current 3D avatar stays in the room. The first question loads the model. A compatible local system voice can read replies, and captions still work without one. Microphone transcription is a separate setting. For a fully local test use the keyboard and leave the mic off.
+In a [native mobile build](../packages/pocket-native/README.md) or a [packed browser build](../scripts/pocket-assets/README.md#build-an-app-with-a-pinned-local-model), choose **Settings → Replies come from → Pocket AI · on this device → Save**. Type a question. The current 3D avatar stays in the room. Selecting Pocket starts model loading in the background. The native mobile package includes two offline voices. A packed browser can use a compatible local system voice. Captions still work without one. Microphone transcription is a separate setting. For a fully local test use the keyboard and leave the mic off.
+
+On visionOS, open the native room, choose **Pocket · on this device** and type a question. That choice controls the room guide. The web window has separate settings. The native pack handles text and spoken replies. Camera questions use the separate vision studio.
 
 While the model prepares a reply, the nonimmersive room renders on demand and requests a frame every 200 ms to keep the avatar moving. This frees GPU time for inference. Normal rendering resumes at the first sentence or when the turn ends. Immersive sessions keep their XR frame loop. The [standalone WebXR client](../apps/vanilla-client/README.md) also has an optional text build.
 

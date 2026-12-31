@@ -22,12 +22,30 @@ if (!releaseSigning && (releaseStoreFile || releaseStorePassword || releaseKeyAl
     logger.warn('Release signing needs all of KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD (or keystore.properties); the release build stays unsigned.')
 }
 
+def pocketDir = System.getenv('POCKET_NATIVE_DIR')
 android {
+    buildFeatures { buildConfig = true }
+    if (pocketDir) {
+        ['assets/PocketPack/model.gguf', 'assets/PocketPack/LIQUID-LICENSE',
+         'assets/PocketPack/FLITE-LICENSE', 'assets/PocketPack/FLITE-ACKNOWLEDGEMENTS',
+         'assets/PocketPack/LLAMA-LICENSE', 'jniLibs/arm64-v8a/libpocket_native.so',
+         'jniLibs/arm64-v8a/libpocket_jni.so'].each {
+            if (!new File(pocketDir, it).isFile()) throw new GradleException("Missing Pocket asset: $it")
+        }
+        sourceSets.main.assets.srcDir(new File(pocketDir, 'assets'))
+        sourceSets.main.jniLibs.srcDir(new File(pocketDir, 'jniLibs'))
+        androidResources { noCompress += 'gguf' }
+    }
     namespace = "com.companionintelligence.avatar"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
+        buildConfigField 'boolean', 'POCKET_NATIVE', pocketDir ? 'true' : 'false'
+        if (pocketDir) {
+            minSdkVersion 26
+            ndk { abiFilters 'arm64-v8a' }
+        }
         applicationId "com.companionintelligence.avatar"
-        minSdkVersion rootProject.ext.minSdkVersion
+        if (!pocketDir) minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 504006
         versionName "1.3.0"

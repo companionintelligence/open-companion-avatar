@@ -1,5 +1,8 @@
 import Foundation
 import SwiftUI
+#if POCKET_NATIVE
+import AVFoundation
+#endif
 
 /// One delegate per request. No cookies, disk caching or redirects to other hosts.
 private final class JuneStream: NSObject, URLSessionDataDelegate, @unchecked Sendable {
@@ -119,6 +122,151 @@ private struct JuneLine: Decodable {
             withJSONObject: body.merging(["session": id.uuidString.lowercased()]) { $1 })
         return req
     }
+    #if POCKET_NATIVE
+    @Published private(set) var local = false
+    @Published var draft = ""
+    private var pocket: PocketRuntime?
+    private var synth: AVSpeechSynthesizer?
+    private var sequence = 0
+
+    func localChat() {
+        close()
+        guard let path = Bundle.main.path(forResource: "model", ofType: "gguf", inDirectory: "PocketPack")
+        else { caption = "The local model is missing."; return }
+        local = true
+        id = UUID()
+        let session = id.uuidString
+        let turn = UUID()
+        current = turn
+        phase = .connecting
+        caption = "Loading Pocket on this device…"
+        let model = PocketRuntime(path: path)
+        pocket = model
+        job = Task {
+            do {
+                _ = try await model.exchange("warm", session: session)
+                guard self.current == turn else { return }
+                self.caption = "Ask about this room. Your text stays on this device."
+                self.phase = .idle
+            } catch {
+                guard self.current == turn else { return }
+                self.close()
+                self.caption = "Couldn’t load Pocket on this device."
+            }
+        }
+    }
+
+    func askLocal() {
+        let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let pocket, local, phase == .idle, !line.isEmpty, line.utf8.count <= 1024 else { return }
+        draft = ""
+        question = line
+        phase = .thinking
+        let turn = UUID()
+        current = turn
+        sequence += 1
+        let number = sequence
+        let session = id.uuidString
+        caption = "Thinking…"
+        complete = false
+        pending = 0
+        job = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let guide = "You are June, an AI museum guide. Give one short answer. Use these facts when relevant. A floppy disk stored documents and programs. Its magnetic disk had a square plastic case. Punched cards encoded data as holes. Magnetic tape reads data in sequence."
+                _ = try await pocket.exchange("begin", session: session, turn: number, system: guide, question: line)
+                var bytes = Data()
+                while self.current == turn && !Task.isCancelled {
+                    let next = try await pocket.exchange("next", session: session, turn: number)
+                    guard self.current == turn else { return }
+                    bytes.append(next.data)
+                    if let partial = String(data: bytes, encoding: .utf8), !partial.isEmpty { self.caption = partial }
+                    if next.done { break }
+                }
+                guard self.current == turn, !Task.isCancelled else { return }
+                guard let text = String(data: bytes, encoding: .utf8), !text.isEmpty else {
+                    throw PocketRuntime.Failure.decode
+                }
+                #if POCKET_SPEECH
+                do {
+                    let data = try await PocketRuntime.speech(text, voice: 0)
+                    guard self.current == turn else { return }
+                    try self.audio.play(data, rate: 16_000, onStart: { [weak self] _ in
+                        guard let self, self.current == turn else { return }
+                        self.phase = .speaking
+                    }, onEnd: { [weak self] in
+                        guard let self, self.current == turn else { return }
+                        self.phase = .idle
+                    })
+                } catch {
+                    if self.current == turn { self.readLocal(text, turn: turn) }
+                }
+                #else
+                self.readLocal(text, turn: turn)
+                #endif
+            } catch {
+                guard self.current == turn else { return }
+                self.caption = "No local answer. Try a shorter question."
+                self.phase = .idle
+            }
+        }
+    }
+
+    // Feed the same PCM queue that animates June in the gateway mode.
+    private func readLocal(_ text: String, turn: UUID) {
+        if synth == nil { synth = AVSpeechSynthesizer() }
+        let utterance = AVSpeechUtterance(string: text)
+        guard let synth, let voice = AVSpeechSynthesisVoice(language: "en-US") else { phase = .idle; return }
+        utterance.voice = voice
+        timer = Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled, current == turn, phase == .thinking else { return }
+            cancel() // Captions remain usable when no local voice is installed.
+        }
+        synth.write(utterance) { [weak self] buffer in
+            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+            let finished = pcm.frameLength == 0
+            let bytes = Self.convertPocket(pcm)
+            Task { @MainActor in
+                guard let self, self.current == turn else { return }
+                if finished {
+                    self.complete = true
+                    self.settle()
+                    return
+                }
+                guard !bytes.isEmpty else { return }
+                do {
+                    self.pending += 1
+                    try self.audio.play(bytes, rate: 24_000, onStart: { [weak self] _ in
+                        guard let self, self.current == turn else { return }
+                        self.phase = .speaking
+                    }, onEnd: { [weak self] in
+                        guard let self, self.current == turn else { return }
+                        self.pending -= 1
+                        self.settle()
+                    })
+                } catch { self.cancel() }
+            }
+        }
+    }
+
+    nonisolated private static func convertPocket(_ pcm: AVAudioPCMBuffer) -> Data {
+        let n = Int(pcm.frameLength)
+        let rate = pcm.format.sampleRate
+        guard rate > 0, n > 0, let samples = pcm.floatChannelData?[0] else { return Data() }
+        let count = Int((Double(n) * 24_000 / rate).rounded())
+        var result = Data(capacity: count * 2)
+        for i in 0..<count {
+            let position = Double(i) * rate / 24_000
+            let a = min(Int(position), n-1)
+            let sample = samples[a] + Float(position - Double(a)) * (samples[min(n-1,a+1)] - samples[a])
+            var v = Int16(max(-1, min(1, sample)) * 32767).littleEndian
+            withUnsafeBytes(of: &v) { result.append(contentsOf: $0) }
+        }
+        return result
+    }
+    #endif
+
     func connect() {
         cancel()
         id = UUID()
@@ -127,6 +275,9 @@ private struct JuneLine: Decodable {
         submit(["prepare": true], prepare: true)
     }
     func cancel() {
+        #if POCKET_NATIVE
+        synth?.stopSpeaking(at: .immediate)
+        #endif
         current = UUID()
         job?.cancel()
         job = nil
@@ -139,6 +290,12 @@ private struct JuneLine: Decodable {
     }
     func close() {
         cancel()
+        #if POCKET_NATIVE
+        local = false
+        draft = ""
+        synth = nil
+        pocket = nil
+        #endif
         audio.close()
         phase = .offline
         access = ""
@@ -413,12 +570,42 @@ struct JuneVoicePanel: View {
                 if !voice.question.isEmpty { Text(voice.question).foregroundStyle(.secondary).lineLimit(4) }
                 Text(voice.caption).font(.headline).lineLimit(8).fixedSize(horizontal: false, vertical: true)
                 if voice.phase == .offline {
+                    #if POCKET_NATIVE
+                    Button("Pocket · on this device") { voice.localChat() }
+                    #endif
                     Text("Voice goes to your speech gateway. Qwen4 receives the transcript.").font(.callout)
                     Button("Connect voice") {
                         if voice.host.isEmpty { voice.showSettings = true } else { voice.connect() }
                     }
                 } else {
+                    #if POCKET_NATIVE
+                    if voice.local {
+                        TextField("Ask June", text: $voice.draft).onSubmit { voice.askLocal() }
+                        HStack {
+                            if voice.phase == .idle {
+                                Button("Ask") { voice.askLocal() }
+                                    .disabled(voice.draft.isEmpty || voice.draft.utf8.count > 1024)
+                            } else if voice.enabled {
+                                Button("Stop") { voice.cancel() }
+                            }
+                            Button("Close") { voice.close() }
+                            Text("Pocket · offline").font(.caption)
+                        }
+                    }
+                    #endif
                     HStack {
+                        #if POCKET_NATIVE
+                        if !voice.local { gatewayControls }
+                        #else
+                        gatewayControls
+                        #endif
+                    }
+                }
+            }
+        }.frame(width: 366, alignment: .leading).padding(24).glassBackgroundEffect()
+    }
+
+    @ViewBuilder private var gatewayControls: some View {
                         Button {
                             voice.toggleMic()
                         } label: {
@@ -435,9 +622,5 @@ struct JuneVoicePanel: View {
                             }.accessibilityLabel("Disconnect voice")
                             Text("Qwen4 · beta-max").font(.caption)
                         }
-                    }
-                }
-            }
-        }.frame(width: 366, alignment: .leading).padding(24).glassBackgroundEffect()
     }
 }

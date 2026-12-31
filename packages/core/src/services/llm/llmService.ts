@@ -38,6 +38,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { llmCloud } from './models/llmCloud'
 import { llmDirected } from './models/llmDirected'
 import { PocketModel } from './models/llmPocket'
+import { pocketPort } from './models/pocketNative'
 import { llmLocal } from './models/llmLocal'
 import { llmOllama } from './models/llmOllama'
 import { llmProxy } from './models/llmProxy'
@@ -174,6 +175,7 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
     if (!usingPocket) return
     cancel()
     pocket.clear()
+    pocket.prepare()
     return () => {
       cancel()
       pocket.dispose()
@@ -424,7 +426,9 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
         return
       }
 
-      if (activationState === 'unverified') {
+      // A bundled engine on the installed app origin cannot transmit the
+      // question. Let its pending local warmup resolve on the first turn.
+      if (activationState === 'unverified' && !(usingPocket && pocketPort())) {
         onStatus?.({ color: 'error', text: 'Connection not verified' })
         concludeUnanswered('I am not connected yet. Open Settings and run Check connection before we talk.')
         return

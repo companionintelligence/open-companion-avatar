@@ -40,7 +40,7 @@ export function pocketGuide(name: string, question: string, past: readonly { q: 
     'You are ' +
       identity +
       ', a local AI guide. Answer briefly and accurately. Say when unsure. You cannot see the visitor, access private data or take actions.',
-    note && 'Relevant exhibit facts. Use these when answering about this exhibit. ' + note
+    note && 'Use only the following facts for this exhibit. Quote one short matching sentence. ' + note
   ]
     .filter(Boolean)
     .join(' ')

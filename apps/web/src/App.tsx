@@ -267,10 +267,10 @@ export const App = () => {
   )
 
   // In WKWebView even an empty utterance can block the UI while iOS starts
-  // its speech service. Recorded tours only need Web Audio. Arm device speech
+  // its speech service. Tours and native Pocket use Web Audio. Arm device speech
   // on the next gesture if the visitor switches to a synthesized voice.
   const browserVoice = location.protocol !== 'capacitor:' ||
-    (agentConfig.tts.mode === 'browser' && !agentConfig.tts.recordings)
+    (!pocket && agentConfig.tts.mode === 'browser' && !agentConfig.tts.recordings)
   useEffect(() => wakeAudioOnFirstGesture({ browserVoice }), [browserVoice])
 
   // The mic is asked for only when voice input is turned on. When it cannot be had, the setting goes off,
