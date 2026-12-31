@@ -125,6 +125,7 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).get(
 export const App = () => {
   const [editing, setEditing] = useState(() => new URLSearchParams(location.search).get('studio') === '1')
   const [preview, setPreview] = useState<StudioRole>()
+  const [studioDetail, setStudioDetail] = useState(false)
   const [crop, setCrop] = useState<'full' | 'head' | 'upper'>('upper')
   const [{current: savedRole}] = useSimpleStore(StudioPerformance)
   const { isMobile } = useResponsiveLayout()
@@ -243,9 +244,9 @@ export const App = () => {
   const studio = editing && !showOnboarding && !immersive && !inRoom && !company
   const activeSceneConfig = useMemo(
     () => studio
-      ? { ...sceneConfig, environment: 'datacenter-1970s' as const, bayFraming: crop, lightingPreset: preview?.light }
+      ? { ...sceneConfig, environment: 'datacenter-1970s' as const, bayFraming: crop, studioDetail, lightingPreset: preview?.light }
       : scene ? { ...sceneConfig, lightingPreset: liveRole?.light, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, visitor, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : liveRole ? { ...sceneConfig, lightingPreset: liveRole.light } : sceneConfig,
-    [studio, crop, preview?.light, liveRole, scene, framing, playback, company, outing, performance, stage, driving, performers, visitor, finishes]
+    [studio, crop, studioDetail, preview?.light, liveRole, scene, framing, playback, company, outing, performance, stage, driving, performers, visitor, finishes]
   )
   // Why voice input last failed to start, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
@@ -645,11 +646,12 @@ export const App = () => {
         <ConsentSheet generatedNotice={modelAnswers} />
       </main>
       {studio ? <Suspense fallback={<p role="status">Opening Avatar Studio…</p>}>
-        <Studio onPreview={setPreview} crop={crop} setCrop={setCrop} stop={stopAvatar}
+        <Studio detail={studioDetail} setDetail={setStudioDetail} onPreview={setPreview} crop={crop} setCrop={setCrop} stop={stopAvatar}
           speaking={voiceStatus === 'speaking'} voiceMode={agentConfig.tts.mode}
           close={() => {
             setEditing(false)
             setPreview(undefined)
+            setStudioDetail(false)
             const url = new URL(location.href)
             if (url.searchParams.has('studio')) {
               url.searchParams.delete('studio')

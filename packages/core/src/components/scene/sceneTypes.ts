@@ -42,6 +42,8 @@ export interface SceneConfig {
   }
   /** Flat-screen Bay 07 composition. Immersive cameras always track the viewer. */
   bayFraming?: 'room' | 'full' | 'mid' | 'upper' | 'head'
+  /** Temporary supersampling when inspecting a guide in Avatar Studio. */
+  studioDetail?: boolean
   /** Optional standalone lighting preset for embeds and product-shot scenes. */
   lightingPreset?: AvatarLightingPreset
   /** Optional scale preset for the avatar inside the scene. */

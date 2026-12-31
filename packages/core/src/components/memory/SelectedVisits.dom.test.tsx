@@ -372,7 +372,7 @@ it.each([
     { positionM: new Array(3) },
     { positionM: Object.assign([1, 2, 3], { photo: 'x' }) },
     { photo: 'x' }
-  ].map((extra) => [
+  ].map<[unknown]>((extra) => [
     {
       ...open,
       pair: {

@@ -23,10 +23,14 @@
  * Usage:
  *   node scripts/pack-assets.mjs [web] [vision-pro] ...   # default: all apps
  */
-import { existsSync, rmSync, cpSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, rmSync, cpSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, resolve, relative } from 'node:path'
 
+import { offlineEditor } from '../packages/creator/demo/bundle.mjs'
+import { buildSync } from 'esbuild'
 import { UNPLAYED } from './unplayed-clips.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -162,8 +166,64 @@ function listFilesRaw(dir) {
   return out
 }
 
-const perApp = MEDIA.reduce((n, m) => n + sizeOf(join(canonical, m)), 0)
+// The studio fetches these only when a visitor requests a fit or a motion. Keep all inference on
+// the app's own origin, including MediaPipe's WASM loader. Pages caps each file at 25 MiB.
+const core = join(repoRoot, 'packages/core')
+const vision = dirname(createRequire(join(core, 'package.json')).resolve('@mediapipe/tasks-vision'))
+const studio = join(core, 'studio-assets')
+const weights = 'sprongmotion-14m-v1.gguf'
+// A single HTML file for offline use, plus a small module for Three.js hosts.
+const source = join(core, 'src/components/studio')
+const bundle = (name, format, external = []) => buildSync({
+  entryPoints: [join(source, name + '.ts')], write: false, bundle: true, platform: 'browser', format,
+  target: 'es2022', minify: true, legalComments: 'inline', external
+}).outputFiles[0].text
+const license = readFileSync(join(repoRoot, 'LICENSE'), 'utf8')
+const workshop = join(repoRoot, 'packages/creator')
+const workshopLicense = readFileSync(join(workshop, 'LICENSE'), 'utf8')
+const notices = [
+  license, workshopLicense, readFileSync(join(core, 'node_modules/three/LICENSE'), 'utf8'),
+  'Meshoptimizer · MIT License · Copyright (C) 2016-2024, by Arseny Kapoulkine',
+  readFileSync(join(core, 'node_modules/@pixiv/three-vrm/LICENSE'), 'utf8')
+].join('\n')
+const script = '/*\n' + notices + '\n*/\n' + bundle('clothPlayer', 'iife')
+const player = readFileSync(join(source, 'clothPlayer.html'), 'utf8')
+  .replace('/*PLAYER*/', () => script.replace(/<\/script/gi, '<\\/script'))
+const runtime = '/*\n' + license + '\n' + workshopLicense + '\n*/\n' + bundle('liveCloth', 'esm', ['three'])
+// This template is filled locally at download time. Only the bundled
+// renderer is executable. The untrusted GLB is a base64 data block.
+const webgl = buildSync({
+  entryPoints: [join(scriptDir, 'portable-cloth/demo.mjs')], write: false, bundle: true,
+  platform: 'browser', format: 'iife', target: 'es2022', minify: true
+}).outputFiles[0].text
+const inline = ('/*\n' + license + '\n*/\n' + webgl).replace(/\r\n?/g, '\n').replace(/<\/script/gi, '<\\/script')
+const digest = createHash('sha256').update(inline).digest('base64')
+const standalone = readFileSync(join(scriptDir, 'engine-cloth/index.html'), 'utf8')
+  .replaceAll('Three.js', 'WebGL 2')
+  .replace("script-src 'self' file:", "script-src 'sha256-" + digest + "'")
+  .replace('id="embedded"', 'id="embedded" data-avatar')
+  .replace('<script src="./demo.js"></script>', () => '<script>' + inline + '</script>')
+if (!standalone.includes(digest) || !standalone.includes(inline) || standalone.split('DATA_GLB_BASE64').length !== 2)
+  throw new Error('Invalid standalone cloth template')
+const editor = await offlineEditor()
+const perApp = Buffer.byteLength(editor) + Buffer.byteLength(workshopLicense) + Buffer.byteLength(standalone) + Buffer.byteLength(player) + Buffer.byteLength(runtime) + MEDIA.reduce((n, m) => n + sizeOf(join(canonical, m)), 0) + sizeOf(studio) + sizeOf(join(vision, 'wasm'))
 for (const app of apps) {
+  const dest = join(app.publicAssets, 'studio-v1')
+  mkdirSync(dest, { recursive: true })
+  for (const file of readdirSync(studio)) {
+    if (file !== weights) cpSync(join(studio, file), join(dest, file))
+  }
+  // Build the identical self-contained editor that ships in the standalone package.
+  writeFileSync(join(dest, 'avatar-workshop.html'), editor)
+  writeFileSync(join(dest, 'LICENSE-workshop.txt'), workshopLicense)
+  cpSync(join(vision, 'wasm'), dest, { recursive: true })
+  writeFileSync(join(dest, 'standalone-cloth.txt'), standalone)
+  writeFileSync(join(dest, 'live-cloth.html'), player)
+  writeFileSync(join(dest, 'live-cloth.mjs'), runtime)
+  const model = readFileSync(join(studio, weights))
+  const split = 16 * 1024 * 1024
+  writeFileSync(join(dest, 'motion-0.bin'), model.subarray(0, split))
+  writeFileSync(join(dest, 'motion-1.bin'), model.subarray(split))
   for (const m of MEDIA) {
     const from = join(canonical, m)
     const to = join(app.publicAssets, m)

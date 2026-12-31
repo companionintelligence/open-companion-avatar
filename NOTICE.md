@@ -379,6 +379,28 @@ keep their terms:
   [diorama props](#diorama-props): models by museudocomputador and maxdragon
   under CC BY 4.0, changed as that section says.
 
+## Avatar Workshop
+
+The standalone generator, demo and original starters in [packages/creator](packages/creator/README.md) have their own [MIT license](packages/creator/LICENSE). The [offline build](packages/creator/demo/build.mjs) includes the Workshop and Three.js license notices. Photo builds with automatic person detection embed the MediaPipe Tasks Vision runtime, Pose Landmarker Lite and Face Landmarker with their [notices](packages/core/studio-assets/NOTICE-vision.txt) and [Apache 2.0 license](packages/core/studio-assets/LICENSE.txt). [Vision packaging](packages/creator/demo/vision.mjs) Workshop starters are generated from code. Studio’s original library models, motion assets and voice recordings keep their respective terms. [Generator tests](packages/creator/src/creator.test.ts) · [Studio export test](packages/core/src/components/studio/workshop.node.test.ts)
+
+The detailed human presets use CC0 MakeHuman body, target, clothing, skin and expression data. The [asset inventory](packages/creator/real/SOURCES.md) names the sources, conversion scripts and checks.
+
+## Avatar studio models
+
+The [studio assets](packages/core/studio-assets) include Google’s
+[MediaPipe Face Landmarker, Pose Landmarker, Hand Landmarker and Hair Segmenter](packages/core/studio-assets/NOTICE-vision.txt)
+and Seger Endendijk’s [SprongMotion-14M weights](packages/core/studio-assets/NOTICE-model.txt)
+and [WebAssembly runtime](packages/core/studio-assets/NOTICE-runtime.txt).
+Their [Apache 2.0 licence](packages/core/studio-assets/LICENSE.txt) and notices
+accompany the files in the [asset pack](scripts/pack-assets.mjs).
+The [Ready Player Me avatar terms](#ready-player-me-avatars) still apply to the character assets.
+
+The optional wave example uses a three-second body take generated with SprongMotion-14M
+and six gestures per hand from [Handcraft](https://github.com/kevintngo/handcraft).
+The [MIT notice and asset provenance](packages/core/studio-assets/NOTICE-handcraft.txt)
+accompany the finger curves and are embedded in the gesture GLB.
+[Motion import scenario](tests/scenarios/motion-files.spec.ts)
+
 ## Voice activity detection
 
 Every build of the app ships these files unmodified from the npm packages that

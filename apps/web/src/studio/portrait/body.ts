@@ -1,4 +1,5 @@
-import { Bone, Matrix4, Object3D, SkinnedMesh, Vector3 } from 'three'
+import { Bone, Matrix4, Mesh, Object3D, SkinnedMesh, Vector3 } from 'three'
+import { workshopPortrait } from './workshop'
 
 /** Look up a joint's neutral model transform even when the body is already walking. */
 function joint(mesh: SkinnedMesh, name: string) {
@@ -17,9 +18,12 @@ export type Joint = ReturnType<typeof joint>
 
 export function portraitBody(root: Object3D) {
   let face: SkinnedMesh | undefined
-  const hidden = new Map<SkinnedMesh, boolean>()
+  const hidden = new Map<Mesh, boolean>()
+  const meshes: Mesh[] = []
   let clothing = false
   root.traverse((node) => {
+    if (!(node instanceof Mesh)) return
+    meshes.push(node)
     if (!(node instanceof SkinnedMesh) || Array.isArray(node.material)) return
     const name = node.material.name
     if (name === 'f007_body') clothing = true
@@ -28,15 +32,45 @@ export function portraitBody(root: Object3D) {
       if (name === 'f007_head') face = node
     }
   })
-  if (!clothing || !face || !face.morphTargetDictionary || !face.morphTargetInfluences) {
-    throw Error('Choose June or a fitted Female 07 body with its separate facial mesh.')
+  const detailed = meshes.find((mesh) => mesh.name === 'Expression')
+  const workshop =
+    detailed instanceof SkinnedMesh &&
+    detailed.material.name === 'Complexion' &&
+    !!workshopPortrait(
+      root.userData.avatarWorkshop,
+      new Set(meshes.map((mesh) => mesh.name)),
+      new Set(detailed.skeleton.bones.map((b) => b.name)),
+      new Set(Object.keys(detailed.morphTargetDictionary ?? {}))
+    )
+  if (workshop) {
+    face = detailed
+    // Skin runs continuously from forehead to feet. The collar adapter
+    // crops that mesh. Hide only the separate parts of the original head.
+    const parts = new Set([
+      'Eyes',
+      'Lashes',
+      'Brows',
+      'Mouth',
+      'HairRoots',
+      'HairStrands',
+      'HairFibres',
+      'Frames',
+      'Glass',
+      'Jewelry',
+      'Charms'
+    ])
+    for (const mesh of meshes) if (parts.has(mesh.name)) hidden.set(mesh, mesh.visible)
   }
-  const head = joint(face, 'Bip01_Head')
-  const neck = joint(face, 'Bip01_Neck')
-  const trunk = joint(face, 'Bip01_Spine2')
-  const left = joint(face, 'Bip01_LEye')
-  const right = joint(face, 'Bip01_REye')
+  if (!(workshop || clothing) || !face || !face.morphTargetDictionary || !face.morphTargetInfluences) {
+    throw Error('Choose a detailed Workshop human, June or a fitted Female 07 body.')
+  }
+  const head = joint(face, workshop ? 'Head' : 'Bip01_Head')
+  const neck = joint(face, workshop ? 'Neck' : 'Bip01_Neck')
+  const trunk = joint(face, workshop ? 'Spine2' : 'Bip01_Spine2')
+  const left = joint(face, workshop ? 'LeftEye' : 'Bip01_LEye')
+  const right = joint(face, workshop ? 'RightEye' : 'Bip01_REye')
   return {
+    workshop,
     face,
     head,
     neck,

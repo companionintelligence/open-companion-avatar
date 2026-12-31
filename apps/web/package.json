@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@ci-avatar/core": "workspace:*",
+    "@ci-avatar/creator": "workspace:*",
     "@ci-avatar/engine": "workspace:*",
     "@fontsource/manrope": "^5.2.8",
     "@hexafield/simple-store": "^1.0.1",

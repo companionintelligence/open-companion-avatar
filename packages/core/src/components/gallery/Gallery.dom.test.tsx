@@ -14,7 +14,7 @@ import { GalleryState, type Section } from './galleryState'
 const [june, maya] = CAST
 const actions = {
   submitMessage: vi.fn(async () => {}),
-  speak: vi.fn(async () => {}),
+  speak: vi.fn(async () => null),
   stopSpeaking: vi.fn()
 }
 

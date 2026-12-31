@@ -5,6 +5,8 @@ import { isNativeShell } from '../../../config/nativeShell'
 import { sceneInUrl } from '../environment/scenes'
 import { forgetScene, openScene } from '../environment/scenes/openScene'
 import { AvatarOptions, isRocketboxAvatar } from './AvatarOptions'
+import { latestModel } from '../../studio/library'
+import { commitRigSelection, isLocalRig } from '../../studio/sessionRig'
 import { ANIMAL_CHARACTERS } from './animalCatalog'
 import retiredModels from './retiredModels.json'
 
@@ -60,8 +62,8 @@ function readSelectedModel(): string {
   try {
     const value = typeof localStorage === 'undefined' ? null : localStorage.getItem(AVATAR_SELECTION_STORAGE_KEY)
     const stored = value?.trim() || fallback
-    if (stored.startsWith('blob:') || stored.startsWith('orb:local-') || retired.has(stored)) return fallback
-    return REPLACED_MODELS.get(stored) ?? stored
+    if (stored.startsWith('blob:') || stored.startsWith('orb:local-') || isLocalRig(stored) || retired.has(stored)) return fallback
+    return REPLACED_MODELS.get(stored) ?? latestModel(stored, AvatarOptions.Greg)
   } catch {
     return fallback
   }
@@ -124,8 +126,9 @@ export function setSelectedAvatarModel(selectedModel: string): void {
   if (previousModel.startsWith('blob:') && selectedModel !== previousModel)
     URL.revokeObjectURL(previousModel.split('#')[0])
   AvatarState.set((previous) => ({ ...previous, selectedModel, failedModel: null }))
-  // Local face data belongs to this tab. Leave the last reusable selection intact.
-  if (selectedModel.startsWith('blob:') || selectedModel.startsWith('orb:local-')) return
+  commitRigSelection(selectedModel)
+  // Local files and face data belong to this tab. Leave the last reusable selection intact.
+  if (selectedModel.startsWith('blob:') || isLocalRig(selectedModel) || selectedModel.startsWith('orb:local-')) return
   forgetScene()
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(AVATAR_SELECTION_STORAGE_KEY, selectedModel)

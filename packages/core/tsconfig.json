@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": ["ES2022", "ES2023.Array", "ES2024.Promise", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
@@ -11,6 +11,11 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@storybook/react-vite": ["../../apps/web/node_modules/@storybook/react-vite/dist/index.d.ts"],
+      "storybook/test": ["../../apps/web/node_modules/storybook/dist/test/index.d.ts"]
+    },
     "noEmit": true
   },
   "include": ["src/**/*", "../../vitest.setup.ts"],

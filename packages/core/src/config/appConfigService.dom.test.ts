@@ -142,7 +142,9 @@ describe('speech engine preferences', () => {
     writeTTSLocalOverrides({ mode: 'browser', voice: 'com.apple.voice.samantha' })
     writeTTSLocalOverrides({ pocketTts: { voice: 'alba', serverUrl: 'https://tts.example.test' } })
 
-    const resolved = resolveTTSConfig({ tts: { mode: 'remote', voice: 'server-default', pocketTts: { voice: 'marius' } } })
+    const resolved = resolveTTSConfig({
+      tts: { mode: 'remote', voice: 'server-default', pocketTts: { serverUrl: 'https://default.example.test', voice: 'marius' } }
+    })
     expect(resolved.mode).toBe('browser')
     expect(resolved.voice).toBe('com.apple.voice.samantha')
     expect(resolved.pocketTts).toEqual({ ...defaultTTSConfig.pocketTts, voice: 'alba', serverUrl: 'https://tts.example.test' })

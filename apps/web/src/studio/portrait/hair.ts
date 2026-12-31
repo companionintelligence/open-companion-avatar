@@ -30,7 +30,11 @@ export function swingHair(hair: Object3D, anchor: Object3D, body: Object3D) {
     })
   })
   const shoulders = ['L', 'R']
-    .map((side) => body.getObjectByName('Bip01_' + side + '_UpperArm'))
+    .map(
+      (side) =>
+        body.getObjectByName('Bip01_' + side + '_UpperArm') ??
+        body.getObjectByName(side === 'L' ? 'LeftArm' : 'RightArm')
+    )
     .filter((b): b is Object3D => !!b)
     .map((b) => ({ b, p: new Vector3() }))
   const head = new Vector3(0, 0.025, -0.022),

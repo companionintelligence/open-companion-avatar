@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; connect-src blob:; media-src blob:; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Avatar Workshop · Live portrait</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #193c33;
+        font:
+          15px/1.44 system-ui,
+          sans-serif;
+        min-height: 100dvh;
+        display: grid;
+        grid-template-rows: auto minmax(340px, 1fr) auto;
+        background: radial-gradient(ellipse at center, #fffdf5, #cddfd7);
+      }
+      header,
+      footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+        padding: 16px clamp(15px, 4vw, 50px);
+      }
+      h1 {
+        font-size: 19px;
+        letter-spacing: -0.04em;
+        margin: 0;
+      }
+      p {
+        margin: 0;
+        font-size: 13px;
+      }
+      main {
+        position: relative;
+      }
+      canvas {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        cursor: grab;
+      }
+      footer {
+        background: #ffffffed;
+        justify-content: center;
+        flex-wrap: wrap;
+      }
+      button,
+      select,
+      .file {
+        display: inline-flex;
+        color: inherit;
+        background: white;
+        padding: 10px 15px;
+        border: 1px solid #b6c8bf;
+        border-radius: 12px;
+        font: inherit;
+        font-weight: 560;
+        cursor: pointer;
+      }
+      button[aria-pressed='true'],
+      #play {
+        background: #155d4c;
+        color: white;
+        border-color: transparent;
+      }
+      label {
+        font-weight: 600;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      input[type='range'] {
+        width: 105px;
+        accent-color: #155d4c;
+      }
+      #message,
+      #credit {
+        width: 100%;
+        text-align: center;
+        overflow-wrap: anywhere;
+      }
+      #credit:empty {
+        display: none;
+      }
+      #stats {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      @media (max-width: 620px) {
+        body {
+          font-size: 13px;
+        }
+        footer {
+          gap: 7px;
+        }
+        h1 {
+          font-size: 16px;
+        }
+        button,
+        select,
+        .file {
+          padding: 8px 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Avatar Workshop</h1>
+      <p id="stats">Preparing local model…</p>
+    </header>
+    <main>
+      <canvas aria-label="Live 3D avatar. Drag or use arrow keys to turn." tabindex="0"></canvas>
+    </main>
+    <footer>
+      <button id="play">Pause</button>
+      <select id="motion" aria-label="Motion"></select>
+      <audio id="voice" aria-label="Voice playback" controls hidden></audio>
+      <button id="turn" aria-pressed="false">Orbit</button>
+      <button id="face" aria-pressed="false">Face view</button>
+      <label id="breeze">Wind<input id="wind" type="range" min="-16" max="20" value="4" /></label>
+      <button id="reset">Reset</button>
+      <button id="open">Open motion GLB</button><input type="file" accept=".glb" hidden />
+      <button id="save">Save GLB</button>
+      <p role="status" id="message">Drag to turn. Open another Workshop photo GLB to try its bone motion.</p>
+      <p id="credit"></p>
+    </footer>
+    <script id="model" type="application/octet-stream">
+      __MODEL_BYTES__
+    </script>
+    <script id="recording" type="application/octet-stream">
+      __VOICE_BYTES__
+    </script>
+    <script>
+      /* runtime */
+    </script>
+  </body>
+</html>
