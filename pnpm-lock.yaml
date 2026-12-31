@@ -10,7 +10,7 @@ overrides:
   '@huggingface/transformers>onnxruntime-node': '-'
   '@webspatial/builder>sharp': ^0.35.5
 
-packageExtensionsChecksum: sha256-j3oFahx08HBA1pUnz9DEjGWFJ5H+Lm8RPyK6kRTuCuM=
+packageExtensionsChecksum: sha256-8NsGAzVL5NpuoyWdzRwjrGlUXEzXoQSwOnh5waTJWIw=
 
 importers:
 
@@ -6776,6 +6776,7 @@ snapshots:
   '@huggingface/transformers@3.8.1':
     dependencies:
       '@huggingface/jinja': 0.5.13
+      onnxruntime-common: 1.22.0-dev.20250409-89f8206ba4
       onnxruntime-web: 1.22.0-dev.20250409-89f8206ba4
 
   '@humanfs/core@0.19.1': {}
