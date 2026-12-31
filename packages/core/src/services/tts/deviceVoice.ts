@@ -5,6 +5,12 @@
 export const CUT_OFF = 150
 
 /**
+ * Whether this page can speak with the voices of its device at all. Android gives them to its browsers and not to the
+ * web view inside an app, so the Android app has none. There only the recorded lines are heard in browser mode.
+ */
+export const hasDeviceVoices = () => 'speechSynthesis' in window
+
+/**
  * Whose voice a device's own voice is. A device lists voices by name and says nothing of who is speaking, so the
  * English voices Apple and Microsoft ship are known by theirs. Google's say it in the name.
  */
