@@ -280,6 +280,10 @@ web build comes first.
 What you need installed:
 
 - **Everything:** Node 26 and pnpm 10.28.2, as in the [candidate workflow](.github/workflows/june-candidate.yml) and the [package manifest](package.json). The phone apps need at least Node 22. Install once from the root with `pnpm install --frozen-lockfile`.
+- **Windows:** Git for Windows. Its Git Bash takes the commands below as they are written. In PowerShell run what `&&` joins
+  one after the other, and set a variable first, which stays until the window closes:
+  `$env:VITE_XR_PACKAGE = 'desktop'; pnpm --filter @ci-avatar/desktop build`. In both, type `python` where a command says
+  `python3`.
 - **Desktop:** rustup. `apps/desktop/src-tauri/rust-toolchain.toml` pins Rust **1.99.1**, and rustup installs it
   the first time the build runs cargo there. Rust 1.94.0 and 1.95.0 cannot build the macOS app on macOS 27.2.1
   with Xcode 27.2: their proc-macro libraries fail to load. Linux needs `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`,

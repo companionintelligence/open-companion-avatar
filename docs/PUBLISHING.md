@@ -135,6 +135,8 @@ pnpm --filter @ci-avatar/mobile run notices
 KEYSTORE_PATH=... KEYSTORE_PASSWORD=... KEY_ALIAS=... KEY_PASSWORD=... apps/mobile/scripts/android-release.sh
 ```
 
+On Windows run these in Git Bash.
+
 That builds `app-release.aab`, which is what Google Play takes (the APK exceeds Play's APK size cap), and
 `app-release.apk`, then checks 16 KB page alignment. Without the four variables the outputs are
 unsigned and Play rejects them. Start on the internal testing track and read the pre-launch report.

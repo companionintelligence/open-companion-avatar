@@ -11,8 +11,8 @@
  *
  * Usage: pnpm check:stories [vitest arguments for the story run, such as a file name filter]
  */
-import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { runPnpm } from './pnpm.mjs'
 
 const web = fileURLToPath(new URL('../apps/web/', import.meta.url))
 const env = { ...process.env, STORYBOOK_DISABLE_TELEMETRY: '1', NO_COLOR: '1' }
@@ -24,7 +24,7 @@ const TERMINAL_CODES = /\u001b\[[0-9;]*m|\u001b\][^\u0007\u001b]*(?:\u0007|\u001
 
 /** Runs a tool from apps/web's node_modules and returns its exit status and plain output. */
 function run(args) {
-  const result = spawnSync('pnpm', ['exec', ...args], {
+  const result = runPnpm(['exec', ...args], {
     cwd: web,
     env,
     encoding: 'utf8',
@@ -42,7 +42,7 @@ function fail(message, output = '') {
 }
 
 const types = run(['tsc', '-p', 'tsconfig.stories.json'])
-if (types.status !== 0) fail('the stories do not typecheck.', types.output)
+if (types.status !== 0) fail('the typecheck of the stories did not pass.', types.output)
 
 const witness = run(['vitest', 'run', '-c', 'vitest.witness.config.ts'])
 const missing = PLANTED_RULES.filter((rule) => !witness.output.includes(`/${rule}?application=axeAPI`))
