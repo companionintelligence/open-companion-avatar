@@ -243,6 +243,49 @@ describe('the Android signing steps', () => {
       expect(seen.KEY_ALIAS, mode).toBe(mode === 'throwaway' ? 'throwaway' : 'upload')
     }
   })
+
+  // Android would never install a later version over such an app, and removing it deletes what is in it.
+  it.skipIf(noBash)('native-release.yml publishes no APK with a throwaway key', () => {
+    const build = (MODE, secret = '') =>
+      runStep(read('native-release.yml'), 'Build the release APK', {
+        env: {
+          MODE,
+          PUBLISH: 'true',
+          SECRET_KEYSTORE_BASE64: Buffer.from(secret).toString('base64'),
+          SECRET_KEYSTORE_PASSWORD: secret,
+          SECRET_KEY_ALIAS: secret,
+          SECRET_KEY_PASSWORD: secret
+        },
+        files: { gradlew: '#!/usr/bin/env bash\necho "$KEY_ALIAS" >> "$LOG"' },
+        stubs: { keytool: ':' }
+      })
+    for (const mode of ['throwaway', 'auto']) {
+      const run = build(mode)
+      expect(run.status, mode).toBe(1)
+      expect(run.output).toContain('publish with android_signing=skip')
+      expect(run.log, 'nothing was built').toBe('')
+    }
+    for (const mode of ['auto', 'keystore']) expect(build(mode, 'upload'), mode).toMatchObject({ status: 0, log: 'upload\n' })
+  })
+
+  it.skipIf(noBash)('native-release.yml refuses to publish with a throwaway key before it builds anything', () => {
+    const check = (ANDROID_SIGNING, PUBLISH) =>
+      runStep(read('native-release.yml'), 'Check the tag and the app versions', {
+        env: { TAG: 'v1.3.0', PUBLISH, ANDROID_SIGNING, GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'abc' },
+        files: { 'apps/mobile/android/app/build.gradle': 'versionName "1.3.0"\n' },
+        stubs: { node: 'echo 1.3.0', git: 'exit 2', gh: ':' }
+      })
+    const refused = check('throwaway', 'true')
+    expect(refused.status, refused.output).toBe(1)
+    expect(refused.output).toContain('publish with android_signing=skip')
+    for (const [signing, publish] of [['throwaway', 'false'], ['auto', 'true'], ['keystore', 'true'], ['skip', 'true']]) {
+      const run = check(signing, publish)
+      expect(run.status, `${signing} ${publish} ${run.output}`).toBe(0)
+    }
+    expect(step(read('native-release.yml'), 'Check the tag and the app versions')).toContain(
+      'ANDROID_SIGNING: ${{ inputs.android_signing }}\n'
+    )
+  })
 })
 
 describe('mobile-release.yml: the input check', () => {
