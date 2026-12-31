@@ -111,7 +111,7 @@ it('keeps the older device record readable and rejects invented dialogue, forged
     { rounds: 1, latest: [3, 0, 0], built: [3, 0, 0] },
     { note: 'write my own plan' }
   ]) {
-    const plans = { ...initialPlans(), ...value }
+    const plans = Object.assign(initialPlans(), value)
     expect(validPlans(plans), JSON.stringify(value)).toBe(false)
     expect(validLife({ ...first, plans })).toBe(false)
   }

@@ -46,6 +46,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^4.1.12
         version: 4.1.12(@vitest/browser@4.1.12)(vitest@4.1.12)
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
       eslint:
         specifier: ^9.39.2
         version: 9.39.2(jiti@1.21.7)
@@ -257,6 +260,9 @@ importers:
       '@ci-avatar/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@ci-avatar/creator':
+        specifier: workspace:*
+        version: link:../../packages/creator
       '@ci-avatar/engine':
         specifier: workspace:*
         version: link:../../packages/engine
@@ -378,6 +384,9 @@ importers:
       '@capacitor/core':
         specifier: ^8.0.0
         version: 8.6.0
+      '@ci-avatar/creator':
+        specifier: workspace:*
+        version: link:../creator
       '@ci-avatar/engine':
         specifier: workspace:*
         version: link:../engine
@@ -390,6 +399,9 @@ importers:
       '@huggingface/transformers':
         specifier: 3.8.1
         version: 3.8.1
+      '@mediapipe/tasks-vision':
+        specifier: 0.10.17
+        version: 0.10.17
       '@mlc-ai/web-llm':
         specifier: ^0.2.79
         version: 0.2.80
@@ -460,6 +472,30 @@ importers:
       vite:
         specifier: ^7.3.7
         version: 7.3.7(@types/node@25.1.0)(jiti@1.21.7)(terser@5.46.0)(tsx@4.23.0)
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.1.0)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@29.1.1)(vite@7.3.7(@types/node@25.1.0)(jiti@1.21.7)(terser@5.46.0)(tsx@4.23.0))
+
+  packages/creator:
+    devDependencies:
+      '@types/node':
+        specifier: ^25.1.0
+        version: 25.1.0
+      '@types/three':
+        specifier: ^0.182.0
+        version: 0.182.0
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
+      playwright:
+        specifier: ^1.58.1
+        version: 1.58.1
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.1.0)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@29.1.1)(vite@7.3.7(@types/node@25.1.0)(jiti@1.21.7)(terser@5.46.0)(tsx@4.23.0))

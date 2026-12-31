@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; connect-src blob:; media-src blob:; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Avatar Workshop</title>
+    <style>
+      /* style */
+    </style>
+  </head>
+  <body>
+    <!-- pose -->
+    <header>
+      <h1><span id="mark" data-icon="mark"></span>Avatar Workshop</h1>
+      <span id="local"><i></i>Offline</span>
+      <nav aria-label="Files">
+        <input type="file" id="file" accept=".json,application/json" hidden />
+        <button id="lab-open" data-icon="picture" aria-label="Character lab"><span>Character lab</span></button>
+        <button id="open" data-icon="open" title="Open a saved recipe"><span>Open</span></button>
+        <button id="save" data-icon="save" title="Save settings as an editable JSON file">
+          <span>Save recipe</span>
+        </button>
+        <button id="export" class="primary" data-icon="export">Export</button>
+      </nav>
+    </header>
+    <main>
+      <section id="viewer" aria-label="Preview">
+        <div id="stage">
+          <div id="floor"></div>
+          <canvas
+            tabindex="0"
+            aria-label="Avatar. Drag or use arrow keys to rotate. Plus and minus zoom. Home resets the view."
+          ></canvas>
+          <div id="history" class="floating">
+            <button id="undo" disabled aria-label="Undo" title="Undo" data-icon="undo"></button>
+            <button id="redo" disabled aria-label="Redo" title="Redo" data-icon="redo"></button>
+          </div>
+          <button id="shuffle" class="floating" data-icon="dice">Randomize</button>
+          <div id="camera" class="floating">
+            <button
+              id="portrait"
+              aria-label="Face view"
+              title="Face view"
+              data-icon="portrait"
+              aria-pressed="false"
+            ></button>
+            <button id="closer" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>
+            <button id="further" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button>
+            <button id="reset" aria-label="Reset camera" title="Reset camera" data-icon="center"></button>
+          </div>
+          <div id="orbit" class="floating">
+            <button id="left" aria-label="Rotate left" data-icon="left"></button>
+            <span data-icon="orbit">Drag to rotate</span>
+            <button id="right" aria-label="Rotate right" data-icon="right"></button>
+          </div>
+        </div>
+        <div id="playback">
+          <button id="play" aria-label="Pause motion" data-icon="pause"></button>
+          <label
+            >Motion<select id="pose">
+              <option value="idle">Idle</option>
+              <option value="wave">Wave</option>
+              <option value="walk">Walk</option>
+              <option value="fly">Fly</option>
+              <option value="rest">T-pose</option>
+            </select></label
+          >
+          <label
+            >Expression<select id="expression">
+              <option value="neutral">Neutral</option>
+              <option value="smile" selected>Smile</option>
+              <option value="blink">Blink</option>
+              <option value="surprise">Surprise</option>
+              <option value="talk">Talk</option>
+            </select></label
+          >
+        </div>
+      </section>
+      <section id="editor" aria-label="Character controls">
+        <section id="characters">
+          <h2>Character</h2>
+          <button id="restore" data-icon="reset">Reset design</button>
+          <div id="catalog" role="group" aria-label="Character collection">
+            <button id="humans" aria-pressed="true">Humans</button>
+            <button id="bases" aria-pressed="false">Families &amp; photo</button>
+            <button id="picks" aria-pressed="false">Originals</button>
+          </div>
+          <button id="face-start" hidden>Fit face from photos or video</button>
+          <div class="choices" role="group" aria-label="Human characters" id="people"></div>
+          <div class="choices" role="group" aria-label="Original characters" id="originals" hidden></div>
+          <div class="choices" role="group" aria-label="Starting character" id="family" hidden></div>
+        </section>
+        <div id="tabs" role="tablist" aria-label="Customize">
+          <button role="tab" id="style-tab" aria-controls="style" aria-selected="true" data-icon="shirt">Style</button>
+          <button role="tab" id="head-tab" aria-controls="head" aria-selected="false" tabindex="-1" data-icon="face">
+            Head
+          </button>
+          <button role="tab" id="details-tab" aria-controls="details" aria-selected="false" tabindex="-1" data-icon="freckles">
+            Details
+          </button>
+          <button
+            role="tab"
+            id="shape-tab"
+            aria-controls="shape"
+            aria-selected="false"
+            tabindex="-1"
+            data-icon="sliders"
+          >
+            Shape
+          </button>
+          <button
+            role="tab"
+            id="colors-tab"
+            aria-controls="colors"
+            aria-selected="false"
+            tabindex="-1"
+            data-icon="swatch"
+          >
+            Colors
+          </button>
+          <button role="tab" id="packs-tab" aria-controls="packs" aria-selected="false" tabindex="-1" data-icon="pack">
+            Packs
+          </button>
+        </div>
+        <section id="style" role="tabpanel" aria-labelledby="style-tab">
+          <details id="speech">
+            <summary>Voice &amp; lip sync</summary>
+            <button id="original-save" hidden>Apply design in Studio</button>
+            <p>Choose up to 60 seconds of local speech. Your recording stays out of recipes and GLBs.</p>
+            <label for="voice-file">Speech file</label>
+            <input type="file" id="voice-file" accept="audio/*" />
+            <p role="status" id="voice-info"></p>
+            <audio controls hidden id="voice-audio" aria-label="Voice preview"></audio>
+            <button id="voice-clear" hidden>Remove voice</button>
+          </details>
+          <div id="regalia" hidden>
+            <h3>Collar</h3>
+            <div class="choices" id="collar" role="group" aria-label="Collar"></div>
+            <button id="wings" data-icon="wing" aria-pressed="false">Preview flight</button>
+          </div>
+          <div id="ensembles" hidden>
+            <h3>Outfit</h3>
+            <div class="choices" id="looks" role="group" aria-label="Fitted outfit"></div>
+            <h3>Shoes</h3>
+            <div class="choices" id="footwear" role="group" aria-label="Shoes"></div>
+          </div>
+          <div id="wardrobe">
+            <h3>Outfit</h3>
+            <div class="choices" id="outfit" role="group" aria-label="Outfit"></div>
+            <div class="sliders" id="cloth-motion"></div>
+            <h3>Material</h3>
+            <div class="choices" id="material" role="group" aria-label="Outfit material"></div>
+            <button id="browse-packs" class="format" data-icon="pack">
+              <span><strong>Clothing &amp; accessories</strong><span id="pack-label"></span></span>
+              <i data-icon="right"></i>
+            </button>
+          </div>
+        </section>
+        <section id="head" role="tabpanel" aria-labelledby="head-tab" hidden>
+          <h3>Hair</h3>
+          <div class="choices" id="hair" role="group" aria-label="Hair style"></div>
+          <div id="human-head" hidden>
+            <div class="choices" id="cuts" role="group" aria-label="Human hairstyles"></div>
+            <h3>Eyebrows</h3>
+            <div class="choices" id="brows" role="group" aria-label="Eyebrows"></div>
+            <h3>Structure</h3>
+            <div class="sliders" id="sculpt"></div>
+          </div>
+          <div class="sliders" id="hair-motion"></div>
+          <div class="traits">
+            <label data-icon="glasses">Round glasses<input type="checkbox" role="switch" id="glasses" /></label>
+            <label id="freckles-label" data-icon="freckles"
+              >Freckles<input type="checkbox" role="switch" id="freckles"
+            /></label>
+          </div>
+          <div id="facial">
+            <h3>Facial hair</h3>
+            <div class="choices" id="facial-hair" role="group" aria-label="Facial hair"></div>
+            <div class="sliders" id="face-shape"></div>
+          </div>
+        </section>
+        <section id="details" role="tabpanel" aria-labelledby="details-tab" hidden>
+          <div id="cosmetics">
+            <h3>Makeup</h3>
+            <div class="choices" id="makeup" role="group" aria-label="Makeup looks"></div>
+            <div id="pigments" class="pigments"></div>
+            <div class="traits">
+              <label>Winged liner<input id="eyeliner" type="checkbox" role="switch"></label>
+              <label>Nose ring<input id="noseRing" type="checkbox" role="switch"></label>
+            </div>
+            <h3>Earrings</h3>
+            <div class="choices" id="earrings" role="group" aria-label="Earrings"></div>
+          </div>
+          <h3 id="hair-accessories">Hair accessories</h3>
+          <div class="choices" id="clips-group" role="group" aria-label="Hair accessories"></div>
+          <div id="metal" class="pigments"></div>
+        </section>
+        <section id="shape" role="tabpanel" aria-labelledby="shape-tab" hidden>
+          <h3>Body</h3>
+          <div class="sliders" id="body-shape"></div>
+          <div class="traits" id="mobility">
+            <label data-icon="chair">Seated in wheelchair<input type="checkbox" role="switch" id="seated" /></label>
+          </div>
+          <h3>Features</h3>
+          <div class="sliders" id="head-shape"></div>
+        </section>
+        <section id="colors" role="tabpanel" aria-labelledby="colors-tab" hidden>
+          <div id="complexions" hidden><h3>Complexion</h3>
+            <div class="choices" role="group" aria-label="Complexions" id="skins"></div></div>
+          <div id="tones">
+            <h3>Skin tones</h3>
+            <div class="choices" id="skin" role="group" aria-label="Skin tones"></div>
+          </div>
+          <h3 id="palette-heading">Outfit palettes</h3>
+          <div class="choices" id="palettes" role="group" aria-labelledby="palette-heading"></div>
+          <div id="paints"></div>
+        </section>
+        <section id="packs" role="tabpanel" aria-labelledby="packs-tab" hidden>
+          <h3>Clothing &amp; accessories</h3>
+          <div id="samples" class="choices" role="group" aria-label="Example packs"></div>
+          <input type="file" accept=".json,application/json" id="pack-file" hidden />
+          <button id="import-pack" data-icon="open">Open pack or stack</button>
+          <p id="pack-error" role="alert"></p>
+          <div id="pack-summary" hidden>
+            <div class="pack-heading">
+              <h3 id="stack-title">Packs</h3>
+              <button id="save-stack" data-icon="export">Save stack</button>
+            </div>
+            <ol id="stack" aria-labelledby="stack-title"></ol>
+          </div>
+          <details id="make-pack">
+            <summary>Create an outfit or accessory</summary>
+            <form id="pack-form">
+              <label>Pack type<select id="pack-type">
+                <option value="outfit">Outfit</option>
+                <option value="accessory">Accessory</option>
+              </select></label>
+              <p id="maker-help"></p>
+              <label>Pack name<input id="outfit-name" maxlength="100" required placeholder="Ocean breeze" /></label>
+              <label>Creator credit<input id="outfit-by" maxlength="100" required placeholder="Name or alias" /></label>
+              <label
+                >License<select id="outfit-license" required>
+                  <option value="">Choose a license</option>
+                  <option>CC0-1.0</option>
+                  <option>CC-BY-4.0</option>
+                  <option>MIT</option>
+                </select></label
+              >
+              <button type="submit" id="make-submit">Download outfit pack</button>
+              <p id="author-error" role="alert"></p>
+            </form>
+          </details>
+          <section id="part-editor" aria-labelledby="part-title" hidden>
+            <div class="pack-heading">
+              <h3 id="part-title" tabindex="-1"></h3>
+              <button id="finish-part">Done</button>
+            </div>
+            <div class="sliders" id="part-fields"></div>
+            <button id="download-part" data-icon="export">Download accessory</button>
+          </section>
+          <p id="pack-help">
+            Add up to eight packs within 128 KiB. The last enabled outfit sets the colors. Opening a saved stack
+            replaces the current one. Use Undo to restore the previous design.
+          </p>
+        </section>
+      </section>
+    </main>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <dialog aria-labelledby="export-title">
+      <div class="dialog-heading">
+        <h2 id="export-title">Export avatar</h2>
+        <button id="close" data-icon="close" aria-label="Close"></button>
+      </div>
+      <div id="voice-save" hidden>
+        <p>Animated GLB includes a silent Voice clip. Record cloth uses Voice while a recording is attached.</p>
+        <label id="voice-label"><input type="checkbox" id="voice-embed"> Include sound in live HTML</label>
+      </div>
+      <button class="format" id="rig" data-icon="cube">
+        <span><strong>Rigged GLB</strong>3D model in its rest pose</span>
+      </button>
+      <button class="format" id="live-export" data-icon="wing">
+        <span><strong>Live GLB</strong><span id="live-info"></span></span>
+      </button>
+      <button class="format" id="animated" data-icon="walk">
+        <span><strong>Animated GLB</strong><span id="clips"></span></span>
+      </button>
+      <button class="format" id="cloth-record" data-icon="shirt">
+        <span><strong>Record cloth to GLB</strong>One motion with recorded folds for viewers that animate morphs</span>
+      </button>
+      <button class="format" id="cloth-html" data-icon="wing">
+        <span><strong>Live HTML</strong>Interactive offline file with motion and optional voice</span>
+      </button>
+      <button class="format" id="vrm" data-icon="portrait">
+        <span><strong>VRM 1.0</strong>Humanoid rig with facial expressions and your choice of permissions.</span>
+      </button>
+      <div id="authorship" hidden>
+        <label
+          >Public creator name<input
+            type="text"
+            id="author"
+            placeholder="Name in the VRM file"
+            autocomplete="off"
+            maxlength="64"
+            required
+        /></label>
+        <label>VRM permissions<select id="permissions"></select></label>
+        <small id="usage"></small>
+        <button class="primary" id="vrm-save">Save VRM</button>
+      </div>
+      <button class="format" id="png" data-icon="picture">
+        <span><strong>Transparent PNG</strong>Still image of the current view</span>
+      </button>
+      <p id="format-note" hidden>Workshop offers VRM export for standing humanoids.</p>
+      <p id="pack-credit"></p>
+      <p id="export-status" role="status"></p>
+    </dialog>
+    <noscript>This editor needs JavaScript and WebGL 2.</noscript>
+    <script>
+      /* runtime */
+    </script>
+  </body>
+</html>

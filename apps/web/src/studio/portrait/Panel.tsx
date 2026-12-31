@@ -151,7 +151,8 @@ export function FoundryPanel(props: Props) {
       {!props.supported ? (
         <>
           <p>
-            Attach a head to June or a fitted Create yourself body. Your guide’s custom text stays in place.
+            Attach a head to a detailed Workshop human, June or a fitted Create yourself body. Your guide’s custom text
+            stays in place.
           </p>
           <button onClick={props.useJune} data-use-june="">
             Use June’s body

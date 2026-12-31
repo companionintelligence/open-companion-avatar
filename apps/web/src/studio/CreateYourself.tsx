@@ -14,7 +14,8 @@ import { TURNTABLE_RIG } from '@ci-avatar/core/services/studio'
 import { downloadFile } from './guides'
 import { FaceRegistration } from './FaceRegistration'
 import { extension, type Capture, type Registration } from './turntable'
-import { privateModel } from './privateModel'
+import type { Recipe } from '@ci-avatar/creator/recipes'
+import { privateModel, WORKSHOP_RIG } from './privateModel'
 
 const describe = (e: unknown) => (e instanceof Error ? e.message : 'Could not open the file.')
 type Part = 'body' | 'face'
@@ -119,7 +120,7 @@ function RecordTurn({ part, done, cancel }: { part: Part; done: (b: Blob) => voi
   )
 }
 
-export function CreateYourself({ audition }: { audition: (url: string, notice: string) => void }) {
+export function CreateYourself({ audition }: { audition: (url: string, notice: string, recipe?: Recipe) => void }) {
   const [step, setStep] = useState(0)
   const [recording, record] = useState<Part>()
   const [clips, setClips] = useState<Partial<Record<Part, Clip>>>({})
@@ -238,11 +239,11 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
     wait(true)
     fail('')
     try {
-      const { file, rocket, dropped, fitted } = await privateModel(input)
+      const { file, rocket, dropped, fitted, recipe } = await privateModel(input)
       if (ticket !== seq.current) return
-      const src =
-        URL.createObjectURL(file) + (fitted ? TURNTABLE_RIG : rocket ? '#/rocketbox/guide.glb' : '#guide.glb')
-      audition(src, 'Local model · Session only.' + (dropped ? ' Showing the close mesh only.' : ''))
+      const rig = recipe ? WORKSHOP_RIG : fitted ? TURNTABLE_RIG : rocket ? '#/rocketbox/guide.glb' : '#guide.glb'
+      const notice = 'Local model · Session only.' + (dropped ? ' Showing the close mesh only.' : '')
+      audition(URL.createObjectURL(file) + rig, notice, recipe)
     } catch (e) {
       if (ticket === seq.current) fail(describe(e))
     } finally {

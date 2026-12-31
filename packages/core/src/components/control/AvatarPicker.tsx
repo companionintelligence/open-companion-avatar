@@ -1,10 +1,16 @@
-import { Check, ChevronRight, PawPrint, Search, UserRound } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useSimpleStore } from '@hexafield/simple-store/react'
+import { Check, ChevronRight, PawPrint, Pencil, Search, UserRound, UserRoundPlus } from 'lucide-react'
+import { lazy, Suspense, useId, useState } from 'react'
 
 import { NeuralHeads } from './NeuralHeads'
 import { isAnimalAvatar } from '../scene/avatar/animalCatalog'
 import { localHeads } from '../scene/splats/localHeads'
 import { ROSTER, characterFor, portraitOf, type Choice } from '../../services/characters'
+import { library, type SavedAvatar } from '../studio/library'
+import { isLocalRig } from '../studio/sessionRig'
+import { AvatarOptions } from '../scene/avatar/AvatarOptions'
+
+const Studio = lazy(() => import('../studio/Studio'))
 
 // Match whole word starts. A query for “male” must not include “female”.
 // Accept the upstream ID (Pilot_Male_01) as well as an in-app name or role.
@@ -102,18 +108,43 @@ function Shelf({ open, lazy, ...cards }: CardsProps & { open: boolean; lazy?: bo
 
 /** Who is on screen, their other clothes, and everybody else there is. */
 export function AvatarPicker({ current, host, onChoose }: AvatarPickerProps) {
+  const [avatars] = useSimpleStore(library)
+  const [editing, edit] = useState<SavedAvatar | 'new'>()
   const character = characterFor(current)
   const person = character?.source ?? current
+  const own = avatars.find((avatar) => avatar.source === person)
+  const personal = avatars.map(({ source, design }) => ({ source, name: design.name, note: design.role }))
   const shelf = ROSTER.find(({ avatars }) => avatars.some(({ source }) => source === person))
   const shown =
-    shelf?.avatars.find(({ source }) => source === person) ?? localHeads.get().find((h) => h.source === person)
+    isLocalRig(person)
+      ? { name: 'Imported GLB', note: 'This tab only' }
+      : personal.find((a) => a.source === person) ??
+        shelf?.avatars.find(({ source }) => source === person) ??
+        localHeads.get().find((h) => h.source === person)
   // The section of the first choice, and not of each one after it: the cards must stay where they are under a finger.
   const [open, setOpen] = useState(shelf ?? ROSTER[0])
   const [query, setQuery] = useState('')
-  const matches = query.trim() ? matchingAvatars(query) : undefined
+  const matches = query.trim() ? [
+    ...personal.filter(({ name, note }) => (name + ' ' + note).toLowerCase().includes(query.trim().toLowerCase())),
+    ...matchingAvatars(query)
+  ] : undefined
 
   return (
     <div className="avatar-picker">
+      <div className="studio-launch">
+        <button type="button" onClick={() => edit('new')}><UserRoundPlus size={17} aria-hidden />Create avatar</button>
+        {own && <button type="button" onClick={() => edit(own)}><Pencil size={15} aria-hidden />Edit avatar</button>}
+      </div>
+      {editing && (
+        <Suspense fallback={<p role="status">Opening studio…</p>}>
+          <Studio saved={editing === 'new' ? undefined : editing} onClose={() => edit(undefined)}
+            onUse={(source) => {
+              setQuery('')
+              edit(undefined)
+              onChoose(source ?? AvatarOptions.Greg)
+            }} />
+        </Suspense>
+      )}
       <div className="avatar-now">
         <Portrait source={current} />
         <div>
@@ -133,6 +164,12 @@ export function AvatarPicker({ current, host, onChoose }: AvatarPickerProps) {
       </div>
       {host && (
         <p>{host} is at home in this scene. Anyone else you choose takes over, until it is opened again.</p>
+      )}
+      {personal.length > 0 && !matches && (
+        <div>
+          <strong>My avatars</strong>
+          <Cards title="My avatars" avatars={personal} chosen={person} onChoose={onChoose} />
+        </div>
       )}
       <NeuralHeads current={current} onChoose={onChoose} />
       <label className="avatar-search">

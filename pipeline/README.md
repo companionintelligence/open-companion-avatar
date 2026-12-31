@@ -1,5 +1,7 @@
 # Avatar Asset Pipeline (Blender)
 
+For the external model inspector, MDM exporter and Gaussian scene reducer, see [Avatar Studio interoperability and tests](../docs/STUDIO-INTEROP.md).
+
 Headless **HumGen3D → RPM-skeleton re-skin (Strategy D) → GLB/VRM** pipeline that
 emits avatars satisfying the app's [rig contract](../docs/AVATAR-PIPELINE.md#2-the-rig-contract-what-every-avatar-must-expose).
 

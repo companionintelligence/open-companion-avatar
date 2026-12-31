@@ -24,7 +24,9 @@ describe('MarkMotion', () => {
     expect(motion.lean).toBeGreaterThan(0)
     uniforms.uListen.value = 0
     uniforms.uSpeak.value = 1
-    uniforms.uWave.value.image.data.fill(220)
+    const samples = uniforms.uWave.value.image.data
+    if (!samples) throw new Error('Missing waveform samples')
+    samples.fill(220)
     run(motion, uniforms, 0.2, 1 / 60, 1)
     expect(motion.syllable).toBeGreaterThan(0.9)
   })

@@ -1,10 +1,10 @@
 {
   "tasks": {
-    "predev": "deno run -A ../../scripts/pack-assets.mjs web",
+    "predev": "deno run -A ../../scripts/pack-assets.mjs web && deno run -A ../../scripts/pages-cast.mjs --dev",
     "dev": "deno task predev && deno run -A npm:vite",
     "prebuild": "deno run -A ../../scripts/pack-assets.mjs web",
     "build": "deno task prebuild && deno run -A npm:typescript/tsc -b && deno run -A npm:vite build && deno task postbuild",
-    "postbuild": "deno run -A ../../scripts/pages-poststrip.mjs dist",
+    "postbuild": "deno run -A ../../scripts/pages-cast.mjs && deno run -A ../../scripts/pages-poststrip.mjs dist",
     "prepreview": "deno run -A ../../scripts/pack-assets.mjs web",
     "preview": "deno task prepreview && deno run -A npm:vite preview",
     "lint": "deno run -A npm:eslint .",

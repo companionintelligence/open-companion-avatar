@@ -17,6 +17,7 @@ apps/*/public/assets/animations/
 apps/*/public/assets/props/
 apps/*/public/assets/environments/
 apps/*/public/assets/voices/
+apps/*/public/assets/studio-v1/
 
 # Runtime LLM config. In the container nginx/40-render-config.sh writes this
 # from env at boot; locally it is hand-written per environment. loadRuntimeConfig
@@ -36,3 +37,7 @@ test-results/
 # Local release rehearsal output
 output/playwright/
 output/release/
+
+# Optional, checksum-verified Pocket Avatar runtime and local models.
+/apps/web/public/pocket/
+/apps/web/public/assets/phonon-*/

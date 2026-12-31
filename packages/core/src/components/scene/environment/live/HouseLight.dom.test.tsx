@@ -1,5 +1,5 @@
 import { act, advance, createRoot, extend } from '@react-three/fiber'
-import { Group, Mesh, type Object3D } from 'three'
+import { Group, Mesh, type Object3D, Sprite } from 'three'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { sendToGraphicsCard } from '../../avatar/sendToGraphicsCard'
 import { sceneFor } from '../scenes'
@@ -15,7 +15,7 @@ vi.mock('../../avatar/sendToGraphicsCard', () => ({
 // The theatre of the Studio is drawn on canvases, which this page does not have.
 vi.mock('../dioramas/kit', async (original) => {
   const kit = await original<typeof import('../dioramas/kit')>()
-  kit.Kit.prototype.halo = () => {}
+  kit.Kit.prototype.halo = () => new Sprite()
   return kit
 })
 

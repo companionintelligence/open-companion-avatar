@@ -12,6 +12,8 @@ import { GalleryState, closeGallery, openGallery } from './galleryState'
 export interface GalleryProps {
   /** Only the web app mounts the two-presenter studio. */
   duet?: boolean
+  /** Web clients with the standalone portrait route. */
+  neural?: boolean
   openStudio?: () => void
   /** What the avatar answers to. */
   name?: string

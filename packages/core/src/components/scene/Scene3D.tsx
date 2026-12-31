@@ -85,6 +85,26 @@ export interface SceneActions {
 const middle = { x: 0, y: 0, z: 0, yaw: 0, size: 1 }
 const stageSize = () => StageState.get().size
 
+// Resolve very thin geometry on ordinary 1x displays. Do not write this
+// temporary inspection setting to the adaptive renderer's device profile.
+function useDetailRatio(enabled: boolean) {
+  const container = useRef<HTMLDivElement>(null)
+  const [ratio, setRatio] = useState(0)
+  useLayoutEffect(() => {
+    const element = container.current
+    if (!enabled || !element) return
+    const update = () => {
+      const pixels = Math.max(1, element.clientWidth * element.clientHeight)
+      setRatio(Math.min(2, Math.sqrt(3000000 / pixels)))
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [enabled])
+  return { container, ratio: enabled ? ratio : 0 }
+}
+
 const SceneContent = ({
   sceneConfig,
   talk,
@@ -245,7 +265,7 @@ const SceneContent = ({
   return (
     <XR store={store}>
       {/* It reads the state of a WebGL context. A WebGPU trial keeps the picture that it started with. */}
-      {startQuality && !webGPU && (
+      {startQuality && !sceneConfig.studioDetail && !webGPU && (
         <AdaptivePicture quality={startQuality} avatar={avatarRef} animation={animationService?.state} />
       )}
       <Headset talk={talk} castMenu={sceneConfig.castMenu} floorHeight={scene.floorHeight} stage={scene.stage} headHeight={headHeight} />
@@ -452,6 +472,7 @@ const Scene3DComponent = ({ talk, sceneConfig, visemeService, emoteService, anim
   // rewrites the user agent and the layout inside the app. A shell has no WebXR to emulate anyway.
   const store = useMemo(() => createHeadsetStore(!isNativeShell() && !requestsWebGPU()), [])
   const { capabilities, quality, startQuality } = useRendererConfig()
+  const { container, ratio } = useDetailRatio(!!sceneConfig.studioDetail && !!quality)
   const worldGroupRef = useRef<THREE.Group>(null)
   const recenterSceneRef = useRef<(() => void) | undefined>(undefined)
   const [lost, setLost] = useState(false)
@@ -496,7 +517,7 @@ const Scene3DComponent = ({ talk, sceneConfig, visemeService, emoteService, anim
     !isOrbAvatarSource(selectedModel) && requestsWebGPU()
 
   return (
-    <div style={{ width: '100%', height: '100%', position: 'relative' }}>
+    <div ref={container} style={{ width: '100%', height: '100%', position: 'relative' }}>
       <Canvas
         key={desktopGPU ? 'webgpu' : 'webgl'}
         // One picture to a screen reader, which can do all that a tap in it does with the strip of moves.
@@ -508,7 +529,7 @@ const Scene3DComponent = ({ talk, sceneConfig, visemeService, emoteService, anim
         // By name: for `true` the canvas asks three for a kind of shadow it no longer has, and gets hard, jagged edges. Also
         // while they are off, because the shaders are made for one kind, and would all be made again.
         shadows={{ enabled: quality.useShadows, type: THREE.PCFShadowMap }}
-        dpr={quality.pixelRatio}
+        dpr={Math.max(quality.pixelRatio, ratio)}
         gl={desktopGPU ? desktopRenderer(glConfig) : glConfig}
         onCreated={(state) => {
           state.gl.domElement.dataset.renderer ??= 'webgl2'

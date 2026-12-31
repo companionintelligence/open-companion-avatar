@@ -134,6 +134,17 @@ export default defineConfig({
   resolve: {
     dedupe: ['react', 'react-dom', 'three']
   },
+  // Discovering these on first gallery visit, photo fit or GLB export reloaded the dev app mid-edit.
+  optimizeDeps: {
+    include: [
+      'react-dom',
+      '@ci-avatar/core > @mediapipe/tasks-vision',
+      'three/webgpu',
+      'three/examples/jsm/utils/BufferGeometryUtils.js',
+      'three/examples/jsm/loaders/GLTFLoader.js',
+      'three/examples/jsm/exporters/GLTFExporter.js'
+    ]
+  },
   worker: {
     // Workers are bundled as ES modules, and the app starts them as module workers. The local text-to-speech
     // worker (packages/core/src/services/tts/vits.worker.ts) loads parts of vits-web with import(), which

@@ -1812,6 +1812,33 @@
  * The avatar section of the settings: who is on screen, and a card with a picture for everybody there is. A card is a
  * radio button. The real one lies over it, unseen.
  */
+.studio-launch {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.avatar-picker .studio-launch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 auto;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  min-height: 2.75rem;
+  color: var(--foreground);
+  background: var(--muted);
+  border: 1px solid var(--xr-glass-border);
+  border-radius: var(--radius-md);
+  font-weight: 700;
+  cursor: pointer;
+}
+.avatar-picker .studio-launch button:first-child {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.avatar-picker .studio-launch button:hover {
+  filter: brightness(1.15);
+}
 .avatar-picker {
   display: grid;
   gap: 0.75rem;

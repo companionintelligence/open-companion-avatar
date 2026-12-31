@@ -57,6 +57,13 @@ export default defineConfig({
         }
       },
       {
+        test: {
+          name: 'creator-node',
+          environment: 'node',
+          include: ['packages/creator/src/**/*.test.ts']
+        }
+      },
+      {
         // Pure service logic — no DOM.
         test: {
           name: 'core-node',

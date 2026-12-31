@@ -219,7 +219,8 @@ describe('avatar switch VRM → GLB (regression: viseme state leak)', () => {
 
     const morphs = [{ morphTargetInfluences: [0, 0, 0] }]
     setupVisemeStateForMorphTargets(s, morphs, { viseme_aa: [1] })
-    ;(s.targets as Record<string, number>).viseme_aa = 0.8
+    if (!('viseme_aa' in s.targets)) throw new Error('Expected GLB viseme targets')
+    s.targets.viseme_aa = 0.8
 
     visemesToRig(s, 0)
 

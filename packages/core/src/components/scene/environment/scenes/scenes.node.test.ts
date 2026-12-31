@@ -16,6 +16,7 @@ describe('the scenes', () => {
       scene.stage.things.map((thing) => [scene.label, thing.label, scene, thing] as const)
     )
   )('%s: whoever shows the %s stands to one side of it', (_, __, { look, stage }, { at, stand, size }) => {
+    if (!stand) throw new Error('Missing stand position')
     const visitor = { x: stage.start.x, z: stage.start.z + look.cameraDistance }
     const thing = { x: at[0], z: at[2] }
     const [near, far] = [distance(visitor, stand), distance(visitor, thing)]

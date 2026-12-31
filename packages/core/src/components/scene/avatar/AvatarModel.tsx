@@ -1,4 +1,7 @@
 import { useSimpleStore } from '@hexafield/simple-store/react'
+import { updateHair } from '@ci-avatar/creator/motion'
+import { isCreature, isRecipe } from '@ci-avatar/creator/recipes'
+import { workshopStage, frameWorkshop } from './workshopStage'
 import { VRM, VRMCore, VRMLoaderPlugin, VRMUtils, MToonMaterialLoaderPlugin } from '@pixiv/three-vrm'
 import { MToonNodeMaterial } from '@pixiv/three-vrm/nodes'
 import { createVRMAnimationClip, VRMAnimation } from '@pixiv/three-vrm-animation'
@@ -7,7 +10,7 @@ import type { ThreeEvent } from '@react-three/fiber'
 import { memo, Suspense, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/Addons.js'
-import type { GLTFParser } from 'three/examples/jsm/Addons.js'
+import type { GLTF, GLTFParser } from 'three/examples/jsm/Addons.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 
 
@@ -23,7 +26,8 @@ import { AvatarState, useNobodyHere, useSelectedModel } from './avatarState'
 import { useJuneHair } from './hair/useJuneHair'
 import { AvatarBoundary } from './AvatarBoundary'
 import { standInScene } from './avatarInScene'
-import { VRM0_HEAD_OFFSET_X, locateAvatarHead, turnToFront } from './headLocate'
+import { VRM0_HEAD_OFFSET_X, turnToFront } from './headLocate'
+import { locateStageHead } from './stageHead'
 import { OrbAvatar } from './orb/OrbAvatar'
 import { headRequests } from './orb/bodies/headFiles'
 import { NeuralBody } from './NeuralBody'
@@ -100,9 +104,46 @@ import { createFaceRig, NULL_FACE_RIG } from '../../../services/face/faceRigFact
 import { ScheduledSpeechSource, selectSpeechSource } from '../../../services/face/speechSource'
 import { mark as markLatency } from '../../../services/telemetry/latency'
 import { setVoicePosition } from '../../../services/tts/audioGraph'
-import { begin } from '../../../services/stage'
+import { begin, onStageEvent } from '../../../services/stage'
 import { requestsWebGPU } from '../rendering/guideRenderer'
 import { portraitPhase } from '../rendering/androidXR'
+import { isStudio, savedAvatar } from '../../studio/library'
+import { frameOf, frames } from '../../studio/design'
+import { discardPreview, isLocalRig, localRig } from '../../studio/sessionRig'
+import type { activateCloth } from '../../studio/liveCloth'
+
+const liveGarments = new WeakMap<THREE.Object3D, ReturnType<typeof activateCloth>>()
+async function prepareCloth(gltf: GLTF) {
+  const { activateCloth } = await import('../../studio/liveCloth')
+  liveGarments.set(gltf.scene, activateCloth(gltf))
+  return gltf
+}
+
+// A locally authored model uses the same suspense cache and disposal path as a file.
+// Studio keys are never sent to FileLoader or resolved as URLs.
+class StudioLoader extends GLTFLoader {
+  override load(source: string, done: Parameters<GLTFLoader['load']>[1], _progress?: (event: ProgressEvent) => void, fail?: (error: unknown) => void) {
+    if (isLocalRig(source)) {
+      const local = localRig(source)
+      if (!local) return fail?.(new Error('Reopen the GLB to use it in this tab.'))
+      void import('../../studio/importRig').then(({ openRig }) => openRig(local.file)).then(prepareCloth).then(done, fail)
+      return
+    }
+    const saved = savedAvatar(source)
+    if (!saved) return fail?.(new Error('Avatar no longer in the library.'))
+    void import('../../studio/assemble').then(({ assemble }) => assemble(saved.design))
+      .then(({ gltf }) => done(gltf), fail)
+  }
+}
+const loaderFor = (source: string) => isStudio(source) || isLocalRig(source) ? StudioLoader : GLTFLoader
+const hasWorkshopStage = (source: string) => {
+  const design = isStudio(source) ? savedAvatar(source)?.design.workshop : undefined
+  return !!design && (isCreature(design.family) || design.seated === true)
+}
+const usesFemaleClips = (source: string) => {
+  const face = localRig(source)?.face ?? savedAvatar(source)?.design.face
+  return face ? frameOf(face) === frames[0] : isFeminineAvatar(source)
+}
 
 // Default to a fully-rigged RPM pro model (visemes + ARKit morphs) so the default
 // companion lip-syncs and shows facial emotion.
@@ -121,6 +162,10 @@ const SPEECH_TAIL_SECONDS = 0.25
 const andPrepare = (plugin: VRMLoaderPlugin) => {
   const makeVrm = plugin.afterRoot.bind(plugin)
   plugin.afterRoot = async (gltf) => {
+    if (gltf.scene.userData.companionCloth && !plugin.parser.json.extensions?.VRMC_vrm) {
+      await prepareCloth(gltf)
+      return
+    }
     await makeVrm(gltf)
     keepSkinCovered(gltf.scene)
     prepareVrm(gltf)
@@ -150,7 +195,7 @@ const setUpNodeLoader = (loader: GLTFLoader) => {
 const isVrmSource = (model: string): boolean => model.toLowerCase().endsWith('.vrm')
 
 const catalogOf = (model: string): Record<string, AnimationClip> =>
-  getAvatarCatalog(isVrmSource(model), isFeminineAvatar(model), isRocketboxAvatar(model))
+  getAvatarCatalog(isVrmSource(model), usesFemaleClips(model), isRocketboxAvatar(model))
 
 export interface AvatarModelProps {
   visemeService?: ReturnType<typeof useVisemeService>
@@ -192,6 +237,83 @@ export interface AvatarModelProps {
 }
 
 const straightAhead = { pointerX: 0, pointerY: 0 }
+
+function WorkshopModel({
+  source,
+  ttsService,
+  onHeadLocated,
+  cameraDistance = 0.5,
+  cameraTargetDrop = 0,
+  spatialAudio = false,
+  selfShadows = true
+}: AvatarModelProps & { source: string }) {
+  const { gl, camera } = useThree()
+  const gltf = useLoader(StudioLoader, source)
+  const { scene } = gltf
+  const actor = useMemo(() => workshopStage(scene), [scene])
+  useEffect(
+    () =>
+      onStageEvent((event) => {
+        if (event.type === 'perform' || event.type === 'met') actor.tap()
+        if (event.type === 'still') actor.rest()
+      }),
+    [actor]
+  )
+  const head = useMemo(() => scene.getObjectByName('Head')!, [scene])
+  const voice = useMemo(() => new THREE.Vector3(), [])
+  const audio = useRef<{ node: AnalyserNode; sync: AudioLipSync } | null>(null)
+  const reduced = useMemo(() => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'), [])
+  const ref = useRef<THREE.Object3D>(null)
+  useEffect(() => {
+    showModel(source, scene)
+    forgetFile(gltf)
+    if (gl.shadowMap?.enabled) setAvatarShadows(scene, selfShadows)
+  }, [source, gltf, scene, gl, selfShadows])
+  useEffect(() => {
+    const view = frameWorkshop(scene, camera, cameraDistance, cameraTargetDrop)
+    onHeadLocated?.(view.cameraTarget, view.cameraPosition)
+    return standInScene()
+  }, [scene, camera, cameraDistance, cameraTargetDrop, onHeadLocated])
+  useEffect(() => {
+    setVoicePosition(spatialAudio ? head.getWorldPosition(voice).toArray() : null)
+    return () => {
+      if (spatialAudio) setVoicePosition(null)
+    }
+  }, [head, voice, spatialAudio])
+  useFrame((_, delta) => {
+    if (!ref.current || document.hidden) return
+    const { animationsEnabled, visemesEnabled } = AvatarState.get()
+    const analyser = ttsService?.actions.getAnalyser() ?? talkAnalyser()
+    if (!analyser) audio.current = null
+    else if (audio.current?.node !== analyser) audio.current = { node: analyser, sync: new AudioLipSync(analyser) }
+    const utterance = ttsService?.actions.getCurrentSpeechInfo()
+    const now = utterance?.audioContext?.currentTime ?? performance.now() / 1000
+    const text =
+      utterance?.text &&
+      utterance.startTime > 0 &&
+      now >= utterance.startTime &&
+      now < utterance.startTime + utterance.duration + SPEECH_TAIL_SECONDS
+    actor.tick(delta, {
+      listening: ConversationStatusState.get().status === 'listening',
+      enabled: animationsEnabled,
+      reduced: !!reduced?.matches,
+      voice: visemesEnabled,
+      speaking: Boolean(text) || ConversationStatusState.get().status === 'speaking',
+      audio: audio.current?.sync.update(delta) ?? null
+    })
+    if (spatialAudio) setVoicePosition(head.getWorldPosition(voice).toArray(), 0.03)
+  })
+  return (
+    <primitive
+      ref={ref}
+      object={scene}
+      onClick={(event: ThreeEvent<MouseEvent>) => {
+        event.stopPropagation()
+        if (!wasDrag(event) && !reduced?.matches && AvatarState.get().animationsEnabled) actor.tap()
+      }}
+    />
+  )
+}
 
 /**
  * The clips of an avatar, bound to it, and the mixer that plays them. It waits for the clip the avatar stands with and for
@@ -345,7 +467,7 @@ const AvatarModelComponent = ({
   const avatarCatalog = catalogOf(selectedModel)
   // Asked for before the wait for the model, so that both are on their way at once
   void loadClipFile(getIdleClip(avatarCatalog).path)
-  const gltf = useLoader(GLTFLoader, selectedModel, rendererIsNodeBased ? setUpNodeLoader : setUpLoader)
+  const gltf = useLoader(loaderFor(selectedModel), selectedModel, rendererIsNodeBased ? setUpNodeLoader : setUpLoader)
 
   if (source === JUNE) portraitPhase('body-decoded')
   const isVRM = isVrmSource(selectedModel)
@@ -363,11 +485,40 @@ const AvatarModelComponent = ({
   const idleClip = getIdleClip(avatarCatalog)
   const greetClip = getGreetClip(avatarCatalog)
   const avatarScene = isVRM ? vrm?.scene : gltf.scene
+  const workshopHair = !isVRM && isRecipe(avatarScene?.userData.avatarWorkshop)
   const avatarRef = useRef<THREE.Object3D>(null)
+  const fabric = useRef<{ update(dt: number): void; restore(): void }>(undefined)
+  useLayoutEffect(() => {
+    if (!avatarScene || !animationsEnabled) return
+    const live = liveGarments.get(avatarScene)
+    if (live) {
+      fabric.current = { update: live.update, restore: live.reset }
+      return () => {
+        live.reset()
+        fabric.current = undefined
+      }
+    }
+    const design = savedAvatar(selectedModel)?.design
+    if (!design || design.fabric === 'Off') return
+    let disposed = false
+    void import('../../studio/cloth').then(({ cloth }) => {
+      if (!disposed) fabric.current = cloth(avatarScene, design)
+    })
+    return () => {
+      disposed = true
+      fabric.current?.restore()
+      fabric.current = undefined
+    }
+  }, [avatarScene, selectedModel, animationsEnabled])
+  useEffect(() => {
+    const reset = () => fabric.current?.restore()
+    reducedMotion?.addEventListener?.('change', reset)
+    return () => reducedMotion?.removeEventListener?.('change', reset)
+  }, [reducedMotion])
   const body = useAvatarBody({
     scene: avatarScene,
     vrm,
-    feminine: isFeminineAvatar(selectedModel),
+    feminine: usesFemaleClips(selectedModel),
     staged,
     idle: idleClip,
     animationService,
@@ -427,7 +578,8 @@ const AvatarModelComponent = ({
     if (head && avatarRef.current) {
       // Measured on its feet: a head found in mid-stride or in a chair is not where the next one will be.
       if (staged) body.restore()
-      const { headWorldPosition, cameraTarget, cameraPosition } = locateAvatarHead(avatarRef.current, head, {
+      const { headWorldPosition, cameraTarget, cameraPosition } = locateStageHead(avatarRef.current, head, {
+        camera: viewerCamera,
         isVRM,
         cameraDistance,
         cameraTargetDrop: targetDrop.current
@@ -443,7 +595,7 @@ const AvatarModelComponent = ({
       headAt.current = headWorldPosition.toArray()
     }
     return standInScene()
-  }, [avatarScene, body, cameraDistance, isVRM, onHeadLocated, staged, vrm])
+  }, [avatarScene, body, cameraDistance, isVRM, onHeadLocated, staged, viewerCamera, vrm])
 
   useLayoutEffect(() => {
     if (!avatarScene || rendererIsNodeBased) return
@@ -453,6 +605,19 @@ const AvatarModelComponent = ({
     renderer.domElement.addEventListener('webglcontextrestored', pack)
     return () => renderer.domElement.removeEventListener('webglcontextrestored', pack)
   }, [avatarScene, renderer, rendererIsNodeBased])
+
+  useEffect(() => {
+    if (!avatarScene?.userData.companionSplats || rendererIsNodeBased || !liveGarments.has(avatarScene)) return
+    let closed = false
+    let layer: { dispose(): void } | undefined
+    void import('../../studio/boundSplats').then(({ bindSplats }) => {
+      if (!closed) layer = bindSplats(avatarScene)
+    })
+    return () => {
+      closed = true
+      layer?.dispose()
+    }
+  }, [avatarScene, rendererIsNodeBased])
 
   useLayoutEffect(() => {
     if (!onToonShaded || !avatarScene || !isToonShaded(avatarScene)) return
@@ -638,7 +803,7 @@ const AvatarModelComponent = ({
     // positions after the mixer has posed the skeleton, so simulating a bone the
     // clip owns makes that limb jitter.
     springChainsRef.current = []
-    if (!isVRM && avatarRef.current) {
+    if (!isVRM && !workshopHair && avatarRef.current && !liveGarments.has(avatarScene)) {
       const animatedBoneNames = new Set<string>()
       for (const clip of Object.values(actions ?? {})) {
         for (const track of clip?.getClip().tracks ?? []) {
@@ -721,7 +886,7 @@ const AvatarModelComponent = ({
       setActiveFaceCompositor(null)
       setActiveFacialRig(null)
     }
-  }, [avatarScene, source, visemesEnabled, emotesEnabled, visemeService, emoteService, isVRM, vrm, viewerCamera, renderer, actions, selfShadows])
+  }, [avatarScene, source, visemesEnabled, emotesEnabled, visemeService, emoteService, isVRM, vrm, viewerCamera, renderer, actions, selfShadows, workshopHair])
 
   // Startup animation sequence
   useEffect(() => {
@@ -921,9 +1086,14 @@ const AvatarModelComponent = ({
       acoustic: acousticWeights,
       isSpeaking
     })
-    // June's optional streamed track already calibrates its vowels. Apply the
-    // guide's delivery only to exact phonemes, leaving word estimates alone.
-    const motion = source === JUNE ? timings?.motion : undefined
+    // Dual rigs accept both named visemes and the optional local ARKit
+    // speech track. Older scans with no facial channels keep timed speech.
+    const studioSpeech =
+      (avatarScene?.userData.companionScan || avatarScene?.userData.avatarWorkshop) &&
+      morphTargetsRef.current.some(({ morphTargetDictionary: d }) =>
+        d?.jawOpen !== undefined && d.viseme_PP !== undefined && d.mouthClose !== undefined
+      )
+    const motion = source === JUNE || studioSpeech ? timings?.motion : undefined
     const sample = motion && isSpeaking ? motion.sample(spokenElapsed) : null
     const hasMotion = sample && sample.blend > 0 && !scheduledSpeechRef.current.silentAt(spokenElapsed)
     if (motion && scheduleLoaded && isSpeaking && (speech.kind === 'scheduled' || hasMotion)) {
@@ -992,6 +1162,7 @@ const AvatarModelComponent = ({
     }
     previousBoneOffsetsRef.current = addBoneOffsets(object, bonesRef.current, turns)
     turnTwistJoints(twistJointsRef.current)
+    if (!reducedMotion?.matches) fabric.current?.update(delta)
     if (eyesAimed && face) aimEyes(face, body.seen())
 
     if (avatarScene && !bonesRef.current.Head && !bonesRef.current.Spine2) {
@@ -1011,6 +1182,8 @@ const AvatarModelComponent = ({
     //    expression manager that the mixer and face compositor already drive.
     if (isVRM && vrm) {
       updateVrmFrameMotion(vrm, delta)
+    } else if (workshopHair && avatarScene) {
+      updateHair(avatarScene, threeState.clock.elapsedTime, !animationsEnabled || Boolean(reducedMotion?.matches))
     } else {
       // Non-VRM rigs get the same courtesy from our own solver. Last write of the
       // frame, after the mixer and after the dynamics engine's scene offsets, so
@@ -1118,10 +1291,15 @@ export const AvatarModel = (props: AvatarModelProps) => {
   // Here and not in the avatar itself, so that a model is also let go if it is left again while it loads
   const bodySource = neuralBodyFor(selectedModel)
   const model = bodySource ?? selectedModel
-  useEffect(() => holdModel(model, () => useLoader.clear(GLTFLoader, model)), [model])
+  useEffect(() => holdModel(model, () => {
+    useLoader.clear(loaderFor(model), model)
+    if (model !== AvatarState.get().selectedModel) discardPreview(model)
+  }), [model])
   // Choosing one again tries again.
   if (nobody) return null
-  const avatar = isAnimalAvatar(selectedModel)
+  const avatar = hasWorkshopStage(selectedModel)
+    ? <WorkshopModel {...props} source={selectedModel} />
+    : isAnimalAvatar(selectedModel)
     ? <AnimalAvatar {...props} source={selectedModel} />
     : <AvatarModelMemo {...props} />
   return (
@@ -1154,7 +1332,7 @@ function showDefaultAvatar(source: string) {
     const files = headRequests.get(source)
     if (files) useLoader.clear(THREE.FileLoader, files)
   } else if (isOrbAvatarSource(source)) useLoader.clear(THREE.FileLoader, HOLOGRAM_URL)
-  else useLoader.clear(GLTFLoader, source)
+  else useLoader.clear(loaderFor(source), source)
   AvatarState.set((prev) => ({ ...prev, selectedModel: AVATAR_MODEL, failedModel: source }))
 }
 
@@ -1169,8 +1347,8 @@ const firstBody = firstHead ? neuralBodyFor(firstModel) : !isOrbAvatarSource(fir
 const launch = typeof location !== 'undefined' ? new URLSearchParams(location.search) : undefined
 const waitForStudio = firstModel !== JUNE && launch?.get('studio') === '1' && launch.get('portrait') === '1'
 if (firstBody && !waitForStudio && !requestsWebGPU()) {
-  useLoader.preload(GLTFLoader, firstBody, setUpLoader)
-  if (!isAnimalAvatar(firstBody)) void loadClipFile(getIdleClip(catalogOf(firstBody)).path)
+  useLoader.preload(loaderFor(firstBody), firstBody, setUpLoader)
+  if (!isAnimalAvatar(firstBody) && !hasWorkshopStage(firstBody)) void loadClipFile(getIdleClip(catalogOf(firstBody)).path)
   if (firstHead) {
     useLoader.preload(THREE.FileLoader, firstHead, (loader) => loader.setResponseType('arraybuffer'))
     // A failed prefetch must leave the normal Suspense boundary in charge.

@@ -14,8 +14,10 @@
  *
  * Usage (as apps/web postbuild): node ../../scripts/pages-poststrip.mjs dist
  */
-import { readdirSync, statSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
+import { splitPocket } from './pocket-parts.mjs'
 
 const LIMIT = 25 * 1024 * 1024 // 25 MiB — Cloudflare Pages per-file hard limit
 
@@ -25,6 +27,30 @@ if (!process.env.CF_PAGES) {
 }
 
 const dir = resolve(process.argv[2] || 'dist')
+splitPocket(dir, LIMIT)
+// Preserve the single-file editor byte for byte. The app only requests
+// these pieces when opening the embedded editor or downloading it. Address
+// them by digest because /assets is cached as immutable across deploys.
+const workshop = join(dir, 'assets/studio-v1/avatar-workshop.html')
+if (existsSync(workshop) && statSync(workshop).size > LIMIT) {
+  const index = join(dir, 'index.html')
+  const html = readFileSync(index, 'utf8')
+  if (!html.includes('</head>')) throw Error('Missing Pages entry point for Workshop')
+  const bytes = readFileSync(workshop)
+  const parts = []
+  const chunkSize = 16 * 1024 * 1024
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const chunk = bytes.subarray(offset, offset + chunkSize)
+    const id = createHash('sha256').update(chunk).digest()
+    writeFileSync(join(dir, 'assets/studio-v1/workshop-' + id.toString('base64url') + '.bin'), chunk)
+    parts.push(id.toString('base64'))
+  }
+  const manifest = '<meta name="workshop-parts" content="' + parts.join(' ') + '">'
+  writeFileSync(index, html.replace('</head>', manifest + '\n</head>'))
+  rmSync(workshop)
+  console.log('[pages-poststrip] preserved the offline Workshop in ' + parts.length + ' pieces')
+}
+
 let removed = 0
 let bytes = 0
 

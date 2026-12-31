@@ -16,6 +16,7 @@ apps/*/public/assets/avatars
 apps/*/public/assets/environments
 apps/*/public/assets/props
 apps/*/public/assets/voices
+apps/*/public/assets/studio-v1
 assets/animations/test.js
 assets/animations/rename.sh
 apps/proxy/src/telemetry/scrubFixtures.ts

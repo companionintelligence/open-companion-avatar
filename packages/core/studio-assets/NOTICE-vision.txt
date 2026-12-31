@@ -1,0 +1,27 @@
+MediaPipe Tasks Vision
+Copyright 2022 The MediaPipe Authors.
+Licensed under the Apache License, Version 2.0 (LICENSE.txt).
+
+The WebAssembly runtimes and JavaScript loaders are from
+@mediapipe/tasks-vision 0.10.17, published by the MediaPipe team.
+https://github.com/google-ai-edge/mediapipe
+
+The Face Landmarker model bundle is the original Google float16 v1 release.
+https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker#models
+https://github.com/google-ai-edge/mediapipe/issues/6446
+
+The Hair Segmenter model is the unmodified MediaPipe ImageSegmenter Hair release.
+https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Hair
+https://developers.google.com/edge/mediapipe/solutions/vision/image_segmenter#hair_segmentation_model
+SHA-256 2628cf3ce5f695f604cbea2841e00befcaa3624bf80caf3664bef2656d59bf84
+
+The Pose Landmarker Lite model bundle is the original Google float16 v1 release.
+https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker
+SHA-256 59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a
+
+The Hand Landmarker model bundle is the original Google float16 v1 release.
+https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker
+SHA-256 fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1
