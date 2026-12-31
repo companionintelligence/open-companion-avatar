@@ -109,6 +109,22 @@ export function poolModel({ socketPath, report = () => {} }) {
       if (!JSON.parse(body).data.some((entry) => entry.id === model)) throw Error('Missing Hub model')
       return { model, expectedNode: served, via: 'pool' }
     },
+    // The catalog cannot tell whether model weights are resident. Consume
+    // the entire synthetic turn, including its verified completion receipt,
+    // without feeding the result into history, synthesis or the UI.
+    async warmup(persona, signal) {
+      const start = performance.now()
+      const prompt = [
+        { role: 'system', content: persona },
+        { role: 'user', content: 'Say only the word Ready.' }
+      ]
+      let content = false
+      for await (const row of stream(prompt, signal)) {
+        if (row.message?.content.trim()) content = true
+      }
+      if (!content) throw Error('Empty Hub readiness response')
+      report({ hubReadyMs: Math.round(performance.now() - start) })
+    },
     async *answer(messages, signal) {
       let count = 0
       for await (const part of clauses(stream(messages, signal), served, true)) {

@@ -59,6 +59,7 @@ async function studio(t) {
   chmodSync(socketPath, 0o600)
   return {
     calls,
+    replies,
     receipts,
     socketPath,
     llm,
@@ -109,4 +110,20 @@ test('a cancelled turn or group-readable socket never forwards a prompt', unix, 
   chmodSync(s.socketPath, 0o660)
   await assert.rejects(s.ask(null), /private Hub/)
   assert.equal(s.calls.length, 0)
+})
+
+test('optional Hub warmup waits for verified content and fails on a missing receipt', unix, async (t) => {
+  const s = await studio(t)
+  const signal = AbortSignal.timeout(3000)
+  s.replies.push([{ meta }, word, end], [{ meta }, word], [{ meta }, end])
+  await s.llm.warmup('June', signal)
+  assert.deepEqual(s.calls[0].messages, [
+    { role: 'system', content: 'June' },
+    { role: 'user', content: 'Say only the word Ready.' }
+  ])
+  assert.equal(s.receipts[0].requestId, meta.id)
+  assert.ok(s.receipts[1].hubReadyMs >= 0)
+  await assert.rejects(s.llm.warmup('June', signal), /Missing Hub receipt/)
+  await assert.rejects(s.llm.warmup('June', signal), /Empty Hub/)
+  assert.equal(s.receipts.filter(row => 'hubReadyMs' in row).length, 1)
 })

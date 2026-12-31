@@ -64,6 +64,8 @@ The dedicated Ollama route remains the default. For an account-linked session, r
 
 Holo and Flat start on the first speech packet while the portrait is hidden. Compare retains the balanced opening when the portrait is visible. Switching views uses the existing audio clock. See the [playback tests](../../apps/web/src/presenter/session.dom.test.ts).
 
+For a custom rig client, see [June and the shared facial controls](../../docs/facial-controls.md). Use the optional [Hub readiness probe](STARTUP.md) when the model may be unloaded. Account for that request in startup timing.
+
 ## Verify
 
 ```sh

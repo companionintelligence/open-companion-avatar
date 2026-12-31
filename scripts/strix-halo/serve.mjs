@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { WebSocketServer } from 'ws'
 import { rendererBridge } from './bridge.mjs'
 import { supervisedRenderer } from './resident.mjs'
-import { attach, persona } from './session.mjs'
+import { attach, persona, june } from './session.mjs'
 import { prepareVoice, waitForVoice } from './startup.mjs'
 import { poolModel } from './pool.mjs'
 import { localModel } from './qwen.mjs'
@@ -27,6 +27,9 @@ if (!env.AVATAR_MUSEUM_SPEECH_SOCKET && !env.AVATAR_TTS_PYTHON)
 const inference = env.HALO_HUB_SOCKET ? 'pool' : 'dedicated'
 if (inference === 'pool' && (!env.HALO_LISTEN_SOCKET || env.HALO_OLLAMA_SOCKET || env.HALO_OLLAMA_PORT))
   throw Error('Hub mode requires a private listener and no dedicated Ollama settings')
+const hubWarmup = env.HALO_HUB_WARMUP
+if (hubWarmup && (!env.HALO_HUB_SOCKET || !['june', 'sasha'].includes(hubWarmup)))
+  throw Error('Hub warmup requires a private broker and a known presenter')
 const llm = env.HALO_HUB_SOCKET
   ? poolModel({ socketPath: env.HALO_HUB_SOCKET, report })
   : localModel({ socketPath: env.HALO_OLLAMA_SOCKET, port: Number(env.HALO_OLLAMA_PORT || 11434) })
@@ -60,7 +63,12 @@ async function start() {
   // readiness still gates every WebSocket connection, even on a cache hit.
   const resident = env.HALO_RESIDENT === '1'
   if (resident) renderer = supervisedRenderer(env.HALO_RENDERER, report)
-  const voice = prepareVoice({ llm, asr, tts, synthesize, urgentReply }, deadline).then((profile) => {
+  // One opt-in, non-personal readiness check. Overlap it with ASR and
+  // Kokoro startup, and never queue a real visitor behind a model load.
+  const voice = prepareVoice({
+    llm, asr, tts, synthesize, urgentReply,
+    warmup: hubWarmup ? () => llm.warmup(hubWarmup === 'june' ? june : persona, deadline) : undefined
+  }, deadline).then((profile) => {
     if (!resident) renderer = rendererBridge()
     return profile
   })

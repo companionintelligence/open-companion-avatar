@@ -15,6 +15,7 @@ const clip = { bytes: Buffer.alloc(480, 5), timings: { visemes: ['aa'] } }
 // drains the promise chains unless a test deliberately holds a worker open.
 function fixture({
   inference,
+  renderer,
   questions = [first, second],
   model = () => ['Tape drives.', 'Watch the reels.'],
   synthesize = () => clip,
@@ -35,6 +36,7 @@ function fixture({
   }
   attach(ws, {
     inference,
+    renderer,
     recognize,
     synthesize,
     answer(messages, signal) {
@@ -401,4 +403,41 @@ test('only a server-selected pool route changes the private presenter handshake'
   const hub = fixture({ inference: 'pool' })
   hub.begin({ ...boot, via: 'dedicated' })
   assert.equal(hub.packets[0].via, 'pool')
+})
+
+test('June keeps her own identity for follow-ups and never requests a Sasha portrait', async () => {
+  const s = fixture({ renderer: { ready: true, idle: 'wrong identity' } })
+  s.control({ op: 'boot', name: 'june', hotJoin: true })
+  for (let i = 0; i < 2; i++) {
+    if (i) s.control({ op: 'next' })
+    assert.equal(s.packets.at(-1).renderer, 'rig')
+    s.audio()
+    await flush()
+    assert.match(s.prompts[i][0].content, /^You are June,/)
+    assert.doesNotMatch(s.prompts[i][0].content, /Strix Halo/)
+    assert.match(s.prompts[i][0].content, /no search tools/)
+    assert.equal(s.packets.at(-1).event, 'spoken')
+  }
+  assert.equal(s.events().includes('idle'), false)
+  assert.equal(s.events().filter((v) => v === 'speech').length, 4)
+})
+
+test('the optional readiness turn overlaps workers and gates acceptance', async () => {
+  const warm = Promise.withResolvers()
+  const rec = Promise.withResolvers()
+  const events = []
+  const ready = prepareVoice({
+    llm: { resident: () => 'pool' }, asr: { ready: rec.promise }, tts: { ready: Promise.resolve() },
+    urgentReply: () => {}, synthesize: () => events.push('speech'),
+    warmup() { events.push('probe'); return warm.promise }
+  }, AbortSignal.timeout(3000))
+  waitForVoice(ready)({}, ok => events.push(ok))
+  await flush()
+  assert.deepEqual(events, ['probe', 'speech'])
+  rec.resolve()
+  await flush()
+  assert.equal(events.length, 2)
+  warm.reject(Error('unverified'))
+  await assert.rejects(ready, /unverified/)
+  assert.deepEqual(events, ['probe', 'speech', false])
 })

@@ -2,7 +2,9 @@
 
 By default the app checks local GPU residency, loads a fresh speech recognizer, initializes the local safety rules and warms Kokoro. Recognition runs in a separate process. The service starts the first Kokoro phrase as soon as the local model and voice worker are verified. It waits for every dependency before accepting a conversation. This preserves the model check and safety handling on the first turn.
 
-The optional [Hub route](README.md#optional-hub-pool-over-a-private-account-broker) checks its broker catalog during preparation and verifies actual placement per reply. Each account session is private. It does not prefill or fall back to a local instance.
+The optional [Hub route](README.md#optional-hub-pool-over-a-private-account-broker) checks its broker catalog during preparation and verifies actual placement per reply. A catalog entry can be present when the model is unloaded. To require a verified inference before accepting a conversation, set `HALO_HUB_WARMUP=june` or `HALO_HUB_WARMUP=sasha` with the private broker. Leave it unset to skip the additional request.
+
+This sends one fixed readiness prompt using the selected system context. It consumes account inference and can take as long as loading the model. The [pool checks](pool.check.mjs) require content and a completed local receipt. The [session checks](session.check.mjs) verify overlap with the voice workers and refusal on failure. Probe text stays out of speech and conversation history. With metrics enabled, record `hubReadyMs` as startup work. A successful probe cannot reserve the worker or guarantee that a subsequent request will route there. Every turn still verifies placement. No local fallback is used.
 
 ## Browser startup
 

@@ -3,9 +3,12 @@ import { homeGuide } from '../live-presenter/home-guide.mjs'
 import { ReplyPlayback } from '../live-presenter/interrupt.mjs'
 import { urgentReply } from '../../packages/core/src/services/llm/config/urgentReply.ts'
 
-export const persona =
-  homeGuide.replace('You are June', 'You are Sasha') +
+const hostContext =
   ' The visitor is talking to you on an AMD Strix Halo computer. Never claim to see or hear anything beyond the transcript.'
+export const persona = homeGuide.replace('You are June', 'You are Sasha') + hostContext
+export const june = homeGuide +
+  ' Only the transcript is available. You know nothing about the visitor’s computer. For a trial suggest Docker on supported hardware.' +
+  ' This demo has no search tools. When asked about Memory, tell the visitor what they can search in Memory themselves. Use second person. Never say you can search.'
 // Only these scene IDs can become prompts. A selection is not a microphone
 // transcript. Never send room geometry, arbitrary mesh names or camera input.
 const exhibits = new Map([
@@ -20,6 +23,7 @@ export function attach(ws, { inference = 'dedicated', recognize, answer, synthes
   let current,
     unsubscribe,
     closed = false,
+    guide = persona,
     allowVideo = true
   const history = []
   function send(packet) {
@@ -53,7 +57,7 @@ export function attach(ws, { inference = 'dedicated', recognize, answer, synthes
       playback: new ReplyPlayback(id),
       controller: new AbortController()
     }
-    send({ event: 'ready', id, renderer: current.flash ? 'both' : 'gaussian' })
+    send({ event: 'ready', id, renderer: guide === june ? 'rig' : current.flash ? 'both' : 'gaussian' })
     if (current.flash) sendIdle(id)
   }
   function sendIdle(id) {
@@ -116,7 +120,7 @@ export function attach(ws, { inference = 'dedicated', recognize, answer, synthes
     if (!silence && !exhibit) send({ event: 'heard', id, text: question })
     const safe = urgentReply(question)
     turn.safety = Boolean(safe)
-    const messages = [{ role: 'system', content: persona }, ...history, { role: 'user', content: question }]
+    const messages = [{ role: 'system', content: guide }, ...history, { role: 'user', content: question }]
     const phrases = silence
       ? ["I didn't catch that. Please try again."]
       : safe
@@ -189,8 +193,11 @@ export function attach(ws, { inference = 'dedicated', recognize, answer, synthes
       }
       if (data.length > 1024) throw Error('Invalid control')
       const msg = JSON.parse(data.toString())
-      if (msg.op === 'boot' && !current && msg.name === 'sasha') {
-        allowVideo = msg.flash !== false
+      if (msg.op === 'boot' && !current && (msg.name === 'sasha' || msg.name === 'june')) {
+        // June renders the timed visemes on the client. The resident video
+        // worker is bound to Sasha’s portrait and must never join her stream.
+        guide = msg.name === 'june' ? june : persona
+        allowVideo = guide !== june && msg.flash !== false
         send({ event: 'intro', via: inference, canInterrupt: true, exhibits: true })
         reserve()
         if (allowVideo && msg.hotJoin === true && !current.flash) unsubscribe = renderer?.onWarm(hotJoin)
