@@ -119,8 +119,8 @@ although the skeptic refuted it as a defect.
   generative-AI reporting, confirm the current policy text, since the page checked did not state an
   in-app flag duty.
 - **Android backup.** Done: `allowBackup` is false from v0.2.0, so web storage is no longer backed up
-  to Google. Device-to-device transfer on Android 12 and later is unaffected; add data-extraction
-  rules if that matters.
+  to Google. Since 1.3.0 a transfer to a new phone, on Android 12 and later, leaves the app's data
+  out as well (`apps/mobile/android/app/src/main/res/xml/data_extraction_rules.xml`).
 - **Size.** The iOS app was 257 MiB on 2026-11-02, of which the VRMs were 141.6 MB. Since then twelve avatars were
   added, others rebuilt and the props left out (`apps/mobile/STORE-PREP-IOS.md` has the sizes). The Play AAB of 1.3.0
   is about 291 MB, over the 200 MB cellular warning (`apps/mobile/STORE-PREP-ANDROID.md`, item 13). Measure both again

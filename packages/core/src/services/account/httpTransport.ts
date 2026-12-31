@@ -12,13 +12,14 @@ import { Capacitor, CapacitorHttp } from "@capacitor/core";
  *
  * Why the difference matters. The production Portal answers CORS for this app's origins on the
  * device grant (`/api/auth/device/code`, `/api/auth/device/token`) and the profile route
- * (`/api/auth/oauth2/userinfo`) only. Its token route (`/api/auth/oauth2/token`) and the list of
- * the person's apps (`/api/users/me/apps`) name only the Portal's own origin. A refresh is a form
+ * (`/api/auth/oauth2/userinfo`). Its token route (`/api/auth/oauth2/token`) and the list of the
+ * person's apps (`/api/users/me/apps`) do not allow opencompanion.org. On 2026-12-30 they allowed
+ * the desktop and phone apps in a preflight, and no real refresh was tried. A refresh is a form
  * POST, a "simple" request with no preflight: the Portal would receive it, spend the refresh token
  * (each one works once) and answer with a new pair the browser then hides from the page. The
  * person would be signed out by the attempt. So nothing here sends either request over a
- * `browser` transport: callers check `kind` first. When the Portal allows those routes for the
- * app's origins, the check can be widened.
+ * `browser` transport: callers check `kind` first. When a real refresh has worked from an app's
+ * origin, the check can be widened for it.
  *
  * Tauri (desktop): no HTTP plugin is installed, so the desktop app gets the `browser` transport and
  * behaves as the website does. The seam: a transport over `@tauri-apps/plugin-http`'s `fetch`, which
