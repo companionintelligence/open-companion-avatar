@@ -8,6 +8,7 @@ import {
   ThemeProvider,
   keepPageVisible,
   loadRuntimeConfig,
+  onBack,
   hostedJune,
   prepareJuneNotice,
   visitSettings,
@@ -47,6 +48,12 @@ if (!reviewingVisits) void initTelemetry()
 // registration can no longer be what stops the app from starting.
 registerServiceWorker()
 
+/** A page of its own, opened from the app. Android's Back returns from it to the scene. */
+const beside = (page: ReactElement) => {
+  if (history.length > 1) onBack(() => history.back())
+  return page
+}
+
 /**
  * Resolve runtime config (from a container-generated /config.json) before the
  * first render so the agent sees the correct LLM URL/model immediately. The
@@ -64,11 +71,11 @@ async function page(): Promise<ReactElement> {
   }
   if (new URLSearchParams(location.search).get('roomReplay') === '1') {
     const { AvatarReplay } = await import('./room-replay/AvatarReplay')
-    return <AvatarReplay />
+    return beside(<AvatarReplay />)
   }
   if (new URLSearchParams(location.search).has('duet')) {
     const { Duet } = await import('./duet/Duet')
-    return <Duet />
+    return beside(<Duet />)
   }
   if (new URLSearchParams(location.search).has('walk')) {
     const { Walk } = await import('./walk/Walk')

@@ -29,7 +29,8 @@ import {
   sceneFor,
   PersonalitySettingsState,
   PERSONALITY_OPTIONS,
-  StageState
+  StageState,
+  useBack
 } from '@ci-avatar/core'
 import {
   AvatarState,
@@ -298,6 +299,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
       close()
     })
   }
+  useBack(true, () => leave(false))
   function save(copy = false) {
     tryAction(() => {
       if (review) throw Error('Review this pack in Character before saving it.')

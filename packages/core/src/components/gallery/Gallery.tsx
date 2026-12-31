@@ -5,6 +5,7 @@ import { Suspense, lazy, useEffect, useRef, type CSSProperties, type ReactNode }
 import { useAnswerNotice } from '../../services/llm/useModelAnswers'
 import type { AgentService } from '../../services/useAgent'
 import type { TTSConfig } from '../../services/tts/ttsConfig'
+import { useBack } from '../../utils/useBack'
 import { AiLabel } from '../chat/AiLabel'
 import type { SceneSpec } from '../scene/environment/scenes'
 import { GalleryState, closeGallery, openGallery } from './galleryState'
@@ -66,6 +67,7 @@ export function Gallery(props: GalleryProps) {
     GalleryState.set((prev) => ({ ...prev, here: true }))
     return () => GalleryState.set((prev) => ({ ...prev, here: false }))
   }, [])
+  useBack(open, closeGallery)
   if (!open) return null
   return (
     <Suspense fallback={<Frame />}>

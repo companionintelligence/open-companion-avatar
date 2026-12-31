@@ -5,6 +5,7 @@ import './roomGuide.css'
 import { openSafety } from '../../services/safety/aiNotice'
 import { useAnswerNotice } from '../../services/llm/useModelAnswers'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useBack } from '../../utils/useBack'
 import { useXRLayout } from '../../utils/useXRLayout'
 
 import type { ConversationMessage } from '../../services/conversation/conversationType'
@@ -43,6 +44,7 @@ export const ChatPanel = ({ messages, characterName, roomGuide, startCollapsed =
     if (lessRoom) setInLessRoom(!open)
     if (low || !makeRoom) setUsual(!open)
   }
+  useBack(open, toggle)
   // The next keyboard finds the panel out of its way.
   useEffect(() => {
     if (!low) setInLessRoom(false)

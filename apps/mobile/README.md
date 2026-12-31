@@ -110,7 +110,14 @@ build signed with a different key needs the installed app uninstalled first, and
 The release notes give the signing certificate's SHA-256.
 
 People install the APK by sideloading: open it on the phone and allow the browser or file manager to
-install unknown apps. Android 7.0 (API 24) or later.
+install unknown apps. Android 7.0 (API 24) or later, with Android System WebView 93 or later. With an older one the
+app says what to update ([test](../web/src/oldBrowser.dom.test.tsx)).
+
+Back closes what is open on the page, and leaves the app when nothing is ([test](../web/src/androidBack.dom.test.tsx)).
+[A second test](android/app/src/androidTest/java/com/companionintelligence/avatar/BackButtonTest.java) starts the real app:
+start an emulator, disconnect every other device, and run `./gradlew :app:connectedDebugAndroidTest` in `apps/mobile/android`.
+It removes the app from the emulator afterwards.
+[CI](../../.github/workflows/native-build.yml) only builds that test, and runs Android lint.
 
 ### Servers
 
