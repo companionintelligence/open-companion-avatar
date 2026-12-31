@@ -35,12 +35,14 @@ export function createOverlay(source: string, pack: Pack) {
         })
         const motion = pack.hair && swingHair(pack.hair, rig.anchor, body)
         mounted = true
+        performance.mark?.('studio:portrait-bound')
         // A skeleton can be bound several seconds before its first draw on
         // mobile WebKit. Wait for a real draw and the following animation frame.
         const rendered = rig.surface.onAfterRender
         let drew = false
         rig.surface.onAfterRender = function (...args) {
           drew = true
+          performance.mark?.('studio:portrait-rendered')
           this.onAfterRender = rendered
           rendered.apply(this, args)
         }
@@ -50,6 +52,7 @@ export function createOverlay(source: string, pack: Pack) {
             if (drew) {
               drew = false
               status('Attached')
+              performance.mark?.('studio:portrait-drawn')
             }
             const pose = controls.pose
             sample.viseme = controls.viseme

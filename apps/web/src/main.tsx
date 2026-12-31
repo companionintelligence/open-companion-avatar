@@ -1,3 +1,5 @@
+// Begin the opt-in local portrait read before initializing the framework and services.
+import './studio/portrait/device'
 import { StrictMode, type ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import {

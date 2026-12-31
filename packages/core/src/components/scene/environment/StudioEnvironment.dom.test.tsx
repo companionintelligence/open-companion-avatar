@@ -3,10 +3,12 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { act, render, screen } from '@testing-library/react'
+import { CubeUVReflectionMapping, LinearFilter, SRGBColorSpace, Texture } from 'three'
 import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { MachineRoomLight } from './MachineRoomLight'
+import lamps from './machineLights.json'
 import { EnvironmentBoundary, STUDIO_HDRI_URL, StudioEnvironment } from './StudioEnvironment'
 import { angleCounts } from '../avatar/drawnLight'
 
@@ -22,6 +24,9 @@ const drei = vi.hoisted(() => ({
   fileFails: false,
   onItsWay: undefined as Promise<void> | undefined
 }))
+
+const readReflection = vi.hoisted(() => vi.fn())
+vi.mock('@react-three/fiber', () => ({ useLoader: readReflection }))
 
 vi.mock('@react-three/drei', () => ({
   Environment: (props: Record<string, unknown>) => {
@@ -79,6 +84,32 @@ describe('A generated environment is given the same children, however often the 
     rerender(<StudioEnvironment intensity={0.5} />)
     expect(drei.calls.length).toBeGreaterThan(1)
     expect(given().size).toBe(1)
+  })
+})
+
+describe('Android XR machine room lighting', () => {
+  it('uses all the filtered levels baked from the same lamps, with their brightness restored', () => {
+    const file = readFileSync(path.join(import.meta.dirname, 'machineReflections.png'))
+    const width = file.readUInt32BE(16)
+    const height = file.readUInt32BE(20)
+    expect([width, height]).toEqual([lamps.resolution * 3, lamps.resolution * 4])
+    const map = new Texture({ width, height })
+    readReflection.mockReturnValue(map)
+    render(<MachineRoomLight castShadow={false} mapSize={512} figure={1} toon={false} bakedReflections />)
+    expect(drei.calls).toHaveLength(1)
+    expect(drei.calls[0].map).toBe(map)
+    expect(drei.calls[0].environmentIntensity).toBe(0.8 * lamps.range)
+    expect(drei.calls[0].children).toBeUndefined()
+    expect(map).toMatchObject({
+      mapping: CubeUVReflectionMapping, flipY: false, colorSpace: SRGBColorSpace,
+      minFilter: LinearFilter, generateMipmaps: false
+    })
+  })
+
+  it('keeps live lighting available when the local atlas is corrupt', () => {
+    readReflection.mockReturnValue(new Texture({ width: 1, height: 1 }))
+    render(<MachineRoomLight castShadow={false} mapSize={512} figure={1} toon={false} bakedReflections />)
+    expect(drei.calls.at(-1)).toMatchObject({ resolution: lamps.resolution, environmentIntensity: 0.8 })
   })
 })
 

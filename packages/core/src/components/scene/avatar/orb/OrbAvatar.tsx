@@ -14,6 +14,7 @@ import { ConversationStatusState } from '../../../../services/conversation/conve
 import { director, onStageEvent, sight } from '../../../../services/stage'
 import { talkAnalyser } from '../../../../services/talk/talkService'
 import { setVoicePosition } from '../../../../services/tts/audioGraph'
+import { SpeechClock } from '../../../../services/tts/speechClock'
 import type { useTTSService } from '../../../../services/tts/ttsService'
 import { AudioLipSync } from '../../../../services/visemes/audioLipSync'
 import { standInScene } from '../avatarInScene'
@@ -110,6 +111,7 @@ export function OrbAvatar({
   const floatRef = useRef<THREE.Group>(null)
   const lightRef = useRef<THREE.PointLight>(null)
   const ttsRef = useRef(ttsService)
+  const speechClock = useMemo(() => new SpeechClock(), [])
   ttsRef.current = ttsService
   const onHeadLocatedRef = useRef(onHeadLocated)
   onHeadLocatedRef.current = onHeadLocated
@@ -187,14 +189,9 @@ export function OrbAvatar({
     const analyser = tts?.actions.getAnalyser() ?? talkAnalyser()
     if (!analyser) listener.current = null
     else if (listener.current?.analyser !== analyser) listener.current = { analyser, lipSync: new AudioLipSync(analyser) }
-    const audio = listener.current?.lipSync.update() ?? null
-
     const info = tts?.actions.getCurrentSpeechInfo()
-    const elapsed =
-      info && info.startTime > 0
-        ? (info.audioContext ? info.audioContext.currentTime : performance.now() / 1000) - info.startTime
-        : Number.POSITIVE_INFINITY
-    const textSpeaking = !analyser && Boolean(info?.text) && elapsed < (info?.duration ?? 0) + SPEECH_TAIL_SECONDS
+    const { elapsed, audio } = speechClock.sample(info, listener.current?.lipSync.update() ?? null)
+    const textSpeaking = !analyser && Boolean(info?.text) && elapsed >= 0 && elapsed < (info?.duration ?? 0) + SPEECH_TAIL_SECONDS
     const speaking = Boolean(audio?.isSpeaking) || textSpeaking
     uniforms.portrait.value =
       body === 'neural'

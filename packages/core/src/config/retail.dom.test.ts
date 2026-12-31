@@ -37,7 +37,7 @@ describe('Store startup', () => {
     expect(inBay07()).toBe(true)
   })
 
-  it('skips a missing config file only for the bundled iOS store app', async () => {
+  it('skips a missing config file in the bundled iOS store app', async () => {
     vi.stubEnv('VITE_MOBILE_STORE_BUILD', 'true')
     vi.stubGlobal('location', new URL('capacitor://localhost/'))
     const config = { llm: { proxy_url: '/api' } }
@@ -56,6 +56,33 @@ describe('Store startup', () => {
     vi.stubEnv('VITE_MOBILE_STORE_BUILD', 'false')
     expect(await loadRuntimeConfig()).toEqual(config)
     expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('avoids the Android asset bridge only for the bundled store entry', async () => {
+    vi.stubEnv('VITE_MOBILE_STORE_BUILD', 'true')
+    vi.stubGlobal('location', new URL('https://localhost/'))
+    const bridge = { getPlatform: () => 'android', isNativePlatform: () => true }
+    vi.stubGlobal('Capacitor', bridge)
+    const config = { llm: { proxy_url: '/api' } }
+    const fetch = vi.fn(async () => Response.json(config))
+    vi.stubGlobal('fetch', fetch)
+    expect(await loadRuntimeConfig()).toEqual({})
+    expect(fetch).not.toHaveBeenCalled()
+
+    __resetRuntimeConfigCache()
+    expect(await loadRuntimeConfig('/custom.json')).toEqual(config)
+    __resetRuntimeConfigCache()
+    vi.stubGlobal('Capacitor', { ...bridge, isNativePlatform: () => false })
+    expect(await loadRuntimeConfig()).toEqual(config)
+    __resetRuntimeConfigCache()
+    vi.stubGlobal('Capacitor', bridge)
+    vi.stubGlobal('location', new URL('https://localhost:8888/'))
+    expect(await loadRuntimeConfig()).toEqual(config)
+    __resetRuntimeConfigCache()
+    vi.stubGlobal('location', new URL('https://localhost/'))
+    vi.stubEnv('VITE_MOBILE_STORE_BUILD', 'false')
+    expect(await loadRuntimeConfig()).toEqual(config)
+    expect(fetch).toHaveBeenCalledTimes(4)
   })
 
   it('continues in demo mode after a stalled config request', async () => {

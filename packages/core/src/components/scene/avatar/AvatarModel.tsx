@@ -67,6 +67,7 @@ import type { useAnimationService } from '../../../services/animation/useAnimati
 import type { useEmoteService } from '../../../services/emote/useEmoteService'
 import type { useVisemeService } from '../../../services/visemes/useVisemeService'
 import type { useTTSService } from '../../../services/tts/ttsService'
+import { SpeechClock } from '../../../services/tts/speechClock'
 import type { AnimationClip } from '../../../services/animation/animationTypes'
 import { mannerOf } from '../../../services/animation/config/personalityConfig'
 import { PersonalitySettingsState } from '../../../services/animation/personalityState'
@@ -105,6 +106,7 @@ import { mark as markLatency } from '../../../services/telemetry/latency'
 import { setVoicePosition } from '../../../services/tts/audioGraph'
 import { begin, onStageEvent } from '../../../services/stage'
 import { requestsWebGPU } from '../rendering/guideRenderer'
+import { portraitPhase } from '../rendering/androidXR'
 import { isStudio, savedAvatar } from '../../studio/library'
 import { frameOf, frames } from '../../studio/design'
 import { discardPreview, isLocalRig, localRig } from '../../studio/sessionRig'
@@ -431,6 +433,7 @@ const AvatarModelComponent = ({
   const warnedUnmappedRef = useRef(false)
   const frameCounterRef = useRef(0)
   const scheduledSpeechRef = useRef(new ScheduledSpeechSource())
+  const speechClock = useRef(new SpeechClock())
   const guideVisemesRef = useRef(new GuideVisemes())
   const prevWeightsRef = useRef<VisemeWeights | null>(null)
   const lastTextRef = useRef<string>('')
@@ -466,6 +469,7 @@ const AvatarModelComponent = ({
   void loadClipFile(getIdleClip(avatarCatalog).path)
   const gltf = useLoader(loaderFor(selectedModel), selectedModel, rendererIsNodeBased ? setUpNodeLoader : setUpLoader)
 
+  if (source === JUNE) portraitPhase('body-decoded')
   const isVRM = isVrmSource(selectedModel)
   // A VRM says itself which way it was made, and is turned round below.
   if (!isVRM) turnToFront(gltf.scene)
@@ -634,6 +638,7 @@ const AvatarModelComponent = ({
     if (!avatarScene || !animationService || !animationsEnabled) return
 
     animationService.actions.setup(actions, mixer, idleClip, rest)
+    if (source === JUNE) portraitPhase('animation-ready')
 
     let raf = 0
     const REVEAL_TIMEOUT_MS = 6000
@@ -649,7 +654,10 @@ const AvatarModelComponent = ({
     const view = { renderer, camera: viewerCamera, scene, intoBuffer: internal.priority > 0, signal: gone.signal }
     // Only WebGL can be asked whether its programs are ready
     const ready = rendererIsNodeBased ? Promise.resolve() : sendToGraphicsCard(avatarScene, view)
-    void ready.then(revealWhenAnimating, revealWhenAnimating)
+    void ready.then(() => {
+      if (!gone.signal.aborted && !rendererIsNodeBased && source === JUNE) portraitPhase('gpu-ready')
+      revealWhenAnimating()
+    }, revealWhenAnimating)
 
     return () => {
       gone.abort()
@@ -968,10 +976,12 @@ const AvatarModelComponent = ({
       lipSyncRef.current = null
     }
 
-    const audioState = lipSyncRef.current?.update(delta) ?? null
-
     // 2. Phoneme / Text Viseme Schedule
     const speechInfo = liveTtsService?.actions.getCurrentSpeechInfo()
+    const { elapsed: spokenElapsed, audio: audioState } = speechClock.current.sample(
+      speechInfo,
+      lipSyncRef.current?.update(delta) ?? null
+    )
     const currentText = speechInfo?.text ?? ''
     if (currentText !== lastTextRef.current) {
       lastTextRef.current = currentText
@@ -982,13 +992,10 @@ const AvatarModelComponent = ({
       }
     }
 
-    let timedViseme: VisemeWeights | null = null
-    if (speechInfo && currentText.length > 0 && speechInfo.startTime > 0) {
-      const ctx = speechInfo.audioContext
-      const currentTime = ctx ? ctx.currentTime : performance.now() / 1000
-      const playbackTime = currentTime - speechInfo.startTime
-      timedViseme = phonemeEngineRef.current.getActiveViseme(playbackTime)
-    }
+    const timedViseme: VisemeWeights | null =
+      currentText && Number.isFinite(spokenElapsed) && spokenElapsed >= 0
+        ? phonemeEngineRef.current.getActiveViseme(spokenElapsed)
+        : null
 
     // 3. Blend audio + text into mouth weights. NOTHING is written to the rig
     //    here: every producer below publishes to the compositor, which arbitrates
@@ -1013,16 +1020,11 @@ const AvatarModelComponent = ({
     // utterance's own duration — the TTS service does not always clear the text
     // when a single utterance ends, and trusting it unbounded is what left the
     // mouth open indefinitely after the last word.
-    const spokenElapsed =
-      speechInfo && speechInfo.startTime > 0
-        ? (speechInfo.audioContext ? speechInfo.audioContext.currentTime : performance.now() / 1000) -
-          speechInfo.startTime
-        : Number.POSITIVE_INFINITY
     const textSpeaking =
       !analyser &&
       Boolean(speechInfo?.text) &&
       spokenElapsed < (speechInfo?.duration ?? 0) + SPEECH_TAIL_SECONDS
-    const isSpeaking = Boolean(audioState?.isSpeaking) || textSpeaking
+    const isSpeaking = spokenElapsed >= 0 && (Boolean(audioState?.isSpeaking) || textSpeaking)
     const talking = isSpeaking || conversationStatus === 'speaking'
     const manner = mannerOf(PersonalitySettingsState.get().selected)
     const face = emotesEnabled && emoteService ? emoteService.state.emote : undefined
@@ -1080,7 +1082,7 @@ const AvatarModelComponent = ({
         playbackSeconds: Number.isFinite(spokenElapsed) ? spokenElapsed : 0,
         loaded: scheduleLoaded
       },
-      visemeState: visemesEnabled ? visemeService?.state.viseme : undefined,
+      visemeState: visemesEnabled && spokenElapsed >= 0 ? visemeService?.state.viseme : undefined,
       acoustic: acousticWeights,
       isSpeaking
     })
@@ -1340,7 +1342,11 @@ function showDefaultAvatar(source: string) {
 const { selectedModel: firstModel } = AvatarState.get()
 const firstHead = headRequests.get(firstModel)
 const firstBody = firstHead ? neuralBodyFor(firstModel) : !isOrbAvatarSource(firstModel) ? firstModel : undefined
-if (firstBody && !requestsWebGPU()) {
+// Studio can replace the last room guide with June when restoring a saved
+// portrait. Let Studio select the model before fetching a different rig.
+const launch = typeof location !== 'undefined' ? new URLSearchParams(location.search) : undefined
+const waitForStudio = firstModel !== JUNE && launch?.get('studio') === '1' && launch.get('portrait') === '1'
+if (firstBody && !waitForStudio && !requestsWebGPU()) {
   useLoader.preload(loaderFor(firstBody), firstBody, setUpLoader)
   if (!isAnimalAvatar(firstBody) && !hasWorkshopStage(firstBody)) void loadClipFile(getIdleClip(catalogOf(firstBody)).path)
   if (firstHead) {

@@ -2,7 +2,7 @@ import { Bone, BufferAttribute, BufferGeometry, Float32BufferAttribute, Group, V
 import { describe, expect, it } from 'vitest'
 import { compact, lightRibbons } from './budget'
 import { clearSurface, swingHair } from './hair'
-import { checkGLB, chooseFiles } from './pack'
+import { checkGLB, chooseFiles, loadPack } from './pack'
 
 const fixture = (overrides: object) => {
   const doc = {
@@ -27,6 +27,17 @@ const fixture = (overrides: object) => {
 }
 
 describe('Foundry local files', () => {
+  it('overlaps XR calibration with mesh IO and still rejects corrupt meshes', async () => {
+    const head = new File(['invalid'], 'sample.glb')
+    const hair = new File(['invalid'], 'sample_hair.glb')
+    const gain = new File(['1,1,1'], 'skin_gain.txt')
+    let started = false
+    gain.text = async () => { started = true; return '1,1,1' }
+    const loading = loadPack([head, hair, gain], 'light')
+    expect(started).toBe(true)
+    await expect(loading).rejects.toThrow('self-contained V4')
+  })
+
   it('accepts embedded shape deltas and rejects external sources and excessive sparse counts', () => {
     const sparse = { count: 1, indices: { bufferView: 0 }, values: { bufferView: 0 } }
     const shape = { type: 'VEC3', componentType: 5126, count: 2, sparse }

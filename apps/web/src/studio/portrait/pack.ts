@@ -198,17 +198,7 @@ export async function loadPack(files: File[], quality: Detail) {
     hair = item.scene
     hairPrepared = item.prepared
   }
-  try {
-    // Overlap small prebuilt ribbons with texture decode, but don't retain two
-    // full-size raw packs at the same time. Settle both before cleanup on error.
-    if (selected.hair && selected.head.size + selected.hair.size <= 24 * mib) {
-      const pair = await Promise.allSettled([readHead(), readHair(selected.hair)])
-      for (const item of pair) if (item.status === 'rejected') throw item.reason
-    } else {
-      await readHead()
-      if (selected.hair) await readHair(selected.hair)
-    }
-    requirePack(head)
+  async function readCalibration() {
     if (selected.gains) {
       if (selected.gains.size > 256) throw Error('Invalid skin calibration file.')
       const values = (await selected.gains.text()).trim().split(',').map(Number)
@@ -227,6 +217,24 @@ export async function loadPack(files: File[], quality: Detail) {
         }
       }
     }
+  }
+  try {
+    // Overlap small prebuilt ribbons with texture decode, but don't retain two
+    // full-size raw packs at the same time. Settle both before cleanup on error.
+    if (selected.hair && selected.head.size + selected.hair.size <= 24 * mib) {
+      // On XR these two small local reads otherwise add two sequential IO
+      // waits after both meshes are ready. Settle all work before disposal.
+      const tasks = [readHead(), readHair(selected.hair)]
+      if (quality === 'light') tasks.push(readCalibration())
+      const loaded = await Promise.allSettled(tasks)
+      for (const item of loaded) if (item.status === 'rejected') throw item.reason
+      if (quality === 'full') await readCalibration()
+    } else {
+      await readHead()
+      if (selected.hair) await readHair(selected.hair)
+      await readCalibration()
+    }
+    requirePack(head)
     if (hair) {
       const vertices = hairPrepared ? 22 : 64
       const indices = hairPrepared ? 60 : 186
@@ -261,6 +269,10 @@ export async function loadPack(files: File[], quality: Detail) {
       orm,
       skinGain,
       quality,
+      // Never retain auxiliary files which happened to be in the picker.
+      pinFiles: headPrepared && (!hair || hairPrepared) && quality === 'light'
+        ? [selected.head, selected.hair, selected.gains, selected.orm].filter((file): file is File => !!file)
+        : undefined,
       prepared: headPrepared && (!hair || hairPrepared),
       label: selected.head.name.slice(0, -4),
       faces: triangles(head),

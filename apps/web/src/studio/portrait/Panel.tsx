@@ -4,6 +4,7 @@ import { downloadFile } from '../guides'
 import { createOverlay, poses, type Overlay } from './controller'
 import { portraitVisemes, type PortraitViseme } from './rig'
 import type { Detail } from './budget'
+import { forgetPortrait, hasPortrait, pinPortrait, portraitLink, takePortrait } from './device'
 
 // Standard speech cues are grouped by what is visible on the face. Give
 // each a pronounceable example instead of asking the artist to know rig IDs.
@@ -29,6 +30,8 @@ interface Props {
   source: string
   overlay?: Overlay
   supported: boolean
+  restore?: boolean
+  canPin?: boolean
   onBusy: (busy: boolean) => void
   useJune: () => void
   setOverlay: (overlay?: Overlay) => void
@@ -44,6 +47,55 @@ export function FoundryPanel(props: Props) {
   const [error, fail] = useState('')
   const ticket = useRef(0)
   const { onBusy } = props
+  const [pinned, setPinned] = useState(hasPortrait)
+  const [saving, setSaving] = useState(false)
+  const [current, setCurrent] = useState(false)
+  const initial = useRef(props)
+  useEffect(() => {
+    const first = initial.current
+    if (!first.restore || first.overlay) return
+    let cancelled = false
+    // Let React discard the development-only first mount before claiming the pack.
+    queueMicrotask(async () => {
+      if (cancelled) return
+      const task = takePortrait()
+      if (!task) return
+      const job = ++ticket.current
+      loading(true)
+      const restored = await task
+      if (cancelled || ticket.current !== job) return restored?.dispose()
+      if (restored) {
+        setCurrent(true)
+        first.setOverlay(createOverlay(first.source, restored))
+      } else {
+        fail('The saved portrait could not be opened. Forget this copy or choose the files again.')
+      }
+      loading(false)
+    })
+    return () => { cancelled = true }
+  }, [])
+  async function save(files?: File[]) {
+    if (saving) return
+    setSaving(true)
+    fail('')
+    try {
+      if (files) await pinPortrait(files)
+      else await forgetPortrait()
+      setPinned(!!files)
+      setCurrent(!!files)
+    } catch {
+      fail(files ? 'Could not save locally. Check browser storage and try again.' : 'Could not remove the saved files. Try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
+  const savedCopy = pinned && (
+    <div className="as-device" data-portrait-pinned="">
+      <a href={portraitLink}>Open saved portrait</a>
+      <small>Saved in this browser for June. Anyone using this profile can open it.</small>
+      <button type="button" disabled={saving} onClick={() => void save()}>Forget saved portrait</button>
+    </div>
+  )
   useEffect(() => {
     // The picker and consent usually take longer than the decoder module.
     // Warm code only. Reading the files still requires an explicit selection.
@@ -68,6 +120,7 @@ export function FoundryPanel(props: Props) {
       const { loadPack } = await import('./pack')
       const pack = await loadPack(files, quality)
       if (ticket.current !== job) return pack.dispose()
+      setCurrent(false)
       props.setOverlay(createOverlay(props.source, pack))
     } catch (e) {
       if (ticket.current === job) fail(e instanceof Error ? e.message : 'Could not read the head.')
@@ -75,10 +128,26 @@ export function FoundryPanel(props: Props) {
       if (ticket.current === job) loading(false)
     }
   }
-  if (props.overlay) return <Fitting {...props} overlay={props.overlay} />
+  if (props.overlay) {
+    const { overlay } = props
+    const files = props.canPin ? overlay.pack.pinFiles : undefined
+    return <Fitting {...props} overlay={overlay} savedHere={current && pinned} storage={<>
+      {savedCopy}
+      {files && !pinned && (
+        <div className="as-device">
+          <button type="button" data-portrait-pin="" disabled={saving} onClick={() => void save(files)}>
+            {saving ? 'Saving…' : 'Save on this device'}
+          </button>
+          <small>Keep a copy for faster starts. Anyone using this browser profile can see it until you forget it.</small>
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </>} />
+  }
   return (
     <section className="as-foundry">
       <h3>Character Foundry</h3>
+      {savedCopy}
       {!props.supported ? (
         <>
           <p>
@@ -107,7 +176,7 @@ export function FoundryPanel(props: Props) {
             {quality === 'light'
               ? 'Simplifies the face and hair on this device.'
               : 'Full geometry for high-memory desktops.'}{' '}
-            Files stay on this device for this session.
+            Files stay in this session unless you save a prepared XR pack on this device.
           </small>
           <label className="as-option">
             <input
@@ -141,7 +210,11 @@ export function FoundryPanel(props: Props) {
   )
 }
 
-function Fitting({ overlay, setOverlay, play, speaking, wave }: Props & { overlay: Overlay }) {
+function Fitting({ overlay, setOverlay, play, speaking, wave, storage, savedHere }: Props & {
+  overlay: Overlay
+  storage: React.ReactNode
+  savedHere: boolean
+}) {
   const status = useSyncExternalStore(overlay.subscribe, overlay.getStatus)
   const { pack, controls } = overlay
   const study = useRef<AbortController | null>(null)
@@ -196,7 +269,7 @@ function Fitting({ overlay, setOverlay, play, speaking, wave }: Props & { overla
       </p>
       <small>
         {pack.prepared ? 'Prepared for XR' : pack.quality === 'light' ? 'Mobile / XR' : 'Original'} ·{' '}
-        {(pack.faces + pack.strands).toLocaleString()} triangles · Session only
+        {(pack.faces + pack.strands).toLocaleString()} triangles · {savedHere ? 'Saved locally' : 'Local preview'}
       </small>
       {status === 'Attached' && (
         <>
@@ -300,6 +373,7 @@ function Fitting({ overlay, setOverlay, play, speaking, wave }: Props & { overla
           {message && <p role="status">{message}</p>}
         </>
       )}
+      {status === 'Attached' && storage}
       <button disabled={exporting} onClick={() => setOverlay()}>
         Remove head
       </button>

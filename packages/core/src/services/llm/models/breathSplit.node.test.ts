@@ -226,6 +226,14 @@ describe('proxy speech before socket close', () => {
     [['Please put a call in to ', 'Dr.', ' Lee.'], 'Please put a call in to Dr. Lee.', ''],
     [['You can find this at ', 'ci.computer', ' right now!'], 'You can find this at ci.computer right now!', ''],
     [['Start with your project, then'], 'Start with your project,', ' then'],
+    [['**Alternating sentence race**', ' —'], '**Alternating sentence race** —', ''],
+    [['Try a paper scavenger hunt – take turns'], 'Try a paper scavenger hunt –', ' take turns'],
+    [['There is one simple rule:', ' no peeking'], 'There is one simple rule:', ' no peeking'],
+    [['Draw a picture together; then'], 'Draw a picture together;', ' then'],
+    [['Meet in the lobby at 10:', '30 tomorrow.'], 'Meet in the lobby at 10:30 tomorrow.', ''],
+    [['Check the schedule at https:', '//ci.computer first.'], 'Check the schedule at https://ci.computer first.', ''],
+    [['Take turns reading pages 8–', '10 together.'], 'Take turns reading pages 8–10 together.', ''],
+    [['Watch my next gesture [gesture:', 'wave] now.'], 'Watch my next gesture [gesture:wave] now.', ''],
     [['はい。次に進もう。'], 'はい。', '次に進もう。']
   ] as const)('offers the first sentence for speech while the proxy stays open with %j', async (parts, lead, tail) => {
     const { send, pending, responseCallback } = open()

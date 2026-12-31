@@ -19,6 +19,12 @@ export function isIOSShell(): boolean {
   return (window as Window & ShellGlobals).Capacitor?.getPlatform?.() === 'ios'
 }
 
+export function isAndroidShell(): boolean {
+  if (typeof window === 'undefined') return false
+  const bridge = (window as Window & ShellGlobals).Capacitor
+  return bridge?.getPlatform?.() === 'android' && bridge.isNativePlatform?.() === true
+}
+
 /** True inside the Tauri desktop app only. Its content security policy differs from the web's. */
 export function isDesktopShell(): boolean {
   if (typeof window === 'undefined') return false
