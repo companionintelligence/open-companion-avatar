@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { parseSigning, releaseNotes } from './native-release-notes.mjs'
+import { aboutBuild } from './third-party-notices.mjs'
 
 const DESKTOP = [
   'avatar-companion-v0.2.0-windows-x64-setup.exe',
@@ -13,7 +20,13 @@ const DESKTOP = [
   'THIRD-PARTY-NOTICES.txt'
 ]
 
-const base = { tag: 'v0.2.0', version: '0.2.0', commit: '0123456789abcdef', repo: 'companionintelligence/Companion-Avatar' }
+const base = {
+  tag: 'v0.2.0',
+  version: '0.2.0',
+  commit: '0123456789abcdef',
+  repo: 'companionintelligence/Companion-Avatar',
+  errorCodes: false
+}
 
 describe('native release notes', () => {
   const notes = releaseNotes({
@@ -26,6 +39,10 @@ describe('native release notes', () => {
     expect(notes).toContain('**pre-release**')
     expect(notes).toContain('not a store build')
     expect(notes).toContain('not code-signed or notarized')
+  })
+
+  it('leads to what is new, as it stood at the tag', () => {
+    expect(notes).toContain('(https://github.com/companionintelligence/Companion-Avatar/blob/v0.2.0/CHANGELOG.md)')
   })
 
   it('lists every installer and how to check it', () => {
@@ -66,6 +83,32 @@ describe('native release notes', () => {
     expect(notes).toContain('THIRD-PARTY-NOTICES.txt')
   })
 
+  it('says that an app which can share error codes does so only when somebody turns it on, and what is sent', () => {
+    const sharing = releaseNotes({ ...base, files: DESKTOP, errorCodes: true })
+    expect(sharing).toContain('no telemetry unless you turn on **Share error codes** in Settings, which is off at first')
+    // The same list as beside the switch in the app (ErrorSharing.tsx).
+    expect(sharing).toContain('Sentry receives the app version, platform, error category, time, random event ID and network address')
+    expect(sharing).toContain('The address the codes go to is built into the apps.')
+  })
+
+  it('says that an app without that switch sends no telemetry', () => {
+    expect(notes).toContain('The apps send no telemetry. ')
+    expect(notes).not.toMatch(/Share error codes|Sentry/)
+  })
+
+  it('claims no more about addresses than is true of every build', () => {
+    for (const errorCodes of [true, false]) {
+      const text = releaseNotes({ ...base, files: DESKTOP, errorCodes })
+      // Each has the address of the Companion sign-in in it.
+      expect(text).not.toMatch(/no telemetry, and no|or server address is/)
+      expect(text).toContain('No API key is built in, and no chat server is set until you pick one.')
+    }
+  })
+
+  it('writes nothing when it was not told whether the apps can share error codes', () => {
+    expect(() => releaseNotes({ ...base, files: DESKTOP, errorCodes: undefined })).toThrow(/error codes/)
+  })
+
   it('names the release key when the APK is keystore-signed', () => {
     const keystore = releaseNotes({
       ...base,
@@ -97,5 +140,41 @@ describe('native release notes', () => {
 
   it('reads the signing file the Android job writes', () => {
     expect(parseSigning('mode=keystore\ncert=AA:BB\n')).toEqual({ mode: 'keystore', cert: 'AA:BB' })
+  })
+})
+
+describe('the notes of the build at hand', () => {
+  let dir
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  /** The workflow's two steps: note down what the built web app can do, then write the notes from the same folder. */
+  function notesFor(script) {
+    dir = mkdtempSync(path.join(tmpdir(), 'native-notes-'))
+    for (const folder of ['web/assets', 'notices', 'dist']) mkdirSync(path.join(dir, folder), { recursive: true })
+    writeFileSync(path.join(dir, 'web/assets/index-DYNcA1mU.js'), script)
+    writeFileSync(path.join(dir, 'notices/web.json'), JSON.stringify(aboutBuild(['web'], path.join(dir, 'web'))))
+    const { errorCodes: _errorCodes, ...options } = base
+    const args = Object.entries({ dir: 'dist', ...options }).flatMap(([name, value]) => [`--${name}`, value])
+    const file = fileURLToPath(new URL('native-release-notes.mjs', import.meta.url))
+    const { status, stdout, stderr } = spawnSync(process.execPath, [file, ...args], { cwd: dir, encoding: 'utf8' })
+    expect(stderr).toBe('')
+    expect(status).toBe(0)
+    return stdout
+  }
+
+  it('mention the switch when an address for error codes was built in', () => {
+    const address = `https://${'0123456789abcdef'.repeat(2)}@o1.ingest.us.sentry.io/2`
+    expect(notesFor(`configure("${address}")`)).toContain('**Share error codes**')
+  })
+
+  it('do not mention it otherwise', () => {
+    expect(notesFor('configure("")')).toContain('The apps send no telemetry. ')
+  })
+
+  it('are about the web app only, and only once it is built', () => {
+    dir = mkdtempSync(path.join(tmpdir(), 'native-notes-'))
+    expect(aboutBuild(['assets'], dir)).toEqual({})
+    expect(aboutBuild(['web'], path.join(dir, 'missing'))).toEqual({})
+    expect(() => aboutBuild(['web'], dir)).toThrow(/scripts/)
   })
 })

@@ -30,7 +30,8 @@
  *   --parts <list>        Parts to collect (web, assets, desktop, android, ios).
  *   --from <file>         Data written by an earlier --json; repeatable, merged with --parts.
  *   --out <dir>           Write THIRD-PARTY-NOTICES.txt and LICENSE.txt (the repository licence).
- *   --json <file>         Write the collected data, for a later --from.
+ *   --json <file>         Write the collected data, for a later --from. With the web part, and the web app built, it
+ *                         also says whether that build can share error codes, for native-release-notes.mjs.
  *   --gradle <dir>        Run Gradle in that Android project to list the APK's Maven libraries.
  *   --gradle-deps <file>  Read that list from a saved `gradlew :app:dependencies` report instead.
  *   --title <text>        What the file covers, in its heading. By default it follows the parts:
@@ -49,6 +50,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { sharesErrorCodes } from './check-xr-reports.mjs'
 import { ASSET_DECISION, ASSET_FOLDERS, APP_ASSET_GROUPS, catalogueFiles } from './third-party/assets.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -1004,6 +1006,11 @@ export function writeNotices(data, dir, options = {}) {
   copyFileSync(path.join(ROOT, 'LICENSE'), path.join(dir, 'LICENSE.txt'))
 }
 
+/** What --json says about the built web app itself, which the lockfiles cannot tell. */
+export function aboutBuild(parts, dist = path.join(ROOT, 'apps', 'web', 'dist')) {
+  return parts.includes('web') && existsSync(dist) ? { errorCodes: sharesErrorCodes(dist) } : {}
+}
+
 // ---- command line ----------------------------------------------------------------------------
 
 function parseArgs(argv) {
@@ -1041,7 +1048,7 @@ function main() {
   }
   if (args.json) {
     mkdirSync(path.dirname(path.resolve(args.json)), { recursive: true })
-    writeFileSync(args.json, JSON.stringify(data, null, 1))
+    writeFileSync(args.json, JSON.stringify({ ...data, ...aboutBuild(args.parts) }, null, 1))
   }
   // An empty --title or --app-version leaves the default, so a workflow can pass an empty input.
   if (args.out) writeNotices(data, args.out, { title: args.title || undefined, version: args.appVersion || undefined })

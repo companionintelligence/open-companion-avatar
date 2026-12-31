@@ -7,12 +7,14 @@
  *
  *   node scripts/native-release-notes.mjs --dir dist --tag v0.2.0 --version 0.2.0 \
  *     --commit <sha> --repo companionintelligence/Companion-Avatar \
- *     [--android-signing <file>] [--desktop-signing <file>]
+ *     [--android-signing <file>] [--desktop-signing <file>] [--web <file>]
  *
  * --android-signing names the file the Android job writes: `mode=keystore|throwaway` and
  * `cert=<the signing certificate's SHA-256>`, one per line. Without an APK in --dir there is no
  * Android section. --desktop-signing names the file the assemble job writes: `macos=developer-id|adhoc`
- * and `windows=azure|unsigned`. Without it the desktop files are unsigned.
+ * and `windows=azure|unsigned`. Without it the desktop files are unsigned. --web names what
+ * `third-party-notices.mjs --parts web --json` wrote beside the built web app, notices/web.json by default:
+ * it says whether the apps can share error codes. Without that there are no notes.
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -33,7 +35,18 @@ export function parseSigning(text) {
   return out
 }
 
-export function releaseNotes({ files, tag, version, commit, repo, server = 'https://github.com', signing = {}, desktop = {} }) {
+export function releaseNotes({
+  files,
+  tag,
+  version,
+  commit,
+  repo,
+  errorCodes,
+  server = 'https://github.com',
+  signing = {},
+  desktop = {}
+}) {
+  if (typeof errorCodes !== 'boolean') throw new Error('Nothing says whether these apps can share error codes.')
   const notarized = desktop.macos === 'developer-id'
   const authenticode = desktop.windows === 'azure'
   const desktopSigning =
@@ -63,6 +76,8 @@ export function releaseNotes({ files, tag, version, commit, repo, server = 'http
       'It is for trying the apps, not a store build: nothing here went through the Microsoft Store, ' +
       `the Mac App Store or Google Play, and ${desktopSigning}.`
   )
+  line()
+  line(`What is new is in the [changelog](${server}/${repo}/blob/${tag}/CHANGELOG.md).`)
   line()
   line('## Downloads')
   line()
@@ -122,8 +137,14 @@ export function releaseNotes({ files, tag, version, commit, repo, server = 'http
   line()
   line(
     'Your settings, including the server you pick, stay on the device, and chat goes only to the server you pick. ' +
-      'The microphone is used only when you turn it on. There is no telemetry, and no API key or server address is ' +
-      'built into the apps.'
+      'The microphone is used only when you turn it on. ' +
+      (errorCodes
+        ? 'The apps send no telemetry unless you turn on **Share error codes** in Settings, which is off at first. ' +
+          'Then, after an error in the app, Sentry receives the app version, platform, error category, time, random ' +
+          'event ID and network address, and no conversations, camera images or raw logs. The address the codes go to ' +
+          'is built into the apps. '
+        : 'The apps send no telemetry. ') +
+      'No API key is built in, and no chat server is set until you pick one.'
   )
   line()
   line('## Installing')
@@ -230,6 +251,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const files = readdirSync(args.dir).sort()
   const signing = args['android-signing'] ? parseSigning(readFileSync(args['android-signing'], 'utf8')) : {}
   const desktop = args['desktop-signing'] ? parseSigning(readFileSync(args['desktop-signing'], 'utf8')) : {}
+  const { errorCodes } = JSON.parse(readFileSync(args.web ?? 'notices/web.json', 'utf8'))
   process.stdout.write(
     releaseNotes({
       files,
@@ -237,6 +259,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       version: args.version,
       commit: args.commit,
       repo: args.repo,
+      errorCodes,
       server: process.env.GITHUB_SERVER_URL || 'https://github.com',
       signing,
       desktop

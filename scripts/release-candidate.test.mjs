@@ -21,6 +21,9 @@ const table = (changes = {}, rows = channels) =>
 it("keeps the published checklist in sync with every configured target", () => {
   expect(table()).toBe(file("docs/RELEASE-MATRIX.md"));
 });
+it("has an entry for the candidate in the changelog", () => {
+  expect(file("CHANGELOG.md")).toContain(`\n## ${current.version} `);
+});
 it("rejects stale proxy image metadata", () => {
   expect(() => matrix(current, channels, current.version, "0.2.0")).toThrow(/proxy/);
 });

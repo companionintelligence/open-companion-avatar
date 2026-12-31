@@ -4,6 +4,15 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const address = /^https:\/\/[a-f0-9]{32}@o\d+\.ingest(?:\.(?:us|de))?\.sentry\.io\/[1-9]\d*$/
+
+/** Whether a build has the address in it that its Share error codes switch sends to. Without one it has no switch. */
+export function sharesErrorCodes(dir) {
+  const scripts = readdirSync(dir, { recursive: true }).filter((file) => /\.m?js$/i.test(file))
+  if (!scripts.length) throw Error('Missing scripts')
+  const built = new RegExp(address.source.slice(1, -1))
+  return scripts.some((file) => built.test(readFileSync(join(dir, file), 'utf8')))
+}
+
 export function verifyReports(dir, expected = '') {
   if (expected && (!address.test(expected) || expected.trim() !== expected)) throw Error('Invalid XR project address')
   let found = false
