@@ -252,6 +252,8 @@ export const App = () => {
   )
   // Why voice input last failed, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
+  // Set when a reply could not be heard, as in the Android app. The visitor is told once in a visit.
+  const [voiceless, setVoiceless] = useState<'told' | 'known'>()
   const [activationState, setActivationState] = useState<ActivationState>('unverified')
   // A relaunch no longer needs Check connection: the demo starts Demo-only, and a server checked
   // here before is checked again quietly (see useRememberedConnection).
@@ -320,6 +322,7 @@ export const App = () => {
       AppConfigState.set((prev) => ({ ...prev, microphone: false }))
       setVoiceCaption('')
     },
+    onNoDeviceVoice: () => setVoiceless((now) => now ?? 'told'),
     onMicUnavailable: (error) => stopListeningBecause(microphoneProblem(error)),
     onSpeechRecognitionDenied: stopListeningBecause,
     onTranscriptionFailed: () => setMicProblem('unheard'),
@@ -434,8 +437,10 @@ export const App = () => {
   const lastReply = agent.state.messages.length
     ? agent.services.conversation.actions.getMessagebyId(agent.state.messages[agent.state.messages.length - 1])
     : null
+  // Nothing is heard here but recorded lines, so a reply stays on the picture to be read, as in a tour.
+  const unheard = voiceless !== undefined && agentConfig.tts.mode === 'browser'
   // Its words go from the picture when another avatar takes over. The chat still has them.
-  const standing = tour && lastReply && !lastReply.isUser && !lastReply.reported && lastReply.by === avatarName ? lastReply.text : ''
+  const standing = (tour || (unheard && !world)) && lastReply && !lastReply.isUser && !lastReply.reported && lastReply.by === avatarName ? lastReply.text : ''
 
   /**
    * The conversation's declared state machine.
@@ -619,7 +624,17 @@ export const App = () => {
             visible={visitorSpeaks || (!company && !(isMobile && transcriptOpen && !galleryOpen))}
             text={voiceCaption || (controlsOpen ? '' : standing)}
             speaker={visitorSpeaks ? 'user' : 'avatar'}
-            style={{ bottom: 'var(--caption-bottom)', width: 'var(--caption-width)', boxSizing: 'border-box' }}
+            style={{
+              bottom: 'var(--caption-bottom)',
+              width: 'var(--caption-width)',
+              boxSizing: 'border-box',
+              // A model's reply can be longer than a phone is high. It stays below the avatar's face and scrolls.
+              ...(unheard && {
+                maxHeight: 'clamp(9rem, 60% - var(--caption-bottom), 22rem)',
+                overflowY: 'auto',
+                pointerEvents: 'auto'
+              })
+            }}
           />
         </div>
         {!(isMobile && controlsOpen) && (

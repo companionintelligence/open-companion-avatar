@@ -111,6 +111,11 @@ export interface AgentCallbacks {
   // TTS callbacks
   onTTSSpeechStart?: (text: string, whisperData: WhisperData) => void
   onTTSSpeechEnd?: () => void
+  /**
+   * Something the avatar said was not heard, because the app speaks with the voices of the device and cannot use them
+   * here, as in the Android app. An app says so, with where to choose another kind of voice.
+   */
+  onNoDeviceVoice?: () => void
 
   // Conversation callbacks
   onMessageAdded?: (message: ConversationMessage) => void
@@ -566,7 +571,8 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     onSpeechEnd: () => {
       emotes.actions.reset()
       callbacks.onTTSSpeechEnd?.()
-    }
+    },
+    onNoDeviceVoice: () => callbacks.onNoDeviceVoice?.()
   })
 
   /**
