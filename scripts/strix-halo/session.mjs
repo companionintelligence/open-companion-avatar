@@ -16,7 +16,7 @@ const cancelled = () => Error('Closed presenter turn')
 
 // A turn remains interruptible after its final packet until the visitor opens the next turn.
 // Only the portion that played to completion may enter the next prompt.
-export function attach(ws, { recognize, answer, synthesize, renderer, report = () => {} }) {
+export function attach(ws, { inference = 'dedicated', recognize, answer, synthesize, renderer, report = () => {} }) {
   let current,
     unsubscribe,
     closed = false,
@@ -191,7 +191,7 @@ export function attach(ws, { recognize, answer, synthesize, renderer, report = (
       const msg = JSON.parse(data.toString())
       if (msg.op === 'boot' && !current && msg.name === 'sasha') {
         allowVideo = msg.flash !== false
-        send({ event: 'intro', via: 'dedicated', canInterrupt: true, exhibits: true })
+        send({ event: 'intro', via: inference, canInterrupt: true, exhibits: true })
         reserve()
         if (allowVideo && msg.hotJoin === true && !current.flash) unsubscribe = renderer?.onWarm(hotJoin)
       } else if (

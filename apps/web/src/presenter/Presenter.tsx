@@ -65,6 +65,10 @@ export function Presenter({ actor }: { actor: string }) {
     if (guide && target !== 'visitor') session.explain(target)
   }
   const staged = mode !== 'studio'
+  const showPortrait = !view.immersive && (!staged || compare)
+  useEffect(() => {
+    session?.setPortraitVisible(showPortrait)
+  }, [session, showPortrait])
   const [moving, setMoving] = useState<PresenterSession>()
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   useEffect(() => {
@@ -306,7 +310,7 @@ export function Presenter({ actor }: { actor: string }) {
         <div className="pr-caption">
           <small>
             <i aria-hidden /> {name} · {voices[id]}
-            {halo ? ' · Qwen4' : ' voice'} <b> / </b> {phase}
+            {halo ? (route === 'pool' ? ' · Hub · Qwen4' : ' · Qwen4') : ' voice'} <b> / </b> {phase}
           </small>
           <div role="status" aria-live="polite">
             {error ||
@@ -378,12 +382,14 @@ export function Presenter({ actor }: { actor: string }) {
             : 'Ask to record and send manually. Hands free keeps the mic open and sends speech automatically, including during replies.'}{' '}
           Unsent recordings expire after 19 seconds.{' '}
           {worker ? 'Audio goes to your private speech server.' : 'Audio goes to the local speech service.'}{' '}
-          {neural
-            ? 'Qwen4, speech and FlashHead Lite run on the Strix Halo. The local avatar can speak while video loads.'
-            : halo
-              ? 'Speech and Qwen4 run on the Strix Halo. Your browser animates Sasha.'
-              : (route === 'dedicated' ? 'The dedicated worker' : 'The Hub') +
-                ' receives text and the video renderer receives the AI voice.'}
+          {halo && route === 'pool'
+            ? 'The Hub receives text for Qwen4 on this Strix Halo. Speech stays on the private worker.'
+            : neural
+              ? 'Qwen4, speech and FlashHead Lite run on the Strix Halo. The local avatar can speak while video loads.'
+              : halo
+                ? 'Speech and Qwen4 run on the Strix Halo. Your browser animates Sasha.'
+                : (route === 'dedicated' ? 'The dedicated worker' : 'The Hub') +
+                  ' receives text and the video renderer receives the AI voice.'}
         </p>
       </footer>
     </main>

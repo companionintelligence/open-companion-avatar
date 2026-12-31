@@ -7,6 +7,7 @@ import { rendererBridge } from './bridge.mjs'
 import { supervisedRenderer } from './resident.mjs'
 import { attach, persona } from './session.mjs'
 import { prepareVoice, waitForVoice } from './startup.mjs'
+import { poolModel } from './pool.mjs'
 import { localModel } from './qwen.mjs'
 import { run } from '../live-presenter/host.mjs'
 import { museumSpeech } from '../rooms/speechPool.mjs'
@@ -23,10 +24,12 @@ const cpu = readFileSync('/proc/cpuinfo', 'utf8').match(/^model name\s*:\s*(.+)$
 if (!/AMD RYZEN AI MAX/i.test(cpu)) throw Error('Expected a Strix Halo APU on Linux')
 if (!env.AVATAR_MUSEUM_SPEECH_SOCKET && !env.AVATAR_TTS_PYTHON)
   throw Error('Configure a Kokoro worker or an owner-only speech socket')
-const llm = localModel({
-  socketPath: env.HALO_OLLAMA_SOCKET,
-  port: Number(env.HALO_OLLAMA_PORT || 11434)
-})
+const inference = env.HALO_HUB_SOCKET ? 'pool' : 'dedicated'
+if (inference === 'pool' && (!env.HALO_LISTEN_SOCKET || env.HALO_OLLAMA_SOCKET || env.HALO_OLLAMA_PORT))
+  throw Error('Hub mode requires a private listener and no dedicated Ollama settings')
+const llm = env.HALO_HUB_SOCKET
+  ? poolModel({ socketPath: env.HALO_HUB_SOCKET, report })
+  : localModel({ socketPath: env.HALO_OLLAMA_SOCKET, port: Number(env.HALO_OLLAMA_PORT || 11434) })
 const asr = startWorker('asr', () => process.exit(1), process.env, true)
 const tts = env.AVATAR_MUSEUM_SPEECH_SOCKET
   ? museumSpeech()
@@ -78,7 +81,7 @@ async function start() {
   })
   wss.on('connection', (ws) => {
     if (wss.clients.size > 1) return ws.close(1013, 'Studio in use')
-    attach(ws, { recognize, synthesize, answer: llm.answer, report, renderer })
+    attach(ws, { inference, recognize, synthesize, answer: llm.answer, report, renderer })
   })
   const socket = env.HALO_LISTEN_SOCKET
   if (socket) {
@@ -91,7 +94,7 @@ async function start() {
     host,
     origin,
     wss,
-    inference: 'dedicated',
+    inference,
     recognition: 'private-worker',
     strixHalo: true,
     neural: Boolean(env.HALO_RENDERER),
@@ -115,6 +118,6 @@ if (env.HALO_STDIN === '1') {
 start().catch((error) => {
   listener?.close()
   renderer?.close()
-  console.error('Check local Qwen4, speech workers and presenter build.', error.message)
+  console.error('Check Qwen4, speech workers and presenter build.', error.message)
   process.exit(1)
 })

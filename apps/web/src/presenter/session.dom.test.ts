@@ -1362,3 +1362,36 @@ test('XR owns the picture clock during immersive turns even when window frames s
   s.session.setXRClock(undefined)
   s.session.close()
 })
+
+
+test.each([false, true])('hidden portrait releases speech immediately (switch during wait %s)', async (duringWait) => {
+  const s = warmingStudio(true, true, false)
+  s.ready('both')
+  await s.submit()
+  vi.advanceTimersByTime(580)
+  if (!duringWait) s.session.setPortraitVisible(false)
+  s.socket.receive({ ...phrase, rendering: true })
+  if (duringWait) {
+    expect(s.starts).toEqual([])
+    s.session.setPortraitVisible(false)
+  }
+  expect(s.starts).toEqual([0.605])
+  s.session.setPortraitVisible(true)
+  await vi.advanceTimersByTimeAsync(60)
+  expect(s.state()).toMatchObject({ phase: 'Speaking', video: false })
+  s.session.interrupt()
+  await vi.advanceTimersByTimeAsync(1600)
+  expect(s.starts).toHaveLength(1)
+  s.session.close()
+})
+
+test('returning to Compare before speech preserves the balanced opening', async () => {
+  const s = warmingStudio(true, true, false)
+  s.ready('both')
+  s.session.setPortraitVisible(false)
+  await s.submit()
+  s.session.setPortraitVisible(true)
+  s.socket.receive(phrase)
+  expect(s.starts).toEqual([])
+  s.session.close()
+})

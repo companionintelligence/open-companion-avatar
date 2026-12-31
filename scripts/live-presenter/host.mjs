@@ -52,7 +52,7 @@ function asset(root, route) {
 }
 
 export function run(
-  { origin, host, wss, port, inference = 'pool', recognition = 'local', strixHalo = false, neural = false, socket },
+  { origin, host, wss, port, inference, recognition = 'local', strixHalo = false, neural = false, socket },
   directory = dist,
 ) {
   if (
@@ -63,10 +63,13 @@ export function run(
     origin !== 'http://' + host
   )
     throw Error('Expected a loopback origin')
+  if (!strixHalo && inference === undefined) inference = 'pool'
+  if (inference === undefined && strixHalo) throw Error('Halo expects an explicit local inference or Hub route')
   if (inference !== 'pool' && inference !== 'dedicated') throw Error('Unexpected presenter route')
   if (recognition !== 'local' && recognition !== 'private-worker')
     throw Error('Unexpected recognition route')
-  if (strixHalo && inference !== 'dedicated') throw Error('Halo expects local inference')
+  if (strixHalo && inference !== 'dedicated' && !(socket && recognition === 'private-worker'))
+    throw Error('Halo expects local inference or a private Hub studio')
   const markers =
     marker +
     (strixHalo ? '<meta name="avatar-strix-halo" content="sasha">' : '') +

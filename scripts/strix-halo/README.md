@@ -47,6 +47,17 @@ The director uses the current speech phrase and its word timings to coordinate g
 * For a remote browser, set `HALO_LISTEN_SOCKET` to an unused absolute socket path inside a private directory owned by the service account. Forward the same local port to that socket with SSH, for example `ssh -N -L 127.0.0.1:54747:/absolute/private/ui.sock my-halo`. Setting `HALO_STDIN=1` ties service lifetime to an open input pipe for a supervised launcher.
 * `HALO_METRICS=1` prints platform and model details at startup plus stage timings and a local safety flag for each completed reply. Treat these logs as private. The service keeps up to four exchanges in RAM. Interrupted replies contribute only completed phrases. Local safety responses and silence retries stay out of the next prompt. No microphone clips or transcripts are saved by this profile.
 
+## Optional Hub pool over a private account broker
+
+The dedicated Ollama route remains the default. For an account-linked session, replace step 1 with an operator-managed, inference-only Hub broker. Keep the key on the sign-in machine. The browser sends speech to the private recognizer. Only the prompt, text history and transcript go to the broker. Never forward the sign-in listener.
+
+* Set `HALO_HUB_SOCKET` to the absolute path of an owner-only Unix socket and set `HALO_LISTEN_SOCKET` inside an owner-only directory. Leave both `HALO_OLLAMA_PORT` and `HALO_OLLAMA_SOCKET` unset. Forward only to local loopback and close the forwards when finished.
+* The [broker client](pool.mjs) uses an HTTP Host of `127.0.0.1:54505` over the Unix socket. The broker must advertise the exact model ID at `GET /v1/models` and support incremental NDJSON at `POST /v1/chat/completions`. A generic OpenAI-compatible server lacks the placement receipts. See the [wire fixtures](pool.check.mjs).
+* Require verified Hub response headers before releasing any generated words. The broker normalizes the local worker name to its short hostname. It rejects any other serving node. The app checks this against the presenter host, then matches the request ID, model, backend and completed pool route at stream end. A late error cancels the turn. Earlier audio may already have played. There is no cross-provider retry.
+* A catalog response establishes model availability only. For a live check, match each completed request ID in the private metrics to the broker's served-by receipt. Check that both channels report the pool. Revoke the temporary inference grant and close the account session after testing.
+
+Holo and Flat start on the first speech packet while the portrait is hidden. Compare retains the balanced opening when the portrait is visible. Switching views uses the existing audio clock. See the [playback tests](../../apps/web/src/presenter/session.dom.test.ts).
+
 ## Verify
 
 ```sh

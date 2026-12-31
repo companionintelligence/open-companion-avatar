@@ -191,6 +191,11 @@ test('the Halo SSH socket serves the marked presenter only to its loopback host'
   const host = '127.0.0.1:54747'
   const options = { port: 54747, host, origin: 'http://' + host, strixHalo: true, neural: true, socket }
   assert.throws(() => run(options, dir), /local inference/)
+  assert.throws(() => run({ ...options, inference: 'pool' }, dir), /private Hub/)
+  assert.throws(
+    () => run({ ...options, socket: undefined, inference: 'pool', recognition: 'private-worker' }, dir),
+    /private Hub/,
+  )
   writeFileSync(join(dir, 'index.html'), '<head></head>home')
   writeFileSync(join(dir, 'presenter.html'), '<head></head>studio')
   const server = run({ ...options, inference: 'dedicated', recognition: 'private-worker' }, dir)

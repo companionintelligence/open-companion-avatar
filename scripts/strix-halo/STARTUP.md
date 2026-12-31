@@ -1,6 +1,8 @@
 # Starting the Strix Halo voice service
 
-The app checks local GPU residency, loads a fresh speech recognizer, initializes the local safety rules and warms Kokoro. Recognition runs in a separate process. The service starts the first Kokoro phrase as soon as the local model and voice worker are verified. It waits for every dependency before accepting a conversation. This preserves the model check and safety handling on the first turn.
+By default the app checks local GPU residency, loads a fresh speech recognizer, initializes the local safety rules and warms Kokoro. Recognition runs in a separate process. The service starts the first Kokoro phrase as soon as the local model and voice worker are verified. It waits for every dependency before accepting a conversation. This preserves the model check and safety handling on the first turn.
+
+The optional [Hub route](README.md#optional-hub-pool-over-a-private-account-broker) checks its broker catalog during preparation and verifies actual placement per reply. Each account session is private. It does not prefill or fall back to a local instance.
 
 ## Browser startup
 

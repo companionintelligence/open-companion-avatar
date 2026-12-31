@@ -112,6 +112,19 @@ export class PresenterSession {
   private release = 0
   private openingPair = 0
   private readonly voiceFirst: boolean
+  private portraitVisible = true
+
+  // Holo, Flat and immersive AR can animate directly from PCM. Waiting for
+  // an offscreen portrait only adds latency. Keep the same stream so Compare
+  // can still join a response and interrupting it uses the same audio clock.
+  setPortraitVisible(visible: boolean) {
+    this.portraitVisible = visible
+    if (!visible && !this.disposed && this.queue.length && this.video.mode === 'pending') {
+      this.videoCutoff = 0
+      this.play(true)
+    }
+  }
+
   private videoCutoff = 0
   private deadline = 0
   private micTimer = 0
@@ -387,7 +400,10 @@ export class PresenterSession {
       if (!p.seq && this.video.mode === 'pending') {
         // With speech priority, start on the local face at the first PCM.
         // If video is ready already, retain frame zero without an extra wait.
-        if (this.voiceFirst) return this.play(true)
+        if (this.voiceFirst || !this.portraitVisible) {
+          this.videoCutoff = 0
+          return this.play(true)
+        }
         // A slow speech response has already spent part of the turn budget.
         // Count from Send, including time spent waiting for a pending ID.
         const remaining = () => Math.max(0, this.videoCutoff - performance.now())

@@ -14,6 +14,7 @@ const clip = { bytes: Buffer.alloc(480, 5), timings: { visemes: ['aa'] } }
 // The socket and all three workers stay in process. A single event-loop tick
 // drains the promise chains unless a test deliberately holds a worker open.
 function fixture({
+  inference,
   questions = [first, second],
   model = () => ['Tape drives.', 'Watch the reels.'],
   synthesize = () => clip,
@@ -33,6 +34,7 @@ function fixture({
     ws.emit('close')
   }
   attach(ws, {
+    inference,
     recognize,
     synthesize,
     answer(messages, signal) {
@@ -390,4 +392,13 @@ test('rejects unknown, stale and repeated exhibit selections', () => {
       target: failure === 'unknown' ? '__proto__' : 'tape' })
     assert.equal(s.ws.readyState, 3)
   }
+})
+
+test('only a server-selected pool route changes the private presenter handshake', () => {
+  const local = fixture()
+  local.begin({ ...boot, via: 'pool' })
+  assert.equal(local.packets[0].via, 'dedicated')
+  const hub = fixture({ inference: 'pool' })
+  hub.begin({ ...boot, via: 'dedicated' })
+  assert.equal(hub.packets[0].via, 'pool')
 })
