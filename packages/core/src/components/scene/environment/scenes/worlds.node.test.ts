@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { Director, free, hear, type StageEvent } from '@ci-avatar/engine/walk'
 import { sceneFor, sceneInUrl } from '.'
@@ -74,5 +75,23 @@ describe.each(worlds)('$label as an interactive gallery world', ({ stage, id, lo
     expect(actor.posture).toBe('seated')
     ask('Stand up')
     expect(actor.posture).toBe('stand')
+  })
+  it('ends both errands of its scenario in time at one frame a second, as without a graphics card', () => {
+    const scenario = readFileSync(new URL('../../../../../../../tests/scenarios/dioramas.spec.ts', import.meta.url), 'utf8')
+    const seconds = Number(scenario.match(/patience = ([\d_]+)$/m)?.[1].replaceAll('_', '')) / 1000
+    const actor = new Director(stage)
+    const frame = { viewer: { x: stage.start.x, z: stage.start.z + look.cameraDistance }, look: Math.PI }
+    actor.tick(0, frame)
+    function frames(done: () => boolean) {
+      let count = 0
+      for (; !done() && count < 1800; count++) actor.tick(1, frame)
+      return count
+    }
+    const [item, , receiver] = stage.things
+    actor.order([{ do: 'fetch', what: item.id, to: receiver.id }, { do: 'use', what: receiver.id, on: true }])
+    expect(frames(() => actor.using.includes(receiver.id))).toBeLessThan(seconds)
+    frames(() => !actor.busy)
+    actor.order([{ do: 'use', what: 'searchlight', on: true }])
+    expect(frames(() => actor.using.includes('searchlight'))).toBeLessThan(seconds)
   })
 })
