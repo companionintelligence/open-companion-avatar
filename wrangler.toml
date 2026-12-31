@@ -18,7 +18,7 @@
 #   CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... \
 #     node scripts/cloudflare-domain.mjs --project avatars --domain opencompanion.org
 #
-# The scene cast and the opt-in harbour dialogue use Pages Functions. The main companion's
+# Large Pocket files, the scene cast and the opt-in harbour dialogue use Pages Functions. The main companion's
 # configurable chat proxy and all other paths retain their static routing.
 name = "avatars"
 pages_build_output_dir = "apps/web/dist"

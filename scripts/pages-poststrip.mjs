@@ -17,6 +17,7 @@
 import { existsSync, readFileSync, readdirSync, statSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
+import { splitPocket } from './pocket-parts.mjs'
 
 const LIMIT = 25 * 1024 * 1024 // 25 MiB — Cloudflare Pages per-file hard limit
 
@@ -26,6 +27,7 @@ if (!process.env.CF_PAGES) {
 }
 
 const dir = resolve(process.argv[2] || 'dist')
+splitPocket(dir, LIMIT)
 // Preserve the single-file editor byte for byte. The app only requests
 // these pieces when opening the embedded editor or downloading it. Address
 // them by digest because /assets is cached as immutable across deploys.

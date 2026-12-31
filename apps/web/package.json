@@ -5,9 +5,9 @@
   "version": "1.3.0",
   "type": "module",
   "scripts": {
-    "predev": "node ../../scripts/pack-assets.mjs web",
+    "predev": "node ../../scripts/pack-assets.mjs web && node ../../scripts/pages-cast.mjs --dev",
     "dev": "vite",
-    "prebuild": "node ../../scripts/pack-assets.mjs web",
+    "prebuild": "node ../../scripts/pack-assets.mjs web && node ../../scripts/pocket-avatar.mjs --pages",
     "build": "tsc -b && vite build",
     "build:home": "node qa/home-check.mjs --build-only",
     "test:home": "node qa/home-check.mjs",

@@ -89,6 +89,14 @@ jobs:
           done
           echo "container never responded"; docker logs app; exit 1
 
+      - name: Check installed neural window assets and range support
+        run: |
+          base=http://localhost:8080/pocket
+          curl -fsS "$base/pocket-avatar.js" -o /dev/null
+          curl -fsS "$base/files/people/mara-big.jpg" -o /dev/null
+          model="$base/files/makers/brain/LFM2.5-VL-450M-ONNX/onnx/decoder_model_merged_q4f16.onnx_data"
+          test "$(curl -fsS -r 0-15 -o /dev/null -w '%{http_code} %{size_download}' "$model")" = "206 16"
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
