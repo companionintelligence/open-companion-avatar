@@ -49,8 +49,10 @@ export async function readWorkerLine(lines, terminate, deadlineMs) {
 }
 
 export function startWorker(kind, stopped, env = process.env, guarded = false) {
+  // On Windows Python 3 is called python, and python3 may only open the Microsoft Store.
+  const python = process.platform === 'win32' ? 'python' : 'python3'
   const child = spawn(
-    process.env['AVATAR_' + kind.toUpperCase() + '_PYTHON'] || 'python3',
+    process.env['AVATAR_' + kind.toUpperCase() + '_PYTHON'] || python,
     [fileURLToPath(new URL('./speech.py', import.meta.url)), kind],
     { env, stdio: ['pipe', 'pipe', 'inherit'] }
   )

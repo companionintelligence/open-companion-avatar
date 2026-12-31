@@ -280,4 +280,7 @@ Run `python3 -B apps/mobile/tests/test_payload.py` to exercise all three archive
 python3 -B apps/mobile/scripts/check_payload.py apps/web/dist path/to/App.ipa path/to/app-release.apk path/to/app-release.aab
 ```
 
+On Windows type `python` instead of `python3`, which may only open the Microsoft Store. [uv](https://docs.astral.sh/uv/) brings a
+Python of its own: `uv run --no-project --python 3.12 python -B apps/mobile/tests/test_payload.py`.
+
 Pass one or more packages. The check compares sizes and SHA-256 digests without extracting user files. It rejects missing, changed or extra web content and requires both notices. Capacitor can add empty Cordova placeholders. Save separate output directories for parallel builds. A byte match does not verify code signing or server behavior.

@@ -27,7 +27,7 @@ pnpm exec playwright install chromium webkit
 pnpm lint
 pnpm exec vitest run --maxWorkers=3
 node --test apps/mobile/tests/*.test.mjs apps/desktop/tests/*.test.mjs
-STORYBOOK_DISABLE_TELEMETRY=1 pnpm check:stories
+pnpm check:stories
 pnpm test:portrait
 pnpm --filter @ci-avatar/proxy build
 pnpm build:vanilla

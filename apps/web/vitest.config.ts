@@ -5,6 +5,9 @@ import { defineConfig, mergeConfig } from 'vitest/config'
 
 import viteConfig from './vite.config'
 
+// Set here, because Windows cannot read a variable in front of the command in package.json.
+process.env.STORYBOOK_DISABLE_TELEMETRY = '1'
+
 /**
  * Every Storybook story as a test: `pnpm test:stories`, from the repo root or from this folder.
  *

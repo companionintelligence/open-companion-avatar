@@ -7,10 +7,10 @@
 //
 // Run from apps/desktop on Windows: node scripts/desktop-build-windows.mjs
 // Pass --unsigned for a test build with no signing certificate.
-import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { runPnpm } from '../../../scripts/pnpm.mjs'
 
 const unsigned = process.argv.includes('--unsigned')
 const thumbprint = (process.env.WINDOWS_CERTIFICATE_THUMBPRINT ?? '').trim()
@@ -35,7 +35,7 @@ try {
     writeFileSync(override, JSON.stringify({ bundle: { windows: { certificateThumbprint: thumbprint } } }))
     args.push('--config', override)
   }
-  const result = spawnSync('pnpm', args, { stdio: 'inherit', shell: process.platform === 'win32' })
+  const result = runPnpm(args, { stdio: 'inherit' })
   process.exitCode = result.status ?? 1
 } finally {
   rmSync(workDir, { recursive: true, force: true })

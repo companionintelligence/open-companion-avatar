@@ -53,6 +53,8 @@ cd apps/mobile/android
 ./gradlew assembleRelease                        # app/build/outputs/apk/release/
 ```
 
+On Windows run these in Git Bash. The [main README](../../README.md#build-targets) says what differs in PowerShell.
+
 `run notices` writes `android/app/src/main/assets/licenses/` (ignored by git) with
 `scripts/third-party-notices.mjs`: the web app's npm packages, every bundled avatar, animation and prop,
 Capacitor's runtime and the Maven libraries Gradle resolves for the release build. It runs Gradle, so

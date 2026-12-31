@@ -18,7 +18,7 @@
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "storybook": "storybook dev -p 6006 --no-open",
     "build-storybook": "storybook build -o storybook-static",
-    "test:stories": "STORYBOOK_DISABLE_TELEMETRY=1 vitest run",
+    "test:stories": "vitest run",
     "postbuild": "node ../../scripts/pages-cast.mjs && node ../../scripts/pages-poststrip.mjs dist && node ../../scripts/pages-config.mjs dist"
   },
   "dependencies": {
