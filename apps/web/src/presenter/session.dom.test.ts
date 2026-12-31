@@ -1395,3 +1395,26 @@ test('returning to Compare before speech preserves the balanced opening', async 
   expect(s.starts).toEqual([])
   s.session.close()
 })
+
+test('the live reply selects a voiced accent on the playback clock and clears it on interruption', async () => {
+  const s = studio(true)
+  s.ready('both')
+  await s.submit()
+  const samples = Int16Array.from({ length: 24000 }, (_, i) => {
+    const t = i / 24000
+    return 16000 * Math.sin(2 * Math.PI * 190 * t) * Math.exp(-(((t - 0.59) / 0.035) ** 2))
+  })
+  const pcm = btoa(String.fromCharCode(...new Uint8Array(samples.buffer)))
+  s.socket.receive({ ...phrase, pcm })
+  const speaker = s.session.speech().actions
+  expect(s.starts).toEqual([0.025])
+  expect(speaker.getCurrentSpeechInfo().beat).toBeUndefined()
+  vi.advanceTimersByTime(40)
+  const beat = speaker.getCurrentSpeechInfo().beat
+  expect(beat?.at).toBeCloseTo(0.59, 1)
+  expect(beat?.strength).toBeGreaterThan(0.9)
+  expect(speaker.getSpeechTimings()?.vtimes).toEqual([0])
+  s.session.interrupt()
+  expect(speaker.getCurrentSpeechInfo().beat).toBeUndefined()
+  s.session.close()
+})

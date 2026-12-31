@@ -40,7 +40,11 @@ Start from the private Sasha launcher and select **Holo** or **Flat** in the hea
 
 For hand input, begin and finish the pinch on the same control. Holo and Flat tolerate a small release drift into empty space. A near miss cannot select Talk or Send. The menu remembers the starting target for each hand independently. Tracking changes on the other hand preserve that target, and visibility or reference-space changes cancel any held pinches. See the [hand selection tests](../../apps/web/src/presenter/menuInput.node.test.ts).
 
-The director uses the current speech phrase and its word timings to coordinate gaze, gesture and posture. An object reference takes priority over a generic emphasis beat. Timing comes from the playing audio, so a late frame cannot enqueue another gesture. The [director](../../apps/web/src/presenter/director.ts) is a local implementation inspired by the [YiMu project](https://github.com/YiMu-VidGen/YiMu). It uses no YiMu model files.
+The director chooses a focus from word timings or estimates one from the text. After scheduling each reply phrase, the [speech analysis](../../apps/web/src/presenter/speechStress.ts) checks 280 ms of the synthesized audio around that focus. A voiced syllable can shift a nod or palm lift by up to 120 ms. Quieter passages and closely spaced accents produce smaller gestures. Explicit pointing retains its reach. The analysis uses only the reply audio and makes no network calls.
+
+The [session](../../apps/web/src/presenter/session.ts) ties the gesture to the Web Audio playback clock. Stop cancels queued speech and motion together. The [director tests](../../apps/web/src/presenter/director.node.test.ts) and [playback tests](../../apps/web/src/presenter/session.dom.test.ts) cover timing shifts, reduced motion, interruptions and both scene layouts.
+
+The [director](../../apps/web/src/presenter/director.ts) is a local implementation inspired by the [YiMu project](https://github.com/YiMu-VidGen/YiMu). It uses no YiMu model files.
 
 ## Private configuration
 

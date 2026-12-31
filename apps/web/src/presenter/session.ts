@@ -1,5 +1,6 @@
 import type { LineTimings } from '@ci-avatar/core/components/duet'
 import gateURL from './handsFree.worklet.ts?worker&url'
+import { planSpeechBeat } from './director'
 import { createJohnEnhancer } from './johnEnhancer'
 import { ENDPOINT_MS, HALO_ENDPOINT_MS } from './voiceGate'
 import { opening, pictureAt } from './clock'
@@ -29,6 +30,7 @@ type Line = {
   offset: number
   duration: number
   timings: Required<LineTimings> & { revision: number }
+  beat?: ReturnType<typeof planSpeechBeat>
 }
 type Packet = Speech & {
   event: string
@@ -213,6 +215,7 @@ export class PresenterSession {
           return {
             text: c?.text ?? '',
             duration: c?.duration ?? 0,
+            beat: c?.beat,
             startTime: c?.start ?? 0,
             audioContext: this.context,
           }
@@ -531,16 +534,20 @@ export class PresenterSession {
         this.requestPaint()
       }
       const start = Math.max(this.until, ctx.currentTime + 0.012)
-      this.line.push({
+      const previous = this.line.at(-1)
+      const line: Line = {
         text: p.text,
         start,
         duration: audio.duration,
         offset: this.samples / 24000,
         timings: { ...p.timings, revision: ++this.revision },
-      })
+      }
+      this.line.push(line)
       this.sources.add(source)
       source.onended = () => this.sources.delete(source)
       source.start(start)
+      const peak = previous?.beat ? previous.start + previous.beat.at - start : undefined
+      line.beat = planSpeechBeat(line.text, raw, line.timings, peak)
       this.samples += raw.length
       this.until = start + audio.duration
       this.arm()

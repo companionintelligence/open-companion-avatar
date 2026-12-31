@@ -2,6 +2,7 @@ import type { Object3D, Vector3 } from 'three'
 import type { createContactRig } from '@ci-avatar/core/components/duet'
 import type { PresenterSession } from './session'
 import type { Presentation, Focus } from './presenceFraming'
+import { speechStress } from './speechStress'
 
 const selections = new WeakMap<PresenterSession, { target: Focus; at: number; inReply: boolean }>()
 
@@ -17,7 +18,15 @@ export function focusPresenter(session: PresenterSession, target: Focus) {
 type Speech = ReturnType<PresenterSession['speech']>['actions']
 type Marks = ReturnType<Speech['getSpeechTimings']>
 type Exhibit = Exclude<Focus, 'visitor'>
-type Beat = { at: number; end: number; exhibit?: Exhibit; side: number; question: boolean }
+type Beat = {
+  at: number
+  end: number
+  exhibit?: Exhibit
+  side: number
+  question: boolean
+  strength?: number
+  estimatedAt?: number
+}
 
 // Screen coordinates looking towards a front-facing presenter.
 const sideOf = (exhibit: Exhibit) => (exhibit === 'tape' ? 1 : -1)
@@ -73,25 +82,41 @@ function plan(text: string, duration: number, marks: Marks): Beat {
   }
 }
 
+// Compute once from the exact reply samples scheduled by Web Audio. A hand
+// already in motion is never retargeted. Keep pointing aligned to the prop
+// even if the speaker is quiet or a neighbouring word has the loudest vowel.
+export function planSpeechBeat(text: string, raw: Int16Array, marks: Marks, previousPeak = -Infinity): Beat {
+  const duration = raw.length / 24000
+  const beat = plan(text, duration, marks)
+  const stress = speechStress(raw, beat.at, Math.min(0.4, duration * 0.45), duration - 0.32)
+  const at = stress?.at ?? beat.at
+  const spacing = smooth((at - previousPeak - 0.5) / 0.42)
+  return { ...beat, estimatedAt: beat.at, at, strength: (stress?.strength ?? 0) * spacing }
+}
+
 const rest = { pitch: 0, yaw: 0, roll: 0, gaze: 0, lean: 0, indication: false, hand: 0, lift: 0 }
 
 function perform(beat: Beat, elapsed: number) {
   const t = elapsed - beat.at
   const strength = smooth(elapsed / 0.38) * smooth((beat.end - elapsed) / 0.34)
-  const accent = Math.exp(-((t / 0.19) ** 2)) * strength
+  const emphasis = beat.strength ?? 1
+  const accent = Math.exp(-((t / 0.19) ** 2)) * strength * emphasis
   const indication = !!beat.exhibit
   const eyeLead = smooth((t + 0.55) / 0.24) * smooth((0.58 - t) / 0.31) * strength
   const hand = smooth((t + 0.46) / 0.43) * smooth((0.78 - t) / 0.51) * strength
   const size = smooth((beat.end - 0.46) / 0.62)
   const side = beat.side
+  // Prepare the open palm, then put the last part of its travel on the
+  // vowel. A directed finger instead needs the full reach of the solver.
+  const reach = indication ? 1 : emphasis * (0.82 + 0.18 * accent)
   return {
     pitch: accent * (beat.question ? -0.048 : 0.066) + (indication ? eyeLead * 0.067 : 0),
-    yaw: side * eyeLead * (indication ? 0.29 : 0.047),
-    roll: side * hand * (beat.question ? 0.059 : 0.022),
+    yaw: side * eyeLead * reach * (indication ? 0.29 : 0.047),
+    roll: side * hand * reach * (beat.question ? 0.059 : 0.022),
     gaze: indication ? side * eyeLead : 0,
     lean: accent * 0.013,
     indication,
-    hand: side * hand * size,
+    hand: side * hand * size * reach,
     lift: accent * 0.04,
   }
 }
@@ -130,6 +155,7 @@ export class InteractionDirector {
     const line = speech.getCurrentSpeechInfo()
     const elapsed = line.audioContext.currentTime - line.startTime
     if (!line.text || elapsed < 0 || elapsed >= line.duration) return rest
+    if (line.beat) return perform(line.beat, elapsed)
     if (!this.beat || this.start !== line.startTime) {
       this.start = line.startTime
       this.beat = plan(line.text, line.duration, speech.getSpeechTimings())
