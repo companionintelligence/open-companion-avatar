@@ -54,16 +54,15 @@ public class MicrophoneQuestionTest {
             waitFor(app, "document.querySelector('button[aria-label=\"Open the gallery\"]') !== null", 120);
 
             // Somebody opens the app from the home screen, and the question is gone.
-            ask(app, TURN_ON);
-            find(NO);
+            turnOn(app);
             openFromTheHomeScreen();
             expect(app, "no");
 
-            ask(app, TURN_ON);
+            turnOn(app);
             press(NO);
             expect(app, "no");
 
-            ask(app, TURN_ON);
+            turnOn(app);
             press(YES);
             expect(app, "yes");
             assertEquals(PackageManager.PERMISSION_GRANTED, permission());
@@ -81,6 +80,13 @@ public class MicrophoneQuestionTest {
     private static void expect(ActivityScenario<MainActivity> app, String answer) {
         waitFor(app, "answers.length === 2", 30);
         assertEquals("\"detector " + answer + ",recognizer " + answer + "\"", ask(app, "answers.sort().join()"));
+    }
+
+    // Until Android asks. Then the page has a moment for its second request, as while somebody reads the question.
+    private void turnOn(ActivityScenario<MainActivity> app) {
+        ask(app, TURN_ON);
+        find(NO);
+        SystemClock.sleep(3000);
     }
 
     private void openFromTheHomeScreen() {
