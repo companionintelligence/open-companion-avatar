@@ -60,3 +60,7 @@ The browser scenario replaces the camera with a red canvas, prevents all externa
 | Vision | Synthetic red frame correctly described, followed by text about a floppy disk | Color recognition alone does not establish scene understanding |
 
 One long local answer exceeded a 60-second browser assertion. A longer run completed both turns. Keep the local option explicit. For conversational work with a strict two-second budget, use the separately measured Hub and rig path. Profile model evaluation, local synthesis and first audible output on each target before considering automatic selection.
+
+## Native museum displays
+
+Use the [native bridge setup and tests](../scripts/pocket-bridge/README.md) with the Unity portrait panel or the Unreal Linux Development museum. It supports reviewed single images and a separate, read-only Hub conversation mode. The renderer and the operator’s model mirror run outside the engine. The standard scenes, app store builds and web camera flow keep their existing entry points.

@@ -15,7 +15,7 @@ The tests cover checksums, 38 catalog entries, both files of each head, mixed vo
 
 ## Prepare a private mirror
 
-The light painter, all 38 head packs, larger portraits, reader for user-supplied photos, Kokoro speech, TinyASR and required browser runtimes need roughly 564 MB together with the SDK. The optional LFM2.5-VL-450M adds 319 MB and has separate terms. Review those before using `--with-vlm`. Omit it for a renderer and voice mirror without the on-device language model. The current Pocket conversation flow calls `onDevice()` and needs the VLM when self-hosted.
+The portrait painters, all 38 head packs, larger portraits, reader for user-supplied photos, Kokoro speech, TinyASR and required browser runtimes need roughly 680 MB together with the SDK. The optional LFM2.5-VL-450M adds 319 MB and has separate terms. Review those before using `--with-vlm`. Omit it for a renderer and voice mirror without the on-device language model. The current Pocket conversation flow calls `onDevice()` and needs the VLM when self-hosted.
 
 ```sh
 mirror="$HOME/companion-static/pocket-sdk"

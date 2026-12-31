@@ -6,11 +6,11 @@ const epoch = () => performance.timeOrigin + performance.now()
 function bytes(encoded) {
   if (typeof encoded !== 'string' || !encoded.length) throw Error('Expected base64 data')
   if (Uint8Array.fromBase64) return Uint8Array.fromBase64(encoded)
-  return Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0))
+  return Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0))
 }
 
 function decode(encoded) {
-  if (encoded?.length > RATE * 2 * 60 * 4 / 3) throw Error('PCM exceeds one minute')
+  if (encoded?.length > (RATE * 2 * 60 * 4) / 3) throw Error('PCM exceeds one minute')
   const raw = bytes(encoded)
   if (!raw.byteLength || raw.byteLength % 2) throw Error('Incomplete PCM sample')
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
@@ -31,9 +31,10 @@ function outputTime(context, position) {
 // Pocket plans motion in 40 ms steps, allowing 15% extra compute time
 // and at least two future steps. Include one more for its worker handoff.
 // The initial plan has per-step timings before a moving average exists.
+// Bound the lead even if a stalled GPU reports a multi-second planning cost.
 function motionLead(stats) {
   const cost = stats?.cost || Object.values(stats?.steps ?? {}).reduce((total, ms) => total + ms, 0)
-  return Math.min(800, Math.max(200, 120 + 40 * Math.ceil(cost * 1.15 / 40)))
+  return Math.min(360, Math.max(200, 120 + 40 * Math.ceil((cost * 1.15) / 40)))
 }
 
 export async function create(host, { frame, audio, status = () => {}, output }) {
@@ -43,7 +44,9 @@ export async function create(host, { frame, audio, status = () => {}, output }) 
   picture.width = picture.height = 512
   const paint = picture.getContext('2d', { alpha: false })
   let actor, selected, current, vision, brain, timer
-  let generation = 0, captureId = 0, disposed = false
+  let generation = 0,
+    captureId = 0,
+    disposed = false
   // Let the output clock settle during the initial GPU and model setup.
   // No microphone, speaker samples or model prompts are needed.
   let context, tap
@@ -77,40 +80,56 @@ export async function create(host, { frame, audio, status = () => {}, output }) 
 
   async function capture() {
     const ticket = ++captureId
-    const canvas = host.shadowRoot?.querySelector('canvas')
+    let canvas = host.shadowRoot?.querySelector('canvas')
     if (!canvas) throw Error('No WebGPU portrait canvas')
     const until = performance.now() + 5000
     let next = performance.now()
-    let started = false
+    let started = false,
+      ready = false
     async function tick() {
       if (disposed || ticket !== captureId) return
+      // Pocket can restart its worker and replace the canvas during a
+      // session. Never keep encoding the detached worker's last frame.
+      const active = host.shadowRoot?.querySelector('canvas')
+      if (active && active !== canvas) {
+        canvas = active
+        started = false
+      }
       const now = epoch()
       paint.drawImage(canvas, 0, 0, 512, 512)
-      if (!started && !paint.getImageData(250, 250, 12, 12).data.some((v, i) => i % 4 !== 3 && v > 4)) return
-      started = true
+      if (!started && !paint.getImageData(250, 250, 12, 12).data.some((v, i) => i % 4 !== 3 && v > 4)) {
+        // Initial selection already has a retry loop. Keep polling when
+        // the replacement worker isn't painted yet.
+        if (ready) timer = setTimeout(() => tick().catch(() => status('Capture failed')), 40)
+        return
+      }
+      started = ready = true
       // Bound backpressure to one JPEG while the host is busy.
       await frame(picture.toDataURL('image/jpeg', 0.85).split(',')[1], now)
       if (disposed || ticket !== captureId) return
       next = Math.max(next + 40, performance.now())
-      timer = setTimeout(() => {
-        tick().catch(() => {
-          if (ticket !== captureId || disposed) return
-          selected = undefined
-          status('Capture failed')
-        })
-      }, Math.max(0, next - performance.now()))
+      timer = setTimeout(
+        () => {
+          tick().catch(() => {
+            if (ticket !== captureId || disposed) return
+            selected = undefined
+            status('Capture failed')
+          })
+        },
+        Math.max(0, next - performance.now())
+      )
     }
     do {
       if (disposed || ticket !== captureId) return
       await tick()
       if (started) return
       if (performance.now() >= until) throw Error('WebGPU did not produce a portrait')
-      await new Promise(resolve => setTimeout(resolve, 16))
+      await new Promise((resolve) => setTimeout(resolve, 16))
     } while (!started)
   }
 
   function select(id) {
-    if (!sdk.characters.some(person => person.id === id)) return Promise.reject(Error('Unknown character'))
+    if (!sdk.characters.some((person) => person.id === id)) return Promise.reject(Error('Unknown character'))
     return enqueue(async () => {
       if (selected === id && actor) return
       clearTimeout(timer)
@@ -121,18 +140,25 @@ export async function create(host, { frame, audio, status = () => {}, output }) 
         else {
           // SDK createAvatar waits for requestAdapter() before loading any
           // files. Overlap its capability check with independent asset IO.
-          actor = new sdk.Avatar(host, { thrifty: true, credit: true, label: true })
+          actor = new sdk.Avatar(host, { thrifty: false, credit: true, label: true })
           const ready = actor.change({ character: id })
           // The context constructor may take hundreds of milliseconds.
           // Prime it once requests are in flight without delaying the JPEG.
           const prime = setTimeout(() => {
             if (disposed) return
-            try { sound() } catch { status('Audio unavailable') }
+            try {
+              sound()
+            } catch {
+              status('Audio unavailable')
+            }
           }, 80)
           const [missing] = await Promise.all([sdk.missing(false), ready]).finally(() => clearTimeout(prime))
           if (missing) throw Error('Missing WebGPU capability: ' + missing)
         }
-        if (disposed) { actor.destroy(); return }
+        if (disposed) {
+          actor.destroy()
+          return
+        }
         await capture()
         if (!disposed) selected = id
       } catch (error) {
@@ -144,7 +170,7 @@ export async function create(host, { frame, audio, status = () => {}, output }) 
   }
 
   function play(pcmBase64, id) {
-    return enqueue(async ticket => {
+    return enqueue(async (ticket) => {
       if (!actor || !selected) throw Error('No portrait selected')
       if (!Number.isSafeInteger(id) || id < 0) throw Error('A numeric playback ID is required')
       const samples = decode(pcmBase64)
@@ -154,7 +180,7 @@ export async function create(host, { frame, audio, status = () => {}, output }) 
         const until = performance.now() + 2000
         while (ctx.state !== 'running' && ticket === generation) {
           if (performance.now() >= until) throw Error('Audio output is suspended')
-          await new Promise(resolve => setTimeout(resolve, 20))
+          await new Promise((resolve) => setTimeout(resolve, 20))
         }
       }
       if (ticket !== generation) return
@@ -171,7 +197,8 @@ export async function create(host, { frame, audio, status = () => {}, output }) 
       actor.follow(samples, at)
       actor.followed()
       await new Promise((resolve, reject) => {
-        let onset, fired = false
+        let onset,
+          fired = false
         const notify = (ended = false) => {
           if (fired || ticket !== generation) return
           const time = outputTime(ctx, start)
@@ -181,7 +208,11 @@ export async function create(host, { frame, audio, status = () => {}, output }) 
             return
           }
           fired = true
-          try { audio(id, time) } catch (e) { reject(e) }
+          try {
+            audio(id, time)
+          } catch (e) {
+            reject(e)
+          }
         }
         const finish = () => {
           clearTimeout(onset)
@@ -190,8 +221,14 @@ export async function create(host, { frame, audio, status = () => {}, output }) 
           current = undefined
           resolve()
         }
-        current = () => { source.stop(); finish() }
-        source.onended = () => { notify(true); finish() }
+        current = () => {
+          source.stop()
+          finish()
+        }
+        source.onended = () => {
+          notify(true)
+          finish()
+        }
         try {
           source.start(start)
           onset = setTimeout(notify, Math.max(0, at - epoch()))
@@ -204,7 +241,7 @@ export async function create(host, { frame, audio, status = () => {}, output }) 
   }
 
   function ask(jpegBase64, question) {
-    return enqueue(async ticket => {
+    return enqueue(async (ticket) => {
       if (typeof question !== 'string' || !question.trim()) throw Error('Question required')
       if (typeof jpegBase64 !== 'string' || jpegBase64.length > 478000) throw Error('Expected a small JPEG')
       const raw = bytes(jpegBase64)
