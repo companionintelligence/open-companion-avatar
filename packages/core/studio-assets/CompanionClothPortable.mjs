@@ -316,9 +316,14 @@ function parseStudioGLB(input) {
     const joints = rigid ? new Float32Array(4 * count) : access.read(a.JOINTS_0, 'VEC4', count)
     const weights = rigid ? new Float32Array(4 * count) : access.read(a.WEIGHTS_0, 'VEC4', count)
     if (rigid) for (let i = 0; i < weights.length; i += 4) weights[i] = 1
-    const elements = doc.accessors[primitive.indices]?.count
+    // Extruded accessories (e.g. star earrings) store three consecutive
+    // vertices per face. Skinned garments still require explicit topology.
+    const implicit = rigid && primitive.indices === undefined
+    const elements = implicit ? count : doc.accessors[primitive.indices]?.count
     requireData(validIndex(elements - 1, 900000) && elements % 3 === 0)
-    const indices = access.read(primitive.indices, 'SCALAR', elements, true)
+    const indices = implicit
+      ? Uint32Array.from({ length: count }, (_, i) => i)
+      : access.read(primitive.indices, 'SCALAR', elements, true)
     requireData(
       indices.every((v) => v < count) &&
         weights.every((v) => bounded(v, 1)) &&

@@ -232,6 +232,19 @@ public sealed class CompanionClothImporter
         return result;
     }
 
+    int[] TriangleIndices(Primitive p, int count, bool rigid)
+    {
+        // The Workshop emits unindexed TRIANGLES for extruded star charms.
+        if (rigid && p.indices == -1)
+        {
+            Require(count > 0 && count % 3 == 0, "Incomplete attachment triangle.");
+            return Enumerable.Range(0, count).ToArray();
+        }
+        float[] raw = Values(p.indices, "SCALAR");
+        Require(raw.Length % 3 == 0 && raw.All(v => v >= 0 && v < count && v == (int)v), "Invalid triangle index.");
+        return raw.Select(v => (int)v).ToArray();
+    }
+
     // Reflect X to convert glTF's right-handed space to Unity throughout:
     // vertices, winding, inverse bind matrices, node transforms and animation.
     static Vector3 Vector(float[] xyz, int i = 0) => new Vector3(-xyz[i], xyz[i + 1], xyz[i + 2]);
@@ -352,7 +365,7 @@ public sealed class CompanionClothImporter
     {
         Node node = doc.nodes[index];
         Geometry source = doc.meshes[node.mesh];
-        Require(source.primitives.Length == 1 && source.primitives[0].mode == 4, "Use indexed Studio triangle meshes.");
+        Require(source.primitives.Length == 1 && source.primitives[0].mode == 4, "Use Studio triangle meshes.");
         var p = source.primitives[0];
         var attr = p.attributes;
         var vertices = Vectors(attr.POSITION);
@@ -362,9 +375,7 @@ public sealed class CompanionClothImporter
         if (vertices.Length > 65535) mesh.indexFormat = IndexFormat.UInt32;
         mesh.vertices = vertices;
         mesh.normals = normals;
-        float[] raw = Values(p.indices, "SCALAR");
-        Require(raw.Length % 3 == 0 && raw.All(v => v >= 0 && v < vertices.Length && v == (int)v), "Invalid triangle index.");
-        int[] triangles = raw.Select(v => (int)v).ToArray();
+        int[] triangles = TriangleIndices(p, vertices.Length, node.skin == -1);
         for (int i = 0; i < triangles.Length; i += 3)
             (triangles[i], triangles[i + 1]) = (triangles[i + 1], triangles[i]);
         mesh.triangles = triangles;

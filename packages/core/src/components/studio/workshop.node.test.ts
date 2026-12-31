@@ -214,37 +214,46 @@ it('keeps editable metadata and live cloth on a full Studio model export', async
   expect(parser.json.asset.copyright ?? '').not.toContain('Ready Player Me')
 })
 
-it('runs a direct fitted Workshop GLB in the portable and Three.js cloth adapters', async () => {
-  const bytes = await exportGlb(
-    people[0].recipe,
-    'live',
-    undefined,
-    (scene) => {
-      scene.traverse((o) => {
-        if (o instanceof Mesh)
-          for (const m of [o.material].flat()) {
-            m.map = m.roughnessMap = m.metalnessMap = m.normalMap = null
-          }
-      })
-      const motion = animationClips(scene)[1]
-      motion.name = 'Performance'
-      return motion
-    },
-    13
-  )
-  const gltf = await new GLTFLoader().parseAsync(bytes, '')
-  const solver = activateCloth(gltf)
-  expect(solver.breeze).toBe(65)
-  solver.update(1 / 30)
-  solver.reset()
-  const { readStudioGLB, createCloth, createPose } = await import('../../../studio-assets/CompanionClothPortable.mjs')
-  const model = readStudioGLB(bytes)
-  expect(gltf.parser.json.extensionsUsed).toContain('KHR_materials_clearcoat')
-  expect(model.settings.breeze).toBe(65)
-  expect(model.clips.at(-1)?.name).toBe('Performance')
-  const cloth = createCloth(model)
-  const pose = createPose(model)
-  const result = cloth.update(1 / 60, pose.sample(model.clips.at(-1)!, 1))
-  expect(result[0].positions.every(Number.isFinite)).toBe(true)
-  expect(result[0].name).toBe('Wolf3D_Outfit_Top')
-}, 30000)
+it.each([people[0], people.find(({ recipe }) => recipe.earrings === 'stars')!])(
+  'runs $name’s fitted Workshop GLB in the portable and Three.js cloth adapters',
+  async ({ recipe }) => {
+    const bytes = await exportGlb(
+      recipe,
+      'live',
+      undefined,
+      (scene) => {
+        scene.traverse((o) => {
+          if (o instanceof Mesh)
+            for (const m of [o.material].flat()) {
+              m.map = m.roughnessMap = m.metalnessMap = m.normalMap = null
+            }
+        })
+        const motion = animationClips(scene)[1]
+        motion.name = 'Performance'
+        return motion
+      },
+      13
+    )
+    const gltf = await new GLTFLoader().parseAsync(bytes, '')
+    const solver = activateCloth(gltf)
+    expect(solver.breeze).toBe(65)
+    solver.update(1 / 30)
+    solver.reset()
+    const { readStudioGLB, createCloth, createPose } = await import('../../../studio-assets/CompanionClothPortable.mjs')
+    if (recipe.earrings === 'stars') {
+      const charms = gltf.scene.getObjectByName('Charms') as Mesh
+      expect(charms.geometry.index).toBeNull()
+      expect(charms.geometry.attributes.position.count % 3).toBe(0)
+    }
+    const model = readStudioGLB(bytes)
+    expect(gltf.parser.json.extensionsUsed).toContain('KHR_materials_clearcoat')
+    expect(model.settings.breeze).toBe(65)
+    expect(model.clips.at(-1)?.name).toBe('Performance')
+    const cloth = createCloth(model)
+    const pose = createPose(model)
+    const result = cloth.update(1 / 60, pose.sample(model.clips.at(-1)!, 1))
+    expect(result[0].positions.every(Number.isFinite)).toBe(true)
+    expect(result[0].name).toBe('Wolf3D_Outfit_Top')
+  },
+  30000
+)
