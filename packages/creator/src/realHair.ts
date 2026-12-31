@@ -167,7 +167,7 @@ function scalp(points: Float32Array) {
   }
   // The loose hair wraps below the hairline. Keep the inner layers outside
   // the cheeks through the full range of cheekbone and head-width edits.
-  const lateral = rx * 1.17
+  const lateral = rx * 1.2
   const temple = Math.max(Math.abs(points[21 * 3]), Math.abs(points[6805 * 3])) + 0.009
   const clear = (p: Vector3) => {
     const y = p.y - center.y
@@ -212,18 +212,32 @@ function line(yaw: number) {
   )
 }
 
-function cap(on: ReturnType<typeof scalp>['on'], dye: Color, parted: boolean) {
+// The undercoat and individual coils share the same growth envelope. Fade
+// it out at the roots around the ears and nape, preserving the skin fade.
+function curlBody(yaw: number, pitch: number) {
+  const edge = smooth((line(yaw) - pitch - 0.026) * 4.1)
+  const x = sin(yaw) * sin(pitch)
+  const z = cos(yaw) * sin(pitch)
+  const tufts = sin(x * 18 + 3 * z) * cos(z * 15 - x * 4) + 0.45 * sin(33 * z + 6 * x)
+  return edge * (0.74 + 0.26 * cos(pitch)) * (0.0315 + 0.003 * tufts)
+}
+
+function cap(on: ReturnType<typeof scalp>['on'], dye: Color, parted: boolean, curls: boolean) {
   const positions: number[] = [],
     indices: number[] = []
   const W = 112,
-    H = 22
+    H = curls ? 52 : 22
   for (let row = 0; row <= H; row++) {
     for (let col = 0; col < W; col++) {
       const a = (col / W - 0.5) * tau
       // Bring the shadow layer under the front of the part. Loose strands
       // otherwise leave isolated bright flecks of scalp between dark roots.
       const inset = parted ? mix(0.022, 0.093, smooth(abs(a) * 2.4)) : 0.093
-      const v = on(polar(a, ((line(a) - inset) * row) / H), row === H ? -0.001 : 0.0016)
+      const pitch = ((line(a) - inset) * row) / H
+      const lift = curls
+        ? (0.31 + 0.16 * smooth(1 - pitch)) * curlBody(a, pitch) * smooth((H - row) / 5)
+        : 0
+      const v = on(polar(a, pitch), row === H ? -0.001 : 0.0016 + lift)
       positions.push(v.x, v.y, v.z)
       if (row > 0) {
         const i = row * W + col,
@@ -269,7 +283,7 @@ export function realHair(
   // A second 16-bit mesh retains submillimetre detail around the full
   // silhouette. The strands share the two-link chains of the existing rig.
   const wisps = strandGroom(dye, center, long ? clear : undefined, rig?.wisp, 'HairWisps')
-  head.attach(cap(on, dye, long))
+  head.attach(cap(on, dye, long, style === 'coils'))
   const positions: number[] = [],
     normals: number[] = [],
     tangents: number[] = [],
@@ -310,7 +324,10 @@ export function realHair(
     }
     rig?.ribbon(path)
     const tint = dye.clone().multiplyScalar(0.77 + rand() * 0.76)
-    const twist = (rand() - 0.5) * (long ? 0.92 : 1.2)
+    const twist = (rand() - 0.5) * (long ? 0.74 : 1.2)
+    const coiled = style === 'coils' && count === 20
+    const flowing = (long && count >= 14) || (short && count >= 7)
+    const shade = 0.14 * sin(positions.length * 0.43)
     const depth = rand() * 0.24
     let last: Vector3 | undefined
     for (let i = 0; i <= count; i++) {
@@ -338,14 +355,16 @@ export function realHair(
       const index = positions.length / 3
       // Keep the volume through the jaw, then narrow loose ends so a
       // distant mip cannot turn every card into a broad, flat spike.
-      const taper = long && count >= 14 ? 0.86 : 0.61
-      const w = width * (0.057 + 0.46 * smooth(t * 4.5)) * (1 - taper * smooth((t - 0.65) * 2.7))
+      const taper = flowing
+        ? 0.95 * smooth((t - 0.68 + 0.33 * shade) / (0.32 + 0.33 * shade))
+        : (coiled ? 0.92 : 0.61) * smooth((t - 0.65) * 2.7)
+      const w = width * (0.057 + 0.46 * smooth(t * 4.5)) * (1 - taper)
       for (const side of [-1, 1]) {
         const p = v.clone().addScaledVector(across, w * side)
         if (long) clear(p)
         const n = normal
           .clone()
-          .lerp(lit, 0.42)
+          .lerp(lit, coiled ? 0.36 : 0.42)
           .addScaledVector(across, side * 0.25)
           .normalize()
         positions.push(p.x, p.y, p.z)
@@ -355,7 +374,14 @@ export function realHair(
         strandTangent.copy(across).addScaledVector(n, -n.dot(across)).normalize()
         const sign = bitangent.crossVectors(n, strandTangent).dot(tangent) >= 0 ? 1 : -1
         tangents.push(strandTangent.x, strandTangent.y, strandTangent.z, sign)
-        colors.push(Math.min(1, tint.r * lum), Math.min(1, tint.g * lum), Math.min(1, tint.b * lum))
+        // Vary dye and exposure across a lock, retaining the brighter
+        // upper surface and a darker occluded edge at distance.
+        const value = lum * (1 + side * shade + 0.09 * sin(t * 9 + twist * 16))
+        colors.push(
+          Math.min(1, tint.r * value),
+          Math.min(1, tint.g * value),
+          Math.min(1, tint.b * value),
+        )
         uv.push((tile + (side < 0 ? 0.006 : 0.994)) * 0.25, t)
       }
       if (i > 0) {
@@ -379,17 +405,19 @@ export function realHair(
     const turn = style === 'sweep' ? mix(0.38, natural, smooth((abs(a) - 0.74) / 0.55)) : natural
     const lift = long ? 0.0006 : 0.002 + rand() * (short ? 0.005 : 0.004)
     const forward = short && !edge && abs(a) > 1.35
+    const nape = smooth((abs(a) - 1.72) * 2)
+    const fade = short ? 1 - nape * smooth((pitch - boundary + 0.34) / 0.32) * 0.8 : 1
     lock(
       7,
-      edge ? 0.005 + rand() * 0.003 : 0.007 + rand() * 0.007,
+      fade * (edge ? 0.005 + rand() * 0.003 : 0.007 + rand() * 0.007),
       edge ? 2 : 0,
       (t) => {
         const sweep = turn * t
         const yaw = a + sweep * cos(a * 0.5)
         const angle = forward
-          ? mix(pitch, Math.min(boundary, pitch + length), t)
+          ? mix(pitch, Math.min(boundary - nape * (0.09 + 0.044 * sin(11 * a)), pitch + length), t)
           : pitch - t * length
-        return on(polar(yaw, angle), -0.00025 + lift * sin(t * 2.6))
+        return on(polar(yaw, angle), -0.00025 + fade * lift * sin(t * 2.6))
       },
       style === 'crop' || (style === 'sweep' && i % 2 === 0) ? 8 : 0,
     )
@@ -400,7 +428,8 @@ export function realHair(
   for (let i = 0; i < (long ? 340 : 570); i++) {
     const a = tau * (i / (long ? 340 : 570) - 0.5)
     const pitch = line(a) - rand() * 0.034 - 0.003 - 0.038 * tuck(a)
-    const amplitude = (rand() - 0.5) * 0.08
+    const amplitude =
+      (rand() - 0.5) * 0.12 + (style === 'sweep' ? 0.19 : 0.11 * sin(4 * a)) * smooth(1.33 - abs(a))
     const length = 0.12 + rand() * 0.22
     const rise = 0.001 + rand() * 0.002
     lock(4, 0.001 + rand() * 0.002, 2, (t) =>
@@ -488,7 +517,7 @@ export function realHair(
         (t) => {
           const theta = a + turn * t
           const hairline = line(theta > PI ? theta - tau : theta)
-          const end = Math.min(pitch + 0.66, hairline - 0.06)
+          const end = Math.min(pitch + 0.66, hairline - 0.114 - 0.05 * sin(8 * a + pitch))
           const current = mix(pitch, end, t)
           const clearance = smooth((hairline - current) * 3.1)
           return on(polar(theta, current), 0.0004 + clearance * rise * sin(t * 3.02))
@@ -499,26 +528,30 @@ export function realHair(
   }
   if (style === 'coils') {
     for (let i = 0; i < 1200; i++) {
-      const a = (rand() - 0.5) * tau
+      // Uniformly sampling yaw and fractional pitch starves the wider
+      // back of the head. Stagger follicles on a golden-angle spiral and
+      // allocate more long loops to the occiput.
+      const angle = i * 2.399963 + 0.17 * (rand() - 0.5)
+      const yaw = (angle % tau) - PI
+      const a = yaw + 0.25 * sin(yaw)
       const edge = line(a) - 0.024,
-        pitch = edge * sqrt(rand())
+        pitch = Math.acos(1 - ((i + rand()) / 1200) * (1 - cos(edge)))
       const root = polar(a, pitch)
-      const rise =
-        (0.024 + 0.019 * rand()) * (0.7 + 0.3 * cos(pitch)) * smooth((edge - pitch) * 3.7)
+      const rise = curlBody(a, pitch) * (0.79 + 0.46 * rand())
       const radius = (0.0028 + rand() * 0.0035) * smooth((edge - pitch) * 4 + 0.18)
       const u = new Vector3(cos(a), 0, -sin(a)),
         v = u.clone().cross(root)
       const phase = rand() * tau
       const loops = 1.4 + rand() * 0.57
-      const lean = 0.003 + 0.007 * rand()
+      const lean = (0.002 + 0.005 * rand()) * smooth((edge - pitch) * 5)
       lock(
         20,
-        0.0031 + rand() * 0.0039,
+        0.003 + rand() * 0.003,
         i % 3 === 0 ? 2 : 1,
         (t) => {
           const theta = phase + t * tau * loops
           const d = radius * smooth(t * 4) * (1 - 0.32 * smooth((t - 0.5) * 2))
-          return on(root.clone(), sin(t * 1.88) * rise)
+          return on(root.clone(), sin(t * 2.16) * rise)
             .addScaledVector(u, d * cos(theta) + lean * sin(phase) * t)
             .addScaledVector(v, d * sin(theta) + lean * cos(phase) * t)
         },
@@ -602,7 +635,7 @@ export function realHair(
     for (const side of [-1, 1]) {
       for (let i = 0; i < 120; i++) {
         const root = partX + side * (0.004 + 0.225 * tuft() ** 1.5)
-        const pitch = 0.924 + 0.074 * tuft() + 0.012 * sin(root * 25)
+        const pitch = 0.924 + 0.095 * tuft() + 0.015 * sin(root * 25)
         const span = 0.13 + 0.26 * tuft()
         const lift = 0.002 + 0.005 * tuft()
         const bend = 0.014 + 0.03 * tuft()
@@ -636,11 +669,12 @@ export function realHair(
     for (let i = 0; i < 242; i++) {
       const a = 1.07 + ((tau - 2.14) * (i + rand())) / 242
       const bend = 0.024 + rand() * 0.016
-      const length = (waves ? 0.151 : 0.086) + rand() * 0.023
+      const length = (waves ? 0.133 : 0.081) + rand() * 0.023
       const phase = rand() * tau
       lock(14, 0.018 + rand() * 0.006, 0, (t) => {
-        const p = on(polar(a, 1 + t * 0.7), 0.003 + 0.011 * sin(PI * t))
-        const inset = bend * smooth((t - 0.5) * 2) * (0.65 - 0.25 * cos(a))
+        const rear = smooth(-cos(a) * 1.4)
+        const p = on(polar(a, 1 + t * 0.7), 0.003 + (0.011 - rear * 0.006) * sin(PI * t))
+        const inset = bend * smooth((t - 0.5 + 0.11 * rear) * 1.9) * (0.65 - 0.25 * cos(a))
         p.x += 0.004 * sin(phase + 5 * t) - inset * sin(a)
         p.z += 0.003 * cos(phase + 5 * t) - inset * cos(a)
         p.y -= length * t * t
@@ -652,12 +686,16 @@ export function realHair(
         const a = 0.88 + rand() * (PI - 0.71)
         const part =
           mix(0.96, -0.69, (a - 0.88) / (PI - 0.88)) + 0.014 * sin(a * 7) - rand() * 0.027
-        const lift = 0.008 + rand() * 0.014 + 0.002 * cos(a * 12)
+        // Shape the ends in local groups. Ease them up at the collar
+        // beside the neck rather than shearing through the shirt.
+        const group = sin(15 * a + side * 2.3)
+        const lift = 0.009 + rand() * 0.012 + 0.003 * group
         const fall =
-          (waves ? 0.183 : 0.103) +
-          (waves ? 0.024 : 0.014) * rand() +
-          0.009 * cos(a) +
-          0.008 * sin(7 * a + side)
+          (waves ? 0.164 : 0.1) +
+          (waves ? 0.029 : 0.018) * rand() +
+          0.006 * cos(a) +
+          0.005 * group +
+          0.011 * sin(7 * a + side)
         const fringe = i % 7 === 0
         const phase = 4.2 * a + side * 0.8 + rand() * 1.34
         const amp = waves ? 0.006 + rand() * 0.01 : 0.002 + rand() * 0.003
@@ -682,7 +720,15 @@ export function realHair(
             )
             const wrap = smooth((f - 0.4) * 1.68) * (0.008 + 0.013 * curl)
             p.x += side * (amp * sin(11 * t + phase) * smooth((t - 0.21) * 3) - wrap * sin(a))
-            p.z += amp * cos(13 * t + phase) * smooth((t - 0.27) * 4) - wrap * cos(a) - f * 0.018
+            // Keep the back surface above the tucked-in underlayers until
+            // the ends turn under. This removes the diagonal seam where
+            // the two previously crossed behind the ear.
+            const nape = smooth((a - 1.63) * 0.9) * smooth((t - 0.24) * 3)
+            p.z +=
+              amp * cos(13 * t + phase) * smooth((t - 0.27) * 4) * (1 - 0.56 * nape) -
+              wrap * cos(a) -
+              f * 0.018 -
+              nape * 0.012
             p.y -= fall * f
             return p
           },

@@ -255,12 +255,17 @@ export async function exportScan(
   return encodeModel(root, settings, [], true, 4096, {})
 }
 
+// true is the unrecorded spring rig, false is a full recording. Compact
+// recordings retain the live panel solver data but leave springs off so an
+// ordinary viewer can never apply two cloth poses to the same surface.
+type ClothExport = boolean | 'compact'
+
 /** Rebuild in bind pose. The live preview packs its facial morphs on the GPU and may be mid-gesture. */
 export async function exportModel(
   design: Design,
   motion?: Performance | 'cloth',
   progress?: (fraction: number) => void,
-  portable = motion === undefined,
+  portable: ClothExport = motion === undefined,
 ) {
   if (design.workshop && usesOwnMotion(design.workshop)) {
     if (motion) throw new Error('Choose an animation for this rig in Avatar Workshop.')
@@ -278,9 +283,9 @@ export async function exportModel(
     if (motion) {
       const clip = motion === 'cloth' ? clothTest(root) : retarget(motion, root)
       animations.push(
-        portable && !design.workshop?.portrait
+        portable === true && !design.workshop?.portrait
           ? clip
-          : await bakeCloth(root, design, clip, progress),
+          : await bakeCloth(root, design, clip, progress, portable === 'compact'),
       )
     }
     if (design.workshop) root.userData.avatarWorkshop = design.workshop
@@ -289,7 +294,7 @@ export async function exportModel(
       root,
       design,
       animations,
-      portable,
+      portable === true,
       design.workshop?.portrait || design.fit?.offsets ? 2048 : 1024,
       {
         copyright: creditFor(
@@ -313,7 +318,7 @@ export async function exportTake(
   file: File,
   motion: Performance | File | undefined,
   progress?: (fraction: number) => void,
-  portable = false,
+  portable: ClothExport = false,
   faceTake?: FaceTake,
 ): Promise<Blob> {
   const gltf = await openRig(file)
@@ -347,16 +352,17 @@ export async function exportTake(
       copyright = creditFor(copyright, motion)
     }
     if (motion && faceTake) clip = animateFace(root, faceTake, clip)
-    const take = root.userData.avatarWorkshop?.portrait
-      ? await bakeCloth(root, settings, clip, progress)
-      : portable
-        ? clip
-        : await bakeHair(root, await bakeCloth(root, settings, clip, progress), settings.breeze)
+    const portrait = root.userData.avatarWorkshop?.portrait
+    let take = clip
+    if (portable !== true || portrait) {
+      take = await bakeCloth(root, settings, clip, progress, portable === 'compact')
+      if (!portrait) take = await bakeHair(root, take, settings.breeze)
+    }
     return await encodeModel(
       root,
       settings,
       [take],
-      portable,
+      portable === true,
       Infinity,
       { ...gltf.asset, copyright },
       gltf.parser.json.extras,

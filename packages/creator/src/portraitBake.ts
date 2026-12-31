@@ -1,4 +1,5 @@
 import type { BufferGeometry } from 'three'
+import { alignPortraitDetails } from './portraitRegistration'
 
 type Point = { x: number; y: number }
 type RGB = [number, number, number]
@@ -145,9 +146,10 @@ function visibilityMask(
   scale: number,
   w: number,
   h: number,
+  protectLips: boolean,
 ) {
   const mask = new Uint8Array(w * h)
-  if (view.landmarks.length < 468) return mask.fill(255)
+  if (view.landmarks.length < 468) return { skin: mask.fill(255), lip: mask }
   function fill(ids: number[], value: number) {
     const poly = ids.map((i) => ({
       x: (view.landmarks[i].x * view.image.width - x0) * scale,
@@ -174,17 +176,26 @@ function visibilityMask(
   }
   fill(oval, 255)
   for (const loop of exclude) fill(loop, 0)
-  for (let i = 0; i < mask.length; i++)
-    if (mask[i])
-      mask[i] = Math.min(mask[i], i % w ? mask[i - 1] + 1 : 1, i >= w ? mask[i - w] + 1 : 1)
-  for (let i = mask.length - 1; i >= 0; i--)
-    if (mask[i])
-      mask[i] = Math.min(
-        mask[i],
-        i % w === w - 1 ? 1 : mask[i + 1] + 1,
-        i >= mask.length - w ? 1 : mask[i + w] + 1,
-      )
-  return mask
+  // The source outer lip can land on the cheek when an expression
+  // moves a mouth corner. Exclude it from ordinary skin projection, but
+  // keep it in the separate mask for contour-registered lip samples.
+  const lip = protectLips ? mask.slice() : mask
+  if (protectLips) fill([...lipBands[0], ...lipBands[3].slice(1, -1).reverse()], 0)
+  function feather(mask: Uint8Array) {
+    for (let i = 0; i < mask.length; i++)
+      if (mask[i])
+        mask[i] = Math.min(mask[i], i % w ? mask[i - 1] + 1 : 1, i >= w ? mask[i - w] + 1 : 1)
+    for (let i = mask.length - 1; i >= 0; i--)
+      if (mask[i])
+        mask[i] = Math.min(
+          mask[i],
+          i % w === w - 1 ? 1 : mask[i + 1] + 1,
+          i >= mask.length - w ? 1 : mask[i + w] + 1,
+        )
+  }
+  if (protectLips) feather(lip)
+  feather(mask)
+  return { skin: mask, lip }
 }
 
 const lipBands = [
@@ -236,6 +247,7 @@ function sampleView(
   project: Project,
   u: Float32Array,
   v: Float32Array,
+  training = false,
 ) {
   const { position, normal } = g.attributes,
     index = g.index!.array
@@ -289,7 +301,7 @@ function sampleView(
     x[i] = (x[i] - x0) * scale
     y[i] = (y[i] - y0) * scale
   }
-  const mask = visibilityMask(view, x0, y0, scale, w, h)
+  const mask = visibilityMask(view, x0, y0, scale, w, h, training)
   const depths = new Float32Array(w * h).fill(-Infinity)
   // Include the entire surface in the visibility pass. In a profile the nose
   // can cover part of the far cheek, even where its normal faces the camera.
@@ -315,8 +327,8 @@ function sampleView(
     const sx = (lip?.x ?? px / scale + x0) - 0.5,
       sy = (lip?.y ?? py / scale + y0) - 0.5
     const distance = lip
-      ? mask[Math.floor((lip.y - y0) * scale) * w + Math.floor((lip.x - x0) * scale)]
-      : mask[k]
+      ? mask.lip[Math.floor((lip.y - y0) * scale) * w + Math.floor((lip.x - x0) * scale)]
+      : mask.skin[k]
     if (!distance) return
     const ix = Math.floor(sx),
       iy = Math.floor(sy)
@@ -548,9 +560,11 @@ export function projectPortrait(
   const { u, v } = faceUV(geometry)
   const samples: Float32Array[] = []
   const tone: RGB = [0, 0, 0]
-  let total = 0
+  let total = 0,
+    anchor = 0,
+    strongest = 0
   const coverage = views.map((view, id) => {
-    const sample = sampleView(geometry, view, id, project, u, v)
+    const sample = sampleView(geometry, view, id, project, u, v, true)
     if (!sample) return 0
     const data = sample.rgba
     const median = toneOf(data)
@@ -574,11 +588,16 @@ export function projectPortrait(
     // frontal, evenly visible input for the common neck and body tint.
     const influence = mass * (0.25 + 0.75 * sample.front)
     for (let c = 0; c < 3; c++) tone[c] += median[c] * influence
+    if (influence > strongest) {
+      strongest = influence
+      anchor = samples.length - 1
+    }
     total += influence
     return pixels
   })
   if (!(total > 100)) throw Error('Too little visible skin. Try a clear portrait in even light.')
   for (let c = 0; c < 3; c++) tone[c] = clamp(Math.round(tone[c] / total), 1, 255)
+  alignPortraitDetails(samples, anchor, width, height)
   const merged = fuse(samples)
   const pixels = new Uint8ClampedArray(count * 4)
   for (let i = 0; i < count; i++) {
@@ -614,7 +633,9 @@ export function bakePortrait(
   canvas.width = width
   canvas.height = height
   canvas.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0)
-  const bake = { patch: canvas.toDataURL('image/webp', 0.97), tone }
+  // This patch drives both colour and fine surface relief. Lossy block
+  // boundaries would also be interpreted as physical ridges on the skin.
+  const bake = { patch: canvas.toDataURL('image/png'), tone }
   if (!validBake(bake)) throw Error('Could not encode the skin patch.')
   stats?.(coverage)
   return bake
@@ -669,9 +690,12 @@ export function compositePortrait(base: Uint8ClampedArray, patch: Uint8ClampedAr
       const mean = area(delta, j, 32) / mass
       // Keep broad pigmentation on well-observed skin. Still remove the
       // low-frequency shadow and match the atlas around holes and edges.
-      const coverage = fade(mass / (65 * 65), 0.54, 0.88)
+      const coverage = fade(mass / (65 * 65), 0.49, 0.84)
       const chroma = mean - area(light, j, 32) / mass
-      const tint = coverage * clamp(0.3 * chroma, -10, 10)
+      // A low-pass match to the donor alone restores broad donor features
+      // even through fully observed skin. Retain a bounded portion of the
+      // measured difference where surrounding cameras cover the patch.
+      const tint = coverage * (0.51 * clamp(mean, -48, 48) + clamp(0.2 * chroma, -8, 8))
       base[i] += weight * (patch[4 * j + c] - base[i] - 0.84 * mean + tint)
     }
   }

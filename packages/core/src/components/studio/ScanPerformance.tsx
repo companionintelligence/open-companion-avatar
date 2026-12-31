@@ -9,10 +9,11 @@ type Props = {
   pose: Pose
   play: (change: Partial<Pose>) => void
   download: () => void
+  compact?: () => void
   exporting: boolean
 }
 
-export function ScanPerformance({ scan, pose, play, download, exporting }: Props) {
+export function ScanPerformance({ scan, pose, play, download, compact, exporting }: Props) {
   const picker = useRef<HTMLInputElement>(null)
   const task = useRef<AbortController | undefined>(undefined)
   const [progress, report] = useState('')
@@ -143,11 +144,17 @@ export function ScanPerformance({ scan, pose, play, download, exporting }: Props
                   Face · {pose.faceTake.duration.toFixed(2)} s · {pose.faceTake.observed} of{' '}
                   {pose.faceTake.frames.length} samples. Body exports include this face, trimmed or held to match. Audio
                   stays out of the GLB.
+                  {compact && ' Compact also records the folds for viewers with animated morph targets.'}
                 </p>
                 <div className="studio-choices">
                   <button type="button" disabled={exporting || !!progress} onClick={download}>
                     Download facial animation GLB
                   </button>
+                  {compact && (
+                    <button type="button" disabled={exporting || !!progress} onClick={compact}>
+                      Download compact face and cloth GLB
+                    </button>
+                  )}
                   <button type="button" disabled={exporting || !!progress} onClick={() => apply()}>
                     Clear facial animation
                   </button>

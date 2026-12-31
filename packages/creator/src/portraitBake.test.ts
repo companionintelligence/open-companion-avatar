@@ -1,7 +1,8 @@
 import { BufferGeometry, Float32BufferAttribute, Mesh, Vector3 } from 'three'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { createAvatar, disposeAvatar, people } from './index'
 import {
+  bakePortrait,
   compareSkin,
   compositePortrait,
   projectPortrait,
@@ -228,6 +229,16 @@ it('cuts the source contours before reprojecting even if eyes and mouth are offs
   expect(fitted[key(381, 218) + 3]).toBe(0)
   expect(fitted[key(401, 218) + 3]).toBeGreaterThan(100)
   expect(fitted[key(354, 218) + 3]).toBeLessThan(85)
+
+  // Offset the source lips onto an otherwise unobstructed portion of the
+  // cheek. The outer band must not appear twice after lip registration.
+  for (const id of new Set(bands.flat())) {
+    lm[id].x -= 60 / 524
+    lm[id].y += 72 / 436
+  }
+  const moved = projectPortrait(plane(), [image], project).pixels
+  expect(moved[key(288, 290) + 3]).toBe(0)
+  expect(moved[key(336, 290) + 3]).toBeGreaterThan(150)
 })
 
 it('projects the real rig into the sideways HM08 island from opposing camera positions', () => {
@@ -247,6 +258,33 @@ it('projects the real rig into the sideways HM08 island from opposing camera pos
     disposeAvatar(scene)
   }
 })
+function patchHeader() {
+  const png = new Uint8Array(40)
+  png.set([137, 80, 78, 71, 13, 10, 26, 10])
+  png.set([73, 72, 68, 82], 12)
+  const view = new DataView(png.buffer)
+  view.setUint32(16, 524)
+  view.setUint32(20, 436)
+  const encode = () => 'data:image/png;base64,' + btoa(String.fromCharCode(...png))
+  return { encode, view }
+}
+
+it('uses a lossless encoder for subpixel skin marks and the matching relief input', () => {
+  const { encode } = patchHeader()
+  const toDataURL = vi.fn(encode)
+  vi.stubGlobal('ImageData', class {})
+  vi.stubGlobal('document', {
+    createElement: () => ({ getContext: () => ({ putImageData() {} }), toDataURL }),
+  })
+  try {
+    const bake = bakePortrait(plane(), [source()], project)
+    expect(toDataURL).toHaveBeenCalledWith('image/png')
+    expect(validBake(bake)).toBe(true)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 it('rejects external locations, oversized data, invalid tone and mismatched dimensions', () => {
   const tone = [124, 81, 62]
   for (const patch of [
@@ -255,15 +293,50 @@ it('rejects external locations, oversized data, invalid tone and mismatched dime
     'data:image/webp;base64,' + 'a'.repeat(1500000),
   ])
     expect(validBake({ patch, tone })).toBe(false)
-  const png = new Uint8Array(40)
-  png.set([137, 80, 78, 71, 13, 10, 26, 10])
-  png.set([73, 72, 68, 82], 12)
-  const view = new DataView(png.buffer)
-  view.setUint32(16, 524)
-  view.setUint32(20, 436)
-  const encode = () => 'data:image/png;base64,' + btoa(String.fromCharCode(...png))
+  const { encode, view } = patchHeader()
   expect(validBake({ patch: encode(), tone: [-1, 2, 3] })).toBe(false)
   expect(validBake({ patch: encode(), tone })).toBe(true)
   view.setUint32(16, 8048)
   expect(validBake({ patch: encode(), tone })).toBe(false)
+})
+
+it('aligns a shared fine skin feature before mixing displaced views without filling occlusions', () => {
+  const photos = [-2, 0, 2].map((offset) => {
+    const image = source()
+    if (offset) for (let k = 3; k < image.image.data.length; k += 4) image.image.data[k] = 219
+    const data = image.image.data
+    for (let y = 241; y < 291; y++)
+      for (let x = 114; x < 169; x++) {
+        const d = (x - offset - 142) ** 2 + (y + offset - 264) ** 2
+        const mark = 1 - 0.21 * Math.exp(-d / 2.2)
+        for (let c = 0; c < 3; c++) data[key(x, y) + c] *= mark
+      }
+    return image
+  })
+  const g = plane()
+  const face = projectPortrait(g, [photos[1]], project).pixels
+  const combined = projectPortrait(g, photos, project).pixels
+  const contrast = (data: Uint8ClampedArray) => data[key(152, 264)] - data[key(142, 264)]
+  expect(contrast(face)).toBeGreaterThan(23)
+  expect(contrast(combined)).toBeGreaterThan(contrast(face) * 0.82)
+  expect(combined[key(144, 262)] - combined[key(142, 264)]).toBeGreaterThan(20)
+  expect(combined[key(271, 304) + 3]).toBeGreaterThan(140)
+})
+
+it('replaces a broad donor cheek stain inside measured skin and retains the donor outside', () => {
+  const base = new Uint8ClampedArray(2048 * 2048 * 4).fill(160)
+  const pixels = new Uint8ClampedArray(524 * 436 * 4)
+  const atlas = (x: number, y: number) => 4 * ((840 + y) * 2048 + 1480 + x)
+  for (let y = 206; y < 358; y++)
+    for (let x = 218; x < 370; x++) {
+      pixels.set([160, 160, 160, 233], key(x, y))
+      if (Math.abs(y - 282) < 34 && Math.abs(x - 294) < 34)
+        base.set([123, 112, 121, 255], atlas(x, y))
+    }
+  base.set([123, 112, 121, 255], atlas(410, 289))
+  const regraded = base.slice()
+  compositePortrait(regraded, new Uint8ClampedArray(pixels.length), [160, 160, 160])
+  compositePortrait(base, pixels, [160, 160, 160])
+  expect(base[atlas(294, 282) + 1]).toBeGreaterThan(137)
+  expect(base[atlas(410, 289) + 1]).toBe(regraded[atlas(410, 289) + 1])
 })

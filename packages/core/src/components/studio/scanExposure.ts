@@ -102,7 +102,7 @@ export function exposureGains(views: Observation[]): Gain[] {
 }
 
 // Both systems have a positive diagonal prior, so their normal matrices
-// are positive definite. The largest one has 24 cameras × 9 row knots.
+// are positive definite. The largest one has 24 cameras × 5 × 9 knots.
 function solve(rows: Float64Array[]) {
   const n = rows.length
   const result = new Float64Array(n)
@@ -122,54 +122,83 @@ function solve(rows: Float64Array[]) {
 
 type Projection = Observation & {
   view: Pick<Camera, 'pixels' | 'width' | 'height' | 'portrait' | 'details'>
+  u: Float32Array
+  sx: number
+  left: number
   v: Float32Array
   sy: number
   top: number
 }
-const knots = 9
+const columns = 5
+const bands = 9
+const knots = columns * bands
 // Undo the eight-texel gutter and crop transform applied in scanTexture.project.
+function sourceX(p: Projection, k: number) {
+  return (p.u[k] - 8) / p.sx + p.left
+}
 function sourceY(p: Projection, k: number) {
   return (p.v[k] - 8) / p.sy + p.top
 }
-function row(y: number, height: number) {
-  return Math.max(0, Math.min(knots - 1, (y / height) * (knots - 1)))
+function coordinate(x: number, size: number, count: number) {
+  return Math.max(0, Math.min(count - 1, (x / size) * (count - 1)))
 }
-function multiplier(curve: Float64Array, y: number, height: number) {
-  const t = row(y, height)
-  const i = Math.min(knots - 2, Math.floor(t))
-  return curve[i] + (t - i) * (curve[i + 1] - curve[i])
+function multiplier(field: Float64Array, p: Projection, x: number, y: number) {
+  const u = coordinate(x, p.view.width, columns)
+  const v = coordinate(y, p.view.height, bands)
+  const col = Math.min(columns - 2, Math.floor(u))
+  const row = Math.min(bands - 2, Math.floor(v))
+  const a = row * columns + col
+  const b = a + columns
+  const top = field[a] + (u - col) * (field[a + 1] - field[a])
+  const bottom = field[b] + (u - col) * (field[b + 1] - field[b])
+  return top + (v - row) * (bottom - top)
 }
 
-// A camera can see the face against a bright sky and the legs in shadow.
-// A single white balance cannot correct opposite errors at those heights.
-// Fit a smooth *neutral* change in brightness on top of each camera's RGB
-// gain. Match the same vertex at each camera's own projected row. We never
-// compare average skin, clothing or background colour between rows.
+function atVertex(field: Float64Array, p: Projection, k: number) {
+  return multiplier(field, p, sourceX(p, k), sourceY(p, k))
+}
+
+// Cross-light can cast opposite shadows on two shoulders at the same height.
+// Estimate a coarse neutral illumination field per camera. Each observation
+// couples four bilinear weights on each of two views of the *same* vertex.
+// No spatial or cross-camera averaging of the source texture is needed.
 function illumination(views: Projection[], gains: Gain[]) {
   if (views.length < 4) return
   const n = views.length * knots
   const rows = Array.from({ length: n }, () => new Float64Array(n + 1))
-  const indices = new Uint16Array(4)
-  const weights = new Float64Array(4)
+  const supported = new Set<number>()
+  const indices = new Uint16Array(8)
+  const weights = new Float64Array(8)
   const term = (i: number, k: number, slot: number, sign: number) => {
     const p = views[i]
-    const t = row(sourceY(p, k), p.view.height)
-    const r = Math.min(knots - 2, Math.floor(t))
-    indices[slot] = i * knots + r
-    indices[slot + 1] = i * knots + r + 1
-    weights[slot] = sign * (1 - (t - r))
-    weights[slot + 1] = sign * (t - r)
+    const x = coordinate(sourceX(p, k), p.view.width, columns)
+    const y = coordinate(sourceY(p, k), p.view.height, bands)
+    const col = Math.min(columns - 2, Math.floor(x))
+    const row = Math.min(bands - 2, Math.floor(y))
+    const u = x - col
+    const v = y - row
+    const a = i * knots + row * columns + col
+    indices[slot] = a
+    indices[slot + 1] = a + 1
+    indices[slot + 2] = a + columns
+    indices[slot + 3] = a + columns + 1
+    weights[slot] = sign * (1 - u) * (1 - v)
+    weights[slot + 1] = sign * u * (1 - v)
+    weights[slot + 2] = sign * (1 - u) * v
+    weights[slot + 3] = sign * u * v
+  }
+  function smooth(i: number, j: number, weight: number) {
+    rows[i][i] += weight
+    rows[j][j] += weight
+    rows[i][j] -= weight
+    rows[j][i] -= weight
   }
   for (let i = 0; i < n; i++) {
-    // Unsupported regions decay to the global exposure. Neighbouring rows
-    // share a first-difference prior, including across occluded bands.
-    rows[i][i] += 1
-    if (i % knots) {
-      rows[i][i] += 6
-      rows[i - 1][i - 1] += 6
-      rows[i - 1][i] -= 6
-      rows[i][i - 1] -= 6
-    }
+    // Unsupported areas decay to global exposure. Smooth across occlusions
+    // in both axes, never across the boundary between cameras.
+    rows[i][i] += 0.3
+    if (i % columns) smooth(i, i - 1, 24)
+    if (i % knots >= columns) smooth(i, i - columns, 2)
   }
   for (const [i, a] of views.entries()) {
     const j = (i + 1) % views.length
@@ -202,26 +231,33 @@ function illumination(views: Projection[], gains: Gain[]) {
       if (Math.min(x, y) < 72 || Math.max(x, y) > 700) continue
       // A change in hue or very large jump suggests occlusion or a
       // misregistered edge. Give those little leverage on the whole row.
-      const w = visible / (1 + ((gap - Math.abs(x - y)) / 24) ** 2 + (gap / 96) ** 2)
+      const w = (visible * Math.min(x, y)) / 300 / (1 + ((gap - Math.abs(x - y)) / 24) ** 2 + (gap / 96) ** 2)
+      supported.add(i)
+      supported.add(j)
       const delta = Math.log2(y / x)
       term(i, k, 0, 1)
-      term(j, k, 2, -1)
-      for (let t = 0; t < 4; t++) {
+      term(j, k, 4, -1)
+      for (let t = 0; t < weights.length; t++) {
         const eq = rows[indices[t]]
         const basis = w * weights[t]
-        for (let u = 0; u < 4; u++) eq[indices[u]] += basis * weights[u]
+        for (let u = 0; u < weights.length; u++) eq[indices[u]] += basis * weights[u]
         eq[n] += basis * delta
       }
     }
   }
+  // A shared gradient in every camera is usually the light on the
+  // subject itself. Only cameras with evidence contribute to this prior.
+  if (!supported.size) return
+  for (const i of supported)
+    for (const j of supported) for (let k = 0; k < knots; k++) rows[i * knots + k][j * knots + k] += 48 / supported.size
   const result = solve(rows)
-  const curves = views.map((_, i) => result.subarray(i * knots, (i + 1) * knots))
+  const fields = views.map((_, i) => result.subarray(i * knots, (i + 1) * knots))
   // Enforce one exposure budget per camera, including the earlier
   // white balance. A shared bound keeps a neutral gradient neutral.
-  for (const [i, curve] of curves.entries()) {
-    const low = Math.max(2 ** -0.2, 2 ** -maxStops / Math.min(...gains[i]))
-    const high = Math.min(2 ** 0.2, 2 ** maxStops / Math.max(...gains[i]))
-    for (let r = 0; r < curve.length; r++) curve[r] = Math.max(low, Math.min(high, 2 ** curve[r]))
+  for (const [i, field] of fields.entries()) {
+    const low = Math.max(2 ** -0.17, 2 ** -maxStops / Math.min(...gains[i]))
+    const high = Math.min(2 ** 0.17, 2 ** maxStops / Math.max(...gains[i]))
+    for (let r = 0; r < field.length; r++) field[r] = Math.max(low, Math.min(high, 2 ** field[r]))
   }
   // Preserve the globally balanced result if the local field offers only
   // sub-quantisation changes or trades dark noise for bright colour errors.
@@ -232,8 +268,8 @@ function illumination(views: Projection[], gains: Gain[]) {
     const b = views[j]
     for (let k = 0; k < a.score.length; k++) {
       if (Math.min(a.score[k], b.score[k]) < 0.09 || a.samples[3 * k] < 0 || b.samples[3 * k] < 0) continue
-      const u = multiplier(curves[i], sourceY(a, k), a.view.height)
-      const v = multiplier(curves[j], sourceY(b, k), b.view.height)
+      const u = atVertex(fields[i], a, k)
+      const v = atVertex(fields[j], b, k)
       for (let c = 0; c < 3; c++) {
         const x = a.samples[3 * k + c] * gains[i][c]
         const y = b.samples[3 * k + c] * gains[j][c]
@@ -243,23 +279,23 @@ function illumination(views: Projection[], gains: Gain[]) {
       }
     }
   }
-  return reduction > 0.1 * total ? curves : undefined
+  return reduction > 0.1 * total ? fields : undefined
 }
 
 // The worker owns the transferred buffers. Use pixel centres in the parent
 // camera for every crop, once per distinct array, preserving the matte.
 export function correctExposure(views: Projection[]) {
   const gains = exposureGains(views)
-  const curves = illumination(views, gains)
+  const fields = illumination(views, gains)
   const seen = new Set<Uint8ClampedArray>()
   for (const [i, projection] of views.entries()) {
     const { view, samples } = projection
     const gain = gains[i]
-    const curve = curves?.[i]
-    if (gain.every((g) => g === 1) && !curve) continue
+    const field = fields?.[i]
+    if (gain.every((g) => g === 1) && !field) continue
     for (let k = 0; k < samples.length; k += 3) {
       if (samples[k] < 0) continue
-      const brightness = curve ? multiplier(curve, sourceY(projection, k / 3), view.height) : 1
+      const brightness = field ? atVertex(field, projection, k / 3) : 1
       for (let c = 0; c < 3; c++) samples[k + c] = Math.min(255, samples[k + c] * gain[c] * brightness)
     }
     for (const image of [view, view.portrait, ...(view.details ?? [])]) {
@@ -268,17 +304,17 @@ export function correctExposure(views: Projection[]) {
       seen.add(pixels)
       const crop = 'size' in image
       const stride = 4 * (crop ? image.size : image.width)
+      const step = crop ? 1 / image.scale : 1
+      const left = crop ? image.left : 0
+      const top = crop ? image.top : 0
       for (let start = 0; start < pixels.length; start += stride) {
-        let y = start / stride + 0.5
-        if (crop) y = image.top + y / image.scale
-        const light = curve ? multiplier(curve, y, view.height) : 1
-        const r = light * gain[0],
-          g = light * gain[1],
-          b = light * gain[2]
+        const y = top + (start / stride + 0.5) * step
         for (let k = start; k < start + stride; k += 4) {
-          pixels[k] *= r
-          pixels[k + 1] *= g
-          pixels[k + 2] *= b
+          const x = left + ((k - start) / 4 + 0.5) * step
+          const light = field ? multiplier(field, projection, x, y) : 1
+          pixels[k] *= gain[0] * light
+          pixels[k + 1] *= gain[1] * light
+          pixels[k + 2] *= gain[2] * light
         }
       }
     }

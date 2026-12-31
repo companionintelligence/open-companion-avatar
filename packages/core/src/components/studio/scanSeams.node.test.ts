@@ -56,3 +56,35 @@ it('does not join nearby triangles that share only one vertex', () => {
   )
   expect(px).toEqual(original)
 })
+
+it('matches oblique joins at both display scales while keeping the correction bounded', () => {
+  const size = 96
+  const px = new Uint8ClampedArray(size * size * 4)
+  for (let k = 0; k < px.length; k += 4) px.set([(k / 4) % size < 48 ? 70 : 138, 90, 90, 255], k)
+  const uv = [14, 13, 28, 65, 8, 26, 81, 64, 61, 23, 85, 19].map((v) => v / size)
+  levelSeams(px, size, new Uint32Array([0, 1, 2, 1, 0, 3]), new Uint32Array([0, 1, 2, 3, 4, 5]), uv)
+  for (let k = 0; k < px.length; k += 4)
+    expect(Math.abs(px[k] - ((k / 4) % size < 48 ? 70 : 138))).toBeLessThanOrEqual(44)
+  function sample(x: number, y: number, scale: number) {
+    const u = x / scale - 0.5
+    const v = y / scale - 0.5
+    let total = 0
+    for (let row = Math.floor(v); row < Math.floor(v) + 2; row++) {
+      for (let col = Math.floor(u); col < Math.floor(u) + 2; col++) {
+        const w = (1 - Math.abs(col - u)) * (1 - Math.abs(row - v))
+        for (let j = 0; j < scale; j++)
+          for (let i = 0; i < scale; i++)
+            total += (w * px[4 * ((row * scale + j) * size + col * scale + i)]) / (scale * scale)
+      }
+    }
+    return total
+  }
+  for (const scale of [1, 2]) {
+    let gap = 0
+    for (let i = 0; i < 100; i++) {
+      const t = (i + 0.5) / 100
+      gap += Math.abs(sample(14 + 14 * t, 13 + 52 * t, scale) - sample(61 + 20 * t, 23 + 41 * t, scale))
+    }
+    expect(gap / 100).toBeLessThan(1)
+  }
+})

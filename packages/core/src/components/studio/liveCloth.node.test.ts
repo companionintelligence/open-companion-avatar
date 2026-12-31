@@ -124,6 +124,25 @@ describe('Studio GLBs in Companion', () => {
     expect(capeOf(pinned.scene).geometry.attributes.position.array).toEqual(rest)
   })
 
+  it('records a replacement file compactly and plays its folds in an ordinary animation mixer', async () => {
+    mockFileReader()
+    const result = await exportTake(file, file, undefined, 'compact')
+    const gltf = await openRig(new File([result], 'replay.glb'))
+    const cape = capeOf(gltf.scene)
+    const cloth = gltf.animations[0].tracks.filter((t) => t.name === 'Studio_Cape.morphTargetInfluences')
+    expect(cloth).toHaveLength(1)
+    expect(cloth[0].getValueSize()).toBe(8)
+    const mixer = new AnimationMixer(gltf.scene)
+    mixer.clipAction(gltf.animations[0]).play()
+    mixer.update(0)
+    const first = cape.morphTargetInfluences!.slice()
+    mixer.update(0.2)
+    expect(cape.morphTargetInfluences).not.toEqual(first)
+    expect(cape.morphTargetInfluences!.reduce((sum, w) => sum + w, 0)).toBeCloseTo(1, 5)
+    mixer.stopAllAction()
+    mixer.uncacheRoot(gltf.scene)
+  })
+
   it('refuses invalid references before mutating the fallback, and supports older exports', async () => {
     const gltf = await openRig(file)
     const data: ClothData = gltf.scene.userData.companionClothSolver
@@ -238,6 +257,32 @@ it('replaces a Studio take while preserving the skin, solver, attribution and po
       'Wolf3D_Outfit_Top',
       'Wolf3D_Teeth'
     ])
+    const compactFile = new File([await exportTake(baked, walk, undefined, 'compact')], 'compact.glb')
+    const compact = await openRig(compactFile)
+    expect(compact.asset.copyright).toBe(original.asset.copyright)
+    expect(compact.scene.userData.companionClothSolver).toEqual(opened.scene.userData.companionClothSolver)
+    expect(compact.parser.json.extensions?.VRMC_springBone).toBeUndefined()
+    const take = compact.animations[0]
+    const channels = take.tracks.filter((t) => t.name.endsWith('morphTargetInfluences'))
+    expect(channels.map((t) => t.name.split('.')[0]).sort()).toEqual(morphs)
+    for (const name of ['Studio_Cape', 'Wolf3D_Outfit_Top', 'Wolf3D_Outfit_Bottom']) {
+      const mesh = compact.scene.getObjectByName(name) as SkinnedMesh
+      const weights = channels.find((t) => t.name === name + '.morphTargetInfluences')!
+      expect(weights.getValueSize()).toBe(8)
+      expect(weights.times.at(-1)).toBeCloseTo(take.duration)
+      expect(new Set(weights.values).size).toBeGreaterThan(1)
+      expect(mesh.geometry.morphAttributes.normal).toHaveLength(8)
+    }
+    const solver = activateCloth(compact)
+    expect(compact.animations[0].tracks.filter((t) => t.name.endsWith('morphTargetInfluences'))).toHaveLength(4)
+    const cape = capeOf(compact.scene).geometry.attributes.position
+    const rest = cape.array.slice()
+    solver.update(1 / 60)
+    compact.scene.getObjectByName('Hips')!.position.x += 0.1
+    solver.update(1 / 60)
+    expect(cape.array).not.toEqual(rest)
+    solver.reset()
+    expect(cape.array).toEqual(rest)
     const mobile = await openRig(new File([await exportTake(baked, walk, undefined, true)], 'live.glb'))
     expect(mobile.asset.copyright).toBe(original.asset.copyright)
     expect(mobile.scene.userData.companionClothSolver).toEqual(opened.scene.userData.companionClothSolver)

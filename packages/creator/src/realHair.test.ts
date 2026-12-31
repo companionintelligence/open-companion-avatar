@@ -165,7 +165,9 @@ it('reproduces a groom across rebuilds and reloads the solid fibres through glTF
     },
   )
   try {
-    const glb = (await new GLTFExporter().parseAsync(a, { binary: true })) as ArrayBuffer
+    const glb = (await new GLTFExporter().parseAsync(a, {
+      binary: true,
+    })) as ArrayBuffer
     expect(glb.byteLength).toBeLessThan(3 * 1024 * 1024)
     const { scene } = await new GLTFLoader().parseAsync(glb, '')
     const restored = scene.getObjectByName('HairFibres') as Mesh
@@ -308,4 +310,64 @@ it.each(['waves', 'bob'] as const)('seeds a soft band of fine %s hairs across th
       sides[Number(p.x > x)]++
   }
   expect(Math.min(...sides)).toBeGreaterThan(50)
+})
+
+// In the rear three-quarter view, 3–4 mm wide underlayer tips poked out
+// through the main locks in rectangular steps. Check the actual card edges,
+// including those hidden by alpha masking on a close-up.
+it.each(['waves', 'bob'] as const)(
+  'feathers both layers of the %s cut down to fine ends',
+  (style) => {
+    const { position, uv } = groom(style).mesh!.geometry.attributes
+    let ends = 0,
+      widest = 0
+    const a = new Vector3(),
+      b = new Vector3()
+    for (let i = 0; i < position.count; i += 2) {
+      if (uv.getY(i) !== 1 || uv.getY(i - 2) < 0.92) continue
+      widest = Math.max(
+        widest,
+        a.fromBufferAttribute(position, i).distanceTo(b.fromBufferAttribute(position, i + 1)),
+      )
+      ends++
+    }
+    expect(ends).toBeGreaterThan(800)
+    expect(widest).toBeLessThan(0.0015)
+  },
+)
+
+// A dark, smooth scalp was visible through open curls at the rear. The
+// foundation needs volume under the free loops and a flush hairline.
+it('supports the upper rear coils with a denser curled undercoat', () => {
+  const { head, points } = groom('coils', 1)
+  const roots = (head.getObjectByName('HairRoots') as Mesh).geometry.attributes.position
+  const crown = Math.max(...points.filter((_, i) => i % 3 === 1 && i < 13380 * 3))
+  const p = new Vector3()
+  let top = 0
+  for (let i = 0; i < roots.count; i++) {
+    p.fromBufferAttribute(roots, i)
+    top = Math.max(top, p.y)
+  }
+  expect(top - crown).toBeGreaterThan(0.015)
+  expect(top - crown).toBeLessThan(0.03)
+})
+
+// The locks spreading over the nape formerly stopped in a row of square
+// tabs up to 5 mm wide as seen from behind.
+it.each(['crop', 'sweep'] as const)('tapers the short %s locks behind the ears', (style) => {
+  const { position, uv } = groom(style).mesh!.geometry.attributes
+  const a = new Vector3(),
+    b = new Vector3()
+  let largest = 0,
+    count = 0
+  for (let i = 0; i < position.count; i += 2) {
+    if (uv.getY(i) !== 1 || Math.abs(uv.getY(i - 2) - 8 / 9) > 0.0001) continue
+    largest = Math.max(
+      largest,
+      a.fromBufferAttribute(position, i).distanceTo(b.fromBufferAttribute(position, i + 1)),
+    )
+    count++
+  }
+  expect(count).toBeGreaterThan(300)
+  expect(largest).toBeLessThan(0.001)
 })

@@ -45,6 +45,9 @@ it('corrects each colour layer once without changing alpha or invalid samples', 
     frame.samples.fill(-1, 0, 3)
     return {
       ...frame,
+      u: new Float32Array(frame.score.length).fill(8.5),
+      sx: 1,
+      left: 0,
       v: new Float32Array(frame.score.length),
       top: 0,
       sy: 1,
@@ -97,6 +100,9 @@ function gradientViews() {
     return {
       samples,
       score,
+      u: new Float32Array(score.length).fill(8.5),
+      sx: 1,
+      left: 0,
       v,
       sy: 2,
       top: i,
@@ -150,4 +156,54 @@ it('does not infer neutral lighting changes from a clipped colour channel', () =
   const originals = views.map(({ view }) => view.pixels.slice())
   correctExposure(views)
   for (const [i, { view }] of views.entries()) expect(view.pixels).toEqual(originals[i])
+})
+
+it('corrects opposing cross-light on the shoulders and legs, including the same pixels in a detail crop', () => {
+  const width = 96,
+    height = 120
+  const views = Array.from({ length: 8 }, (_, i) => {
+    const score = new Float32Array(width * height)
+    const samples = new Float32Array(score.length * 3)
+    const pixels = new Uint8ClampedArray(score.length * 4)
+    const u = new Float32Array(score.length)
+    const v = new Float32Array(score.length)
+    for (let k = 0; k < score.length; k++) {
+      const x = k % width,
+        y = Math.floor(k / width)
+      const stop = 0.17 * (i % 2 ? -1 : 1) * (2 * ((x + 0.5) / width) - 1) * Math.cos((y / height) * Math.PI)
+      const light = 2 ** stop
+      const rgb = [150 * light, 110 * light, 80 * light]
+      pixels.set([...rgb, 194], k * 4)
+      samples.set(rgb, k * 3)
+      // Adjacent cameras use different atlas transforms. Leave whole patches out of the fit.
+      u[k] = 8 + (x + 0.5 - i) * 3
+      v[k] = 8 + (y + 0.5 - i) * 2
+      score[k] = x % 12 < 8 && y % 12 < 8 ? 0.8 : 0
+    }
+    const start = 4 * (9 * width + 81)
+    const portrait = { pixels: pixels.slice(start, start + 4), size: 1, left: 81, top: 9, scale: 1, closeup: true }
+    return { samples, score, u, v, sx: 3, sy: 2, left: i, top: i, view: { width, height, pixels, portrait } }
+  })
+  correctExposure(views)
+  for (const { samples, view } of views) {
+    for (const y of [9, 105]) {
+      for (const x of [9, 81]) {
+        const k = y * width + x
+        expect(Math.abs(samples[3 * k] - 150)).toBeLessThan(3)
+        expect(Math.abs(view.pixels[4 * k] - 150)).toBeLessThan(3)
+        expect(view.pixels[4 * k + 3]).toBe(194)
+      }
+    }
+    const start = 4 * (9 * width + 81)
+    expect(view.portrait.pixels).toEqual(view.pixels.slice(start, start + 4))
+  }
+})
+
+it('does not extrapolate the camera average into a disconnected image', () => {
+  const views = gradientViews()
+  const isolated = views.at(-1)!
+  isolated.score.fill(0)
+  const before = isolated.view.pixels.slice()
+  correctExposure(views)
+  expect(isolated.view.pixels).toEqual(before)
 })
