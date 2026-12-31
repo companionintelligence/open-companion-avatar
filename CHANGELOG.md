@@ -57,6 +57,11 @@ iPhone and iPad build that went to Apple on December 25, 2026 does not have what
 - “Auto-submit” is now called **Send when you pause**, and nothing is sent by itself when it is off. (#300)
 - Changing the account, or the Companion Memory that goes with it, clears the chat. (#351)
 - The WebGPU switch is gone from Settings. It had no effect. (#303)
+- The microphone is closed while nobody sees the page, for example during a call in another tab. It opens again with the
+  page.
+- Back on Android closes what is open. With nothing open, it leaves the app.
+- The phone and desktop apps no longer carry the live cast's voices, which only the website plays.
+- Windows names Companion Intelligence as the publisher.
 
 ### Fixed
 
@@ -72,11 +77,25 @@ iPhone and iPad build that went to Apple on December 25, 2026 does not have what
 - **Replay** was missing after some answers of June's tour, such as the one about the green screen.
 - An Ollama address without `http://`, such as `localhost:11434`, failed **Check connection**, which chat waits for.
 - A copy of the app that you run on `localhost` started an emulated headset, whose button covered the page's own.
+- In a headset, the view could stay black from the second visit to VR or AR on.
+- **Take Photo or Video** and **Record** in Avatar Studio ended the iPhone app.
+- The iPhone app could stay blank after iOS had stopped its page to free memory.
+- The microphone said **Listening** where nothing could turn speech into text. Now it goes off, and the page says why.
+- A reply that a device has no voice for stays on the picture to be read. The Android app says so once.
+- The Android and macOS apps said that a file was saved when nothing was. Now they say what to do instead.
+- **Room replay** did nothing in the phone and desktop apps.
+- The sign-in ended when the connection dropped for a moment.
+- An address that you empty in Settings stays empty. Before, the old one came back.
+- When Ollama does not answer, the app names what to add to `OLLAMA_ORIGINS`, or says that it needs an https address.
+- An Android phone with an old Android System WebView stayed on the start screen. Now the app says what to update.
+- Moving to a new Android phone no longer copies the app's settings.
 
 ### For servers
 
 - A proxy that you start from the source now answers only the same computer. `APP_LISTEN_HOST=0.0.0.0` lets the network
   in. The container image sets that itself.
+- The development servers answer only the same computer as well, unless you start them with `--host`.
+- The web container takes two minutes of speech without a pause. Before, it refused more than about 16 seconds.
 - Remove `APP_CI_SERVER_API_KEY` and `APP_AIAVATARKIT_TOKEN` from the proxy. One key for everybody no longer opens a
   Memory. (#349, #351)
 - If the website is to call your proxy, `APP_ALLOWED_ORIGINS` needs `https://opencompanion.org` as well. (#305)
@@ -90,5 +109,8 @@ iPhone and iPad build that went to Apple on December 25, 2026 does not have what
 ### Known limits
 
 - Without a language model the replies are scripted. Settings connects one.
+- The Android app cannot use the voices of the phone. Recorded lines are heard, and every other reply is text unless you
+  connect a speech server.
+- The Android and macOS apps cannot save files yet. A web browser can.
 - VR and AR need a browser with WebXR, such as the one in a headset. The phone and desktop apps have none.
 - Most of this was tested in browsers, simulators and an emulated headset, and little of it on real phones and headsets.
