@@ -150,7 +150,7 @@ export default defineConfig({
   build: {
     rollupOptions: {
       // Isolate the local portrait lab from telemetry, Hub sessions and the 3D scene.
-      input: process.env.VITE_MOBILE_STORE_BUILD === 'true' && process.env.POCKET_PACK !== 'full' ? 'index.html' : ['index.html', 'pocket.html'],
+      input: process.env.VITE_MOBILE_STORE_BUILD === 'true' && !process.env.POCKET_PACK ? 'index.html' : ['index.html', 'pocket.html'],
       onwarn(warning, warn) {
         // @pixiv/three-vrm's MToonNodeMaterial keeps a runtime-guarded `FnCompat`
         // helper that calls three's pre-r168 `tslFn` only when REVISION < 168, and
@@ -173,6 +173,9 @@ export default defineConfig({
         // every deploy, and so the browser can cache them independently.
         manualChunks(id) {
           if (!id.includes('node_modules')) return
+          // Keep shared React independent. Otherwise a text-only portrait page
+          // downloads the Three.js scene just to obtain the React runtime.
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react'
           if (id.includes('/three/') || id.includes('three-mesh-bvh')) return 'vendor-three'
           if (id.includes('@react-three/fiber') || id.includes('@react-three/drei')) return 'vendor-r3f'
           if (id.includes('@pixiv/three-vrm')) return 'vendor-vrm'

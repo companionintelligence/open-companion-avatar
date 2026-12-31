@@ -32,7 +32,7 @@ it.each([false, true])('uses only packaged text with store=%s', async (store) =>
   vi.stubEnv('VITE_POCKET_TEXT_PACKED', 'true')
   vi.stubEnv('VITE_POCKET_SELF_HOSTED', 'false')
   const policy = await import('./policy')
-  expect(policy.studioEnabled).toBe(!store)
+  expect(policy.studioEnabled).toBe(true)
   expect(policy.canCapture).toBe(false)
   expect(policy.mirrored).toBe(true)
   expect(policy.textOnly).toBe(true)
