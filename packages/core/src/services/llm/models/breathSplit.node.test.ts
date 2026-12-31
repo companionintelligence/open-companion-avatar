@@ -248,6 +248,55 @@ describe('proxy speech before socket close', () => {
     expect(responseCallback.mock.calls.map(([event]) => event.breath)).toEqual([lead, tail + ' More to come.', ''])
   })
 
+  it('starts speaking the visible answer while fragmented model markers are still arriving', async () => {
+    const { send, pending, responseCallback, updateMessages } = open()
+    const chunk = (content: string) => send(`data: ${JSON.stringify({ type: 'chunk', content })}\r\n\r\n`)
+    for (const char of '\n</THINK>\n<think>MASK. <think>MASK!</think> MASK?</think>\n') chunk(char)
+    chunk('Fresh peaches!<th')
+    await vi.waitFor(() => expect(responseCallback).toHaveBeenCalledTimes(1))
+    expect(responseCallback.mock.calls[0][0]).toMatchObject({
+      text: 'Fresh peaches!', breath: 'Fresh peaches!', final: false
+    })
+    chunk('ink>MASK.</thi')
+    chunk('nk> Two for $5.</th')
+    chunk('ink>')
+    send('data: {"type":"done"}\n\n')
+    const fullResponse = 'Fresh peaches! Two for $5.'
+    await expect(pending).resolves.toEqual({ success: true, fullResponse })
+    expect(responseCallback.mock.calls.map(([v]) => v.breath)).toEqual(['Fresh peaches!', ' Two for $5.', ''])
+    expect(responseCallback.mock.calls.map(([v]) => v.text)).toEqual(['Fresh peaches!', fullResponse, fullResponse])
+    expect(updateMessages).toHaveBeenCalledWith('hi', fullResponse)
+  })
+
+  it.each([
+    ['<think>MASK.</think>Visible!<think>MASK.', 'Visible!'],
+    ['Visible!</thi', 'Visible!'],
+    ['Visible!<thi', 'Visible!'],
+    ['2 < 3, <thread> & <thinkpad>!', '2 < 3, <thread> & <thinkpad>!'],
+    ['<think>MASK.</think><think>MASK.</think>はい。', 'はい。']
+  ])('keeps only the visible proxy transcript for fragmented %j', async (raw, fullResponse) => {
+    const { send, pending, responseCallback, updateMessages } = open()
+    for (const content of raw) {
+      const frame = `data: ${JSON.stringify({ type: 'chunk', content })}\n\n`
+      send(frame.slice(0, 9))
+      send(frame.slice(9))
+    }
+    send('data: {"type":"done"}\n\n')
+    await expect(pending).resolves.toEqual({ success: true, fullResponse })
+    const responses = responseCallback.mock.calls.map(([v]) => v as LLMResponse)
+    expect(responses.map(v => v.breath).join('')).toBe(fullResponse)
+    expect(responses.every(v => fullResponse.startsWith(v.text))).toBe(true)
+    expect(updateMessages).toHaveBeenCalledWith('hi', fullResponse)
+  })
+
+  it('ends a hidden-only response without speaking or writing history', async () => {
+    const { send, pending, responseCallback, updateMessages } = open()
+    send('data: {"type":"chunk","content":"<think>MASK."}\n\ndata: {"type":"done"}\n\n')
+    await expect(pending).resolves.toMatchObject({ success: false })
+    expect(responseCallback).not.toHaveBeenCalled()
+    expect(updateMessages).not.toHaveBeenCalled()
+  })
+
   it('cancels the buffered tail after an early opening without updating history', async () => {
     const { send, turn, pending, responseCallback, updateMessages } = open()
     send('data: {"type":"chunk","content":"Try Hub. Unfinished"}\n\n')

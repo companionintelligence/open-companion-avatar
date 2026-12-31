@@ -15,6 +15,7 @@ import { linkSignals, readLatestInterrupt } from '../llmInterrupt'
 import type { LLMMessage, LLMParams, LLMResult } from '../llmTypes'
 import { hostedJune } from '../../../config/runtimeConfig'
 import { createBreathSplitter, hostedBreaths } from './breathSplit'
+import { createProxyAnswer } from './proxyAnswer'
 import { proxyOpeningEnd } from './proxyOpening'
 
 // Match the gateway's history window before serializing. Bound escaped UTF-8
@@ -65,6 +66,7 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
   const rcounter = 1000
   let fragmentCounter = 0
   let fullResponse = ''
+  const answer = createProxyAnswer()
   const splitter = createBreathSplitter()
   const hosted = hostedJune() === 'live' && llmUrl === '/api/chat' ? hostedBreaths() : null
 
@@ -169,8 +171,10 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
 
             if (requestSignal.aborted || latest() > interrupt) break readStream
             if (event.type === 'chunk' && typeof event.content === 'string' && event.content) {
-              fullResponse += event.content
-              breathHelper(event.content, false)
+              const fragment = answer(event.content)
+              if (!fragment) continue
+              fullResponse += fragment
+              breathHelper(fragment, false)
             } else if (event.type === 'error') {
               setThinking?.(false)
               return { success: false, error: new Error(event.message || 'proxy error') }
@@ -189,6 +193,10 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
       controller.abort()
       setThinking?.(false)
       return { success: false, error: new Error('interrupted') }
+    }
+    if (!fullResponse) {
+      setThinking?.(false)
+      return { success: false, error: new Error('Proxy returned no visible reply') }
     }
     updateMessages?.(userMessage, fullResponse)
     setThinking?.(false)
