@@ -167,14 +167,17 @@ Start with the first slow phase in the JSON report.
 | --- | --- |
 | `activityMs` | Creation of the Android process through activity startup |
 | `loadingMs` minus `activityMs` | Initializing WebView before navigation |
-| `studio:portrait-restore`, `files`, `decoded` | Storage read, loader initialization and the prepared head and hair |
+| `studio:portrait-read`, `restore`, `files` | Starting the local storage read, starting the loader and having both the files and parser available |
+| `decoded` | Prepared head, hair and skin calibration ready |
 | `body-decoded`, `animation-ready`, `gpu-ready` | The body, animation and GPU preparation on Android XR |
 | `bound`, `rendered`, `drawn` | Attachment, the skin mesh drawing and the next animation frame |
 | `processMs` minus `nativeDrawMs` | WebView visual-state callback and Android draw acknowledgement |
 
 The phase names in the middle rows share the prefix `studio:portrait-`. Browser marks use the navigation clock. Loading the body and restoring a portrait can overlap, so adding their individual times would overstate the total. A visible portrait is one milestone. Test immersive session entry, first interaction, cold model loading and speech playback separately.
 
-The [preload tests](../apps/web/src/lib/portraitPreload.node.test.ts) check which public assets the saved shortcut starts early. After changing the room lights, run `node packages/core/bake-machine-reflections.mjs --write` and then `node packages/core/bake-machine-reflections.mjs --check` to compare the Android XR reflection texture with the live lights.
+The [preload tests](../apps/web/src/lib/portraitPreload.node.test.ts) check which public assets the saved shortcut starts early. The [local storage tests](../apps/web/src/studio/portrait/device.node.test.ts) check that a saved launch starts a single read and that an embedded page or an unrelated link leaves the portrait alone. In a production Android XR trace, compare `read` with `restore` to see how much the local read overlaps app startup.
+
+After changing the room lights, run `node packages/core/bake-machine-reflections.mjs --write` and then `node packages/core/bake-machine-reflections.mjs --check` to compare the Android XR reflection texture with the live lights.
 
 ## Design sources
 

@@ -43,6 +43,7 @@
           if (!localStorage.getItem('ci_avatar_onboarded') ||
               localStorage.getItem('ci.studio.portrait.pinned.v1') !== '1') return
         } catch { return }
+        /* start-saved-portrait-read */
         for (const path of [
           '/assets/avatars/rocketbox/Female_Adult_07.hd.glb',
           '/assets/animations/rocketbox/rocketbox-anims-female.glb',

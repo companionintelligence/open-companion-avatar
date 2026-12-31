@@ -18,7 +18,10 @@ function hints(url = link, options = {}, storage: (key: string) => string | unde
   const links: HTMLLinkElement[] = []
   const window: { top?: object } = {}
   window.top = embedded ? {} : window
-  runInNewContext(script, {
+  let imports = 0
+  // Capture module requests without executing the user's local storage path.
+  runInNewContext(script.replace('/* start-saved-portrait-read */', 'loadModule()'), {
+    loadModule: () => { imports++ },
     URLSearchParams,
     window,
     location: new URL(url),
@@ -29,6 +32,7 @@ function hints(url = link, options = {}, storage: (key: string) => string | unde
       head: { append: (item: HTMLLinkElement) => links.push(item) }
     }
   })
+  expect(imports).toBe(links.length ? 1 : 0)
   return links
 }
 

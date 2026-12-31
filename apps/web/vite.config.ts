@@ -113,6 +113,21 @@ export default defineConfig({
   plugins: [
     ...(process.env.VITE_USE_SSL === 'true' ? [basicSsl()] : []),
     mobileStoreVoiceWorker(),
+    {
+      name: 'ci-avatar-portrait-read',
+      apply: 'build',
+      // A classic inline script importing a .ts file directly would ship raw
+      // TypeScript. Resolve the exact ES module also used by the application.
+      transformIndexHtml(html, { bundle }) {
+        const marker = '/* start-saved-portrait-read */'
+        if (!html.includes(marker) || !bundle) return
+        const chunk = Object.values(bundle).find(item => item.type === 'chunk' && item.name === 'portrait-read')
+        if (!chunk || chunk.type !== 'chunk' || chunk.imports.length) {
+          throw Error('Expected a standalone portrait storage module')
+        }
+        return html.replace(marker, `void import("/${chunk.fileName}").catch(() => {})`)
+      }
+    },
     react(),
     // The voice-activity detector's worklet, model and onnxruntime files, from the app's own origin.
     vadAssets(),
@@ -179,6 +194,9 @@ export default defineConfig({
         // code changes don't bust the (large) three.js/vrm/postfx download on
         // every deploy, and so the browser can cache them independently.
         manualChunks(id) {
+          // This module is also requested by the guarded XR startup script.
+          // Do not tie its IndexedDB read to parsing the application bundle.
+          if (id.endsWith('/studio/portrait/read.ts')) return 'portrait-read'
           if (!id.includes('node_modules')) return
           if (id.includes('/three/') || id.includes('three-mesh-bvh')) return 'vendor-three'
           if (id.includes('@react-three/fiber') || id.includes('@react-three/drei')) return 'vendor-r3f'

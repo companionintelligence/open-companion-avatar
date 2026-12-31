@@ -40,3 +40,40 @@ describe('local portrait launch', () => {
     expect(hasPortrait()).toBe(false)
   })
 })
+
+describe('early portrait storage', () => {
+  function browser(search: string, pinned = true, embedded = false) {
+    const location = { pathname: '/', search }
+    const localStorage = { getItem: (k: string) => k === 'ci_avatar_onboarded' ? 'true' : pinned ? '1' : null }
+    const self = {}
+    const open = vi.fn(() => { throw Error('read denied') })
+    vi.stubGlobal('window', { self, top: embedded ? {} : self, location, localStorage, addEventListener: vi.fn() })
+    vi.stubGlobal('localStorage', localStorage)
+    vi.stubGlobal('indexedDB', { open })
+    return open
+  }
+
+  it('starts only one read before the app can claim the saved files', async () => {
+    vi.resetModules()
+    const open = browser('?studio=1&portrait=1')
+    const storage = await import('./read')
+    expect(open).toHaveBeenCalledWith('ci.studio.local', 1)
+    expect((await import('./read')).claimFiles).toBe(storage.claimFiles)
+    // A failed read is handled without an unhandled rejection or second read.
+    await expect(storage.claimFiles()).resolves.toBeNull()
+    expect(storage.claimFiles()).toBeUndefined()
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['?studio=1', true, false],
+    ['?studio=1&portrait=1', false, false],
+    ['?studio=1&portrait=1', true, true],
+    ['?studio=1&portrait=1&walk', true, false]
+  ] as const)('leaves IndexedDB closed for %s pinned=%s embedded=%s', async (search, pinned, embedded) => {
+    vi.resetModules()
+    const open = browser(search, pinned, embedded)
+    expect((await import('./read')).claimFiles()).toBeUndefined()
+    expect(open).not.toHaveBeenCalled()
+  })
+})

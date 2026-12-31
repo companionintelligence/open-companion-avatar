@@ -25,6 +25,21 @@ python3 -B apps/web/qa/android-xr/benchmark.py \
 
 The confirmation flag authorizes packaging those files into a temporary signed APK, installing it on the specified emulator, automatically accepting the fixture permission prompt and saving the portrait there. The password is entered at a hidden terminal prompt and passed to the Android signer on standard input. The app requests no Android permissions. The runner refuses an existing QA package. It removes its installation after the tests if the target and install location still match. If the emulator disconnects or cleanup fails, discard the temporary AVD and its data. Never publish the APK or upload the fixture.
 
+## Isolate a run
+
+Give the test its own AVD data directory. For a machine with an installed Android XR image and the XR Glasses profile, create a new profile and launch it in the foreground. Choose a free emulator port. Use the same `ANDROID_AVD_HOME` for profile creation and launch.
+
+```sh
+export ANDROID_AVD_HOME="$(mktemp -d)"
+emulator -accel-check
+avdmanager create avd --name AvatarXRBench --device xr_glasses_device \
+  --package 'system-images;android-34;android-xr-preview-playstore;arm64-v8a'
+emulator -avd AvatarXRBench -port 5576 -accel on -gpu host -no-snapshot \
+  -no-window -no-audio -camera-back none -camera-front none
+```
+
+The example image runs on Apple silicon. Match the ABI to the host. Wait for `adb -s emulator-5576 shell getprop sys.boot_completed` to print `1`. Confirm the renderer with `adb -s emulator-5576 shell dumpsys SurfaceFlinger | grep '^GLES:'` and use `--serial emulator-5576 --avd AvatarXRBench` in the command above. Record host CPU availability during the run. A separate profile isolates app data but shares CPU and GPU time with other work. Keep the initial import, every timed launch and any system warnings in the results. After the runner finishes, verify the AVD name again before stopping that emulator and discarding the disposable profile.
+
 ## Read the result
 
 The runner reports setup separately as `setupMs`. Each measured launch keeps that saved profile, force-stops the app and verifies that its process is gone. A new trial ID isolates log events. The portrait renderer emits `studio:portrait-drawn` on the animation frame following the fitted surface draw. The shell then waits for the WebView visual-state callback and the next Android draw before acknowledging readiness.
