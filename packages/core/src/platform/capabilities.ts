@@ -19,23 +19,24 @@ export interface Capabilities {
 // reload, a context loss or a later mount. The scene still owns its own canvas.
 let probe: { page: Document; context: WebGL2RenderingContext } | undefined
 
+/** Let the renderer distinguish a failed device read from an unsupported context. */
 export function probeWebGL2(): WebGL2RenderingContext | null {
   if (typeof document === 'undefined') return null
   if (probe?.page === document && !probe.context.isContextLost?.()) return probe.context
-  try {
-    const context = document.createElement('canvas').getContext('webgl2')
-    if (context) {
-      probe = { page: document, context }
-      queueMicrotask(() => { probe = undefined })
-    }
-    return context
-  } catch {
-    return null
+  const context = document.createElement('canvas').getContext('webgl2')
+  if (context) {
+    probe = { page: document, context }
+    queueMicrotask(() => { probe = undefined })
   }
+  return context
 }
 
 export function detectWebGL2(): boolean {
-  return !!probeWebGL2()
+  try {
+    return !!probeWebGL2()
+  } catch {
+    return false
+  }
 }
 
 async function detectXR(): Promise<Pick<Capabilities, 'webxr' | 'immersiveVr' | 'immersiveAr' | 'handTracking'>> {
