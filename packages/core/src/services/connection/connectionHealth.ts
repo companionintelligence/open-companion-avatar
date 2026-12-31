@@ -1,6 +1,6 @@
 import type { ActivationState, LLMConfig, LLMProvider } from '../llm/config/llmConfig'
 import { apiUrl } from '../../config/apiBase'
-import { isDesktopShell, isNativeShell } from '../../config/nativeShell'
+import { isDesktopShell, isIOSShell, isNativeShell } from '../../config/nativeShell'
 import { proxyRouteUrl } from '../../config/proxyRoute'
 
 export type { ActivationState }
@@ -68,9 +68,22 @@ async function fetchOllamaHealth(target: ConnectionTarget): Promise<ConnectionHe
   try {
     response = await fetch(ollamaTagsUrl(base), { cache: 'no-store', headers: { accept: 'application/json' } })
   } catch {
-    // A refused connection and a CORS refusal look the same from here.
+    if (blocksHttp(base)) {
+      throw new Error(
+        `Could not reach Ollama at ${base}. ` +
+          (isDesktopShell()
+            ? 'This app uses plain http only with localhost and 127.0.0.1. A server on another computer needs an https address.'
+            : isIOSShell()
+              ? 'iOS blocks plain http to most servers. Give this one an https address.'
+              : 'This app uses https addresses only.')
+      )
+    }
+    // A refused connection and a CORS refusal look the same from here. With capacitor://localhost Ollama would not even
+    // start: outside http and https it wants a star.
+    const { origin, protocol } = window.location
     throw new Error(
-      `Could not reach Ollama at ${base}. Check that it is running and that its OLLAMA_ORIGINS allows this app.`
+      `Could not reach Ollama at ${base}. Check that it is running, and that it allows this app: add ` +
+        `${origin.startsWith('http') ? origin : `${protocol}//*`} to its OLLAMA_ORIGINS, then start it again.`
     )
   }
   if (!response.ok) throw new Error(`Ollama check failed (${response.status})`)
@@ -92,6 +105,16 @@ async function fetchOllamaHealth(target: ConnectionTarget): Promise<ConnectionHe
       : `Ollama answered, but it does not have ${model}. Pull it with: ollama pull ${model}`,
     memory: { configured: false, reachable: false }
   }
+}
+
+/**
+ * The plain http addresses that an app's own rules block: on Android all, on a desktop another computer's, and on an
+ * iPhone all but names without a dot and names in .local (App Transport Security, since iOS 17 also IP addresses).
+ */
+function blocksHttp(address: string): boolean {
+  if (!isNativeShell() || !/^http:/i.test(address)) return false
+  if (isIOSShell()) return !/^http:\/\/([^.:/[]+|[^:/[]+\.local)(?=[:/]|$)/i.test(address)
+  return !isDesktopShell() || !/^http:\/\/(localhost|127\.0\.0\.1)(?=[:/]|$)/i.test(address)
 }
 
 /** On-device models (WebLLM) need no server, only a WebGPU adapter. */

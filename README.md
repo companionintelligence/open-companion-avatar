@@ -449,8 +449,9 @@ can name a report server of its own. With any other choice nobody receives it, a
   (Android). `APP_ALLOW_NATIVE_APPS=false` turns that off. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 - The desktop app reaches servers over HTTPS, or over plain HTTP on the same computer (`localhost`, `127.0.0.1`).
   The Android app reaches HTTPS servers only.
-- Ollama must allow the app's origin. Its defaults already cover `tauri://localhost` and `https://localhost`; for
-  the Windows app set `OLLAMA_ORIGINS=http://tauri.localhost`.
+- Ollama must allow the app's origin. Its defaults already cover `tauri://localhost` and `https://localhost`. For
+  the Windows app set `OLLAMA_ORIGINS=http://tauri.localhost`, and for the iPhone app `OLLAMA_ORIGINS=capacitor://*`.
+  When Ollama does not answer, the app names the origin to add ([test](packages/core/src/services/connection/connectionHealth.app.dom.test.ts)).
 - Compare two reviewed room visits in **Settings → Compare room visits** or open `/?visits`. See [Companion Memory](docs/DEPLOYMENT.md#companion-memory) for sign-in and the change to per-request chat permissions.
 
 **Safety.** In **Chat**, select **About this session** to see whether replies are [scripted](tests/scenarios/safety.spec.ts)
