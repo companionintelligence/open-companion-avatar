@@ -1,3 +1,4 @@
+import { compactClothPlayback } from './clothPlayback'
 import { prepareFittedExport } from './portableFabric'
 import { sparseExpressions } from './realSparse'
 import { buildPortrait, readyAvatar } from './real'
@@ -69,7 +70,7 @@ export function disposeAvatar(scene: Scene) {
 
 export async function exportGlb(
   recipe: Recipe,
-  animated: boolean | 'live' = false,
+  animated: boolean | 'live' | 'portable' = false,
   voice?: VoiceTiming,
   customClip?: (scene: Scene) => AnimationClip,
   wind = 4,
@@ -96,7 +97,7 @@ export async function exportGlb(
     if (voice && animated) clips.push(bindVoiceClip(scene, voice, clips[0]))
     if (customClip && animated) clips.push(customClip(scene))
     // A runtime spring must own its guide rotation. Keep the underlying body and face clips.
-    if (animated === 'live') {
+    if (animated === 'live' || animated === 'portable') {
       for (const clip of clips)
         clip.tracks = clip.tracks.filter(
           (track) =>
@@ -105,9 +106,11 @@ export async function exportGlb(
             ),
         )
     }
-    if (recipe.portrait && animated === true) {
-      for (let i = builtIn; i < clips.length; i++) clips[i] = bakeHairMotion(scene, clips[i], wind)
+    if (recipe.portrait && (animated === true || animated === 'portable')) {
+      if (animated === true)
+        for (let i = builtIn; i < clips.length; i++) clips[i] = bakeHairMotion(scene, clips[i], wind)
       await bakePortraitCloth(scene, clips, wind)
+      if (animated === 'portable') compactClothPlayback(scene, clips)
     }
     const result = await exporter.parseAsync(scene, {
       binary: true,

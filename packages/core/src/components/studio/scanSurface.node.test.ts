@@ -142,7 +142,7 @@ it('keeps the same fabric colour around a full orbit with auto exposure and whit
     const tint = 2 ** (0.09 * Math.cos(angle))
     for (let i = 0; i < frame.mask.length; i++) {
       if (!frame.mask[i]) continue
-      frame.pixels.set([Math.round(134 * gain * tint), Math.round(103 * gain), Math.round(78 * gain / tint)], 4 * i)
+      frame.pixels.set([Math.round(134 * gain * tint), Math.round(103 * gain), Math.round((78 * gain) / tint)], 4 * i)
     }
   }
   const { cameras } = calibrate(frames, 6)
@@ -156,4 +156,27 @@ it('keeps the same fabric colour around a full orbit with auto exposure and whit
   }
   expect(errors.length).toBeGreaterThan(60000)
   expect(errors.sort((a, b) => a - b)[Math.floor(0.95 * errors.length)]).toBeLessThan(5)
+})
+
+it('keeps a single fabric tone through opposing top-to-bottom lighting gradients on the final atlas', () => {
+  const frames = turn(0.32)
+  for (const [index, frame] of frames.entries()) {
+    for (let y = 0; y < frame.height; y++) {
+      const stops = (index % 2 ? -0.18 : 0.18) * ((2 * (y + 0.5)) / frame.height - 1)
+      for (let x = 0; x < frame.width; x++) {
+        const k = y * frame.width + x
+        if (frame.mask[k]) frame.pixels.set([154 * 2 ** stops, 93 * 2 ** stops, 67 * 2 ** stops, 255], 4 * k)
+      }
+    }
+  }
+  const { cameras } = calibrate(frames, 6)
+  const shape = carve(cameras, 0.015)
+  const { pixels } = paint(shape, cameras, 1024)
+  const errors: number[] = []
+  for (let k = 0; k < pixels.length; k += 4) {
+    if (pixels[k] || pixels[k + 1] || pixels[k + 2])
+      errors.push(Math.max(Math.abs(pixels[k] - 154), Math.abs(pixels[k + 1] - 93), Math.abs(pixels[k + 2] - 67)))
+  }
+  expect(errors.length).toBeGreaterThan(60000)
+  expect(errors.sort((a, b) => a - b)[Math.floor(0.95 * errors.length)]).toBeLessThan(4)
 })

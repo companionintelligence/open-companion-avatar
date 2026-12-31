@@ -16,6 +16,8 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { sparseExpressions } from './realSparse'
 import { bakeHairMotion } from './hairExport'
 import { createFabric } from './fabric'
+import { compactClothPlayback } from './clothPlayback'
+import { prepareFittedExport } from './portableFabric'
 
 type Surface = ReturnType<typeof createFabric>['renderSurfaces'][number]
 type Frame = { position: BufferAttribute; normal?: BufferAttribute }
@@ -93,6 +95,13 @@ export async function recordFabric(
     }
   })
   proxies.forEach((p) => p.removeFromParent())
+  if (scene.userData.avatarWorkshop?.portrait) {
+    // Use the portable solver name before binding any recorded tracks. A
+    // re-opened export already has its own rig and panel correspondence.
+    prepareFittedExport(scene, Math.min(20, Math.abs(wind)))
+    if (scene.userData.companionCloth)
+      scene.userData.companionCloth.breeze = Math.min(100, Math.abs(wind) * 5)
+  }
   const motion = clip.clone()
   // A baked GLB may already have cloth morphs. The new recording replaces
   // those keys while leaving expressions, hair and body motion untouched.
@@ -126,7 +135,8 @@ export async function recordFabric(
   )
   const n = Math.max(2, Math.min(72, Math.floor(1_800_000 / vertices) - 1, Math.ceil(cycle * 16)))
   const frames = solver.renderSurfaces.map(() => [] as Frame[])
-  const step = cycle / n
+  const loop = /^(Idle|Wave|Walk|Roll|Talk|Voice|Fly|Greet)$/.test(clip.name)
+  const step = cycle / (loop ? n : n - 1)
   const ticks = Math.max(1, Math.ceil(step * 48))
   try {
     // Allow the panels to settle before storing the first key.
@@ -144,14 +154,14 @@ export async function recordFabric(
     mixer.stopAllAction()
     solver.dispose()
   }
-  const keys = Math.ceil((clip.duration / cycle) * n - 1e-6)
+  const keys = loop ? Math.ceil((clip.duration / cycle) * n - 1e-6) : n - 1
   // The playback clock is shared by speech and the original body tracks.
   const times = Float32Array.from({ length: keys + 1 }, (_, i) => (i === keys ? clip.duration : step * i))
   const weights = new Float32Array(times.length * n)
   for (let i = 0; i < times.length; i++) {
     // Ease back to the first key over the final 3 samples to close the loop.
     const j = i % n
-    const t = Math.max(0, 1 - (n - j) / Math.min(n, 4))
+    const t = loop ? Math.max(0, 1 - (n - j) / Math.min(n, 4)) : 0
     weights[i * n + j] = 1 - t
     weights[i * n] += t
   }
@@ -174,9 +184,11 @@ export async function recordedGlb(
   clip: AnimationClip,
   wind = 4,
   progress?: (fraction: number) => void | Promise<void>,
-  credit?: string
+  credit?: string,
+  compact = false,
 ) {
   const scene = await recordFabric(source, clip, wind, progress)
+  if (compact) compactClothPlayback(scene, scene.animations)
   const exporter = new GLTFExporter()
   if (scene.userData.avatarWorkshop?.portrait) {
     sparseExpressions(exporter)

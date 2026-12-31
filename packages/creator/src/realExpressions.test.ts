@@ -117,3 +117,18 @@ it('keeps the upper teeth fixed and moves mandible, tongue and lips together dur
     expect(clip.tracks.some((t) => t.name === name + '.morphTargetInfluences')).toBe(true)
   }
 })
+
+it('keeps the rounded biting edge cooler than the neck of each crown in speech', () => {
+  const { get } = faceRig()
+  const { color } = get('Mouth').geometry.attributes
+  let cool = Infinity
+  let warm = 0
+  // The upper arcade in the MakeHuman binding, excluding the tongue.
+  for (let i = 16 * 63; i < 32 * 63; i++) {
+    const rb = color.getX(i) / color.getZ(i)
+    cool = Math.min(rb, cool)
+    warm = Math.max(rb, warm)
+  }
+  expect(cool).toBeLessThan(1.26)
+  expect(warm).toBeGreaterThan(1.82)
+})

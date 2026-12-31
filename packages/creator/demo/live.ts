@@ -5,6 +5,10 @@ import {
   DirectionalLight,
   LoadingManager,
   Mesh,
+  MeshStandardMaterial,
+  type Object3D,
+  SkinnedMesh,
+  Texture,
   OrthographicCamera,
   Scene,
   WebGLRenderer,
@@ -15,6 +19,8 @@ import { Vector3 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { creditForPacks } from '../src/packs'
 import { updateHair } from '../src/hair'
+import { softenSkin } from '../src/realSkinScatter'
+import { recordedGlb } from '../src/recordFabric'
 import { createFabric } from '../src/fabric'
 
 const byId = (id: string) => document.getElementById(id)!
@@ -22,6 +28,23 @@ const canvas = document.querySelector('canvas')!
 const status = (info: string) => {
   byId('message').textContent = info
 }
+function release(root: Object3D) {
+  root.traverse((node) => {
+    if (node instanceof SkinnedMesh) node.skeleton.dispose()
+    if (!(node instanceof Mesh)) return
+    node.geometry.dispose()
+    for (const material of [node.material].flat()) {
+      for (const value of Object.values(material)) {
+        if (value instanceof Texture) {
+          value.image?.close?.()
+          value.dispose()
+        }
+      }
+      material.dispose()
+    }
+  })
+}
+
 async function run() {
   const text = atob(byId('model').textContent!)
   const bytes = new Uint8Array(text.length)
@@ -49,6 +72,11 @@ async function run() {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
   const lights = portraitLight(renderer)
   if (design?.portrait) {
+    // GLB preserves the surface maps. Restore the preview lighting model
+    // only for the skin, leaving teeth, corneas and clothing unaffected.
+    const face = scene.getObjectByName('Expression')
+    if (face instanceof Mesh && face.material instanceof MeshStandardMaterial)
+      softenSkin(face.material)
     renderer.shadowMap.enabled = true
     stage.add(lights.group)
   }
@@ -153,20 +181,71 @@ async function run() {
           : Math.max(0, defaultTake),
   )
   select()
-  byId('save').onclick = () => {
+  function download(data: ArrayBuffer, filename: string) {
     const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([bytes], { type: 'model/gltf-binary' }))
-    link.download = design ? 'Original-avatar.glb' : 'Photo-avatar.glb'
+    link.href = URL.createObjectURL(new Blob([data], { type: 'model/gltf-binary' }))
+    link.download = filename
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 3000)
   }
   const input = document.querySelector('input[type=file]') as HTMLInputElement
-  byId('open').onclick = () => input.click()
+  byId('save').onclick = () =>
+    download(bytes.buffer, design ? 'Original-avatar.glb' : 'Photo-avatar.glb')
+  const open = byId('open') as HTMLButtonElement
+  const record = byId('record') as HTMLButtonElement
+  open.onclick = () => input.click()
   const original = animations.length
+  let motionCredit = ''
+  record.hidden = !fabric.count
+  record.onclick = async () => {
+    const index = Number(clips.value)
+    const selected = animations[index]
+    const pressure = Number(wind.value)
+    if (!selected || selected.duration > 60) return status('Choose a motion up to 60 seconds.')
+    record.disabled = open.disabled = true
+    status('Preparing the selected motion…')
+    const copy = new Scene()
+    try {
+      // Reopen the immutable bind pose. The displayed model has live
+      // proxies, moving fibres and an arbitrarily posed skeleton.
+      const fresh = await loader.parseAsync(bytes.buffer, '')
+      copy.userData = fresh.scene.userData
+      copy.name = fresh.scene.name
+      copy.animations = fresh.animations
+      copy.add(...fresh.scene.children.slice())
+      copy.updateMatrixWorld(true)
+      const rights = fresh.parser.json.asset.copyright || byId('credit').textContent
+      const credit = [...new Set([rights, index >= original && motionCredit].filter(Boolean))].join(
+        ' · ',
+      )
+      const result = await recordedGlb(
+        copy,
+        selected,
+        pressure,
+        async (fraction) => {
+          status(
+            fraction < 1 ? 'Recording cloth ' + Math.round(fraction * 100) + '%' : 'Writing GLB…',
+          )
+          await new Promise(requestAnimationFrame)
+        },
+        credit,
+        true,
+      )
+      download(result, 'Motion-and-cloth.glb')
+      status('Saved the selected motion with recorded cloth. Audio stays in this page.')
+    } catch (error) {
+      console.error(error)
+      status('Could not record this motion. Try a shorter clip with matching joints.')
+    } finally {
+      release(copy)
+      record.disabled = open.disabled = false
+    }
+  }
   input.onchange = async () => {
     const file = input.files?.[0]
     if (!file) return
     input.value = ''
+    record.disabled = open.disabled = true
     try {
       if (file.size < 28 || file.size > 96 * 1024 * 1024) throw Error()
       const buf = await file.arrayBuffer(),
@@ -192,19 +271,10 @@ async function run() {
           if (next) imported.push(next)
         }
       } finally {
-        donor.scene.traverse((n) => {
-          if (n instanceof Mesh) {
-            n.geometry.dispose()
-            for (const m of [n.material].flat()) {
-              m.map?.dispose()
-              m.normalMap?.dispose()
-              m.roughnessMap?.dispose()
-              m.dispose()
-            }
-          }
-        })
+        release(donor.scene)
       }
       if (!imported.length) throw Error()
+      motionCredit = typeof json.asset?.copyright === 'string' ? json.asset.copyright : ''
       mixer.stopAllAction()
       for (const clip of animations.splice(original)) mixer.uncacheClip(clip)
       clips.length = original
@@ -217,6 +287,8 @@ async function run() {
       status('Playing compatible body and face tracks from your local file.')
     } catch {
       status('Choose an embedded GLB up to 96 MB with matching animated joints.')
+    } finally {
+      record.disabled = open.disabled = false
     }
   }
   voice.onplay = () => {

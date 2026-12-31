@@ -190,7 +190,7 @@ For a multi-height camera rig, use the [local photo preparation steps](SCAN-VERI
 
 ### Check colour across a turn
 
-The [overlap tests](../packages/core/src/components/studio/scanExposure.node.test.ts) and [surface tests](../packages/core/src/components/studio/scanSurface.node.test.ts) cover how the scan compares the same visible surface across cameras. It corrects relative colour and exposure only where the overlap supports a correction. Capture the back and both profiles to supply details hidden in a front view.
+The [overlap tests](../packages/core/src/components/studio/scanExposure.node.test.ts) and [surface tests](../packages/core/src/components/studio/scanSurface.node.test.ts) cover how the scan compares the same visible surface across cameras. The scan first balances each camera’s RGB channels. It then uses the same visible points to estimate how brightness changes from top to bottom, including through detailed face and hand crops. The [lighting tests](../packages/core/src/components/studio/scanExposure.node.test.ts) check weak overlap, clipped colours and the overall gain limit. Capture the back and both profiles to supply details hidden in a front view.
 
 Run the [local measurement](../apps/web/qa/scan-exposure.mjs) from the repository root with the web development server on port 5173. Supply registered views in turn order and the camera distance in metres. Keep the images outside the web root.
 
@@ -198,7 +198,7 @@ Run the [local measurement](../apps/web/qa/scan-exposure.mjs) from the repositor
 PORT=5173 DISTANCE=1.3 node apps/web/qa/scan-exposure.mjs /private/views/{00..15}.jpg
 ```
 
-On 16 registered photographs from [Yukihiro Iwayama’s full-body dataset](https://github.com/HappyOcean/Full_Body_Photogrammetry), the [held-out comparison](../apps/web/qa/scan-exposure.mjs) measured 62,123 overlapping sample pairs. Mean absolute channel difference fell slightly from 14.024 to 13.938 on a 0–255 scale. This measures colour agreement where views overlap. It cannot establish the accuracy of unseen geometry or identity.
+On 16 registered photographs from [Yukihiro Iwayama’s full-body dataset](https://github.com/HappyOcean/Full_Body_Photogrammetry), the [held-out comparison](../apps/web/qa/scan-exposure.mjs) measured 62,123 overlapping sample pairs. On a 0–255 scale, the mean absolute channel difference was 14.024 before correction, 13.938 after balancing whole cameras and 12.453 with the vertical brightness correction. The test fits and scores on alternating 4 cm bands. This measures colour agreement where views overlap. It cannot establish the accuracy of unseen geometry or identity.
 
 ### Animate a scan
 

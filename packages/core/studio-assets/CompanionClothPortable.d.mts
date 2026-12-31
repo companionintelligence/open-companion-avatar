@@ -47,11 +47,16 @@ export function createHairMotion(paths: { root: number[]; mid: number[]; tip: nu
 }
 
 export interface PortableRig {
+  meshes: { node: number; name: string; weights: Float32Array; positions: Float32Array }[]
   settings: { breeze: number }
   clips: { name: string; duration: number }[]
 }
 export function readStudioGLB(input: ArrayBuffer | Uint8Array): PortableRig
 export function createCloth(model: PortableRig): {
+  strands: ReadonlyMap<number, { positions: Float32Array; version: number }>
+  reset(): void
+  setFabric(name: 'Cotton' | 'Denim' | 'Silk' | 'Off'): void
+  setBreeze(value: number): void
   update(seconds: number, world: Float32Array): { name: string; positions: Float32Array }[]
 }
 export function createPose(model: PortableRig): {

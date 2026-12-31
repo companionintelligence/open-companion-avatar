@@ -577,7 +577,7 @@ export function WorkshopExport({
         {seated ? 'Roll' : 'Walk'}, Talk
         {hasWings(family) ? ' and Fly' : ''}. Animated GLB records movement.{' '}
         {human
-          ? 'Animated GLB includes recorded fabric movement. Use Character lab for a live offline scene.'
+          ? 'Live GLB includes compact fold animation and a cloth rig for compatible apps. Animated GLB records more detail. For interactive wind in a browser, export Live HTML from Character lab.'
           : 'Live GLB lets VRMC_springBone viewers drive hair and hems with new motion. Set their strength under Hair and Outfit.'}
       </p>
       <div className="studio-choices">
@@ -589,7 +589,7 @@ export function WorkshopExport({
           <Download />
           Animated GLB
         </button>
-        {!human && !isCreature(family) && (
+        {!isCreature(family) && (
           <button type="button" disabled={busy} onClick={() => save('live')}>
             <Download />
             Live GLB

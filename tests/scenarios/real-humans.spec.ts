@@ -67,6 +67,20 @@ test('Humans keep fitted garments, edited heads and animated expressions after e
   ])
   expect(json.nodes.some((o: { name: string }) => o.name === 'HairStrands')).toBe(true)
   expect(json.skins[0].joints).toHaveLength(64)
+  const live = page.waitForEvent('download', { timeout: 60000 })
+  await select('Live GLB')
+  const file = await readFile(await (await live).path())
+  const portable = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)))
+  const panel = portable.scenes[0].extras.companionClothSolver.panels[0].node
+  const garment = portable.nodes.findIndex((node: { name: string }) => node.name === panel)
+  const primitive = portable.meshes[portable.nodes[garment].mesh].primitives[0]
+  expect(primitive.targets).toHaveLength(8)
+  expect(portable.extensions.VRMC_springBone.springs.length).toBeGreaterThan(0)
+  expect(portable.animations).toHaveLength(4)
+  for (const clip of portable.animations)
+    expect(clip.channels).toContainEqual(
+      expect.objectContaining({ target: { node: garment, path: 'weights' } }),
+    )
   await select('Save & use')
   await expect(dialog).toBeHidden({ timeout: 25000 })
   await button('Edit avatar').click()

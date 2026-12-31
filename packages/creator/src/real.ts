@@ -15,6 +15,7 @@ import { bindPortraitShoes } from './realMotion'
 import { realExpressions } from './realExpressions'
 import { realAccessories } from './realAccessories'
 import { realHair } from './realHair'
+import { softenSkin } from './realSkinScatter'
 import { animateSkinNormals } from './realSkinNormals'
 import { portraitSurface, refineSkin, skinRoughness } from './realSkin'
 import { applyPortraitBake, readPortraitPatch } from './portraitBake'
@@ -69,7 +70,7 @@ export function buildPortrait(scene: Scene, r: Recipe) {
           ctx.drawImage(img, 0, 0)
           if (!normal && p.identity && patch) applyPortraitBake(ctx, p.identity.skin, patch.pixels)
           if (!normal) paintMakeup(ctx, r)
-          refineSkin(ctx, normal, patch, r.age)
+          refineSkin(ctx, normal, patch, r.age, complexionNames.indexOf(p.complexion))
           map.image = c
         } else map.image = img
         map.needsUpdate = true
@@ -134,6 +135,7 @@ export function buildPortrait(scene: Scene, r: Recipe) {
     metalnessMap: surface,
     color: r.skin,
   })
+  softenSkin(skin)
   if (photo)
     promises.push(
       photo.then(({ roughness }) => {

@@ -26,7 +26,7 @@ try {
       const { calibrate, carve } = await import(base + 'scanSurface.ts')
       const { matte } = await import(base + 'scanStereo.ts')
       const { projectCameras } = await import(base + 'scanTexture.ts')
-      const { exposureGains } = await import(base + 'scanExposure.ts')
+      const { exposureGains, correctExposure } = await import(base + 'scanExposure.ts')
       const frames = await scanViews([...document.querySelector('input').files], () => {}, new AbortController().signal)
       frames.forEach(matte)
       const { cameras } = calibrate(frames, distance)
@@ -35,13 +35,15 @@ try {
       // Withhold alternating 4 cm horizontal bands before matching exposure.
       // Neighbouring vertices in the same band are never used to fit and score.
       const withheld = (i) => Math.floor(mesh.positions[3 * i + 1] * 25) % 2 !== 0
-      const gains = exposureGains(
-        projections.map(({ samples, score }) => ({
-          samples,
-          score: score.map((w, i) => (withheld(i) ? 0 : w))
-        }))
-      )
+      const training = projections.map((p) => ({
+        ...p,
+        samples: p.samples.slice(),
+        score: p.score.map((w, i) => (withheld(i) ? 0 : w))
+      }))
+      const gains = exposureGains(training)
+      correctExposure(training)
       let before = 0,
+        global = 0,
         after = 0,
         pairs = 0
       const counts = projections.map((view, i) => {
@@ -56,7 +58,8 @@ try {
             const a = view.samples[j + c],
               b = next.samples[j + c]
             before += Math.abs(a - b)
-            after += Math.abs(Math.min(255, a * gains[i][c]) - Math.min(255, b * gains[n][c]))
+            after += Math.abs(training[i].samples[j + c] - training[n].samples[j + c])
+            global += Math.abs(Math.min(255, a * gains[i][c]) - Math.min(255, b * gains[n][c]))
           }
           used++
           pairs++
@@ -67,7 +70,11 @@ try {
       return {
         views: cameras.length,
         pairs,
-        meanAbsoluteChannelDifference: { before: before / (pairs * 3), after: after / (pairs * 3) }
+        meanAbsoluteChannelDifference: {
+          before: before / (pairs * 3),
+          global: global / (pairs * 3),
+          after: after / (pairs * 3)
+        }
       }
     },
     { base, distance }

@@ -68,6 +68,10 @@ globalThis.verifyFile = async (file) => {
     const report = verifyModel(model, cloth, (world, morphs) => {
       renderer.draw(world, {}, morphs)
       for (const surface of renderer.surfaces) {
+        if (surface.strand) {
+          compareBuffer(surface.position, surface.strand.positions)
+          continue
+        }
         const deformation = surface.panel ?? morphs.get(surface.node)
         if (!deformation) continue
         compareBuffer(surface.position, deformation.positions)

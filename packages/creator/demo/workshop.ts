@@ -942,7 +942,10 @@ listeners.push(() => {
     ? recipe.portrait.cut !== 'none'
     : hair !== 'none' && hair !== 'wrap'
   get('live-export').hidden =
-    creature || (!recipe.clothMotion && (recipe.hairMotion === 0 || !hasHair))
+    creature || (!recipe.portrait && !recipe.clothMotion && (recipe.hairMotion === 0 || !hasHair))
+  get('live-info').textContent = recipe.portrait
+    ? 'Recorded folds for playback and live clothing in supported apps. Hair springs need VRMC_springBone.'
+    : 'Motion clips with spring-driven hair and hems. Requires a viewer with VRMC_springBone support.'
   for (const id of ['wardrobe', 'head-tab', 'details-tab', 'packs-tab', 'mobility'])
     get(id).hidden = creature
   get('cloth-record').hidden =
@@ -1254,7 +1257,7 @@ async function save(kind: 'rig' | 'live' | 'html' | 'record' | 'animated' | 'vrm
     } else {
       const bytes = await exportGlb(
         design,
-        kind === 'live' ? 'live' : kind === 'animated',
+        kind === 'live' ? 'portable' : kind === 'animated',
         voice?.timing,
       )
       download(
