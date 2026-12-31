@@ -1,4 +1,4 @@
-import type { CompositorTrace, FaceCompositor } from '@ci-avatar/engine'
+import type { CompositorTrace, FaceCompositor, FaceFrameReceiver } from '@ci-avatar/engine'
 
 /**
  * Per-frame explanation of the SPEECH layer's decision.
@@ -42,9 +42,11 @@ export function getFaceSpeechDebug(): FaceSpeechDebug | null {
  * harness has a stable import that does not drag the whole avatar in.
  */
 let active: FaceCompositor | null = null
+let frames: FaceFrameReceiver | undefined
 
-export function setActiveFaceCompositor(compositor: FaceCompositor | null): void {
+export function setActiveFaceCompositor(compositor: FaceCompositor | null, receiver?: FaceFrameReceiver): void {
   active = compositor
+  frames = compositor ? receiver : undefined
 }
 
 /**
@@ -66,6 +68,7 @@ export function getFaceCompositorTrace(): CompositorTrace | null {
  * second late is exactly the tell that makes an interruption feel unheard.
  */
 export function resetActiveFace(rig?: Parameters<FaceCompositor['reset']>[0]): void {
+  frames?.cancel()
   active?.reset(rig)
 }
 

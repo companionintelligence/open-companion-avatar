@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; img-src blob: data:; connect-src blob: data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>June  /  Facial controls</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1350px;background:#0a171d;color:#f2f3eb;font:16px/1.4 -apple-system,system-ui,sans-serif;padding:0 30px 24px}
+header,footer,.row,nav,label{display:flex;align-items:center;gap:12px}header,footer{justify-content:space-between}header{height:88px}
+h1{font-size:25px;font-weight:600;letter-spacing:-.6px}h1 span,small,footer,.row span{color:#a5bcc4}h1 span{font-weight:400;margin-left:12px}
+small,footer,output,.badge{font:13px/1.4 ui-monospace,Menlo,monospace}.badge{color:#92e8cb;letter-spacing:1.5px}
+button,select,input{color:inherit;accent-color:#90ecd1;font:inherit}button,select,input[type=search]{padding:10px 14px;border-radius:8px;background:#182a33;border:1px solid #34505b}
+button,select,input[type=range]{cursor:pointer}button:hover,button[aria-pressed=true]{background:#214740;border-color:#83dfc4}
+button.primary{color:#092826;background:#9af5d8;font-weight:600}button.primary:hover{background:#d3fff2}
+:focus-visible{outline:3px solid #ffc974;outline-offset:2px}
+main{display:grid;grid-template-columns:1.23fr 1fr;gap:28px}
+#photo{position:relative;overflow:hidden;border-radius:15px;background:radial-gradient(ellipse at 50% 49%,#406a70,#1e3942 58%,#11262e);height:clamp(420px,60vh,720px)}
+canvas{display:block;position:absolute;inset:0;touch-action:pan-y;cursor:grab}#angle{position:absolute;right:18px;bottom:16px}#angle button{background:#0d1a20d9;padding:7px 11px;font-size:14px}
+#tag{position:absolute;top:19px;left:20px;color:white;text-shadow:0 1px 3px black}
+#channels{height:clamp(355px,51vh,636px);overflow-y:auto;scrollbar-gutter:stable;margin:10px 0 14px}
+label{font-size:14px;display:grid;grid-template-columns:1.4fr 1fr 48px;border-top:1px solid #24404a;min-height:48px}
+output{color:#8cf3d3;text-align:right}input[type=range]{padding:6px 0;width:100%;margin:0;min-width:40px}
+input[type=search]{width:100%;min-width:40px}#count{white-space:nowrap}
+h2{font-size:20px;letter-spacing:-.3px;margin:0 0 14px}nav{flex-wrap:wrap;margin:16px 0;gap:7px}nav button{padding:8px 12px;font-size:15px}
+.row{justify-content:space-between}#position{white-space:nowrap}#state{flex:1;font-size:14px;color:#bad4d9}
+footer{border-top:1px solid #29434d;margin-top:20px;padding-top:16px;flex-wrap:wrap}#play{min-width:86px}#phrase{max-width:143px}#phrase[hidden]{display:none}
+@media(max-width:850px){body{padding:0 16px 18px}main{grid-template-columns:1fr;gap:20px}#photo{height:42vh;min-height:270px}#channels{height:330px}header{height:66px}h1{font-size:20px}.badge{font-size:11px}h1 span{margin-left:6px}.row{gap:7px}#position{font-size:12px}#phrase{max-width:93px}#play{min-width:60px}nav{display:grid;grid-template-columns:repeat(3,1fr)}nav button{font-size:14px;padding:7px}label{font-size:13px}button,select{padding:8px}footer{font-size:11px}}
+</style>
+<header><h1>June <span>Facial controls</span></h1><div class="badge">COMPANION</div></header>
+<main>
+<section aria-label="Preview">
+<div id="photo">
+<small id="tag">Loading June…</small>
+<div id="angle" class="row" aria-label="Face angle"><button data-angle="-32">−32°</button><button data-angle="0">Front</button><button data-angle="32">+32°</button></div>
+</div>
+<nav aria-label="Speech expressions">
+<button data-preset="welcome">Welcome</button><button data-preset="question">Question</button><button data-preset="consider">Consider</button><button data-preset="explain">Explain</button><button data-preset="concern">Concern</button>
+</nav>
+<div class="row"><button id="play">Play</button><select id="phrase" aria-label="Phrase" hidden></select><input aria-label="Time in phrase" type="range" id="progress" value="0" min="0" max="48000"><small id="position"></small></div>
+</section>
+<section aria-label="Channel mixer">
+<div class="row"><h2>Channel mixer</h2><small id="count"></small></div>
+<div class="row"><input type="search" id="filter" aria-label="Filter controls" placeholder="Find a channel"><select id="group" aria-label="Face region"><option value="">All regions</option></select></div>
+<div id="channels"></div>
+<div class="row"><button id="reset">Reset</button><button id="open">Open track</button><input hidden type="file" accept=".jsonl" id="upload"><button id="export" class="primary">Export JSONL</button></div>
+</section>
+</main>
+<footer><span id="state" role="status" aria-live="polite">Drag June to rotate. Adjust a slider to start a new pose.</span><span>ci.face.v1 &nbsp; / &nbsp; 24 kHz</span></footer>
+<script type="application/octet-stream" id="asset"><!-- rig --></script>
+<script><!-- code --></script>
+</html>

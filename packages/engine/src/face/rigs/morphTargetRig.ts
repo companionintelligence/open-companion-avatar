@@ -73,6 +73,10 @@ export class MorphTargetFaceRig implements FaceRig {
   private readonly targets = new Map<string, Target[]>()
   // A single smile or lid can serve both sides. The compositor only sends changes.
   private readonly legacyLevels = new Map<string, number>()
+  // An Oculus-only head can receive the same target by name and by inference.
+  // Releasing either input must leave the other live, regardless of write order.
+  private readonly directVisemes = new Map<string, number>()
+  private readonly inferredVisemes = new Map<string, number>()
   private readonly available = new Set<string>()
 
   /**
@@ -131,7 +135,7 @@ export class MorphTargetFaceRig implements FaceRig {
   write(key: string, value: number): void {
     if (key.startsWith(VISEME_KEY_PREFIX)) {
       const id = key.slice(VISEME_KEY_PREFIX.length)
-      if (this.available.has(`viseme_${id}`)) this.writeRaw(`viseme_${id}`, value)
+      if (this.available.has(`viseme_${id}`)) this.writeViseme(`viseme_${id}`, value, this.directVisemes)
       else if (this.foldable.has(id)) this.foldViseme(id, value)
       return
     }
@@ -147,6 +151,12 @@ export class MorphTargetFaceRig implements FaceRig {
     this.writeArkit(key, value)
   }
 
+  private writeViseme(name: string, value: number, inputs: Map<string, number>): void {
+    if (value > 0) inputs.set(name, value)
+    else inputs.delete(name)
+    this.writeRaw(name, this.directVisemes.get(name) ?? this.inferredVisemes.get(name) ?? 0)
+  }
+
   /** Canonical ARKit key → the head's own morph, else the Oculus or legacy channel that carries it. */
   private writeArkit(key: string, value: number): void {
     const wroteCanonical = this.writeRaw(key, value)
@@ -156,7 +166,7 @@ export class MorphTargetFaceRig implements FaceRig {
     // articulation twice and over-open.
     if (!wroteCanonical && this.hasOculusVisemes) {
       const mapped = ARKIT_TO_OCULUS[key]
-      if (mapped) this.writeRaw(mapped[0], value * mapped[1])
+      if (mapped) this.writeViseme(mapped[0], value * mapped[1], this.inferredVisemes)
     }
 
     if (!wroteCanonical && this.hasLegacyAlias(key)) {

@@ -22,6 +22,8 @@ export interface LayerSpec {
    * silently narrowing it would hide the bug in the producer.
    */
   owns?: readonly FaceRegion[]
+  /** A complete sample has its own ramps. Do not prolong it after a stop or seek. */
+  sampled?: boolean
 }
 
 /**

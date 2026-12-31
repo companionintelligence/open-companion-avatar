@@ -12,6 +12,10 @@ export const FACE_LAYERS = {
   BASE: 'base',
   /** Emotional expression from the emote service. */
   EMOTION: 'emotion',
+  /** Playback-aligned expressions beneath manual controls. */
+  PROSODY: 'prosody',
+  /** One external pose. Yields to live speech and blinks. */
+  CONTROL: 'control',
   /** Lip-sync. Claims the mouth exclusively while audio is actually playing. */
   SPEECH: 'speech',
   /** Blinks, saccades, gaze, acoustic brows — the autonomous vitality engine. */
@@ -33,6 +37,11 @@ export const DEFAULT_FACE_LAYERS: readonly LayerSpec[] = [
   // jaw opening belongs to speech, and letting emotion move it made reactions read
   // as chewing.
   { id: FACE_LAYERS.EMOTION, priority: 10, blend: 'max', owns: EMOTION_REGIONS },
+
+  // Sampled poses already carry their own release. A missing key or a stop
+  // returns control on this frame, including when a viseme now owns the mouth.
+  { id: FACE_LAYERS.PROSODY, priority: 12, blend: 'max', owns: EMOTION_REGIONS, sampled: true },
+  { id: FACE_LAYERS.CONTROL, priority: 15, blend: 'replace', sampled: true },
 
   // Speech replaces rather than maxes: a viseme is a specific shape, not an
   // intensity to be blended with whatever else wanted the same key.

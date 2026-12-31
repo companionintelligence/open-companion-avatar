@@ -7,6 +7,8 @@ Body animation is in [`animation.md`](animation.md); the big picture in [`archit
 Code: `packages/core/src/components/scene/avatar/` (`AvatarModel.tsx`, `AvatarOptions.ts`),
 `services/visemes/`, `services/emote/`, `services/face/` (capability tiers), `pipeline/`.
 
+For June's speech-driven expressions, the offline mixer and the shared replay format, see [Facial controls](facial-controls.md).
+
 ## Loading an avatar
 
 `AvatarModel` loads the selected model, detects VRM vs GLB, wires the face services to

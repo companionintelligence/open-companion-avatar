@@ -67,6 +67,8 @@ export class FaceCompositor {
    * what stops a slow release ramp from stalling just above rest.
    */
   private current = new Map<string, number>()
+  /** Last frame's sampled winners. Suppressed controls never claim other writers' releases. */
+  private sampled = new Set<string>()
   /** Last value actually sent to the rig, so we can skip redundant writes. */
   private rigValue = new Map<string, number>()
   /** Keys with a non-zero value that no layer wrote this frame. */
@@ -180,6 +182,9 @@ export class FaceCompositor {
         }
       }
 
+      if (this.layers.get(winner)?.sampled) this.sampled.add(key)
+      else this.sampled.delete(key)
+      this.releasing.delete(key)
       resolved.set(key, value)
       if (region) {
         // Report the region's winner as the layer that supplied its strongest key,
@@ -196,7 +201,7 @@ export class FaceCompositor {
     const releaseFactor = delta > 0 ? 1 - Math.exp(-delta / this.releaseTau) : 1
     for (const [key, previous] of this.current) {
       if (resolved.has(key)) continue
-      const next = previous + (0 - previous) * releaseFactor
+      const next = this.sampled.delete(key) ? 0 : previous + (0 - previous) * releaseFactor
       if (Math.abs(next) < EPSILON) {
         this.releasing.delete(key)
         resolved.set(key, 0)
@@ -204,6 +209,16 @@ export class FaceCompositor {
         this.releasing.set(key, next)
         resolved.set(key, next)
       }
+    }
+
+    // A lifting lid must yield to a blink on the same side, even when the two
+    // actions have different names on an additive morph rig. If both weights
+    // were sampled together the sender already owns that combination.
+    if (this.sampled.has('eyeWideLeft') && !this.sampled.has('eyeBlinkLeft')) {
+      resolved.set('eyeWideLeft', resolved.get('eyeWideLeft')! * (1 - (resolved.get('eyeBlinkLeft') ?? 0)))
+    }
+    if (this.sampled.has('eyeWideRight') && !this.sampled.has('eyeBlinkRight')) {
+      resolved.set('eyeWideRight', resolved.get('eyeWideRight')! * (1 - (resolved.get('eyeBlinkRight') ?? 0)))
     }
 
     for (const [key, value] of resolved) this.current.set(key, value)
@@ -263,6 +278,7 @@ export class FaceCompositor {
     }
     rig?.commit?.()
     this.current.clear()
+    this.sampled.clear()
     this.rigValue.clear()
     this.releasing.clear()
     this.frame.clear()

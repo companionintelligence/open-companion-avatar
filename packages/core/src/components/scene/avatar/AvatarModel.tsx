@@ -11,6 +11,7 @@ import type { GLTFParser } from 'three/examples/jsm/Addons.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 
 
+import { JunePerformance } from '../../../services/face/junePerformance'
 import { mixSpeech } from '../../../services/face/neuralSpeech'
 import { guideFor, guideMouth, GuideVisemes } from '../../../services/face/guideSpeech'
 import { characterFor } from '../../../services/characters/characters'
@@ -81,6 +82,7 @@ import {
   VRM_HUMAN_BONES,
   canonicalMorphName,
   resolveBones,
+  type FaceFrameReceiver,
   type FaceRig,
   type NodeLike
 } from '@ci-avatar/engine'
@@ -146,6 +148,10 @@ const catalogOf = (model: string): Record<string, AnimationClip> =>
   getAvatarCatalog(isVrmSource(model), isFeminineAvatar(model), isRocketboxAvatar(model))
 
 interface AvatarModelProps {
+  /** Optional user-driven pose stream on the playback clock, one per avatar. */
+  faceFrames?: FaceFrameReceiver
+  /** Turn off June's phrase accents for comparison with the base performance. */
+  expressive?: boolean
   visemeService?: ReturnType<typeof useVisemeService>
   emoteService?: ReturnType<typeof useEmoteService>
   animationService?: ReturnType<typeof useAnimationService>
@@ -255,6 +261,8 @@ const useExternalAnimations = (
 }
 
 const AvatarModelComponent = ({
+  faceFrames,
+  expressive = true,
   visemeService,
   emoteService,
   animationService,
@@ -295,6 +303,7 @@ const AvatarModelComponent = ({
   const lipSyncRef = useRef<AudioLipSync | null>(null)
   const phonemeEngineRef = useRef<PhonemeTimingEngine>(new PhonemeTimingEngine())
   const dynamicsEngineRef = useRef<AvatarDynamicsEngine>(new AvatarDynamicsEngine())
+  const junePerformance = useMemo(() => new JunePerformance(), [])
   // The single owner of every facial weight this avatar shows. Created once per
   // mounted avatar; the rig it writes through is rebound when the model changes.
   const compositorRef = useRef<FaceCompositor>(new FaceCompositor(DEFAULT_FACE_LAYERS))
@@ -560,7 +569,7 @@ const AvatarModelComponent = ({
     // first frame on the new rig is a full write, not a diff against the old one.
     // Handing it the rig also makes this the rig a later reset() closes.
     compositorRef.current.reset(rig)
-    setActiveFaceCompositor(compositorRef.current)
+    setActiveFaceCompositor(compositorRef.current, faceFrames)
     if (import.meta.env?.DEV) {
       console.debug(
         `[avatar] face rig: ${kind} · tier ${facial.tier} (${facial.names.length} channels, ${morphTargets.length} morph meshes)`
@@ -696,7 +705,7 @@ const AvatarModelComponent = ({
       setActiveFaceCompositor(null)
       setActiveFacialRig(null)
     }
-  }, [avatarScene, visemesEnabled, emotesEnabled, visemeService, emoteService, isVRM, vrm, viewerCamera, renderer, actions, selfShadows])
+  }, [avatarScene, visemesEnabled, emotesEnabled, visemeService, emoteService, isVRM, vrm, viewerCamera, renderer, actions, selfShadows, faceFrames])
 
   // Startup animation sequence
   useEffect(() => {
@@ -801,7 +810,7 @@ const AvatarModelComponent = ({
     }
 
     let timedViseme: VisemeWeights | null = null
-    if (speechInfo && currentText.length > 0 && speechInfo.startTime > 0) {
+    if (speechInfo && currentText.length > 0 && (speechInfo.audioContext || speechInfo.startTime > 0)) {
       const ctx = speechInfo.audioContext
       const currentTime = ctx ? ctx.currentTime : performance.now() / 1000
       const playbackTime = currentTime - speechInfo.startTime
@@ -832,7 +841,7 @@ const AvatarModelComponent = ({
     // when a single utterance ends, and trusting it unbounded is what left the
     // mouth open indefinitely after the last word.
     const spokenElapsed =
-      speechInfo && speechInfo.startTime > 0
+      speechInfo && (speechInfo.startTime > 0 || (speechInfo.audioContext && currentText))
         ? (speechInfo.audioContext ? speechInfo.audioContext.currentTime : performance.now() / 1000) -
           speechInfo.startTime
         : Number.POSITIVE_INFINITY
@@ -941,6 +950,19 @@ const AvatarModelComponent = ({
     if (dynamicsEnabled) {
       compositor.setAll(FACE_LAYERS.VITALITY, dynamics.blendshapes as Record<string, number>)
     }
+
+    // Use the same audible clock as the speech layer. A disconnected graph,
+    // cancelled line or motion preference releases the sampled pose immediately.
+    if (guide === 'june' && expressive && emotesEnabled && animationsEnabled && !reducedMotion?.matches) {
+      if (speechInfo && currentText) {
+        compositor.setAll(FACE_LAYERS.PROSODY,
+          junePerformance.line(currentText, spokenElapsed, speechInfo.duration, timings))
+      } else if (analyser && audioState) {
+        compositor.setAll(FACE_LAYERS.PROSODY,
+          junePerformance.live(analyser.context.currentTime, audioState.isSpeaking, audioState.energy))
+      } else junePerformance.reset()
+    } else if (guide === 'june') junePerformance.reset()
+    faceFrames?.publish(compositor)
 
     // Scripted capture beats every autonomous producer, by design.
     const override = getFaceOverride()
