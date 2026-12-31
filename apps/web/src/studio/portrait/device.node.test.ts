@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { directPortrait, hasPortrait, pinPortrait, validateSelection } from './device'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 describe('local portrait launch', () => {
   it('only restores on a dedicated Studio link', () => {
@@ -91,7 +94,8 @@ describe('recovering a pin after WebView exits before flushing localStorage', ()
     }
     const location = { pathname: '/', search: '?studio=1&portrait=1' }
     const self = {}
-    vi.stubGlobal('window', { self, top: self, location, localStorage, addEventListener: vi.fn() })
+    const events = new EventTarget()
+    vi.stubGlobal('window', { self, top: self, location, localStorage, addEventListener: events.addEventListener.bind(events) })
     vi.stubGlobal('localStorage', localStorage)
     const stored = new Map<string, unknown>()
     const get = vi.fn((k: string) => ({ result: stored.get(k) }))
@@ -110,7 +114,7 @@ describe('recovering a pin after WebView exits before flushing localStorage', ()
       return req
     })
     vi.stubGlobal('indexedDB', { open, databases })
-    return { hints, location, stored, databases, open, transaction, get, put, abort }
+    return { hints, location, stored, databases, open, transaction, get, put, abort, events }
   }
 
   it('commits permission with the pack and recovers before requesting any files', async () => {
@@ -168,5 +172,57 @@ describe('recovering a pin after WebView exits before flushing localStorage', ()
     stored.set(marker, true)
     await (await import('./read')).recoveringShortcut
     expect(databases).not.toHaveBeenCalled()
+  })
+
+  it('returns to the ordinary page after a stalled database listing and ignores its late result', async () => {
+    vi.useFakeTimers()
+    const { databases, open } = profile()
+    let resume!: () => void
+    databases.mockReturnValue(new Promise(resolve => { resume = () => resolve([{ name: 'ci.studio.local' }]) }))
+    const storage = await import('./read')
+    await vi.advanceTimersByTimeAsync(500)
+    await storage.recoveringShortcut
+    expect(storage.restoreAtLaunch).toBe(false)
+    resume()
+    await Promise.resolve()
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('discards a late database open on pagehide with hint=%s', async pinned => {
+    const { open, transaction, hints, events } = profile()
+    if (pinned) hints.set(marker, '1')
+    const close = vi.fn()
+    const request = { result: { transaction, close }, onsuccess: () => {} }
+    open.mockReturnValue(request)
+    const storage = await import('./read')
+    expect(open).toHaveBeenCalledOnce()
+    events.dispatchEvent(new Event('pagehide'))
+    await storage.recoveringShortcut
+    request.onsuccess()
+    expect(close).toHaveBeenCalledOnce()
+    expect(transaction).not.toHaveBeenCalled()
+    expect(storage.claimFiles()).toBeUndefined()
+    expect(storage.hasPortrait()).toBe(pinned)
+  })
+
+  it('offers deletion in Foundry without attaching a portrait outside the saved link', async () => {
+    const { location, get, stored } = profile()
+    location.search = '?studio=1'
+    stored.set(marker, true)
+    const storage = await import('./read')
+    expect(storage.recoveringShortcut).toBeUndefined()
+    expect(await storage.storedPermission()).toBe(true)
+    expect(get.mock.calls).toEqual([[marker]])
+    expect(storage.claimFiles()).toBeUndefined()
+    await storage.forgetPortrait()
+    expect(await storage.storedPermission()).toBe(false)
+  })
+
+  it('clears a stale hint when the deletion committed just before a force stop', async () => {
+    const { hints } = profile()
+    hints.set(marker, '1')
+    const storage = await import('./read')
+    await storage.claimFiles()
+    expect(storage.hasPortrait()).toBe(false)
   })
 })

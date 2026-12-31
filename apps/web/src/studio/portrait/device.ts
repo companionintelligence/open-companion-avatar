@@ -1,5 +1,5 @@
 import { claimFiles, recoveringShortcut, restoreAtLaunch, validateSelection } from './read'
-export { directPortrait, forgetPortrait, hasPortrait, pinPortrait, portraitLink, restoreAtLaunch, validateSelection } from './read'
+export { directPortrait, forgetPortrait, hasPortrait, pinPortrait, portraitLink, restoreAtLaunch, storedPermission, validateSelection } from './read'
 
 async function restore() {
   // The storage module can start before React. Use the same parser and

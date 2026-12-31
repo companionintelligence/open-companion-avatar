@@ -23,7 +23,7 @@ export function directPortrait(search: string) {
     [...params.keys()].every(k => k === 'studio' || k === 'portrait' || k === 'qa')
 }
 
-function transact<T>(mode: IDBTransactionMode, run: (slot: IDBObjectStore) => IDBRequest<T>) {
+function transact<T>(mode: IDBTransactionMode, run: (slot: IDBObjectStore) => IDBRequest<T>, signal?: AbortSignal) {
   return new Promise<T>((resolve, reject) => {
     let blocked = false
     const request = indexedDB.open(database, 1)
@@ -37,6 +37,9 @@ function transact<T>(mode: IDBTransactionMode, run: (slot: IDBObjectStore) => ID
       const db = request.result
       try {
         if (blocked) return
+        // An IndexedDB open cannot be cancelled. Close a late connection
+        // without issuing requests if the launch was abandoned.
+        if (signal?.aborted) return reject(signal.reason)
         const tx = db.transaction(store, mode, mode === 'readwrite' ? { durability: 'strict' } : undefined)
         let action: IDBRequest<T>
         try {
@@ -90,13 +93,39 @@ export async function forgetPortrait() {
     slot.delete(marker)
     return slot.delete(key)
   })
-  localStorage.removeItem(marker)
+  clearHint()
+}
+
+function clearHint() {
+  // Deletion already committed. A stale fast-path hint cannot restore a file.
+  try { localStorage.removeItem(marker) } catch { /* storage was disabled */ }
+}
+
+function onboardedProfile() {
+  return typeof window !== 'undefined' && window.self === window.top &&
+    ['/', '/index.html'].includes(window.location?.pathname) && wasOnboarded()
 }
 
 function eligible() {
-  return typeof window !== 'undefined' && window.self === window.top &&
-    ['/', '/index.html'].includes(window.location?.pathname) &&
-    directPortrait(window.location.search) && wasOnboarded()
+  return onboardedProfile() && directPortrait(window.location.search)
+}
+
+// Never hold the page or the picker open indefinitely for a stalled database.
+// Only reads can be abandoned. A user-initiated write still waits for commit.
+function boundedRead<T>(ms: number, run: (signal: AbortSignal) => Promise<T>) {
+  return new Promise<T | null>(resolve => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const cancel = () => finish(null)
+    const timer = setTimeout(cancel, ms)
+    window.addEventListener('pagehide', cancel, { once: true, signal })
+    function finish(value: T | null) {
+      clearTimeout(timer)
+      controller.abort()
+      resolve(value)
+    }
+    run(signal).then(finish, cancel)
+  })
 }
 
 export let restoreAtLaunch = eligible() && hasPortrait()
@@ -107,17 +136,27 @@ export let restoreAtLaunch = eligible() && hasPortrait()
 function startRead() {
   performance.mark?.('studio:portrait-read')
   window.addEventListener('pagehide', () => { read = undefined }, { once: true })
-  return transact<unknown>('readonly', slot => slot.get(key)).catch(() => null)
+  return boundedRead(5000, async signal => {
+    const files = await transact<unknown>('readonly', slot => slot.get(key), signal)
+    if (!signal.aborted && files === undefined) clearHint()
+    return files
+  })
 }
 let read = restoreAtLaunch ? startRead() : undefined
 
-// Only a direct, onboarded launch may recover a missing synchronous hint.
-// Don't create a DB for a new visitor or fetch any files to infer permission.
+// Foundry also needs to offer Forget after the hint was lost. This query
+// checks only the permission and never loads or attaches a user's files.
+export function storedPermission() {
+  return boundedRead(500, async signal => {
+    if (!onboardedProfile() || localStorage.getItem(marker) !== null) return false
+    const databases = await indexedDB.databases()
+    if (signal.aborted || !databases.some(db => db.name === database)) return false
+    return await transact<unknown>('readonly', slot => slot.get(marker), signal) === true
+  })
+}
+
 async function recoverShortcut() {
-  if (localStorage.getItem(marker) !== null) return
-  if (!(await indexedDB.databases()).some(db => db.name === database)) return
-  if (await transact<unknown>('readonly', slot => slot.get(marker)) !== true) return
-  if (!eligible() || localStorage.getItem(marker) !== null) return
+  if (!await storedPermission() || !eligible() || localStorage.getItem(marker) !== null) return
   localStorage.setItem(marker, '1')
   restoreAtLaunch = true
   read = startRead()
