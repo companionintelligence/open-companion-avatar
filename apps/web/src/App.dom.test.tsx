@@ -175,6 +175,7 @@ afterEach(() => {
   // Before the voice is taken away: the app silences it as it goes.
   cleanup()
   history.replaceState(null, '', '/')
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -380,6 +381,27 @@ it("wakes the sound inside the visitor's first tap, which Safari on iPhone waits
 
   fireEvent.touchEnd(document.body)
   expect(contexts.map((context) => context.state)).toEqual(['running'])
+})
+
+it('keeps a reply on the picture when the device has no voice to say it with', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  giveTheBrowserAVoice()
+  // As in the browser of a PICO headset, which takes a sentence and never begins it. The chat starts closed there.
+  vi.spyOn(speechSynthesis, 'speak').mockImplementation(() => {})
+  Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
+  render(<App />)
+  await settle()
+  await ask('What can I say?')
+  await stream('Ask me to come closer')
+  await endReply()
+  expect(screen.queryByLabelText(/ caption$/)).toBeNull()
+
+  await act(() => vi.advanceTimersByTimeAsync(8_000))
+  const caption = screen.getByLabelText(/ caption$/)
+  expect(caption.textContent).toContain('Ask me to come closer.')
+  // However long it is, all of it can be read.
+  expect(caption.style).toMatchObject({ overflowY: 'auto', pointerEvents: 'auto' })
 })
 
 it('keeps iOS speech synthesis asleep on the first tap of a bundled recorded tour', async () => {
