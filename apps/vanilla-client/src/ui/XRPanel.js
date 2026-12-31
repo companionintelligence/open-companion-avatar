@@ -55,6 +55,11 @@ export class XRPanel {
       if (role === 'assistant') this._say(text);
     });
     events.on('xr-start', () => this._say(NOTICE));
+    events.on('chat-cleared', () => {
+      this._line = '';
+      this._lineUntil = 0;
+      this._draw();
+    });
     // A second danger adds to the first, as on the page.
     events.on('crisis-help', (dangers) => {
       for (const danger of dangers) this._dangers.add(danger === 'emergency' ? EMERGENCY : TALK);

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { loadConfig } from './config.js';
+import { loadConfig, pocketConfig } from './config.js';
 import { Engine } from './core/Engine.js';
 import { XRSessionManager } from './xr/XRSession.js';
 import { HitTestManager } from './xr/HitTest.js';
@@ -11,18 +11,21 @@ import { LipSync } from './character/LipSync.js';
 import { SpeechOutput } from './speech/SpeechOutput.js';
 import { SpeechInput } from './speech/SpeechInput.js';
 import { Perception } from './perception/Perception.js';
+import { PocketChat } from './agent/PocketChat.js';
 import { Agent } from './agent/Agent.js';
 import { Memory } from './agent/Memory.js';
 import { HUD } from './ui/HUD.js';
 import { XRPanel } from './ui/XRPanel.js';
 
+const pocket = import.meta.env.VITE_POCKET_TEXT_PACKED === 'true';
+
 export async function boot() {
-  const config = loadConfig();
+  const config = pocket ? pocketConfig() : loadConfig();
   const container = document.getElementById('scene-container');
 
   // --- engine + UI shell ---
   const engine = new Engine(config);
-  const hud = new HUD(config, engine.events);
+  const hud = new HUD(config, engine.events, { pocket });
   const events = engine.events;
 
   hud.setSplash('initializing renderer…');
@@ -30,8 +33,7 @@ export async function boot() {
   hud.setBackendLabel(`${engine.backendLabel}${engine.caps.xr ? ' · WebXR' : ''}`);
 
   // --- XR plumbing ---
-  const xr = new XRSessionManager(engine, { domOverlayRoot: hud.root });
-  const hitTest = new HitTestManager(engine, xr);
+  const xr = new XRSessionManager(engine, { domOverlayRoot: hud.root, pocket });
 
   // --- character ---
   hud.setSplash('loading character…');
@@ -58,6 +60,97 @@ export async function boot() {
   const lipSync = new LipSync(character);
   locomotion.placeAt(new THREE.Vector3(0, 0, -1.4));
 
+  let services;
+  if (pocket) {
+    const chat = new PocketChat(events);
+    window.addEventListener('pagehide', () => chat.reset());
+  } else {
+    services = startAgent({ config, engine, xr, events, hud, character, locomotion, gaze, animation, lipSync });
+  }
+
+  hud.onComeHere(() => {
+    const spot = locomotion.frontOfUser(1.2);
+    locomotion.walkTo(spot);
+    events.emit('chat', { role: 'action', text: '⚡ coming over' });
+  });
+
+  // --- XR session buttons + placement ---
+  hud.enableXRButtons(
+    engine.caps,
+    () => xr.enter('immersive-ar').catch((e) => hud.toast(`AR failed: ${e.message}`)),
+    () => xr.enter('immersive-vr').catch((e) => hud.toast(`VR failed: ${e.message}`)),
+  );
+
+  events.on('xr-start', async ({ mode }) => {
+    if (services) {
+      services.speechOut.ensureContext();
+      lipSync.setAnalyser(services.speechOut.analyser);
+      if (mode === 'immersive-ar') {
+        await services.perception.startCamera();
+        hud.hidePip();
+      }
+    }
+    // Place the companion on the floor in front of the user and greet.
+    setTimeout(() => {
+      locomotion.floorY = 0;            // local-floor: y=0 is the real floor
+      locomotion.placeAt(locomotion.frontOfUser(1.4));
+      animation.playGesture('wave');
+    }, 600);
+  });
+
+  const xrPanel = new XRPanel(engine, character, events);
+
+  // --- per-frame system order ---
+  const camForward = new THREE.Vector3();
+  const camUp = new THREE.Vector3();
+  const camPos = new THREE.Vector3();
+  const camQuat = new THREE.Quaternion();
+  const voicePos = new THREE.Vector3();
+
+  engine.addSystem({
+    update({ dt, time }) {
+      gaze.update(dt);
+      const moveState = locomotion.update(dt, gaze.bodyTurnDemand);
+      animation.setState(locomotion.isMoving && moveState === 'walk' ? 'walk' : 'idle');
+      lipSync.update(dt);
+      animation.speakingEnergy = lipSync.energy;
+      animation.update(dt, time);
+
+      if (!services) return;
+      const { speechOut } = services;
+      // Spatialized voice: panner at the character's mouth, listener at the camera.
+      character.getHeadWorldPosition(voicePos);
+      speechOut.setSourcePosition(voicePos);
+      engine.getHeadPose(camPos, camQuat);
+      camForward.set(0, 0, -1).applyQuaternion(camQuat);
+      camUp.set(0, 1, 0).applyQuaternion(camQuat);
+      speechOut.setListenerPose(camPos, camForward, camUp);
+    },
+  });
+  engine.addSystem(xrPanel);
+
+  // --- done ---
+  hud.hideSplash();
+  events.emit('chat', {
+    role: 'assistant',
+    text: pocket
+      ? 'Pocket runs here on this device. Send a question to load the 319 MB model. Text only, no camera or microphone. Requires WebGPU.'
+      : `Hi! I'm ${config.agent.name}. Hold the mic (or Space) to talk, or type below. ` +
+      `${engine.caps.immersiveAR ? 'Enter AR to bring me into your room. ' : ''}` +
+      'I can look around, walk, gesture, and tell you what I see.',
+  });
+  animation.playGesture('wave');
+
+  console.log('[Boot] CI Spatial Companion ready', {
+    backend: engine.backendLabel,
+    caps: engine.caps,
+    character: config.character.url,
+  });
+}
+
+// Only the regular build creates speech, perception, agent tools and memory.
+function startAgent({ config, engine, xr, events, hud, character, locomotion, gaze, animation, lipSync }) {
+  const hitTest = new HitTestManager(engine, xr);
   // --- speech ---
   const speechOut = new SpeechOutput(config, events);
   const speechIn = new SpeechInput(config, events);
@@ -94,12 +187,6 @@ export async function boot() {
   events.on('xr-ptt-start', pttStart);
   events.on('xr-ptt-end', pttEnd);
 
-  hud.onComeHere(() => {
-    const spot = locomotion.frontOfUser(1.2);
-    locomotion.walkTo(spot);
-    events.emit('chat', { role: 'action', text: '⚡ coming over' });
-  });
-
   hud.onCameraToggle(async () => {
     if (engine.presenting) {
       perception.toggleViewfinder();
@@ -113,74 +200,9 @@ export async function boot() {
     }
   });
 
-  // --- XR session buttons + placement ---
-  hud.enableXRButtons(
-    engine.caps,
-    () => xr.enter('immersive-ar').catch((e) => hud.toast(`AR failed: ${e.message}`)),
-    () => xr.enter('immersive-vr').catch((e) => hud.toast(`VR failed: ${e.message}`)),
-  );
-
-  events.on('xr-start', async ({ mode }) => {
-    speechOut.ensureContext();
-    lipSync.setAnalyser(speechOut.analyser);
-    if (mode === 'immersive-ar') {
-      await perception.startCamera();   // passthrough camera for vision
-      hud.hidePip();
-    }
-    // Place the companion on the floor in front of the user and greet.
-    setTimeout(() => {
-      locomotion.floorY = 0;            // local-floor: y=0 is the real floor
-      locomotion.placeAt(locomotion.frontOfUser(1.4));
-      animation.playGesture('wave');
-    }, 600);
-  });
-
-  const xrPanel = new XRPanel(engine, character, events);
-
-  // --- per-frame system order ---
-  const camForward = new THREE.Vector3();
-  const camUp = new THREE.Vector3();
-  const camPos = new THREE.Vector3();
-  const camQuat = new THREE.Quaternion();
-  const voicePos = new THREE.Vector3();
-
   engine.addSystem(hitTest);
   engine.addSystem(perception);
-  engine.addSystem({
-    update({ dt, time }) {
-      gaze.update(dt);
-      const moveState = locomotion.update(dt, gaze.bodyTurnDemand);
-      animation.setState(locomotion.isMoving && moveState === 'walk' ? 'walk' : 'idle');
-      lipSync.update(dt);
-      animation.speakingEnergy = lipSync.energy;
-      animation.update(dt, time);
-
-      // Spatialized voice: panner at the character's mouth, listener at the camera.
-      character.getHeadWorldPosition(voicePos);
-      speechOut.setSourcePosition(voicePos);
-      engine.getHeadPose(camPos, camQuat);
-      camForward.set(0, 0, -1).applyQuaternion(camQuat);
-      camUp.set(0, 1, 0).applyQuaternion(camQuat);
-      speechOut.setListenerPose(camPos, camForward, camUp);
-    },
-  });
-  engine.addSystem(xrPanel);
-
-  // --- done ---
-  hud.hideSplash();
-  events.emit('chat', {
-    role: 'assistant',
-    text: `Hi! I'm ${config.agent.name}. Hold the mic (or Space) to talk, or type below. ` +
-      `${engine.caps.immersiveAR ? 'Enter AR to bring me into your room. ' : ''}` +
-      'I can look around, walk, gesture, and tell you what I see.',
-  });
-  animation.playGesture('wave');
-
-  console.log('[Boot] CI Spatial Companion ready', {
-    backend: engine.backendLabel,
-    caps: engine.caps,
-    character: config.character.url,
-  });
+  return { speechOut, perception };
 }
 
 function makeShadowDisc(radius) {

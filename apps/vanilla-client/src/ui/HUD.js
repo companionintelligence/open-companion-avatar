@@ -8,7 +8,7 @@ import { followVisibleArea } from './visibleArea.js';
  * AR sessions so the same UI stays usable on Quest.
  */
 export class HUD {
-  constructor(config, events) {
+  constructor(config, events, { pocket = false } = {}) {
     this.config = config;
     this.events = events;
     this.root = document.getElementById('hud');
@@ -29,8 +29,12 @@ export class HUD {
     this._pipCanvas = null;
 
     this._wireChat();
-    this._wirePtt();
-    this._wireSettings();
+    if (pocket) {
+      this._wirePocket();
+    } else {
+      this._wirePtt();
+      this._wireSettings();
+    }
     this._wireEvents();
   }
 
@@ -135,13 +139,43 @@ export class HUD {
 
   // ----- internal wiring -----
 
+  _sendText() {
+    const input = this._el['chat-input'];
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    this.events.emit('user-text', text);
+  }
+
   _wireChat() {
     this._el['chat-input'].addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      const text = this._el['chat-input'].value.trim();
-      if (!text) return;
-      this._el['chat-input'].value = '';
-      this.events.emit('user-text', text);
+      if (e.key === 'Enter' && !e.isComposing) this._sendText();
+    });
+  }
+
+  _wirePocket() {
+    const el = this._el;
+    this.root.classList.add('pocket');
+    el['btn-camera'].remove();
+    el.settings.remove();
+    el['status-detect'].parentElement.remove();
+    const input = el['chat-input'];
+    input.placeholder = 'Ask Pocket on this device';
+    input.setAttribute('aria-label', 'Ask Pocket on this device');
+    input.spellcheck = false;
+    input.maxLength = 400;
+    el['chat-log'].setAttribute('role', 'log');
+    const send = el['ptt-btn'];
+    send.title = 'Send on this device';
+    send.textContent = 'Send';
+    send.addEventListener('click', () => this._sendText());
+    const clear = el['btn-settings'];
+    clear.title = 'Stop, clear chat and unload Pocket';
+    clear.textContent = 'Clear chat';
+    clear.addEventListener('click', () => this.events.emit('pocket-reset'));
+    this.events.on('chat-cleared', () => {
+      input.value = '';
+      el['chat-log'].replaceChildren();
     });
   }
 

@@ -6,7 +6,7 @@ const status = document.getElementById('splash-status');
 
 import { initTelemetry } from './telemetry.js';
 
-initTelemetry();
+if (import.meta.env.VITE_POCKET_TEXT_PACKED !== 'true') initTelemetry();
 
 import('./app.js')
   .then(({ boot }) => boot())

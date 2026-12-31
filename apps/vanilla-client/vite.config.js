@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite';
 import mkcert from 'vite-plugin-mkcert';
+import { pocketPack } from '../../scripts/pocket-assets/pack.mjs';
 
 /**
  * Dev server proxies (override targets via .env — see .env.example):
@@ -13,13 +14,16 @@ import mkcert from 'vite-plugin-mkcert';
  */
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  if (env.POCKET_PACK && env.POCKET_PACK !== 'text') {
+    throw Error('The standalone WebXR client supports POCKET_PACK=text only.');
+  }
   const DETECT = env.DETECT_PROXY_TARGET || 'http://localhost:8000';
   const DETECT_HTTP = env.DETECT_HTTP_TARGET || 'http://localhost:8010';
   const AI = env.AI_PROXY_TARGET || 'http://localhost:11434';
   const TTS = env.TTS_PROXY_TARGET || 'http://localhost:5000';
 
   return {
-    plugins: [mkcert()],
+    plugins: [mkcert(), pocketPack(env)],
     server: {
       host: '0.0.0.0',
       port: 8081,

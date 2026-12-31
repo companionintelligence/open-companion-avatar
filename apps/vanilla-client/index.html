@@ -115,6 +115,15 @@
     }
     #ptt-btn.listening { background: rgba(255, 60, 60, 0.25); border-color: #ff5050; }
 
+    .pocket #chat-input { min-width: 0; }
+    .pocket #chat-log { mask-image: none; overflow-wrap: anywhere; }
+    .pocket #ptt-btn { width: auto; font-size: 14px; color: var(--accent); }
+    @media (max-width: 720px) {
+      .pocket #top-right { top: calc(max(10px, env(safe-area-inset-top)) + 36px); left: 12px; flex-wrap: wrap; }
+      .pocket #top-right .btn { flex: 1; padding-inline: 6px; }
+      .pocket #status-bar .pill:first-child { display: none; }
+    }
+
     /* ---------- viewfinder PiP (flat mode) ---------- */
     #pip {
       position: absolute; right: 12px; bottom: max(14px, env(safe-area-inset-bottom));

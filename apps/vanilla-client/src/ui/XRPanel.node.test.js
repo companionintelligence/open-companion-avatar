@@ -76,3 +76,14 @@ it('has the numbers to call for a minute, whatever is said meanwhile', () => {
   emit('agent-state', 'idle');
   expect(seen()).not.toContain('911 in the US');
 });
+
+it('removes local replies on reset while keeping urgent help visible', () => {
+  const { emit, seen } = inVR();
+  emit('chat', { role: 'assistant', text: 'Private reply' });
+  expect(seen()).toContain('Private reply');
+  emit('chat-cleared');
+  expect(seen()).toBe('');
+  emit('crisis-help', ['despair']);
+  emit('chat-cleared');
+  expect(seen()).toContain('988');
+});

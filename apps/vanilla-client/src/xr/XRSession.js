@@ -4,7 +4,8 @@
  * toggle), and exposes the XR reference space used by hit testing.
  */
 export class XRSessionManager {
-  constructor(engine, { domOverlayRoot } = {}) {
+  constructor(engine, { domOverlayRoot, pocket = false } = {}) {
+    this.pocket = pocket;
     this.engine = engine;
     this.events = engine.events;
     this.domOverlayRoot = domOverlayRoot ?? null;
@@ -30,7 +31,7 @@ export class XRSessionManager {
 
     const init = {
       requiredFeatures: ['local-floor'],
-      optionalFeatures: ['hit-test', 'anchors', 'hand-tracking'],
+      optionalFeatures: this.pocket ? [] : ['hit-test', 'anchors', 'hand-tracking'],
     };
     if (mode === 'immersive-ar' && this.domOverlayRoot) {
       init.optionalFeatures.push('dom-overlay');
@@ -52,7 +53,7 @@ export class XRSessionManager {
       this.viewerSpace = null;
     }
 
-    this._wireControllers();
+    if (!this.pocket) this._wireControllers();
 
     // AR shows passthrough (transparent background, hide the virtual stage);
     // VR keeps the virtual stage as the floor reference.

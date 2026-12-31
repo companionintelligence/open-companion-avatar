@@ -113,6 +113,12 @@ function deepMerge(base, extra) {
 
 const STORAGE_KEY = 'ci-companion-config';
 
+// Never inherit network endpoints, remote avatar URLs or the previous visitor's settings.
+export function pocketConfig() {
+  const { renderer, character } = DEFAULTS;
+  return structuredClone({ renderer, character });
+}
+
 export function loadConfig() {
   let cfg = structuredClone(DEFAULTS);
 
