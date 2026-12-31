@@ -1,8 +1,12 @@
 # Offline English dictation in Android Pocket
 
-This optional pack adds offline English microphone input to the ARM64 Android [Pocket build](../README.md). Select Pocket, then tap the microphone. On first use Android may ask for microphone permission. After permission is granted, the bundled [Vosk](https://alphacephei.com/vosk/) model is prepared in app-private storage. Leave the mic off to type. Missing assets, a denied permission or a disconnected input leave typing available. Switching between local and network speech disarms the microphone.
+This optional pack adds offline English microphone input to the ARM64 Android [Pocket build](../README.md). Select Pocket, then tap the microphone. On first use Android may ask for microphone permission. The bundled [Vosk](https://alphacephei.com/vosk/) model is prepared in app-private storage. Leave the mic off to type. Missing assets, a denied permission or a disconnected input leave typing available. Switching between local and network speech disarms the microphone.
 
 ## How a turn works
+
+When local Pocket speech is selected, the Android shell can call `PocketMic.prepare({})` once. This opens one empty recognizer on the decoder queue. It never checks microphone permission, opens an audio source or records audio. A duplicate request or a request during a session returns `{ ready: false }` and leaves that session alone. The app can start immediately without waiting for preparation. If no recognizer was prepared, the worker opens one on demand.
+
+An unused recognizer expires after 30 seconds. Leaving the page, pausing the app or destroying the activity releases it earlier. A permission dialog may briefly pause the activity before recording starts. In that case the recognizer remains available until the user responds, the timer expires or the activity stops. The first session claims the empty decoder and closes it at teardown. Audio history and transcripts never carry over to another session.
 
 1. The [app controller](../../core/src/services/stt/pocketMic.ts) subscribes to `voice` and calls `PocketMic.start({ session })` with a fresh random ID. [PocketMic](../../../apps/mobile/android/app/src/main/java/com/companionintelligence/avatar/PocketMic.java) is registered only in a native Pocket build and accepts starts from the foreground bundled app at `https://localhost/`. It resolves with `{ ready: true }` once the local decoder and recorder are running.
 2. An Android audio thread reads 20 ms frames of 16 kHz mono PCM from AudioRecord. A separate worker runs [voice detection](../../../apps/mobile/android/app/src/main/java/com/companionintelligence/avatar/PocketEndpoint.java) and Vosk. The detector tracks background volume and retains up to 240 ms of input so the first consonant reaches the decoder. A full three-second queue ends capture with an error to avoid silently losing words.
@@ -38,10 +42,11 @@ VOSK_MODEL_ZIP="$EAR_INPUTS/en.zip" python3 -B -m unittest -v test_store_model.p
 
 ## Verify
 
+- Select Pocket with the mic off. Check that no permission dialog or recording indicator appears. Tap once during preparation, then try again in a fresh session after waiting at least 30 seconds. Confirm both paths work.
 - Start with networking disabled. Select Pocket, keep the microphone off and type a question. Then opt in to the mic and wait for the Android permission prompt. Verify the spoken question, transcript, reply, and a follow-up. Turn the mic off while speaking and confirm that the unfinished utterance cannot start a new turn.
 - Deny permission, then grant it on a fresh tap. Switch apps while speaking and confirm that returning does not silently reopen the microphone. Try a short word, an interruption and a question with a pause.
 - To exercise the live pipeline without a microphone, replace only `PocketCapture` in a private scratch build. Supply one 640-byte signed little-endian PCM frame every 20 ms and continue with silence after each clip. Keep that test source and recordings out of release builds. File replay omits the hardware microphone, acoustic echo and permission checks.
-- List elapsed time from mic tap to readiness separately from the end of the last spoken word to the first audible answer. Include the silence tail, recognition, generation and speech playback in the second interval. Keep first-use extraction and any permission prompt visible in the first interval. Retain failed and slow turns.
+- List elapsed time from mic tap to readiness separately from the end of the last spoken word to the first audible answer. Include the silence tail, recognition, generation and speech playback in the second interval. Report first-use extraction, elapsed time since Pocket selection and any permission prompt separately. Label a turn that reuses a prepared decoder as warm. Retain failed and slow turns.
 
 Run the Android endpoint tests and controller checks from the repository root.
 

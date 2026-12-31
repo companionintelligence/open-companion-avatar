@@ -18,6 +18,9 @@ import java.io.IOException;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /** Offline capture for the bundled app. Only turn boundaries and completed text cross the bridge. */
 @Keep
@@ -29,10 +32,11 @@ public final class PocketMic extends Plugin {
     private static final String UNAVAILABLE = "OFFLINE_UNAVAILABLE";
     private static final String DENIED = "PERMISSION_DENIED";
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
-    private final ExecutorService control = Executors.newSingleThreadExecutor();
+    private final ScheduledExecutorService control = Executors.newSingleThreadScheduledExecutor();
 
     // Session ownership, permission results and all bridge delivery are serialized on the UI thread.
     private Session owner;
+    private Standby standby;
     private boolean resumed, observing;
     private final WebViewListener navigation = new WebViewListener() {
         @Override public void onPageStarted(WebView view) { cancel(); }
@@ -56,6 +60,65 @@ public final class PocketMic extends Plugin {
     // Never open a permission dialog independently of the explicit microphone start action.
     @Override @PluginMethod public void requestPermissions(PluginCall call) {
         call.reject("Use microphone start", DENIED);
+    }
+
+    // One empty recognizer per foreground page. No microphone source or audio history is
+    // ever stored here. Opening, claiming and releasing the model share the decoder queue.
+    private final class Standby {
+        final ScheduledFuture<?> expiry = control.schedule(() ->
+            getBridge().executeOnMainThread(() -> {
+                if (standby == this) releaseStandby();
+            }), 30, TimeUnit.SECONDS);
+        volatile boolean discarded;
+        OfflineEar engine;
+
+        void open(PluginCall call) {
+            if (!discarded) {
+                try {
+                    engine = new OfflineEar(getContext());
+                    engine.start();
+                } catch (Exception | LinkageError unavailable) {
+                    close();
+                }
+            }
+            boolean loaded = engine != null;
+            getBridge().executeOnMainThread(() -> {
+                if (!loaded && standby == this) releaseStandby();
+                prepared(call, loaded && !discarded && resumed && local());
+            });
+        }
+
+        void close() {
+            if (engine != null) engine.close();
+            engine = null;
+        }
+    }
+
+    private void releaseStandby() {
+        if (standby == null) return;
+        Standby old = standby;
+        standby = null;
+        old.discarded = true;
+        old.expiry.cancel(false);
+        decoder.execute(old::close);
+    }
+
+    private static void prepared(PluginCall call, boolean ready) {
+        JSObject result = new JSObject();
+        result.put("ready", ready);
+        call.resolve(result);
+    }
+
+    @PluginMethod public void prepare(PluginCall call) {
+        getBridge().executeOnMainThread(() -> {
+            if (!resumed || !local() || owner != null || standby != null) {
+                prepared(call, false);
+                return;
+            }
+            Standby slot = new Standby();
+            standby = slot;
+            decoder.execute(() -> slot.open(call));
+        });
     }
 
     @PluginMethod public void start(PluginCall call) {
@@ -86,6 +149,11 @@ public final class PocketMic extends Plugin {
     private void launch() {
         if (!local()) { cancel(); return; }
         if (!granted()) { finish(owner, DENIED); return; }
+        if (standby != null) {
+            standby.expiry.cancel(false);
+            owner.prepared = standby;
+            standby = null;
+        }
         owner.launched = true;
         decoder.execute(owner);
     }
@@ -102,11 +170,15 @@ public final class PocketMic extends Plugin {
         });
     }
 
-    private void cancel() { if (owner != null) finish(owner, "CANCELLED"); }
+    private void cancel() {
+        releaseStandby();
+        if (owner != null) finish(owner, "CANCELLED");
+    }
 
     private void finish(Session session, String error) {
         if (owner != session) return;
         owner = null;
+        releaseStandby();
         session.cancelled = true;
         session.wakeDecoder();
         PocketCapture source = session.source;
@@ -129,8 +201,8 @@ public final class PocketMic extends Plugin {
 
     @Override protected void handleOnPause() {
         resumed = false;
-        // A system permission dialog can pause this activity. No worker exists at that point.
-        if (owner != null && owner.launched) cancel();
+        // The system permission dialog can pause this activity before capture starts.
+        if (owner == null || owner.launched) cancel();
     }
 
     @Override protected void handleOnStop() { cancel(); }
@@ -147,6 +219,7 @@ public final class PocketMic extends Plugin {
         final String id;
         final PluginCall request;
         boolean waiting, launched, ready;
+        Standby prepared;
         volatile boolean cancelled;
         volatile PocketCapture source;
         volatile int turn;
@@ -188,10 +261,12 @@ public final class PocketMic extends Plugin {
         }
 
         @Override public void run() {
-            if (cancelled) return;
-            try (OfflineEar engine = new OfflineEar(getContext())) {
+            // A stop can race a queued start. Close even a never-used reserved decoder.
+            OfflineEar prior = prepared == null ? null : prepared.engine;
+            if (cancelled && prior == null) return;
+            try (OfflineEar engine = prior != null ? prior : new OfflineEar(getContext())) {
                 ear = engine;
-                engine.start();
+                if (prior == null) engine.start();
                 if (cancelled) return;
                 if (!granted()) throw new SecurityException();
                 source = new PocketCapture(getContext());
