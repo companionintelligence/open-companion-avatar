@@ -26,6 +26,9 @@ public final class PocketNative extends Plugin {
     // Flite has its own static voices. Serialize those calls independently
     // so a disclosure or the first phrase can play while inference runs.
     private final ExecutorService voices = Executors.newSingleThreadExecutor();
+    // Only the serialized language worker writes this scratch space.
+    private final byte[] fragment = new byte[16384];
+    private boolean legacyChunks;
     private long handle;
     private String owner = "";
     private int turn = -1;
@@ -43,6 +46,7 @@ public final class PocketNative extends Plugin {
     private static native byte[] speech(byte[] text, int voice);
     private static native int begin(long handle, byte[] system, byte[] question);
     private static native int next(long handle, byte[] bytes);
+    private static native int nextChunk(long handle, byte[] bytes);
     private static native void reset(long handle);
     private static native void close(long handle);
 
@@ -158,8 +162,9 @@ public final class PocketNative extends Plugin {
                 System.loadLibrary("pocket_jni");
                 handle = openPack();
                 if (handle == 0) throw new IllegalStateException();
+            } else if (!id.equals(owner)) {
+                reset(handle);
             }
-            if (!id.equals(owner)) reset(handle);
             owner = id;
             turn = -1;
             String role = call.getString("system", "");
@@ -188,18 +193,39 @@ public final class PocketNative extends Plugin {
                     begin(handle, system.getBytes(StandardCharsets.UTF_8), question.getBytes(StandardCharsets.UTF_8)) != 0)
                     throw new IllegalArgumentException();
                 turn = serial;
+                // Only a caller which consumes the begin reply opts in. Never
+                // generate a speculative group for a legacy client.
+                if (call.getBoolean("first", false)) return readChunk();
                 break;
             case "next":
                 if (turn < 0 || turn != serial) throw new IllegalStateException();
-                byte[] bytes = new byte[16384];
-                int n = next(handle, bytes);
-                if (n < 0) { turn = -1; throw new IllegalStateException(); }
-                if (n == 0) turn = -1;
-                result.put("done", n == 0);
-                result.put("data", Base64.encodeToString(bytes, 0, n, Base64.NO_WRAP));
-                break;
+                return readChunk();
             default: throw new IllegalArgumentException();
         }
         return result;
+    }
+
+    private JSObject readChunk() {
+        int packed;
+        if (legacyChunks) {
+            packed = next(handle, fragment);
+        } else {
+            try { packed = nextChunk(handle, fragment); }
+            catch (UnsatisfiedLinkError missing) {
+                legacyChunks = true;
+                packed = next(handle, fragment);
+            }
+        }
+        int length = packed & 0xffff;
+        boolean done = (packed & 0x10000) != 0 || packed == 0;
+        if (packed < 0 || length > fragment.length || packed > 0x1ffff) {
+            turn = -1;
+            throw new IllegalStateException();
+        }
+        if (done) turn = -1;
+        JSObject reply = new JSObject();
+        reply.put("done", done);
+        reply.put("data", Base64.encodeToString(fragment, 0, length, Base64.NO_WRAP));
+        return reply;
     }
 }

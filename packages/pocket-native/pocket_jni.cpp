@@ -76,18 +76,28 @@ JNIEXPORT jint JNICALL API(begin)(JNIEnv *e, jclass, jlong h, jbyteArray system,
     Input s(e, system), q(e, question);
     return s.valid && q.valid ? engine().begin(reinterpret_cast<void *>(h), s.data, q.data, 64) : -1;
 }
-JNIEXPORT jint JNICALL API(next)(JNIEnv *e, jclass, jlong h, jbyteArray result) {
+// Preserve the original byte-count ABI for older shells. A new caller also
+// learns whether generation ended inside this group. Never probe an extra
+// token for that purpose, as it would change cancellation and turn history.
+static jint chunk(JNIEnv *e, jlong h, jbyteArray result, bool report_end) {
     if (e->GetArrayLength(result) < 16384) return -1;
     char data[16384];
     int size = 0;
+    bool done = false;
     for (int i = 0; i < 4; ++i) {
         int n = engine().next(reinterpret_cast<void *>(h), data + size, 4096);
-        if (n < 0) return -1;
-        if (!n) break;
+        if (n < 0 || n > 4096) return -1;
+        if (!n) { done = true; break; }
         size += n;
     }
     if (size) e->SetByteArrayRegion(result, 0, size, reinterpret_cast<jbyte *>(data));
-    return size;
+    return size | (report_end && done ? 0x10000 : 0);
+}
+JNIEXPORT jint JNICALL API(next)(JNIEnv *e, jclass, jlong h, jbyteArray result) {
+    return chunk(e, h, result, false);
+}
+JNIEXPORT jint JNICALL API(nextChunk)(JNIEnv *e, jclass, jlong h, jbyteArray result) {
+    return chunk(e, h, result, true);
 }
 JNIEXPORT void JNICALL API(reset)(JNIEnv *, jclass, jlong h) { engine().reset(reinterpret_cast<void *>(h)); }
 JNIEXPORT void JNICALL API(close)(JNIEnv *, jclass, jlong h) { engine().close(reinterpret_cast<void *>(h)); }

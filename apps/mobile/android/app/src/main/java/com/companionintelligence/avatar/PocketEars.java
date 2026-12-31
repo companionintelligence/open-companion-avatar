@@ -18,6 +18,7 @@ public final class PocketEars extends Plugin {
     private OfflineEar ear;
     private String owner = "";
     private int turn = -1;
+    private boolean primed;
 
     @Override protected void handleOnDestroy() {
         if (worker.isShutdown()) return;
@@ -39,6 +40,13 @@ public final class PocketEars extends Plugin {
                 try {
                     JSObject reply = run(call);
                     getBridge().executeOnMainThread(() -> { if (active()) call.resolve(reply); });
+                    // Prepare only a fresh, empty recognizer during microphone
+                    // startup. The next packet already queues behind this task.
+                    // Do not compete with answer generation after finish.
+                    if ("warm".equals(call.getString("op", "")) && !worker.isShutdown()) {
+                        try { ear.start(); primed = true; }
+                        catch (Exception | LinkageError ignored) { primed = false; }
+                    }
                 } catch (Exception | LinkageError error) {
                     getBridge().executeOnMainThread(() -> {
                         if (active()) call.reject("Offline dictation unavailable");
@@ -56,6 +64,7 @@ public final class PocketEars extends Plugin {
         if (ear == null) ear = new OfflineEar(getContext());
         JSObject response = new JSObject();
         if (op.equals("warm")) {
+            primed = false;
             ear.warm();
             ear.cancel();
             owner = session;
@@ -64,6 +73,7 @@ public final class PocketEars extends Plugin {
         }
         if (!session.equals(owner)) throw new IllegalStateException();
         if (op.equals("close")) {
+            primed = false;
             ear.close();
             owner = "";
             turn = -1;
@@ -71,7 +81,9 @@ public final class PocketEars extends Plugin {
         }
         if (number < 0) throw new IllegalArgumentException();
         if (op.equals("begin")) {
-            ear.start();
+            turn = -1;
+            if (!primed) ear.start();
+            primed = false;
             turn = number;
             return response;
         }
