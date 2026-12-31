@@ -3,12 +3,14 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react-swc'
 import { assertNoDistSecrets } from '../../scripts/check-dist-secrets.mjs'
+import { vadAssets } from '../../scripts/vite-vad-assets.mjs'
 import { resolve } from 'node:path'
 
 export default defineConfig({
   publicDir: false,
   plugins: [
     react(),
+    vadAssets(),
     {
       name: 'check-private-presenter',
       writeBundle() {
@@ -21,6 +23,6 @@ export default defineConfig({
   build: {
     emptyOutDir: false,
     assetsDir: 'assets/presenter',
-    rollupOptions: { input: 'presenter.html' },
+    rollupOptions: { input: ['presenter.html', 'host-renderer.html'] },
   },
 })

@@ -31,6 +31,7 @@ type Line = {
 }
 type Packet = Speech & {
   event: string
+  code?: string
   id: string
   canInterrupt?: boolean
   renderer?: string
@@ -59,14 +60,37 @@ export function presenterRoute(): 'pool' | 'dedicated' {
     : 'pool'
 }
 
-export class PresenterSession {
-  private readonly route = presenterRoute()
+// The phone page gets its own private entry marker. A presenter link on the
+// normal site must never turn a pool connection into a dedicated one.
+export function isPhoneCall() {
+  return (
+    location.pathname === '/call' &&
+    (location.protocol === 'https:' || location.hostname === '127.0.0.1') &&
+    !!document.head.querySelector('meta[name="avatar-phone-call"][content="enabled"]')
+  )
+}
+
+function callProblem(code?: string) {
+  switch (code) {
+    case 'idle': return 'Call closed after inactivity. Reconnect to start again.'
+    case 'busy': return 'The host is busy. Close any other call and reconnect.'
+    case 'audio': return 'The host’s voice service is unavailable. Try reconnecting.'
+    case 'renderer': return 'The portrait couldn’t load. Try another presenter.'
+    case 'model': return 'The host’s local chat model is unavailable. Try reconnecting.'
+    default: return 'The call disconnected. Check your private connection and reconnect.'
+  }
+}
+
+export type CallActor = ActorName | 'mara'
+export class PresenterSession<A extends CallActor = ActorName> {
+  private readonly phone = isPhoneCall()
+  private readonly route = this.phone ? 'dedicated' : presenterRoute()
   private socket: WebSocket
   private context: AudioContext
   private analyser: AnalyserNode
   private current: State = { phase: 'Connecting', caption: '', video: false, idle: false, error: '' }
   private sink: (s: State) => void
-  private actor: ActorName
+  private actor: A
   private image: HTMLCanvasElement
   private portrait?: HTMLCanvasElement
   private id = ''
@@ -117,7 +141,7 @@ export class PresenterSession {
   private node?: AudioWorkletNode
 
   constructor(
-    actor: ActorName,
+    actor: A,
     image: HTMLCanvasElement,
     sink: (s: State) => void,
     portrait?: HTMLCanvasElement,
@@ -125,16 +149,21 @@ export class PresenterSession {
   ) {
     this.voiceFirst = voiceFirst
     this.actor = actor
-    this.enhancer = createJohnEnhancer(actor)
+    if (!this.phone) this.enhancer = createJohnEnhancer(actor)
     this.image = image
     this.portrait = portrait
     this.sink = sink
-    this.socket = new WebSocket(
-      (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/session',
-    )
     this.context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
     this.analyser = this.context.createAnalyser()
     this.analyser.connect(this.context.destination)
+    try {
+      this.socket = new WebSocket(
+        (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/session',
+      )
+    } catch (error) {
+      void this.context.close()
+      throw error
+    }
     this.socket.onopen = () =>
       this.socket.send(
         JSON.stringify({
@@ -231,12 +260,46 @@ export class PresenterSession {
       bitmap?.close()
     }
   }
+  // Host-rendered live views have their own clock, including idle blinks.
+  // Keep a single decode in flight and replace, never queue, its successor.
+  private decoding = false
+  private latest?: string
+  private async paintPortrait(jpeg: string) {
+    this.latest = jpeg
+    if (this.decoding) return
+    this.decoding = true
+    while (!this.disposed && this.latest) {
+      const frame = this.latest
+      this.latest = undefined
+      let bitmap: ImageBitmap | undefined
+      try {
+        bitmap = await createImageBitmap(new Blob([bytes(frame)], { type: 'image/jpeg' }))
+        if (this.disposed || bitmap.width > 2048 || bitmap.height > 2048) continue
+        const canvas = this.image
+        const ctx = canvas.getContext('2d')
+        if (!ctx) continue
+        if (canvas.width !== bitmap.width) canvas.width = bitmap.width
+        if (canvas.height !== bitmap.height) canvas.height = bitmap.height
+        ctx.drawImage(bitmap, 0, 0)
+        if (!this.current.idle) this.update({ idle: true })
+      } catch {
+        // A damaged image must not interrupt the voice or poison later frames.
+      } finally {
+        bitmap?.close()
+      }
+    }
+    this.decoding = false
+  }
   private validateFrame(p: Packet, index: number) {
     if (p.seq !== index || p.pts_ms !== 40 * p.seq || p.seq > 1500) throw Error()
   }
   private receive(p: Packet) {
     if (this.disposed) return
-    if (p.event === 'failure') throw Error()
+    if (p.event === 'failure') return this.fail(p.code)
+    if (this.phone && p.event === 'portrait') {
+      void this.paintPortrait(p.jpeg)
+      return
+    }
     if (p.event === 'intro') {
       if (this.primed || p.via !== this.route) throw Error()
       this.interruptible = p.canInterrupt === true
@@ -268,13 +331,13 @@ export class PresenterSession {
       return
     }
     if (p.event === 'ready') {
-      if (!p.id || this.id || this.waiting) throw Error()
+      if (!p.id || this.id || this.waiting || (this.phone && p.renderer !== 'gaussian')) throw Error()
       this.id = p.id
       this.video = new PictureTurn(p.renderer !== 'gaussian', this.voiceFirst)
       if (this.pending) {
-        const pcm = this.pending
+        const question = this.pending
         this.pending = undefined
-        this.send(pcm)
+        this.send(question)
       } else this.ready()
       return
     }
@@ -303,6 +366,14 @@ export class PresenterSession {
     // and interruption acknowledgement are keyed by the renderer reservation.
     if (p.event !== 'spoken' && p.id && p.id !== this.id) return
     if (!this.sent) throw Error()
+    if (this.phone && p.event === 'unheard' && p.id === this.id && !this.samples) {
+      this.reset()
+      if (this.current.handsFree && this.node) {
+        this.node.port.postMessage('clear')
+        this.beginListening()
+      } else this.update({ phase: 'Ready', error: 'I couldn’t hear that. Try speaking again or type a message.' })
+      return
+    }
     if (p.event === 'heard') {
       this.update({ caption: p.text })
       return
@@ -582,6 +653,9 @@ export class PresenterSession {
     this.reserve()
     this.update({ phase: 'Listening', caption: '', video: false })
     clearTimeout(this.micTimer)
+    // VoiceGate bounds each utterance to 19 s. Silence does not consume
+    // that budget. The private gateway closes idle calls after 3 minutes.
+    if (this.phone && this.current.handsFree) return
     this.micTimer = window.setTimeout(() => {
       this.discard()
       this.update({ error: 'Recording discarded after 19 seconds. Ask a shorter question.' })
@@ -702,16 +776,29 @@ export class PresenterSession {
     this.socket.send(JSON.stringify({ op: 'next' }))
     this.waiting = false
   }
-  private send(pcm: Int16Array) {
+  ask(input: string) {
+    const text = input.trim()
+    if (!this.phone || this.disposed || this.current.phase !== 'Ready' || !text || text.length > 500) return
+    try {
+      void this.context.resume().catch(() => this.fail())
+      this.update({ error: '', caption: text })
+      this.startThinking(false)
+      this.reserve()
+      this.send(text)
+    } catch {
+      this.fail()
+    }
+  }
+  private send(question: Int16Array | string) {
     if (!this.id) {
-      this.pending = pcm
+      this.pending = question
       return
     }
     this.sent = true
     this.rendered = this.video.mode === 'gaussian'
-    this.socket.send(pcm)
+    this.socket.send(typeof question === 'string' ? JSON.stringify({ op: 'ask', text: question }) : question)
   }
-  private pending?: Int16Array
+  private pending?: Int16Array | string
   private releaseMic() {
     clearTimeout(this.micTimer)
     this.mic?.getTracks().forEach((t) => t.stop())
@@ -722,14 +809,16 @@ export class PresenterSession {
     void this.recorder?.close()
     this.recorder = undefined
   }
-  private fail() {
+  private fail(code?: string) {
     if (this.disposed) return
-    this.update({ phase: 'Offline', caption: '', error: message, video: false, handsFree: false })
+    const error = this.phone ? callProblem(code) : message
+    this.update({ phase: 'Offline', caption: '', error, video: false, handsFree: false })
     this.close()
   }
   close() {
     if (this.disposed) return
     this.disposed = true
+    this.latest = undefined
     this.stopAudio()
     clearTimeout(this.deadline)
     this.releaseMic()

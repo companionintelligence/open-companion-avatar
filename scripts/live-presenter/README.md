@@ -1,6 +1,8 @@
 # Live presenters in the web app
 
-This optional mode pairs a locally rendered Gaussian avatar with a live portrait stream. The web app owns the microphone, audio timeline and display. A separate, trusted session service owns speech recognition, inference, synthesis and any GPU connection. This folder supplies the web host, **not a model server**. The static deployment needs no session service.
+This optional mode pairs a locally rendered Gaussian avatar with a live portrait stream. The web app owns the microphone, audio timeline and display. A separate, trusted session service owns speech recognition, inference, synthesis and any GPU connection. The [original host](host.mjs) accepts a separately supplied session handler. The static deployment needs no session service.
+
+For a complete host with local speech recognition, Ollama, neural voices and streamed portraits, see [Private phone calls](CALLS.md) and the [mobile acceptance test](../check-host-call.mjs). The rest of this page describes the original presenter integration.
 
 ## Connect a private service
 

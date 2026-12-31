@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { PresenterSession } from './session'
+import { isPhoneCall, PresenterSession } from './session'
 import { MAX_WAIT } from './turn'
 
 function microphone() {
@@ -10,7 +10,7 @@ function microphone() {
 type Stream = ReturnType<typeof microphone>
 type State = Parameters<ConstructorParameters<typeof PresenterSession>[2]>[0]
 
-function studio(voiceFirst = false) {
+function studio(voiceFirst = false, actor: 'john' | 'mara' = 'john') {
   vi.useFakeTimers()
   vi.setSystemTime(0)
   vi.stubGlobal('requestAnimationFrame', (tick: FrameRequestCallback) =>
@@ -29,7 +29,7 @@ function studio(voiceFirst = false) {
     send = vi.fn<(payload: string | Int16Array) => void>()
     close = vi.fn()
     constructor(url: string) {
-      expect(url).toBe('ws://' + location.host + '/session')
+      expect(url).toBe((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/session')
       Socket.current = this
     }
     receive(data: object) {
@@ -77,7 +77,7 @@ function studio(voiceFirst = false) {
   const changes: State[] = []
   const canvas = document.createElement('canvas')
   const portrait = document.createElement('canvas')
-  const session = new PresenterSession('john', canvas, (s) => changes.push(s), portrait, voiceFirst)
+  const session = new PresenterSession(actor, canvas, (s) => changes.push(s), portrait, voiceFirst)
   const socket = Socket.current
   socket.onopen()
   const state = () => changes.at(-1)
@@ -1054,4 +1054,162 @@ test.each([false, true])('voice priority releases the first phrase before video 
   await vi.advanceTimersByTimeAsync(1200)
   expect(s.starts).toHaveLength(1)
   s.session.close()
+})
+
+function callHost() {
+  vi.stubGlobal('location', new URL('https://private.example:15443/call?presenter=mara'))
+  const marker = document.createElement('meta')
+  marker.name = 'avatar-phone-call'
+  marker.content = 'enabled'
+  document.head.append(marker)
+  return marker
+}
+
+function call() {
+  const marker = callHost()
+  try {
+    const s = studio(false, 'mara')
+    s.socket.receive({ event: 'intro', via: 'dedicated', canInterrupt: true })
+    s.socket.receive({ event: 'ready', id: 'one', renderer: 'gaussian' })
+    expect(s.state()?.phase).toBe('Ready')
+    return s
+  } finally {
+    marker.remove()
+  }
+}
+
+test('the phone stream requires the dedicated route, private marker and secure transport', () => {
+  const marker = callHost()
+  try {
+    expect(isPhoneCall()).toBe(true)
+    const s = studio()
+    s.socket.receive({ event: 'intro', via: 'pool' })
+    expect(s.state()?.phase).toBe('Offline')
+    vi.stubGlobal('location', new URL('https://private.example/?presenter=mara&call=1'))
+    expect(isPhoneCall()).toBe(false)
+    vi.stubGlobal('location', new URL('http://private.example/call'))
+    expect(isPhoneCall()).toBe(false)
+  } finally {
+    marker.remove()
+  }
+  vi.stubGlobal('location', new URL('https://private.example/call?presenter=mara'))
+  expect(isPhoneCall()).toBe(false)
+})
+
+test('phone text resumes audio without microphone access and queues behind a fresh reservation', async () => {
+  const s = call()
+  expect(s.controls()[0]).toMatchObject({ op: 'boot', name: 'mara' })
+  s.session.ask('  ')
+  s.session.ask('x'.repeat(501))
+  expect(s.controls()).toHaveLength(1)
+  s.session.ask(' Hello! ')
+  s.session.ask('Repeated tap')
+  expect(s.state()?.phase).toBe('Thinking')
+  expect(s.contexts[0].resume).toHaveBeenCalledOnce()
+  expect(s.getUserMedia).not.toHaveBeenCalled()
+  expect(s.controls().slice(1)).toEqual([{ op: 'ask', text: 'Hello!' }])
+  s.socket.receive(phrase)
+  s.socket.receive({ event: 'spoken' })
+  await vi.advanceTimersByTimeAsync(150)
+  s.session.ask('How are you?')
+  expect(s.controls().at(-1)).toEqual({ op: 'next' })
+  s.socket.receive({ event: 'ready', id: 'two', renderer: 'gaussian' })
+  expect(s.controls().at(-1)).toEqual({ op: 'ask', text: 'How are you?' })
+  s.session.interrupt()
+  s.session.ask('New turn')
+  expect(s.controls().at(-1)).toMatchObject({ op: 'interrupt', id: 'two' })
+  s.socket.receive({ event: 'interrupted', id: 'two' })
+  expect(s.controls().at(-1)).toEqual({ op: 'next' })
+  s.socket.receive({ event: 'ready', id: 'three', renderer: 'gaussian' })
+  expect(s.controls().at(-1)).toEqual({ op: 'ask', text: 'New turn' })
+  s.session.close()
+})
+
+test('other presenter modes never send a text turn', () => {
+  const s = studio()
+  s.ready()
+  s.session.ask('hello')
+  expect(s.controls()).toHaveLength(1)
+  expect(s.state()?.phase).toBe('Ready')
+  s.session.close()
+})
+
+test('an empty recording releases the turn and hands free can listen again', async () => {
+  const s = call()
+  await s.session.listen(true)
+  const port = s.inputs[0].port
+  port.onmessage({ data: new Int16Array(16000) })
+  s.socket.receive({ event: 'unheard', id: 'one' })
+  expect(s.state()).toMatchObject({ phase: 'Listening', handsFree: true })
+  expect(port.postMessage).toHaveBeenCalledWith('clear')
+  expect(s.controls().at(-1)).toEqual({ op: 'next' })
+  s.session.discard()
+  expect(s.stream.track.stop).toHaveBeenCalledOnce()
+  s.socket.receive({ event: 'ready', id: 'two', renderer: 'gaussian' })
+  await s.submit()
+  s.socket.receive({ event: 'unheard', id: 'two' })
+  expect(s.state()?.phase).toBe('Ready')
+  expect(s.state()?.error).toMatch(/hear/)
+  s.session.close()
+})
+
+test('the phone canvas decodes at most one portrait at a time and keeps only the newest pending frame', async () => {
+  const s = call()
+  const drawImage = vi.fn()
+  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage }) })
+  const decoded: number[] = []
+  const close = vi.fn()
+  let finish!: () => void
+  vi.stubGlobal('createImageBitmap', async (blob: Blob) => {
+    const width = blob.size
+    decoded.push(width)
+    await new Promise<void>((resolve) => (finish = resolve))
+    return { width, height: width, close }
+  })
+  const packet = (length: number) => s.socket.receive({ event: 'portrait', jpeg: btoa('A'.repeat(length)) })
+  packet(401)
+  packet(402)
+  packet(403)
+  expect(decoded).toEqual([401])
+  s.session.ask('hi')
+  s.socket.receive(phrase)
+  expect(s.starts).toHaveLength(1)
+  finish()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(decoded).toEqual([401, 403])
+  finish()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(s.canvas.width).toEqual(403)
+  expect(s.state()?.idle).toBe(true)
+  packet(404)
+  packet(405)
+  s.session.close()
+  finish()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(drawImage).toHaveBeenCalledTimes(2)
+  expect(decoded).toEqual([401, 403, 404])
+  expect(close).toHaveBeenCalledTimes(3)
+})
+
+test('host timeout ends an open microphone and shows a safe notice instead of server content', async () => {
+  const s = call()
+  await s.session.listen(true)
+  s.socket.receive({ event: 'failure', code: 'idle', text: 'untrusted message' })
+  expect(s.state()).toMatchObject({ phase: 'Offline', handsFree: false })
+  expect(s.state()?.error).toMatch(/inactivity/)
+  expect(s.state()?.error).not.toContain('untrusted')
+  expect(s.stream.track.stop).toHaveBeenCalledOnce()
+  expect(s.socket.close).toHaveBeenCalledOnce()
+})
+
+test('a hands-free phone call can pause between questions without a premature microphone timeout', async () => {
+  const s = call()
+  await s.session.listen(true)
+  vi.advanceTimersByTime(21000)
+  expect(s.state()).toMatchObject({ phase: 'Listening', handsFree: true })
+  s.inputs[0].port.onmessage({ data: new Int16Array(16000) })
+  expect(s.state()?.phase).toBe('Thinking')
+  s.socket.receive({ event: 'failure', code: 'idle' })
+  expect(s.state()).toMatchObject({ phase: 'Offline', handsFree: false })
+  expect(s.stream.track.stop).toHaveBeenCalled()
 })

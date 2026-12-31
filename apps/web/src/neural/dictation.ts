@@ -29,6 +29,13 @@ export class Dictation {
       !window.OfflineAudioContext
     )
       throw new CapabilityError('Dictation needs HTTPS or localhost and a browser with audio recording.')
+    return this.loadRecognizer(progress)
+  }
+
+  // A private render process can use the same worker without opening, or
+  // even requesting access to, the host microphone.
+  async loadRecognizer(progress: (part: number) => void) {
+    if (this.worker) return
     const worker = new Worker('/pocket/assets/ears-BtlQSu0E.js', { type: 'module' })
     await new Promise<void>((resolve, reject) => {
       const fail = () => {
@@ -53,6 +60,37 @@ export class Dictation {
     })
   }
 
+  // PCM is transferred to the worker. The owner must not reuse the buffer.
+  transcribe(sound: Float32Array<ArrayBuffer>) {
+    const worker = this.worker
+    if (!worker || this.cancel) throw new Error('Recognizer unavailable')
+    const job = ++this.turn
+    return new Promise<string>((resolve, reject) => {
+      const clear = () => {
+        worker.onmessage = worker.onerror = null
+        this.cancel = undefined
+      }
+      const fail = () => {
+        clear()
+        reject(new Error('Dictation stopped'))
+      }
+      this.cancel = fail
+      worker.onerror = fail
+      worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+        if ('failed' in data) fail()
+        else if ('words' in data && data.job === job) {
+          clear()
+          resolve(data.words.trim())
+        }
+      }
+      try {
+        worker.postMessage({ job, sound }, [sound.buffer])
+      } catch {
+        fail()
+      }
+    })
+  }
+
   async record(): Promise<Session> {
     const worker = this.worker
     if (!worker || this.cancel || document.hidden) throw new Error('Unavailable')
@@ -69,7 +107,6 @@ export class Dictation {
       release()
       throw error
     }
-    const job = ++this.turn
     const end = () => {
       if (recorder.state !== 'inactive') recorder.stop()
       release()
@@ -93,14 +130,6 @@ export class Dictation {
       this.cancel = fail
       recorder.ondataavailable = ({ data }) => chunks.push(data)
       recorder.onerror = fail
-      worker.onerror = fail
-      worker.onmessage = ({ data }: MessageEvent<Reply>) => {
-        if ('failed' in data) fail()
-        else if ('words' in data && data.job === job) {
-          clear()
-          resolve(data.words.trim())
-        }
-      }
       recorder.onstop = async () => {
         release()
         try {
@@ -110,7 +139,8 @@ export class Dictation {
           const audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(bytes)
           if (worker !== this.worker) return
           const sound = audio.getChannelData(0).slice(0, 16000 * 15)
-          worker.postMessage({ job, sound }, [sound.buffer])
+          clear()
+          this.transcribe(sound).then(resolve, reject)
         } catch {
           if (worker === this.worker) fail()
         }

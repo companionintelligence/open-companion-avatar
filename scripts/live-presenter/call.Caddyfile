@@ -1,0 +1,23 @@
+# Run from the repository root. This listener serves calls only.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:15857 {
+	bind 127.0.0.1
+	root * apps/web/dist
+	@call path /call /session
+	@client path /icons/avatar-icon.svg /story-mic.js /credits/pocket-notices.txt /assets/ci-logo-white-banner.svg /assets/presenter/*
+	@renderer {
+		host 127.0.0.1
+		path /host-renderer.html /assets/* /pocket/*
+	}
+	route {
+		reverse_proxy @call 127.0.0.1:15858
+		file_server @client
+		file_server @renderer
+		respond 404
+	}
+}

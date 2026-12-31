@@ -5,9 +5,13 @@ import '@fontsource/manrope/400.css'
 import '@fontsource/manrope/600.css'
 import '@fontsource/manrope/700.css'
 import { Presenter } from './Presenter'
+import { isPhoneCall } from './session'
+import { PhoneCall } from './PhoneCall'
 
 const root = document.getElementById('root')!
-if (
+if (isPhoneCall()) {
+  createRoot(root).render(<PhoneCall />)
+} else if (
   location.hostname === '127.0.0.1' &&
   document.head.querySelector('meta[name="avatar-live-presenter"][content="enabled"]')
 ) {

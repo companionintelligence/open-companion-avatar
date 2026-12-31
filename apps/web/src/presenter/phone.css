@@ -1,0 +1,246 @@
+body:has(.phone-call) {
+  margin: 0;
+  background: #06171d;
+}
+.phone-call {
+  --mint: #a1f3d3;
+  --muted: #b0c8ce;
+  --gap: clamp(8px, 1.5dvh, 14px);
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--gap);
+  align-content: center;
+  min-height: 100dvh;
+  width: min(100%, 540px);
+  margin: 0 auto;
+  padding: max(env(safe-area-inset-top), 8px) max(env(safe-area-inset-right), 16px)
+    max(env(safe-area-inset-bottom), 14px) max(env(safe-area-inset-left), 16px);
+  color: #f3fbfc;
+  font:
+    600 15px/1.4 Manrope,
+    system-ui,
+    sans-serif;
+}
+.phone-call > * {
+  min-width: 0;
+}
+.phone-call button,
+.phone-call nav a,
+.phone-call header span,
+.pc-picture span {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  border-radius: 14px;
+  font: inherit;
+}
+.phone-call button,
+.phone-call nav a {
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+  text-decoration: none;
+}
+.phone-call button {
+  background: #1d3a43;
+}
+.phone-call button:disabled {
+  cursor: default;
+  opacity: 0.52;
+}
+.phone-call :focus-visible {
+  outline: 3px solid #ffcd99;
+  outline-offset: 1px;
+}
+.phone-call header,
+.pc-buttons,
+.phone-call form,
+.phone-call nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.phone-call header img {
+  width: min(36vw, 137px);
+  margin-left: -7px;
+}
+.phone-call header span {
+  color: var(--muted);
+  font-size: 13px;
+  margin-left: auto;
+}
+.phone-call header button {
+  width: 44px;
+  color: #ffb3ad;
+  background: #421f26;
+  border-radius: 50%;
+}
+.phone-call nav {
+  gap: 2px;
+  border-bottom: 1px solid #294047;
+  padding-bottom: var(--gap);
+}
+.phone-call nav a {
+  color: var(--muted);
+  font-size: 14px;
+  flex: 1;
+}
+.phone-call nav a[aria-current] {
+  color: var(--mint);
+  background: #163937;
+}
+.pc-picture {
+  display: grid;
+  position: relative;
+  place-items: center;
+  width: min(100%, max(182px, 100dvh - 424px));
+  aspect-ratio: 1;
+  justify-self: center;
+  background: radial-gradient(ellipse at center, #254b53, #0d272e);
+  overflow: hidden;
+  border-radius: 24px;
+}
+.pc-picture canvas,
+.pc-picture::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pc-picture::after {
+  content: '';
+  background: linear-gradient(transparent 70%, #011218de);
+}
+.pc-picture strong,
+.pc-picture span {
+  position: absolute;
+  bottom: 13px;
+  z-index: 1;
+}
+.pc-picture strong {
+  left: 16px;
+  font-size: 22px;
+  line-height: 28px;
+}
+.pc-picture span {
+  right: 12px;
+  color: var(--mint);
+  background: #05181dec;
+  font-size: 13px;
+  padding: 5px 11px;
+}
+/* Keep Pocket Avatar’s attribution in the lower corners visible. */
+.pc-picture[data-pocket='true']::after {
+  transform: rotate(180deg);
+}
+.pc-picture[data-pocket='true'] strong,
+.pc-picture[data-pocket='true'] span {
+  bottom: auto;
+  top: 13px;
+}
+.phone-call[data-phase='Listening'] .pc-picture span {
+  color: #ffd79a;
+}
+.pc-line {
+  text-align: center;
+  margin: 0;
+  min-height: 2.8em;
+  max-height: 5.6em;
+  overflow: auto;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.phone-call .pc-buttons button {
+  flex: 1;
+  font-weight: 700;
+  min-height: 52px;
+}
+.pc-buttons svg {
+  width: 19px;
+  height: 19px;
+}
+.phone-call .pc-primary,
+.phone-call form button {
+  color: #082422;
+  background: var(--mint);
+}
+.phone-call form {
+  background: #102930;
+  border: 1px solid #38565d;
+  border-radius: 28px;
+  padding: 4px;
+}
+.phone-call input {
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  min-width: 0;
+  flex: 1;
+  background: none;
+  border: none;
+  padding: 9px 14px;
+  border-radius: 24px;
+}
+.phone-call input::placeholder {
+  color: var(--muted);
+}
+.phone-call form button {
+  width: 44px;
+  border-radius: 50%;
+}
+.phone-call footer {
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  text-wrap: balance;
+}
+.phone-call footer a {
+  color: var(--mint);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pc-spinner {
+    animation: pc-spin 1s linear infinite;
+  }
+  @keyframes pc-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+@media (max-height: 640px) {
+  .pc-picture strong {
+    font-size: 17px;
+    left: 12px;
+  }
+  .pc-picture span {
+    font-size: 12px;
+    padding: 5px 8px;
+    right: 9px;
+    gap: 4px;
+  }
+}
+@media (max-height: 690px) {
+  .pc-picture {
+    width: min(100%, max(180px, 100dvh - 374px));
+  }
+  .pc-line {
+    font-size: 15px;
+  }
+}
+@media (max-height: 540px) and (min-width: 640px) {
+  .phone-call {
+    width: min(100%, 880px);
+    grid-template-columns: 43% 1fr;
+  }
+  .phone-call header,
+  .phone-call nav {
+    grid-column: 1 / -1;
+  }
+  .pc-picture {
+    grid-row: 3 / span 4;
+    width: min(100%, max(192px, 100dvh - 140px));
+  }
+}

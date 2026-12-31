@@ -4,6 +4,8 @@ Open **Gallery → People → Neural window** in the web app. In Companion Hub, 
 
 [Gallery story](../packages/core/src/components/gallery/Gallery.stories.tsx) · [Hub action tests](https://github.com/companionintelligence/Companion-Hub/blob/dev/packages/frontend/src/modules/app/containers/app-actions/app-actions.test.tsx) · [Browser acceptance test](../scripts/check-neural-window.mjs)
 
+To keep inference and rendering on a separate private machine, use [Private phone calls](../scripts/live-presenter/CALLS.md). The [phone test](../scripts/check-host-call.mjs) runs with model downloads blocked.
+
 ## Try a conversation
 
 1. Select the name below the portrait. Try Jane, Jack, John or Sasha. Enable **Use neural voices** to hear a different local Phonon voice for each. For Pocket Avatar, choose **Load Mara**.
