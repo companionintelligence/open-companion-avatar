@@ -1,9 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { AppConfigState, AvatarState, initialAppConfig, LLMSettingsState, TTSSettingsState, sceneFor } from '@ci-avatar/core'
+import {
+  AI_NOTICE, aiNoticeDue, aiNoticeTold, AppConfigState, AvatarState,
+  initialAppConfig, LLMSettingsState, TTSSettingsState, sceneFor
+} from '@ci-avatar/core'
 
-import { createFakeMicrophone, createFakeVad } from '../../../packages/core/src/services/vad/micVad.fake'
+import { ConsentStore } from '../../../packages/core/src/services/consent/remoteConsent'
+import { __resetAudioGraph } from '../../../packages/core/src/services/tts/audioGraph'
+import { createFakeMicrophone, createFakeVad, deferred } from '../../../packages/core/src/services/vad/micVad.fake'
 import type { MicStreamHooks } from '../../../packages/core/src/services/vad/micVadController'
 import { App } from './App'
 import { rememberOnboarded } from './lib/onboardingFlag'
@@ -333,4 +338,113 @@ it('keeps iOS speech synthesis asleep on the first tap of a bundled recorded tou
     AvatarState.set((now) => ({ ...now, selectedModel: selected }))
     TTSSettingsState.set(previous)
   }
+})
+
+describe('Android Pocket voice', () => {
+  // Keep the real playback queue. A cancelled Web Audio source fires ended too.
+  class Source {
+    onended: (() => void) | null = null
+    connect() {}
+    disconnect() {}
+    start() { playing.push(this) }
+    stop() { this.onended?.() }
+  }
+  let playing: Source[]
+  const ears = vi.fn(async () => ({}))
+  const native = vi.fn(async ({ op }: { op: string }) => op === 'speech' ? { data: btoa('\x00\x40'.repeat(1600)) } : {})
+
+  beforeEach(() => {
+    __resetAudioGraph()
+    aiNoticeTold(-Infinity)
+    playing = []
+    ears.mockReset()
+    native.mockClear()
+    vi.stubGlobal('location', new URL('https://localhost/'))
+    vi.stubGlobal('Capacitor', {
+      getPlatform: () => 'android',
+      isNativePlatform: () => true,
+      Plugins: { PocketEars: { exchange: ears }, PocketNative: { exchange: native } }
+    })
+    vi.stubGlobal('AudioContext', class {
+      state = 'running'
+      currentTime = 0
+      createBufferSource = () => new Source()
+      createGain = () => ({ gain: { value: 1 }, connect() {}, disconnect() {} })
+      decodeAudioData = async () => ({ duration: 1 })
+    })
+    LLMSettingsState.set((now) => ({ ...now, llm_provider: 'pocket' }))
+  })
+
+  afterEach(() => {
+    __resetAudioGraph()
+    aiNoticeTold(-Infinity)
+  })
+
+  it('waits for a mic tap and plays the introduction while local dictation is still starting', async () => {
+    const open = vi.spyOn(navigator.mediaDevices, 'getUserMedia')
+    const listen = vi.spyOn(FakeRecognition.prototype, 'start')
+    const ready = deferred()
+    ears.mockImplementationOnce(async () => {
+      await ready.promise
+      return {}
+    })
+    render(<App />)
+    await settle()
+    expect(open).not.toHaveBeenCalled()
+    expect(ears).not.toHaveBeenCalled()
+    expect(playing).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to listen' }))
+    await settle()
+    expect(open).toHaveBeenCalledOnce()
+    expect(ears).toHaveBeenCalledWith(expect.objectContaining({ op: 'warm' }))
+    expect(listen).not.toHaveBeenCalled()
+    expect(ConsentStore.get()).toEqual({ question: null, grants: [] })
+    expect(native).toHaveBeenCalledWith(expect.objectContaining({ op: 'speech', question: AI_NOTICE }))
+    expect(playing).toHaveLength(1)
+    expect(aiNoticeDue()).toBe(true)
+    ready.resolve()
+    act(() => playing[0].onended?.())
+    await settle()
+    expect(aiNoticeDue()).toBe(false)
+    expect(pill()).toBe('Listening')
+  })
+
+  it.each(['muted', 'stopped'])('leaves the disclosure due if the introduction is %s', async (outcome) => {
+    if (outcome === 'muted') vi.stubGlobal('globalTTSVolume', 0)
+    render(<App />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to listen' }))
+    await settle()
+    expect(playing).toHaveLength(1)
+    if (outcome === 'muted') {
+      act(() => playing[0].onended?.())
+    } else {
+      const stop = vi.spyOn(playing[0], 'stop')
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+      expect(stop).toHaveBeenCalledOnce()
+    }
+    await settle()
+    expect(aiNoticeDue()).toBe(true)
+  })
+
+  it('disarms on leaving Pocket and asks before using the system recognizer', async () => {
+    const open = vi.spyOn(navigator.mediaDevices, 'getUserMedia')
+    const listen = vi.spyOn(FakeRecognition.prototype, 'start')
+    render(<App />)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to listen' }))
+    await settle()
+    expect(open).toHaveBeenCalledOnce()
+
+    act(() => LLMSettingsState.set((now) => ({ ...now, llm_provider: 'proxy' })))
+    await settle()
+    expect(AppConfigState.get().microphone).toBe(false)
+    expect(ears).toHaveBeenCalledWith(expect.objectContaining({ op: 'close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to listen' }))
+    await settle()
+    expect(ConsentStore.get().question?.kind).toBe('audio')
+    expect(open).toHaveBeenCalledOnce()
+    expect(listen).not.toHaveBeenCalled()
+  })
 })
