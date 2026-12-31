@@ -1,5 +1,6 @@
 import { useRef, type CSSProperties } from 'react'
 import { useXRLayout } from '../../utils/useXRLayout'
+import { pocketAvailable } from '../../services/llm/models/llmPocket'
 import type { ActivationState, LLMProvider } from '../../services/llm/config/llmConfig'
 import type { ConnectionTarget } from '../../services/connection/connectionHealth'
 import { ConnectionStatusPanel } from './ConnectionStatusPanel'
@@ -31,6 +32,7 @@ export const OnboardingOverlay = ({
 
   if (!isOpen) return null
 
+  const packed = pocketAvailable()
   const textStyle: CSSProperties = { margin: '0 0 0.75rem' }
   return (
     <div style={sheetOverlayStyle(1200)}>
@@ -62,13 +64,20 @@ export const OnboardingOverlay = ({
             // No server means nothing to check. Saying what the replies are matters more: they are scripted.
             <>
               <p style={textStyle}>
-                The avatar answers with a few scripted lines on this device: there is no AI model and no
-                server behind them.
+                The avatar answers with a few scripted lines on this device. No AI or server generates these replies.
               </p>
               <p style={textStyle}>
-                To talk with a real model, add your own server: open Controls, then Settings.
+                {packed
+                  ? 'For local chat, open Controls, then Settings. Under “Replies come from”, choose Pocket AI and save.'
+                  : 'To add your own server, open Controls, then Settings.'}
               </p>
             </>
+          ) : llmProvider === 'pocket' ? (
+            <p style={textStyle}>
+              {packed
+                ? 'Pocket AI answers on this device. It can make mistakes. Type your question to keep it local.'
+                : 'Pocket AI is unavailable in this build. Open Controls, then Settings to choose another reply source.'}
+            </p>
           ) : (
             <p style={textStyle}>Check the connection before your first answer.</p>
           )}
@@ -76,7 +85,7 @@ export const OnboardingOverlay = ({
             Type a message, or turn on the microphone whenever you want to talk. Ask “What can I say?” to hear
             what the avatar can do.
           </p>
-          {llmProvider !== 'script' && (
+          {llmProvider !== 'script' && llmProvider !== 'pocket' && (
             <ConnectionStatusPanel
               activationState={activationState}
               provider={llmProvider}

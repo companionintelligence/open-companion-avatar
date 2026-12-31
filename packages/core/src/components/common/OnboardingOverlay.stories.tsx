@@ -36,3 +36,14 @@ export const Scripted: Story = {
     await expect(canvas.queryByRole('button', { name: 'Check connection' })).toBeNull()
   }
 }
+
+/** An offline guide does not need a server connection check. */
+export const Pocket: Story = {
+  args: { llmProvider: 'pocket' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByText(/Pocket AI (answers on this device|is unavailable in this build)/)).toBeInTheDocument()
+    await expect(canvas.queryByRole('button', { name: 'Check connection' })).toBeNull()
+    await expect(canvas.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
+  }
+}

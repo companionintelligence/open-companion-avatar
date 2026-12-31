@@ -67,3 +67,15 @@ describe('OnboardingOverlay buttons', () => {
     }
   )
 })
+
+it('shows how to switch scripted replies to the included offline guide', () => {
+  vi.stubEnv('VITE_POCKET_TEXT_PACKED', 'true')
+  try {
+    render(<OnboardingOverlay isOpen onContinue={vi.fn()} llmProvider="script" />)
+    expect(screen.getByText(/answers with a few scripted lines/)).toBeInTheDocument()
+    expect(screen.getByText(/choose Pocket AI/)).toBeInTheDocument()
+    expect(screen.queryByText(/add your own server/)).toBeNull()
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
