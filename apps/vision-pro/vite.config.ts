@@ -93,7 +93,7 @@ export default defineConfig(({ command, mode }) => ({
     }
   },
   server: {
-    host: true, // This allows external connections
+    host: '127.0.0.1', // This computer only. `dev:avp:host` lets a headset on the same network in.
     port: 5174,
     allowedHosts: [
       '.webspatial.com', 

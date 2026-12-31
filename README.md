@@ -34,7 +34,7 @@ With Node 26 and pnpm 10.28.2 (`npm install --global corepack && corepack enable
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev:web          # http://localhost:5173
+pnpm dev:web          # http://localhost:5173, for this computer only
 ```
 
 No model, headset or microphone is needed for the rooms and their guided tours. [Build targets](#build-targets) has the production build and the apps, [Test with a backend](#test-with-a-backend) connects a model, and [Docker / CI Hub](#docker--ci-hub) runs it in containers.
@@ -287,6 +287,12 @@ pnpm --filter @ci-avatar/web preview   # serve that build, with /api forwarded t
 pnpm lint && pnpm test                 # lint and the unit tests; TESTING.md has the rest
 ```
 
+`pnpm dev:web`, `pnpm dev:vision` and `pnpm dev:vanilla` answer this computer only ([test](scripts/dev-servers.test.mjs)).
+`pnpm dev:proxy` answers every computer on the network, without a sign-in, so run it only on a network you trust. To open the
+page on a headset or a phone, start its server with `--host`, on such a network too: `VITE_USE_SSL=true pnpm dev:web --host`.
+The devices need HTTPS for the microphone and for WebXR, and they warn about the certificate, which this computer has made
+for itself.
+
 The build first packs the shared `assets/` into `apps/*/public`, and fails if a credential would be
 published in `dist` (`scripts/check-dist-secrets.mjs`). Deployment is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
@@ -359,7 +365,7 @@ notices. Details: [apps/mobile/README.md](apps/mobile/README.md) and
 
 ```bash
 pnpm dev:vision      # Apple Vision Pro (WebSpatial) dev server
-pnpm dev:vanilla     # the vanilla WebGL/WebGPU/WebXR client
+pnpm dev:vanilla     # the vanilla WebGL/WebGPU/WebXR client; with --host also for a headset on the same network
 pnpm build:vanilla   # build only the vanilla client
 ```
 

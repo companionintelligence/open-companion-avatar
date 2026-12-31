@@ -121,7 +121,8 @@ export default defineConfig({
     checkDistSecrets()
   ],
   server: {
-    host: true,
+    // This computer only. For a headset or a phone on the same network, start it with `pnpm dev:web --host`.
+    host: '127.0.0.1',
     port: process.env.PORT ? Number(process.env.PORT) : 5173,
     // Same-origin BFF in dev: forward /api to the local proxy (pnpm dev:proxy).
     proxy: {

@@ -47,8 +47,7 @@ export const storiesConfig = (configDir: string, name: string) =>
           headless: true,
           provider: playwright(),
           instances: [{ browser: 'chromium' }],
-          // vite.config.ts serves the dev app on every interface (`server.host: true`). The test
-          // server stays on this machine.
+          // The test server stays on this machine, as the dev app does (vite.config.ts).
           api: { host: '127.0.0.1' }
         }
       }

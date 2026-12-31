@@ -9,7 +9,8 @@ import mkcert from 'vite-plugin-mkcert';
  *   /tts → plain Piper HTTP server (only used when speech.ttsMode = 'piper')
  *
  * HTTPS via mkcert because WebXR + getUserMedia require a secure context
- * when accessed from a headset over the local network.
+ * when accessed from a headset over the local network. The server answers this
+ * computer only until it is started with `pnpm dev:vanilla --host`.
  */
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -21,7 +22,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [mkcert()],
     server: {
-      host: '0.0.0.0',
+      host: '127.0.0.1',
       port: 8081,
       proxy: {
         '/detect': {

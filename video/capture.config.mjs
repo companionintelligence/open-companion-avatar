@@ -461,8 +461,8 @@ const SCRIPTED_RESPONSES = {
 };
 
 export default {
-  // 127.0.0.1, not localhost — hazard 10. The dev server binds both (vite
-  // `server.host: true`), so this is purely about which hostname the page sees.
+  // 127.0.0.1, not localhost — hazard 10. The dev server answers to both names, so
+  // this is purely about which hostname the page sees.
   baseURL: process.env.CAPTURE_BASE_URL ?? `http://127.0.0.1:${process.env.CAPTURE_PORT ?? 5178}`,
 
   // The shell is dark-ONLY by design (apps/web/src/styles/index.css: "we keep

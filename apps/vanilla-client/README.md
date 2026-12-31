@@ -23,7 +23,8 @@ apps/vanilla-client/
 ## Commands
 
 ```bash
-pnpm dev:vanilla
+pnpm dev:vanilla          # for this computer only
+pnpm dev:vanilla --host   # also for a headset on the same network
 pnpm build:vanilla
 pnpm preview:vanilla
 pnpm capture:vanilla
