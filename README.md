@@ -316,7 +316,7 @@ More in [apps/desktop/README.md](apps/desktop/README.md).
 ### iOS
 
 ```bash
-VITE_XR_PACKAGE=mobile pnpm --filter @ci-avatar/mobile build:web:store
+pnpm --filter @ci-avatar/mobile build:web:store
 pnpm --filter @ci-avatar/mobile sync:ios      # cap sync, and the third-party notices into the app
 cd apps/mobile/ios/App
 
@@ -340,7 +340,7 @@ app's. Details and the App Store checklist: [apps/mobile/STORE-PREP-IOS.md](apps
 ### Android
 
 ```bash
-VITE_XR_PACKAGE=mobile pnpm --filter @ci-avatar/mobile build:web:store
+pnpm --filter @ci-avatar/mobile build:web:store
 pnpm --filter @ci-avatar/mobile exec cap sync android
 cd apps/mobile/android
 ./gradlew assembleDebug                   # app/build/outputs/apk/debug/app-debug.apk
