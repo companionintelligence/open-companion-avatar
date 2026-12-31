@@ -52,6 +52,7 @@ describe('Room replay', () => {
 
   // iOS hands a new window's address to the system, which has no app for it, and the desktop app denies every one.
   it.each([
+    ['Android', { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' } }],
     ['iPhone', { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios' } }],
     ['desktop', { __TAURI_INTERNALS__: {} }]
   ])('opens in place of the scene in the %s app', (_, shell) => {

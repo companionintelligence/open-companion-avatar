@@ -1,3 +1,4 @@
+import { CANNOT_SAVE, dropsDownloads } from '../lib/saveFile'
 import { filesHandler, saveToFiles } from './iosExport'
 import {
   characterById,
@@ -110,6 +111,7 @@ export function download(name: string, value: unknown) {
 export async function downloadFile(name: string, blob: Blob) {
   const handler = filesHandler()
   if (handler) return saveToFiles(handler, name, blob)
+  if (dropsDownloads()) throw Error(CANNOT_SAVE)
   const link = document.createElement('a')
   const url = URL.createObjectURL(blob)
   link.href = url
