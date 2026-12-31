@@ -324,8 +324,8 @@ test('a local portrait becomes a speaking rig with moving fabric and a text-gene
   expect(json.meshes[head.mesh].extras.targetNames).toContain('viseme_PP')
   expect(json.nodes.some((p: { name: string }) => p.name === 'Studio_Cape')).toBe(true)
   const take = json.animations[0]
-  // A generated performance includes facial acting in both exports. Only the
-  // baked file should have additional weight channels for simulated clothing.
+  // The full and compact recordings add folds to the facial channels.
+  // In a spring-driven export the viewer owns the garment motion.
   const facialNodes = ['EyeLeft', 'EyeRight', 'Wolf3D_Head', 'Wolf3D_Teeth']
   const clothNodes = ['Studio_Cape', 'Wolf3D_Outfit_Bottom', 'Wolf3D_Outfit_Top']
   type Channel = { target: { path: string; node: number }; sampler: number }
@@ -375,6 +375,20 @@ test('a local portrait becomes a speaking rig with moving fabric and a text-gene
     fabric: 'Silk',
     breeze: 100,
   })
+  const compactDownload = page.waitForEvent('download', { timeout: 60000 })
+  await button('Download compact GLB').click()
+  const compact = await readFile(await (await compactDownload).path())
+  const reduced = JSON.parse(compact.toString('utf8', 20, 20 + compact.readUInt32LE(12)))
+  expect(compact.length).toBeLessThan(glb.length)
+  expect(reduced.scenes[0].extras.companionClothSolver.panels).toHaveLength(3)
+  const names = reduced.animations[0].channels
+    .filter(weights)
+    .map((c: Channel) => reduced.nodes[c.target.node].name)
+  expect(names.sort()).toEqual([...facialNodes, ...clothNodes].sort())
+  for (const name of clothNodes) {
+    const node = reduced.nodes.find((n: { name: string }) => n.name === name)
+    expect(reduced.meshes[node.mesh].primitives[0].targets).toHaveLength(8)
+  }
   const standaloneDownload = page.waitForEvent('download', { timeout: 60000 })
   await button('Download live HTML').click()
   const standalone = await standaloneDownload
@@ -879,6 +893,18 @@ test('360° body scan constructs a fresh skinned GLB locally from numbered views
   )
   expect(hair).toHaveLength(extras.companionHair.guides)
   expect(animated.nodes[hair[0].center].name).toBe('Hips')
+  const compactDownload = page.waitForEvent('download', { timeout: 90000 })
+  await click('Download compact face and cloth GLB')
+  const compact = await readFile(await (await compactDownload).path())
+  const replay = JSON.parse(compact.toString('utf8', 20, 20 + compact.readUInt32LE(12)))
+  expect(replay.scenes[0].extras.companionClothSolver.panels).toHaveLength(2)
+  const replayWeights = replay.animations[0].channels
+    .filter((c: { target: { path: string } }) => c.target.path === 'weights')
+    .map((c: { target: { node: number } }) => replay.nodes[c.target.node].name)
+  expect(replayWeights.sort()).toEqual(
+    [...moving, 'Wolf3D_Outfit_Top', 'Wolf3D_Outfit_Bottom'].sort(),
+  )
+  expect(replay.extensionsUsed ?? []).not.toContain('VRMC_springBone')
   await click('Clear facial animation')
   expect(violations).toEqual([])
   await click('Back to design')

@@ -5,6 +5,7 @@ import type { Portrait } from './portraits'
 import { fittedShell } from './fabricFitted'
 import { type ContactStats, type Endpoint, surfaceContacts, topology } from './fabricContacts'
 
+export { compactClothPlayback } from './clothPlayback'
 export { bakePortraitCloth } from './realClothBake'
 export { sparseExpressions } from './realSparse'
 

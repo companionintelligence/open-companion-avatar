@@ -75,18 +75,20 @@ export function levelSeams(
   }
   pending.clear()
   // Project each RGB discrepancy onto the two bilinear footprints.
-  // Alternate order to reduce bias at junctions between three charts.
-  // Fit the first mip level as well as the full atlas. Alternate the
-  // wider and narrow footprints, finishing on the native grid so
-  // close-ups still meet at their true bilinear samples.
-  for (let pass = 0; pass < 14; pass++) {
-    const scale = pass === 1 || pass === 4 || pass === 7 ? 2 : 1
+  // Solve coarse-to-fine so the correction reaches the wider mip footprint
+  // before fitting the native texels. Reverse both sweeps on the next
+  // iteration to avoid favouring one side of three-chart junctions. Finish
+  // on the native grid to retain details in close-ups.
+  const pairs = 7
+  for (let pass = 0; pass < 2 * pairs + 8; pass++) {
+    const scale = pass < 2 * pairs && pass % 2 === 0 ? 2 : 1
+    const reverse = pass < 2 * pairs ? pass % 4 === 1 || pass % 4 === 2 : pass % 2 === 0
     const side = 4 * scale * scale
     for (let i = 0; i < cuts.length; i += 5) {
-      const base = pass % 2 ? cuts.length - 5 - i : i
+      const base = reverse ? cuts.length - 5 - i : i
       const steps = cuts[base + 4]
       for (let j = 0; j <= steps; j++) {
-        const t = pass % 2 ? 1 - j / steps : j / steps
+        const t = reverse ? 1 - j / steps : j / steps
         if (
           !footprint(cuts[base], cuts[base + 1], t, 0, scale) ||
           !footprint(cuts[base + 2], cuts[base + 3], t, side, scale)

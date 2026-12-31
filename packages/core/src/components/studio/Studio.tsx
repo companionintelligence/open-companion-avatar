@@ -288,9 +288,9 @@ export default function Studio({ saved, recipe, embedded, onClose, onUse }: Prop
   }
   const downloadModel = async (
     motion?: Performance | File | 'cloth' | 'face',
-    format: 'live' | 'baked' | 'html' = 'live',
+    format: 'live' | 'baked' | 'compact' | 'html' = 'live',
   ) => {
-    const portable = format !== 'baked'
+    const portable = format === 'compact' ? 'compact' : format !== 'baked'
     const clean = rig ? { ...design, name: 'Avatar' } : checked()
     if (!clean || exporting) return
     fail('')
@@ -305,29 +305,22 @@ export default function Studio({ saved, recipe, embedded, onClose, onUse }: Prop
       let model: Blob
       if (motion === 'face') {
         if (!rig || !pose.faceTake) return
-        model = await exportTake(rig.file, undefined, progress, true, pose.faceTake)
+        model = await exportTake(rig.file, undefined, progress, portable, pose.faceTake)
       } else if (rig && !motion) model = rig.file
       else if (rig && motion && motion !== 'cloth')
         model = await exportTake(rig.file, motion, progress, portable, pose.faceTake)
       else if (motion instanceof File) return
       else model = await exportModel(clean, motion, progress, portable)
       const file = format === 'html' ? await standaloneCloth(model) : model
-      if (dialog.current)
-        download(
-          file,
-          clean.name +
-            (motion === 'face'
-              ? '-face.glb'
-              : format === 'html'
-                ? '-live.html'
-                : portable && motion
-                  ? '-live.glb'
-                  : motion === 'cloth'
-                    ? '-cloth.glb'
-                    : motion
-                      ? '-motion.glb'
-                      : '.glb'),
-        )
+      if (dialog.current) {
+        let suffix = '.glb'
+        if (format === 'compact') suffix = motion === 'face' ? '-face-compact.glb' : '-compact.glb'
+        else if (motion === 'face') suffix = '-face.glb'
+        else if (format === 'html') suffix = '-live.html'
+        else if (motion && portable) suffix = '-live.glb'
+        else if (motion) suffix = motion === 'cloth' ? '-cloth.glb' : '-motion.glb'
+        download(file, clean.name + suffix)
+      }
     } catch (error) {
       fail(
         motion instanceof File
@@ -597,6 +590,7 @@ export default function Studio({ saved, recipe, embedded, onClose, onUse }: Prop
                         pose={pose}
                         play={poseAs}
                         download={() => void downloadModel('face')}
+                        compact={rig.live ? () => void downloadModel('face', 'compact') : undefined}
                         exporting={exporting}
                       />
                       {rig.scan.viewChecks && (
@@ -686,10 +680,19 @@ export default function Studio({ saved, recipe, embedded, onClose, onUse }: Prop
                           >
                             <Download /> Record animation and cloth to GLB
                           </button>
+                          <button
+                            type="button"
+                            disabled={exporting}
+                            onClick={() => {
+                              if (pose.take instanceof File) void downloadModel(pose.take, 'compact')
+                            }}
+                          >
+                            <Download /> Record compact GLB
+                          </button>
                           <p>
-                            Records the first compatible clip, up to two minutes. Viewers with
-                            animated morph targets can replay the folds without a plugin. Record
-                            again for a different motion.
+                            Record the first compatible clip, up to two minutes. Both files replay
+                            folds with animated morph targets. Compact uses up to eight shapes per
+                            garment. Record again for a different motion.
                           </p>
                         </>
                       )}
@@ -810,6 +813,14 @@ export default function Studio({ saved, recipe, embedded, onClose, onUse }: Prop
                       type="button"
                       className="studio-hear"
                       disabled={exporting}
+                      onClick={() => void downloadModel('cloth', 'compact')}
+                    >
+                      <Download /> Download compact cloth test GLB
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-hear"
+                      disabled={exporting}
                       onClick={() => void downloadModel('cloth', 'live')}
                     >
                       <Download /> Download live GLB
@@ -823,10 +834,10 @@ export default function Studio({ saved, recipe, embedded, onClose, onUse }: Prop
                       <Download /> Download live HTML
                     </button>
                     <p>
-                      Live GLB includes moving fabric colliders for viewers that support
-                      VRMC_springBone. The cloth test records four seconds of folds with
-                      self-collision for viewers with animated morph targets. Live HTML runs the
-                      simulation offline.
+                      The cloth test records four seconds of folds with self-collision. Choose
+                      compact for up to eight shapes per garment. Both recordings need animated
+                      morph targets. Live GLB needs a compatible solver for new motion. Live HTML
+                      runs the simulation offline.
                     </p>
                   </section>
                 )}

@@ -119,15 +119,17 @@ export async function bakeCloth(
   root: Object3D,
   design: ClothSettings,
   clip: AnimationClip,
-  progress?: (fraction: number) => void
+  progress?: (fraction: number) => void,
+  compact = false
 ) {
   if (design.fabric === 'Off') return clip
   if (root.getObjectByName('Wolf3D_Outfit_Top')?.userData.workshopFabric?.cut === 'portrait') {
     // Fitted portraits draw a transient fabric proxy. Record that surface
     // rather than sampling the unchanged skinned mesh underneath it.
-    const { bakePortraitCloth } = await import('@ci-avatar/creator/fabric')
+    const { bakePortraitCloth, compactClothPlayback } = await import('@ci-avatar/creator/fabric')
     const motion = clip.clone()
     await bakePortraitCloth(root, [motion], (design.breeze ?? 0) / 5, progress, design.fabric)
+    if (compact) compactClothPlayback(root, [motion])
     return motion
   }
   const garments: SkinnedMesh[] = []
@@ -139,7 +141,12 @@ export async function bakeCloth(
   const physics = cloth(root, design, profile)!
   const size = garments.reduce((sum, m) => sum + 24 * m.geometry.attributes.position.count, 0)
   const steps = Math.max(1, Math.round(clip.duration * 60))
-  const count = Math.max(2, Math.min(Math.ceil(steps / 3) + 1, 120, Math.floor((24 * 1024 * 1024) / size)))
+  // Reduce only the number of stored shapes. Sample the same 60 Hz
+  // simulation and let clothTrack select the most distinctive folds.
+  const count = Math.max(
+    2,
+    Math.min(Math.ceil(steps / 3) + 1, compact ? 8 : 120, Math.floor((24 * 1024 * 1024) / size))
+  )
   const particles = profile.panels.reduce((n, p) => n + p.vertices.length, 0)
   // Preserve the normal 20 Hz recording for small meshes. For constrained
   // exports bound the temporary solver history separately from the morphs.

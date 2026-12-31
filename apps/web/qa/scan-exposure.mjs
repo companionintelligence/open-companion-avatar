@@ -46,9 +46,12 @@ try {
         global = 0,
         after = 0,
         pairs = 0
-      const counts = projections.map((view, i) => {
+      // Retain every adjoining pair including the wrap-around. A good
+      // whole-orbit mean can hide a poor join in profile or at the back.
+      const adjacentViews = projections.map((view, i) => {
         const n = (i + 1) % projections.length,
           next = projections[n]
+        const start = { before, global, after }
         let used = 0
         for (let k = 0; k < view.score.length; k++) {
           if (!withheld(k) || Math.min(view.score[k], next.score[k]) < 0.09) continue
@@ -64,9 +67,16 @@ try {
           used++
           pairs++
         }
-        return used
+        if (!used) throw Error('The capture did not have measurable overlap all the way around.')
+        return {
+          from: i,
+          to: n,
+          pairs: used,
+          before: (before - start.before) / (used * 3),
+          global: (global - start.global) / (used * 3),
+          after: (after - start.after) / (used * 3)
+        }
       })
-      if (counts.includes(0)) throw Error('The capture did not have measurable overlap all the way around.')
       return {
         views: cameras.length,
         pairs,
@@ -74,7 +84,8 @@ try {
           before: before / (pairs * 3),
           global: global / (pairs * 3),
           after: after / (pairs * 3)
-        }
+        },
+        adjacentViews
       }
     },
     { base, distance }

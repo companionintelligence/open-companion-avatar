@@ -114,7 +114,9 @@ beforeEach(async () => {
   vi.stubGlobal('SpeechRecognition', FakeRecognition)
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     requests.push({ url, messages: JSON.parse(String(init.body)).messages })
-    return new Response('data: {"type":"done"}\n\n')
+    // A done-only stream triggers empty-answer recovery. Exercise successful
+    // turns so the following recognition must include the committed history.
+    return new Response('data: {"type":"chunk","content":"Okay."}\n\ndata: {"type":"done"}\n\n')
   })
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})

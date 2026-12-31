@@ -88,7 +88,7 @@ type Props = {
   visible: boolean
   active?: Performance
   play: (patch: Partial<Pose>) => void
-  download: (motion: Performance, format: 'live' | 'baked' | 'html') => void
+  download: (motion: Performance, format: 'live' | 'baked' | 'compact' | 'html') => void
   live: boolean
   exporting: boolean
   review?: TakeReview
@@ -224,6 +224,9 @@ export function GenerateMotion({
             )}
             {live && (
               <>
+                <button type="button" onClick={() => download(result, 'compact')} disabled={exporting}>
+                  <Download /> Download compact GLB
+                </button>
                 <button type="button" onClick={() => download(result, 'live')} disabled={exporting}>
                   <Download /> Download live GLB
                 </button>
@@ -243,7 +246,7 @@ export function GenerateMotion({
             {result.starts.length > 2 ? ' · ' + (result.starts.length - 1) + ' actions' : ''}. Preview stays centered.
             Files include travel.{' '}
             {live &&
-              'Use animated GLB to replay the simulated folds in viewers with animated morph targets. Live GLB responds to new motion in compatible viewers. Spring bones approximate fabric contact. Full surface simulation needs a supported solver. Live HTML runs it offline.'}
+              'Compact GLB replays up to eight shapes per garment. Animated GLB records more detail. Both need animated morph targets and keep the cloth rig. Live GLB responds to new motion in compatible viewers. Live HTML runs the solver offline.'}
           </p>
         </section>
       )}
