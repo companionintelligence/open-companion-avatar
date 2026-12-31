@@ -846,6 +846,46 @@ function portraitMaterial(look) {
   const [tether, travel, thickness] = tailoring[look]
   return { tether, travel, thickness }
 }
+function garmentMobility(mesh) {
+  const { position } = mesh.geometry.attributes
+  const height2 = (name, fallback) => {
+    const i = mesh.skeleton.bones.findIndex((b) => b.name === name)
+    return i < 0 ? fallback : mesh.skeleton.boneInverses[i].clone().invert().elements[13]
+  }
+  const eye = height2('LeftEye', 1.6)
+  const hip = height2('Hips', 0.9)
+  return (i) => {
+    const y = position.getY(i)
+    const sleeve = smoothstep(Math.abs(position.getX(i)), 0.16, 0.44)
+    const body = smoothstep(eye - y, 0.18, 0.48)
+    const waist = smoothstep(Math.abs(y - hip - 0.035), 0.012, 0.12)
+    return Math.max(0.66 * sleeve, body * waist)
+  }
+}
+function garmentParticles(mesh) {
+  const { position } = mesh.geometry.attributes
+  const pins = mesh.userData.workshopFabric?.pins ?? []
+  const vertices = []
+  const particleByVertex = []
+  const cells = /* @__PURE__ */ new Map()
+  for (let cell = 1e-5; ; cell = Math.max(0.012, cell * 1.35)) {
+    cells.clear()
+    vertices.length = 0
+    for (let i = 0; i < position.count; i++) {
+      const key = [0, 1, 2].map((k) => Math.round(position.getComponent(i, k) / cell)).join('/')
+      if (!cells.has(key)) {
+        cells.set(key, vertices.length)
+        vertices.push(i)
+      }
+      particleByVertex[i] = cells.get(key)
+    }
+    if (vertices.length <= 8192) break
+    if (cell > 0.1) throw Error('The garment exceeds the portable cloth budget.')
+  }
+  const inverseMass = vertices.map(garmentMobility(mesh))
+  for (const i of pins) inverseMass[particleByVertex[i]] = 0
+  return { vertices, particleByVertex, inverseMass }
+}
 function portraitShell(mesh, look) {
   const material = portraitMaterial(look)
   if (!material) return
@@ -987,7 +1027,9 @@ function portraitShell(mesh, look) {
       }
     }
   }
+  const { particleByVertex, inverseMass } = garmentParticles(mesh)
   for (let i = 0; i < n; i++) {
+    if (!inverseMass[particleByVertex[i]]) continue
     const x = position.getX(i),
       y = position.getY(i),
       z = position.getZ(i),

@@ -22,25 +22,38 @@ function compareBuffer(handle, expected) {
 function compareMaps(renderer, model, world, morphs) {
   const counts = {}
   const altered = new Uint8Array(pixels.length)
-  for (const kind of ['normal', 'metallicRoughness']) {
+  for (const kind of ['normal', 'metallicRoughness', 'vertexColor']) {
     const affected = renderer.surfaces.filter((surface) => {
+      if (kind === 'vertexColor') return surface.colors
       const material = model.document.materials?.[model.meshes.find((mesh) => mesh.node === surface.node).material]
       return kind === 'normal' ? material?.normalTexture : material?.pbrMetallicRoughness?.metallicRoughnessTexture
     })
     if (!affected.length) continue
     const field = kind === 'normal' ? 'normalScale' : 'materialMap'
     const originals = affected.map((s) => s[field])
-    for (const s of affected) s[field] = kind === 'normal' ? 0 : s.color
+    for (const s of affected) {
+      if (kind === 'vertexColor') {
+        gl.bindVertexArray(s.vao)
+        gl.disableVertexAttribArray(5)
+        gl.bindVertexArray(null)
+      } else s[field] = kind === 'normal' ? 0 : s.color
+    }
     renderer.draw(world, {}, morphs)
     gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, altered)
     check(gl.getError() === gl.NO_ERROR, 'Material readback failed')
     affected.forEach((s, i) => {
-      s[field] = originals[i]
+      if (kind === 'vertexColor') {
+        gl.bindVertexArray(s.vao)
+        gl.enableVertexAttribArray(5)
+        gl.bindVertexArray(null)
+      } else s[field] = originals[i]
     })
     let count = 0
     for (let i = 0; i < pixels.length; i += 4) {
       if (pixels[i] !== altered[i] || pixels[i + 1] !== altered[i + 1] || pixels[i + 2] !== altered[i + 2]) count++
     }
+    if (kind === 'vertexColor' && model.meshes.some((mesh) => mesh.name === 'HairStrands'))
+      check(count > 0, 'Hair and face tints did not affect rendered pixels')
     counts[kind] = count
   }
   return counts

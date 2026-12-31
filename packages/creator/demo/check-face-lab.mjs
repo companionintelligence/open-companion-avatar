@@ -190,6 +190,31 @@ try {
     document.querySelector('#motion')?.selectedOptions[0]?.textContent.includes('Face capture'),
   )
   await page.screenshot({ path: out + '/Preview/Live.png' })
+  // A second GLB supplies only its motion. Freeze the skeleton, then
+  // exercise the exported solver with opposite wind without restarting it.
+  await page.locator('input[type=file]').setInputFiles(out + '/Animated-face.glb')
+  await page.waitForFunction(() =>
+    document.querySelector('#motion')?.selectedOptions[0]?.textContent.startsWith('Imported · '),
+  )
+  await page.locator('#face[aria-pressed=true]').click()
+  await page.locator('#play').click()
+  assert.equal(await page.locator('#play').innerText(), 'Play')
+  const simulate = page.getByRole('checkbox', { name: 'Live physics on pause' })
+  await simulate.check()
+  const windPose = async (wind) => {
+    await page.locator('#wind').fill(String(wind))
+    await page.evaluate(async () => {
+      for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame)
+    })
+    return page.locator('canvas').screenshot()
+  }
+  const left = await windPose(-16)
+  const right = await windPose(20)
+  assert(!left.equals(right), 'The garment and hair should move while the pose is held')
+  assert.equal(await page.locator('#play').innerText(), 'Play')
+  await simulate.uncheck()
+  await page.locator('#reset').click()
+  assert.equal(await simulate.isChecked(), false)
   assert.deepEqual(errors, [])
   console.log('Passed offline')
 } catch (error) {

@@ -106,7 +106,6 @@ export function viewport(
       face.lerp(root.getObjectByName('RightEye')!.getWorldPosition(projected), 0.5)
       face.y -= 0.038 * scale
       face.z -= 0.056 * scale
-      studio.setup(root, close)
     }
     if (creature) root.getObjectByName('Head')!.getWorldPosition(face)
     if (recipe.seated) {
@@ -117,6 +116,7 @@ export function viewport(
     const small = stage.clientWidth < 610
     const angle = portrait ? (creature && !collar ? -0.42 : -0.21) : yaw,
       tilt = portrait ? 0.07 : elevation
+    if (human) studio.setup(root, close, angle)
     const full = creature
       ? scale * Math.max(flying ? 2.64 : stag ? 2.2 : 2.08, (flying ? 3.65 : 2.66) / aspect)
       : Math.max(

@@ -27,6 +27,17 @@ def verify_package(path):
     print(f"Verified {len(files)} package entries in {path}", flush=True)
 
 
+def rigid_attachments(glb):
+    """Read only the glTF JSON header to check imported rigid meshes independently."""
+    with glb.open('rb') as stream:
+        stream.seek(12)
+        length = int.from_bytes(stream.read(4), 'little')
+        if stream.read(4) != b'JSON' or not 0 < length <= 96 * 1024 * 1024:
+            raise ValueError("Expected a Studio GLB with an embedded JSON chunk.")
+        doc = json.loads(stream.read(length))
+    return sum('mesh' in node and 'skin' not in node for node in doc['nodes'])
+
+
 def verify(unity, version, glbs, packages):
     # The project contains no third-party packages, importers or application code.
     with TemporaryDirectory(prefix="studio-unity-") as temp:
@@ -45,7 +56,9 @@ def verify(unity, version, glbs, packages):
         for glb in glbs:
             log = project / "verify.log"
             package = packages / (glb.stem + ".unitypackage") if packages else project / "Avatar.unitypackage"
-            env = dict(os.environ, COMPANION_TEST_GLB=str(glb), COMPANION_TEST_PACKAGE=str(project / "Avatar.unitypackage"))
+            env = dict(os.environ, COMPANION_TEST_GLB=str(glb),
+                       COMPANION_TEST_RIGID=str(rigid_attachments(glb)),
+                       COMPANION_TEST_PACKAGE=str(project / "Avatar.unitypackage"))
             print(f"Importing {glb.name} with Unity {version}", flush=True)
             # EnterPlaymode is asynchronous. The test exits after both new clips have run.
             result = subprocess.run([

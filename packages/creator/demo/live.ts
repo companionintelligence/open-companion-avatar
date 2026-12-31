@@ -121,8 +121,11 @@ async function run() {
     byId('play').textContent = playing ? 'Pause' : 'Play'
   }
   const linked = () => Boolean(voice.src) && Number(clips.value) === speech
+  const simulate = byId('simulate') as HTMLInputElement
+  if (!hasWind) byId('hold-physics').style.display = 'none'
   wind.oninput = () => {
-    if (!playing && design) updateHair(scene, hairTime, false, Number(wind.value))
+    if (!playing && !simulate.checked && design)
+      updateHair(scene, hairTime, false, Number(wind.value))
   }
   const select = () => {
     voice.pause()
@@ -243,6 +246,7 @@ async function run() {
   byId('reset').onclick = () => {
     angle = 0
     wind.value = initialWind
+    simulate.checked = false
     turning = close = false
     for (const k of ['turn', 'face']) byId(k).setAttribute('aria-pressed', 'false')
     select()
@@ -272,7 +276,9 @@ async function run() {
       if (design) updateHair(scene, hairTime, true)
       discontinuity = false
     }
-    if (playing) {
+    // Keep the mixer and audio clock at the chosen pose while testing a
+    // new wind load. A paused recording must never advance with the solver.
+    if (playing || simulate.checked) {
       // The spring integrator takes absolute time, while cloth takes frame time.
       hairTime += dt
       if (design) updateHair(scene, hairTime, false, Number(wind.value))
@@ -312,7 +318,7 @@ async function run() {
         target.y -= 0.042 * scale
         target.z -= 0.06 * scale
       }
-      lights.setup(scene, close)
+      lights.setup(scene, close, angle)
     }
     camera.position.set(4 * Math.sin(angle), 0, 4 * Math.cos(angle)).add(target)
     camera.lookAt(target)

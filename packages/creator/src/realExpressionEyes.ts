@@ -6,7 +6,7 @@ import {
   LinearFilter,
   LinearMipmapLinearFilter,
   MathUtils,
-  MeshStandardMaterial,
+  MeshPhysicalMaterial,
   SRGBColorSpace,
   Vector3,
 } from 'three'
@@ -44,7 +44,7 @@ function irisMap(hex: string) {
         v = (y + 0.5 - size * 0.5) / (size * 0.18)
       const r = Math.hypot(u, v),
         a = Math.atan2(v, u) + (x >= size ? 2.38 : 0)
-      const pupil = smooth(r, 0.366, 0.42)
+      const pupil = smooth(r + 0.005 * Math.cos(21 * a), 0.341, 0.392)
       const sclera = smooth(r, 0.938, 1.085)
       const grain = random() - 0.5
       const rim = 1 - 0.66 * smooth(r + grain * 0.03, 0.81, 0.983)
@@ -60,16 +60,24 @@ function irisMap(hex: string) {
           0.105 * Math.cos(27 * a - 6 * r) * Math.sin(12 * r) +
           0.136 * grain
         const band = 0.551 + 0.034 * Math.cos(13 * a) + 0.035 * Math.sin(29 * curve)
-        ring = Math.exp(-sq((r - band) / 0.071))
+        ring = Math.exp(-sq((r - band) / 0.059))
+        // Small dark openings between stromal fibres around the collarette,
+        // and interrupted contraction furrows near the limbus.
+        const holes = smooth(Math.cos(curve * 43 + 0.8 * Math.sin(a * 22)), 0.28, 0.94)
+        const crypt = Math.exp(-sq((r - band - 0.056) / 0.096)) * holes
+        const furrow = Math.sin((r + 0.009 * Math.sin(13 * a)) * 92) * smooth(r, 0.67, 0.84)
+        fibres -= 0.33 * crypt + 0.079 * furrow * smooth(Math.sin(6 * a), -0.8, 0.32)
       } else {
         const bend = 2.1 * Math.sin(4 * a + 7 * r) + Math.cos(6 * a + 13 * r)
         vessel = Math.max(0, Math.sin(29 * a + bend)) ** 36 * smooth(r, 1.13, 1.99)
       }
-      const glow = 0.938 - 0.236 * MathUtils.clamp(v, -1, 1) + fibres
+      const glow = 0.914 - 0.146 * MathUtils.clamp(v, -1, 1) + fibres
+      const haze = Math.exp(-sq((r - 1.07) / 0.115))
       for (let j = 0; j < 3; j++) {
         const pigment = rgb[j] * glow + 0.062 * ring * (2 - j)
         const body = (1 - pupil) * (0.034 + 0.008 * j) + pupil * pigment * rim
-        const white = 0.736 - 0.008 * j - vessel * j * 0.075 + 0.012 * grain
+        const white =
+          0.704 - 0.019 * j - vessel * j * 0.068 + 0.012 * grain - haze * (0.124 - 0.036 * j)
         const tone = body * (1 - sclera) + white * sclera
         pixels[i++] = MathUtils.clamp(Math.round(255 * tone), 0, 255)
       }
@@ -84,9 +92,22 @@ function irisMap(hex: string) {
   return map
 }
 
+// Sample the actual lid curves in face space, including the slant of a
+// fitted eye. Contact shadow falls away in millimetres from the lash line.
+function margin(p: Float32Array, ids: readonly number[], sign: number) {
+  const sorted = Array.from(ids).sort((a, b) => sign * (p[3 * a] - p[3 * b]))
+  return (x: number) => {
+    const next = sorted.findIndex((id) => sign * (p[3 * id] - x) > 0)
+    if (next <= 0) return p[3 * sorted[next === 0 ? 0 : sorted.length - 1] + 1]
+    const a = 3 * sorted[next - 1],
+      b = 3 * sorted[next]
+    return MathUtils.lerp(p[a + 1], p[b + 1], (x - p[a]) / (p[b] - p[a]))
+  }
+}
+
 const point = (p: Float32Array, id: number) => new Vector3().fromArray(p, 3 * id)
 
-export function eyes(points: Float32Array, iris: string): [BufferGeometry, MeshStandardMaterial] {
+export function eyes(points: Float32Array, iris: string): [BufferGeometry, MeshPhysicalMaterial] {
   const geo = new BufferGeometry(),
     pos: number[] = [],
     uv: number[] = [],
@@ -97,6 +118,8 @@ export function eyes(points: Float32Array, iris: string): [BufferGeometry, MeshS
     count = (columns + 1) * (rows + 1)
   geo.morphAttributes.position = []
   for (const { side, sign, upper, lower } of lids) {
+    const upperLid = margin(points, upper, sign),
+      lowerLid = margin(points, lower, sign)
     const top = point(points, upper[4]),
       bottom = point(points, lower[4])
     const center = top.clone().lerp(bottom, 0.5)
@@ -162,11 +185,13 @@ export function eyes(points: Float32Array, iris: string): [BufferGeometry, MeshS
           (sign > 0 ? 0.25 : 0.75) + 0.09 * MathUtils.clamp((x - cx) / radius, -2.68, 2.68),
           0.5 + (0.18 * (y - cy)) / radius,
         )
+        const above = upperLid(center.x + x) - (center.y + y)
+        const below = center.y + y - lowerLid(center.x + x)
         const socket = Math.max(
-          0.22,
-          (1 - 0.54 * smooth(Math.abs(x) / width, 0.32, 0.99)) *
-            (1 - 0.71 * smooth((y - tilt * x) / height, 0.03, 0.47)) *
-            (1 - 0.37 * smooth((tilt * x - y) / height, 0.19, 0.47)),
+          0.12,
+          (1 - 0.51 * smooth(Math.abs(x) / width, 0.28, 1)) *
+            (0.18 + 0.82 * smooth(above, 0.0004, 0.0052)) *
+            (0.44 + 0.56 * smooth(below, 0, 0.0027)),
         )
         const duct = smooth((-sign * x) / width, 0.52, 0.89)
         color.push(
@@ -192,10 +217,15 @@ export function eyes(points: Float32Array, iris: string): [BufferGeometry, MeshS
   animateSkinNormals(geo)
   return [
     geo,
-    new MeshStandardMaterial({
+    new MeshPhysicalMaterial({
       map: irisMap(iris),
       vertexColors: true,
-      roughness: 0.236,
+      // Standard glTF keeps a broad wet reflection. KHR_materials_clearcoat
+      // adds a small, high-frequency glint that moves with the corneal dome.
+      roughness: 0.29,
+      ior: 1.38,
+      clearcoat: 0.52,
+      clearcoatRoughness: 0.158,
     }),
   ]
 }

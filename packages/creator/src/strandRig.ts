@@ -85,8 +85,9 @@ export function strandRig(scene: Scene, head: Bone, centre: Vector3, style: Port
     return { add, bind }
   }
   const ribbons = layer(2),
-    fibres = layer(3)
-  function finish(ribbon: Mesh, solid: Mesh) {
+    fibres = layer(3),
+    wisps = layer(3)
+  function finish(ribbon: Mesh, solid: Mesh, fine: Mesh) {
     // A separate palette keeps the original 64 body joints and garment
     // bindings unchanged. Both surfaces share the same fitted guide skeleton.
     const bones = [head]
@@ -128,6 +129,7 @@ export function strandRig(scene: Scene, head: Bone, centre: Vector3, style: Port
     const skeleton = new Skeleton(bones)
     ribbons.bind(ribbon, skeleton)
     fibres.bind(solid, skeleton)
+    wisps.bind(fine, skeleton)
   }
-  return { ribbon: ribbons.add, fibre: fibres.add, finish }
+  return { ribbon: ribbons.add, fibre: fibres.add, wisp: wisps.add, finish }
 }

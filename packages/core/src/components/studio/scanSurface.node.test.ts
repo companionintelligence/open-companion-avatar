@@ -133,3 +133,27 @@ describe('360° surface reconstruction', () => {
     expect(() => calibrate(views, 4)).toThrow(/frame|cropped/)
   })
 })
+
+it('keeps the same fabric colour around a full orbit with auto exposure and white-balance jumps', () => {
+  const frames = turn(0.32)
+  for (const [index, frame] of frames.entries()) {
+    const angle = (index * Math.PI) / 6
+    const gain = 2 ** (0.34 * Math.sin(angle) + (index % 2 ? 0.1 : -0.1))
+    const tint = 2 ** (0.09 * Math.cos(angle))
+    for (let i = 0; i < frame.mask.length; i++) {
+      if (!frame.mask[i]) continue
+      frame.pixels.set([Math.round(134 * gain * tint), Math.round(103 * gain), Math.round(78 * gain / tint)], 4 * i)
+    }
+  }
+  const { cameras } = calibrate(frames, 6)
+  const shape = carve(cameras, 0.015)
+  const { pixels } = paint(shape, cameras, 1024)
+  // Include rear charts, projected edges, seam fills and the radiance pass.
+  const errors: number[] = []
+  for (let k = 0; k < pixels.length; k += 4) {
+    if (pixels[k] || pixels[k + 1] || pixels[k + 2])
+      errors.push(Math.max(Math.abs(pixels[k] - 134), Math.abs(pixels[k + 1] - 103), Math.abs(pixels[k + 2] - 78)))
+  }
+  expect(errors.length).toBeGreaterThan(60000)
+  expect(errors.sort((a, b) => a - b)[Math.floor(0.95 * errors.length)]).toBeLessThan(5)
+})

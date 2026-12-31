@@ -1,7 +1,7 @@
 /* global window */
 // This file is bundled into an empty local test page by test-engine-cloth.mjs.
 import { Animation, AnimationGroup, NullEngine, Scene, Vector3 } from '@babylonjs/core'
-import { AnimationClip, VectorKeyframeTrack } from 'three'
+import { AnimationClip, Vector3 as ThreeVector, VectorKeyframeTrack } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { loadStudioAvatar } from '../../packages/core/studio-assets/CompanionClothBabylon.mjs'
 import { CompanionClothPlugin } from '../../packages/core/studio-assets/CompanionCloth.mjs'
@@ -10,7 +10,7 @@ const check = (ok, message) => {
   if (!ok) throw new Error(message)
 }
 
-async function babylon(input) {
+async function babylon(input, fitted) {
   const engine = new NullEngine()
   const scene = new Scene(engine)
   scene.useRightHandedSystem = true
@@ -22,6 +22,7 @@ async function babylon(input) {
   const head = meshes.find((m) => m.name === 'Wolf3D_Head')
   if (head) check(head.morphTargetManager.numTargets > 0, 'Babylon lost face shapes')
   return {
+    expressions: meshes.find((m) => m.name === 'Expression')?.morphTargetManager?.numTargets,
     cloth: avatar,
     profile: avatar.profile,
     hips: () => hips.position.x - rest.x,
@@ -32,7 +33,7 @@ async function babylon(input) {
     },
     play(direction) {
       if (!direction) {
-        avatar.play(animationGroups[0])
+        avatar.play(fitted ? animationGroups.find((a) => a.name === 'Walk') : animationGroups[0])
         return
       }
       const action = new AnimationGroup(String(direction), scene)
@@ -60,7 +61,7 @@ async function babylon(input) {
   }
 }
 
-async function three(input) {
+async function three(input, fitted) {
   const gltf = await new GLTFLoader().register(CompanionClothPlugin).parseAsync(input, '')
   const { scene, cloth, animations } = gltf
   const hips = scene.getObjectByName('Hips')
@@ -70,13 +71,28 @@ async function three(input) {
   const mixer = cloth.createMixer()
   check(mixer === cloth.createMixer(), 'Created duplicate mixers')
   return {
+    expressions: scene.getObjectByName('Expression')?.morphTargetInfluences?.length,
     cloth,
     profile: scene.userData.companionClothSolver,
     hips: () => hips.position.x - rest.x,
     vertices(name) {
       const mesh = scene.getObjectByName(name)
       check(!mesh.morphTargetInfluences?.length, 'Three retained recorded cloth shapes')
-      return mesh.geometry.attributes.position.array
+      const base = mesh.geometry.attributes.position
+      if (!fitted) return base.array
+      // The fitted solver renders a separate mesh after skinning. Measure its
+      // offset from the animated surface so bone motion alone cannot pass.
+      const proxy = scene.getObjectByName(name + '_Fabric')
+      if (!proxy) return new Float32Array(base.array.length)
+      const offset = proxy.geometry.attributes.position.array.slice()
+      const point = new ThreeVector()
+      for (let i = 0; i < base.count; i++) {
+        mesh.applyBoneTransform(i, point.fromBufferAttribute(base, i))
+        offset[3 * i] -= point.x
+        offset[3 * i + 1] -= point.y
+        offset[3 * i + 2] -= point.z
+      }
+      return offset
     },
     play(direction) {
       mixer.stopAllAction()
@@ -89,7 +105,7 @@ async function three(input) {
               [...rest.toArray(), rest.x + direction * 0.36, rest.y, rest.z]
             )
           ])
-        : animations[0]
+        : fitted ? animations.find((a) => a.name === 'Walk') : animations[0]
       mixer.clipAction(clip).reset().play()
     },
     frame() {
@@ -121,7 +137,7 @@ function maxMotion(panel, a, b) {
   return peak
 }
 
-window.verify = async (input) => {
+window.verify = async (input, fitted = false) => {
   // Mutate a copy of the JSON only. Both hosts must stop before resolving links.
   const original = new DataView(input)
   const length = original.getUint32(12, true)
@@ -150,11 +166,15 @@ window.verify = async (input) => {
   }
   const measurements = {}
   for (const host of [babylon, three]) {
-    const model = await host(input)
+    const model = await host(input, fitted)
     const label = host === babylon ? 'Babylon' : 'Three'
     const results = (measurements[label] = {})
     const panels = model.profile.panels
-    check(panels.length >= 2, 'Expect a clothed avatar')
+    if (fitted) {
+      check(doc.scenes[doc.scene ?? 0].extras.avatarWorkshop?.portrait, 'Expected a detailed Workshop human')
+      check(panels.length === 1 && panels[0].node === 'Wolf3D_Outfit_Top', 'Expected a combined fitted outfit')
+      check(model.expressions === 66, label + ' lost fitted facial shapes')
+    } else check(panels.length >= 2, 'Expect a clothed avatar')
     for (const panel of panels) {
       const node = doc.nodes.find((node) => node.name === panel.node)
       for (const pin of node.extras?.scanPins ?? []) {
@@ -178,7 +198,7 @@ window.verify = async (input) => {
     model.cloth.setFabric('Off')
     const off = sample()
     panels.forEach((panel, i) => {
-      check(maxMotion(panel, rest[i], clips[0][i]) > 0.0001, 'No response on exported motion')
+      check(maxMotion(panel, rest[i], clips[0][i]) > 0.0001, label + ' no response on exported motion')
       check(maxMotion(panel, rest[i], off[i]) < 0.00001, 'Failed to restore rest geometry')
       check(maxMotion(panel, windy[i], clips[2][i]) > 0.0001, 'No response to wind')
       const delta = maxMotion(panel, clips[1][i], clips[2][i])

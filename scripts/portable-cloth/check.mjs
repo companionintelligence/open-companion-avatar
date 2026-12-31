@@ -22,6 +22,24 @@ function peak(panel, a, b) {
   return movement
 }
 
+export function verifyBind(model, bind) {
+  // Workshop binds meshes first, then scales the entire skeleton for height.
+  // Require exactly that requested scale at every joint, with no residual
+  // rotation or translation. Other exports retain the identity check.
+  const doc = model.document
+  const height = doc.scenes[doc.scene ?? 0].extras?.avatarWorkshop?.height ?? 0
+  check(Number.isInteger(height) && Math.abs(height) <= 100, 'Invalid Workshop height')
+  const scale = 1 + height * 0.0015
+  const expected = [scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, 1]
+  for (const skin of model.skins) {
+    const palette = skinMatrices(skin, bind)
+    check(
+      palette.every((x, i) => Math.abs(x - expected[i % 16]) < 0.0001),
+      'Bind pose did not preserve the requested stature'
+    )
+  }
+}
+
 export function verifyModel(model, cloth, render) {
   const pose = createPose(model)
   const hip = model.nodeIndex.get('Hips')
@@ -57,15 +75,14 @@ export function verifyModel(model, cloth, render) {
   const start = Array.from(hipRest)
   const untouched = model.nodeIndex.get('LeftForeArm')
   const arm = pose.local[untouched].rotation.slice()
-  for (const skin of model.skins) {
-    const palette = skinMatrices(skin, bind)
-    check(
-      palette.every((x, i) => Math.abs(x - Number((i % 16) % 5 === 0)) < 0.0001),
-      'Bind pose did not produce identity skin matrices'
-    )
-  }
+  verifyBind(model, bind)
   for (const mesh of model.meshes) {
     const source = model.document.meshes[model.document.nodes[mesh.node].mesh]
+    const color = source.primitives[0].attributes.COLOR_0
+    if (color !== undefined) {
+      const width = model.document.accessors[color].type === 'VEC3' ? 3 : 4
+      check(mesh.colors?.length === (mesh.positions.length / 3) * width, 'Lost vertex colors on ' + mesh.name)
+    }
     if (mesh.name === 'Wolf3D_Head') check(source.primitives[0].targets.length > 0, 'Lost face shapes')
     if (panels.some((p) => p.node === mesh.name))
       check(!source.primitives[0].targets, 'Retained recorded garment motion')

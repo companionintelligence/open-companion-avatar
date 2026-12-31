@@ -8,7 +8,7 @@ For a standalone page, enable cloth and choose **Download live HTML** in Motion 
 
 For the separate developer example, unzip the folder and open `index.html` in a WebGL 2 browser. Keep `demo.js` beside it. The [plain WebGL scene](../scripts/portable-cloth/demo.mjs), [PlayCanvas scene](../scripts/playcanvas-cloth/demo.mjs), [Babylon.js scene](../scripts/engine-cloth/babylon.mjs) and [Three.js scene](../scripts/engine-cloth/demo.mjs) create two opposite pivot turns after import. The tests above open these files directly with network access disabled.
 
-- Choose **Turn left** or **Turn right** and use **Back** to watch the cape.
+- Choose **Turn left** or **Turn right** and use **Back** to watch the garment from behind. The [WebGL 2](../scripts/test-portable-cloth.mjs) and [PlayCanvas](../scripts/test-playcanvas-cloth.mjs) examples can start with a fitted Workshop export.
 - Choose **Hold pose** and change **Breeze** to isolate the wind. Set **Fabric** to **Off** for ordinary skeletal deformation.
 - Choose **Open a local GLB** to try an original Studio file up to 96 MiB. Use an export with version 1 cloth constraints and its original mesh order.
 
@@ -77,7 +77,7 @@ If your engine already animates the rig, skip `createPose` and pass your current
 
 The [renderer](../scripts/portable-cloth/renderer.mjs) uses each panel's numeric `node` index to identify its mesh. Stream the returned `positions` and `normals` as complete bind-space buffers before skinning. The solver overwrites these arrays each update. Copy frames you need to keep. Call `cloth.reset()` after seeking, teleporting or switching clips. Disable recorded `Cloth_*` targets and cloth spring updates if you load the original GLB with a separate importer. The [reader](../packages/core/studio-assets/CompanionClothPortable.mjs) removes those overrides from its parsed document and leaves the input bytes intact.
 
-The reader supports the Studio subset of binary glTF with embedded PNG or JPEG images, skinned triangles and linear or stepped bone tracks. The WebGL example uses base color, normal and metallic-roughness maps. Lighting is simplified. To play [recorded expressions](../scripts/portable-cloth/test-shapes.mjs), upload each entry in `pose.morphs` by node before skinning. The [pose checks](../scripts/portable-cloth/check.mjs) cover interpolation and restoring face weights when switching clips. The solver limits catch-up to four steps per frame at 60 Hz. Check contact poses and fast moves for clipping. The [GPU test](../scripts/portable-cloth/browser.mjs) checks the updated position and normal buffers and visible pixels.
+The reader supports the Studio subset of binary glTF with embedded PNG or JPEG images, skinned triangles and linear or stepped bone tracks. The WebGL example combines [vertex colours](../scripts/portable-cloth/browser.mjs) with base colour, normal and metallic-roughness maps. Lighting is simplified. To play [recorded expressions](../scripts/portable-cloth/test-shapes.mjs), upload each entry in `pose.morphs` by node before skinning. The [pose checks](../scripts/portable-cloth/check.mjs) cover interpolation and restoring face weights when switching clips. The solver limits catch-up to four steps per frame at 60 Hz. Check contact poses and fast moves for clipping. The [GPU test](../scripts/portable-cloth/browser.mjs) checks the updated position and normal buffers and visible pixels.
 
 ### Reproduce the portable tests
 
@@ -186,6 +186,13 @@ node scripts/test-engine-cloth.mjs --babylon "$BJS" \
 
 Use your own animated Studio GLBs in place of those fixture names. The [checks](../scripts/engine-cloth/check.mjs) require at least two garments, compare opposite hip movements in bind space and verify a response to wind. The example expects a cape for the initial rear view. The [browser runner](../scripts/test-engine-cloth.mjs) also checks rendered output, action switching, mobile width, reopening the sample, rejection of invalid inputs and the absence of HTTP requests.
 
+To check a fitted Workshop export, set `BJS` and `PC` to the local Babylon.js and PlayCanvas `node_modules` directories from the examples above. The [offline browser test](../scripts/test-fitted-cloth.mjs) checks motion in Three.js, Babylon.js and PlayCanvas. The [attachment tests](../packages/creator/src/portableFabric.test.ts) also exercise the nine fitted character presets across six clothing designs. The [skin matrix checks](../scripts/portable-cloth/check.test.mjs) account for the height chosen in Workshop.
+
+```sh
+pnpm --filter @ci-avatar/creator check:face
+node scripts/test-fitted-cloth.mjs --babylon "$BJS" --playcanvas "$PC" packages/creator/dist/proof/Animated-face.glb
+```
+
 ## Godot 4
 
 The [Godot integration test](../scripts/verify-godot-cloth.gd) runs an exported action and two new actions on the same avatar. It uses the [single-file GDScript component](../packages/core/studio-assets/CompanionCloth.gd) and Godot's built-in GLTFDocument and AnimationPlayer. You can run it entirely within a Godot project.
@@ -257,7 +264,9 @@ The [importer](../packages/core/studio-assets/CompanionClothImporter.cs) preserv
 ### Scope
 
 - Use a self-contained Studio GLB up to 96 MiB with version 1 cloth settings and solver data. All inputs are local. The importer rejects linked buffers and images. Unity itself needs a working editor installation and license.
-- This is a Studio-specific conversion. It supports indexed skinned triangle meshes, embedded PNG or JPEG base colors, and linear skeletal animation. It uses a Generic rig. Clips from an unrelated skeleton need retargeting. Recheck materials when changing render pipelines.
+- The [fitted-human test](../scripts/VerifyUnityCloth.cs) checks a single combined garment, sparse jaw deltas, animated face weights, rigid attachments and vertex colours. Unity's standard materials use a mean tint for untextured strands. The original per-vertex colours remain on the mesh for custom shaders.
+- The [importer](../packages/core/studio-assets/CompanionClothImporter.cs) sets up continuous capsule contacts and selects separated particles for [Unity self-collision](https://docs.unity.com/en-us/engine/6000.3/script-reference/unityengine/cloth/setselfandintercollisionindices). Thin surfaces can still cross between samples. Inspect cuffs and hems after replacing a clip.
+- This is a Studio-specific conversion. It supports indexed triangle meshes, [unindexed triangle accessories](../packages/core/src/components/studio/workshop.node.test.ts), embedded PNG or JPEG base colours and linear skeletal and facial animation. It uses a Generic rig. Clips from an unrelated skeleton need retargeting. Recheck materials when changing render pipelines.
 - Cloth motion depends on the host solver. Check cuffs, collars and fast turns on each new movement. Dense scans can be expensive. A plain GLB viewer needs support for the file's physics extension to simulate new motion. A recorded take carries the cloth movement for that take.
 - For Blender's separate native import path, install [companion_cloth.py](../packages/core/studio-assets/companion_cloth.py) and use **File → Import → Companion avatar with cloth (.glb)**. The [Blender test](../scripts/test-blender-cloth.py) reopens the saved scene without the add-on and applies replacement movements.
 
@@ -269,7 +278,7 @@ Run the [headless test](../scripts/test-unity-cloth.py) with one or more animate
 python3 scripts/test-unity-cloth.py \
   --unity "$HOME/Unity/Hub/Editor/6000.7.1f1/Editor/Unity" \
   --package-dir "$HOME/Downloads/Studio-cloth" \
-  studio-scan.glb full-turn-live.glb full-turn-baked.glb
+  studio-scan.glb full-turn-live.glb full-turn-baked.glb Animated-face.glb
 ```
 
 The [test harness](../scripts/VerifyUnityCloth.cs) plays the generated clip and samples opposite hip movements on two additional instances. It checks that every garment has fixed and free particles, the fixed particles follow the animation within 0.5 mm, and each garment responds to the reversed movement by more than 0.1 mm relative to its pins. It also checks the collision references, embedded texture, removal of recorded cloth shapes and preservation of the jaw shape on a Studio head.

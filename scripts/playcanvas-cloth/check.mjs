@@ -91,11 +91,12 @@ async function rejects(input, word) {
   check(rejected, 'Unexpected result for invalid input')
 }
 
-window.verifyFile = async (file) => {
+window.verifyFile = async (file, fitted) => {
   const input = await file.arrayBuffer()
   const length = new DataView(input).getUint32(12, true)
   const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(input, 20, length)))
   const { panels } = doc.scenes[doc.scene ?? 0].extras.companionClothSolver
+  fitted ??= Boolean(doc.scenes[doc.scene ?? 0].extras.avatarWorkshop?.portrait)
   const initial = app.assets.list().length
   doc.buffers[0].uri = 'https://example.invalid/linked.bin'
   await rejects(replacementHeader(input, doc), 'External')
@@ -116,7 +117,12 @@ window.verifyFile = async (file) => {
     tracks.length === (doc.animations?.length ?? 0) && (!hasTake || tracks[0] instanceof AnimTrack),
     'Missing animation'
   )
-  check(panels.length >= 2, 'Choose a Studio export with two garments')
+  if (fitted) {
+    check(doc.scenes[doc.scene ?? 0].extras.avatarWorkshop?.portrait, 'Expected a detailed Workshop human')
+    check(panels.length === 1 && panels[0].node === 'Wolf3D_Outfit_Top', 'Expected a combined fitted outfit')
+    const face = root.findByName('Expression').render.meshInstances[0]
+    check(face.morphInstance?.morph.targets.length === 66, 'PlayCanvas lost fitted facial shapes')
+  } else check(panels.length >= 2, 'Choose a Studio export with two garments')
   const hips = root.findByName('Hips')
   const origin = hips.getLocalPosition().clone()
   const unaffected = ['LeftArm', 'RightForeArm', 'Spine', 'LeftLeg'].map((name) => {
@@ -139,7 +145,7 @@ window.verifyFile = async (file) => {
   }
   const rest = sample()
   avatar.setBreeze(0)
-  avatar.play(tracks[0])
+  avatar.play(fitted ? tracks.find((a) => a.name === 'Walk') : tracks[0])
   for (let i = 0; i < 18; i++) {
     if (!hasTake) hips.setLocalPosition(origin.x, origin.y + 0.004 * i, origin.z)
     frame()

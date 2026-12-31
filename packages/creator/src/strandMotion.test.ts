@@ -41,7 +41,9 @@ it.each(cuts.filter((c) => c !== 'none'))(
   'pins %s roots, moves cards and fibres and settles after wind',
   (cut) => {
     const scene = createAvatar(design(cut))
-    const moving = ['HairStrands', 'HairFibres'].map((n) => scene.getObjectByName(n) as SkinnedMesh)
+    const moving = ['HairStrands', 'HairFibres', 'HairWisps'].map(
+      (n) => scene.getObjectByName(n) as SkinnedMesh,
+    )
     const surface = scene.getObjectByName('Expression') as SkinnedMesh
     expect(surface.skeleton.bones).toHaveLength(64)
     expect(moving[0].skeleton).toBe(moving[1].skeleton)
@@ -209,6 +211,9 @@ it('exports standard joint rotations and responds to a new motion after GLB relo
       expect(parser.json.extensionsUsed).toContain('KHR_materials_anisotropy')
       expect((locks.material as MeshPhysicalMaterial).anisotropy).toBeGreaterThan(0.5)
       expect(locks.geometry.attributes.tangent.count).toBe(locks.geometry.attributes.position.count)
+      const wisps = root.getObjectByName('HairWisps') as SkinnedMesh
+      expect(wisps.skeleton.bones[1]).toBe(hair.skeleton.bones[1])
+      const rest = wisps.geometry.attributes.position.array.slice()
       const strands = hair.geometry.attributes.position.array.slice()
       expect(hair.skeleton.bones[0].name).toBe('Head')
       expect(hair.geometry.attributes.skinWeight.normalized).toBe(true)
@@ -228,6 +233,8 @@ it('exports standard joint rotations and responds to a new motion after GLB relo
         hair.skeleton.bones.slice(1).some((b) => b.quaternion.angleTo(new Quaternion()) > 0.01),
       ).toBe(true)
       expect(hair.geometry.attributes.position.array.some((v, i) => v !== strands[i])).toBe(live)
+      expect(wisps.geometry.attributes.position.array.some((v, i) => v !== rest[i])).toBe(live)
+      expect(wisps.geometry.attributes.position.getX(0)).toBe(rest[0])
       motion.stopAllAction()
       disposeAvatar(new Scene().add(root))
     }

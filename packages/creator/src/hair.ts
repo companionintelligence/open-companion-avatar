@@ -204,7 +204,7 @@ function dynamics(scene: Object3D) {
   }
   let previous: number | undefined
   let lastWind = 0
-  let flex: ReturnType<typeof strandFlex> | null
+  let flex: ReturnType<typeof strandFlex>[] | undefined
   return (seconds: number, reset: boolean, wind: number, individual: boolean) => {
     let dt = previous === undefined ? 0 : seconds - previous
     if (!reset && dt === 0 && previous !== undefined) {
@@ -288,8 +288,10 @@ function dynamics(scene: Object3D) {
       d.subVectors(position, origin).normalize()
       velocity.addScaledVector(d, -velocity.dot(d))
     }
-    if (portrait && individual && flex === undefined) flex = strandFlex(scene.getObjectByName('HairFibres')) ?? null
-    flex?.(dt, seconds, force * amount, rebase || !individual)
+    if (portrait && individual && !flex) {
+      flex = ['HairFibres', 'HairWisps'].map((name) => strandFlex(scene.getObjectByName(name)))
+    }
+    if (flex) for (const layer of flex) layer?.(dt, seconds, force * amount, rebase || !individual)
   }
 }
 const drivers = new WeakMap<Object3D, ReturnType<typeof dynamics>>()

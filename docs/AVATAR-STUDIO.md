@@ -188,6 +188,18 @@ For a person turning in front of a fixed camera, Studio estimates angle changes 
 
 For a multi-height camera rig, use the [local photo preparation steps](SCAN-VERIFICATION.md) before importing the numbered views. Normal photos and videos can go straight into Studio. [Photo and video verifier](../scripts/verify-avatar-scan.mjs)
 
+### Check colour across a turn
+
+The [overlap tests](../packages/core/src/components/studio/scanExposure.node.test.ts) and [surface tests](../packages/core/src/components/studio/scanSurface.node.test.ts) cover how the scan compares the same visible surface across cameras. It corrects relative colour and exposure only where the overlap supports a correction. Capture the back and both profiles to supply details hidden in a front view.
+
+Run the [local measurement](../apps/web/qa/scan-exposure.mjs) from the repository root with the web development server on port 5173. Supply registered views in turn order and the camera distance in metres. Keep the images outside the web root.
+
+```sh
+PORT=5173 DISTANCE=1.3 node apps/web/qa/scan-exposure.mjs /private/views/{00..15}.jpg
+```
+
+On 16 registered photographs from [Yukihiro Iwayama’s full-body dataset](https://github.com/HappyOcean/Full_Body_Photogrammetry), the [held-out comparison](../apps/web/qa/scan-exposure.mjs) measured 62,123 overlapping sample pairs. Mean absolute channel difference fell slightly from 14.024 to 13.938 on a 0–255 scale. This measures colour agreement where views overlap. It cannot establish the accuracy of unseen geometry or identity.
+
 ### Animate a scan
 
 1. Open **Facial animation**. Move **Gaze**, try an expression or play a voice sample. **Try face sample** adds a four-second blink, smile, jaw and gaze sequence. The fitted surface supports 52 named ARKit controls and 14 speech shapes. The eye surfaces are curved patches with photographed irises and estimated margins under the lids. Teeth, tongue and the recessed mouth are inferred. A relaxed mouth and open eyes give the best starting point. [Expression tests](../packages/core/src/components/studio/scanExpression.node.test.ts) · [Studio scenario][browser]

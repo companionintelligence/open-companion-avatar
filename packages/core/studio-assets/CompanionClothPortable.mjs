@@ -16,6 +16,7 @@ const extensions = new Set([
   'KHR_materials_ior',
   'KHR_materials_sheen',
   'KHR_materials_anisotropy',
+  'KHR_materials_clearcoat',
   'KHR_materials_unlit',
   'VRMC_springBone'
 ])
@@ -302,6 +303,14 @@ function parseStudioGLB(input) {
     const positions = access.read(a.POSITION, 'VEC3', count)
     const normals = access.read(a.NORMAL, 'VEC3', count)
     const uv = a.TEXCOORD_0 === undefined ? null : access.read(a.TEXCOORD_0, 'VEC2', count)
+    // Workshop stores the groom dye and local skin shading in linear RGB.
+    // Retain optional vertex alpha for translucent accessories too.
+    let colors = null
+    if (a.COLOR_0 !== undefined) {
+      const type = doc.accessors[a.COLOR_0]?.type
+      requireData(type === 'VEC3' || type === 'VEC4', 'Invalid vertex colors.')
+      colors = access.read(a.COLOR_0, type, count)
+    }
     // Rigid attachments such as earrings and hair roots inherit their
     // node transform. Use a one-joint palette for the renderer without
     // changing the source hierarchy or accepting incomplete skin data.
@@ -315,9 +324,14 @@ function parseStudioGLB(input) {
     const joints = rigid ? new Float32Array(4 * count) : access.read(a.JOINTS_0, 'VEC4', count)
     const weights = rigid ? new Float32Array(4 * count) : access.read(a.WEIGHTS_0, 'VEC4', count)
     if (rigid) for (let i = 0; i < weights.length; i += 4) weights[i] = 1
-    const elements = doc.accessors[primitive.indices]?.count
+    // Extruded accessories (e.g. star earrings) store three consecutive
+    // vertices per face. Skinned garments still require explicit topology.
+    const implicit = rigid && primitive.indices === undefined
+    const elements = implicit ? count : doc.accessors[primitive.indices]?.count
     requireData(validIndex(elements - 1, 900000) && elements % 3 === 0)
-    const indices = access.read(primitive.indices, 'SCALAR', elements, true)
+    const indices = implicit
+      ? Uint32Array.from({ length: count }, (_, i) => i)
+      : access.read(primitive.indices, 'SCALAR', elements, true)
     requireData(
       indices.every((v) => v < count) &&
         weights.every((v) => bounded(v, 1)) &&
@@ -354,6 +368,7 @@ function parseStudioGLB(input) {
       positions,
       normals,
       uv,
+      colors,
       joints,
       weights
     })

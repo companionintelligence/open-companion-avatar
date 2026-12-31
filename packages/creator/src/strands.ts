@@ -19,6 +19,7 @@ export function strandGroom(
   centre: Vector3,
   clear?: (p: Vector3) => Vector3,
   bind?: (path: Vector3[]) => void,
+  name: 'HairFibres' | 'HairWisps' = 'HairFibres',
 ) {
   const capacity = 65535
   const positions = new Float32Array(3 * capacity)
@@ -34,7 +35,10 @@ export function strandGroom(
   const ring = new Vector3(),
     cross = new Vector3(),
     tip = new Vector3()
-  let seed = 0x9b3457
+  // Independent streams avoid perfect pairs when both layers grow from
+  // the same guide. A wisp uses a finer shaft and remains close to its lock.
+  const wisp = name === 'HairWisps'
+  let seed = wisp ? 0x7e9215 : 0x9b3457
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     return seed / 4294967296
@@ -64,7 +68,9 @@ export function strandGroom(
     bind?.(path)
     const base = vertices
     const phase = random() * turn
-    const width = (0.000099 + random() * 0.000083) * (fine ? 0.78 : 1)
+    const width = wisp
+      ? (0.000043 + random() * 0.000035) * (fine ? 0.82 : 1)
+      : (0.000099 + random() * 0.000083) * (fine ? 0.78 : 1)
     const variation = 0.55 + 1.8 * random() ** 2
     const warmth = random() * 0.26 - 0.13
     const root = path[0].clone().sub(centre).normalize()
@@ -115,11 +121,13 @@ export function strandGroom(
   function follow(guide: Vector3[], width: number, samples = guide.length) {
     const initial = guide[0].clone().sub(centre).normalize()
     const loose = random() < 0.23
-    const end = 0.81 + 0.19 * random()
+    const end = wisp ? 0.91 + 0.09 * random() : 0.81 + 0.19 * random()
     const offset = (random() - 0.5) * width * 0.75
     const phase = random() * turn
-    const frizz = (loose ? 0.0036 : 0.00104) * random()
-    const rise = 0.00085 + random() * (loose ? 0.0065 : 0.0028)
+    const frizz = (loose ? 0.0036 : 0.00104) * random() * (wisp ? 0.74 : 1)
+    const rise = wisp
+      ? 0.00045 + random() * (loose ? 0.0055 : 0.00175)
+      : 0.00085 + random() * (loose ? 0.0065 : 0.0028)
     const waves = turn * (0.98 + random() * 0.84)
     const path: Vector3[] = []
     for (let i = 0; i < samples; i++) {
@@ -150,11 +158,11 @@ export function strandGroom(
       geometry,
       new MeshPhysicalMaterial({
         vertexColors: true,
-        roughness: 0.515,
-        specularIntensity: 0.43,
+        roughness: wisp ? 0.44 : 0.515,
+        specularIntensity: wisp ? 0.62 : 0.43,
       }),
     )
-    mesh.name = 'HairFibres'
+    mesh.name = name
     mesh.userData.fibres = count
     return mesh
   }

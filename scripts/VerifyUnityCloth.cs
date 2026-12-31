@@ -77,7 +77,27 @@ public static class VerifyUnityCloth
         rest = hips.localPosition;
         var animator = model.GetComponent<Animator>();
         Expect(animator && animator.runtimeAnimatorController.animationClips.Length > 0, "No imported animation.");
+        var rigid = model.GetComponentsInChildren<MeshFilter>();
+        int expectedRigid = int.Parse(Environment.GetEnvironmentVariable("COMPANION_TEST_RIGID"));
+        Expect(rigid.Length == expectedRigid && rigid.All(r => r.sharedMesh && r.GetComponent<MeshRenderer>()),
+            "Lost rigid attachments.");
         var renderers = model.GetComponentsInChildren<SkinnedMeshRenderer>();
+        var fitted = renderers.SingleOrDefault(r => r.name == "Expression");
+        if (fitted != null)
+        {
+            var face = fitted.sharedMesh;
+            Expect(face.blendShapeCount == 66 && face.GetBlendShapeIndex("jawOpen") >= 0,
+                "Missing fitted facial shapes.");
+            var moves = new Vector3[face.vertexCount];
+            face.GetBlendShapeFrameVertices(face.GetBlendShapeIndex("jawOpen"), 0, moves, null, null);
+            Expect(moves.Any(v => v.sqrMagnitude > 1e-8f) && moves.Any(v => v.sqrMagnitude == 0),
+                "Invalid sparse jaw deltas.");
+            var curves = AnimationUtility.GetCurveBindings(animator.runtimeAnimatorController.animationClips[0]);
+            Expect(curves.Any(b => b.type == typeof(SkinnedMeshRenderer) && b.propertyName.StartsWith("blendShape.")),
+                "The imported face has no animated weights.");
+            Expect(!curves.Any(b => b.propertyName.StartsWith("blendShape.Cloth_")), "Baked cloth conflicts with native Cloth.");
+            Expect(face.colors.Length == face.vertexCount, "Lost fitted vertex colours.");
+        }
         Expect(renderers.Any(r => r.sharedMaterial.mainTexture), "Missing embedded texture.");
         foreach (var r in renderers)
         {
@@ -104,10 +124,21 @@ public static class VerifyUnityCloth
                 AnimationCurve.Linear(0, rest.x, .25f, rest.x + (i == 0 ? -.18f : .18f)));
         }
         peak = new float[garments[0].Length];
-        Expect(peak.Length >= 2, "Missing native cloth panels.");
+        // Fitted humans use one combined mesh. Other Studio looks use separate panels.
+        if (fitted != null)
+            Expect(peak.Length == 1 && garments[0][0].name == "Wolf3D_Outfit_Top", "Missing fitted garment.");
+        else Expect(peak.Length >= 2, "Missing native cloth panels.");
         foreach (var c in garments[0])
         {
             var co = c.coefficients;
+            if (fitted != null)
+            {
+                var indices = new List<uint>();
+                c.GetSelfAndInterCollisionIndices(indices);
+                Expect(c.enableContinuousCollision && c.useVirtualParticles > 0, "No swept or virtual contacts.");
+                Expect(c.selfCollisionDistance > 0 && c.selfCollisionStiffness > 0 &&
+                    indices.Count > 1 && indices.All(v => v < co.Length), "Missing particle self-collision.");
+            }
             Expect(c.capsuleColliders.Length > 0 && c.capsuleColliders.All(p => p), "Unbound cloth colliders.");
             Expect(co.Any(k => k.maxDistance == 0) && co.Any(k => k.maxDistance > 0), "Missing pins or free vertices.");
             Debug.Log($"CLOTH {c.name}: {co.Length} particles, {co.Count(k => k.maxDistance == 0)} pins.");

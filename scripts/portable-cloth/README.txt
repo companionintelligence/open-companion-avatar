@@ -2,7 +2,7 @@ Live cloth with plain WebGL 2
 
 Unzip this folder and open index.html in a WebGL 2 browser. Keep demo.js beside it. No installation, web server or 3D engine is needed. Use Open a local GLB to load a Studio avatar with cloth enabled. Your files stay on this device.
 
-Try Turn left, Turn right and Shoulder twist. These motion tracks are created after the GLB is loaded. Select Hold pose, move Breeze to 100% and view the cape from behind. Pause stops the action while the cloth settles. Fabric Off restores ordinary skeletal deformation.
+Try Turn left, Turn right and Shoulder twist. These motion tracks are created after the GLB is loaded. Select Hold pose, move Breeze to 100% and watch the garment from behind. Pause stops the action while the cloth settles. Fabric Off restores ordinary skeletal deformation.
 
 For your own renderer, copy CompanionClothPortable.mjs. It uses standard JavaScript and typed arrays. It runs without WebGL or a DOM. To sample the stored skeleton movement in a render loop.
 
