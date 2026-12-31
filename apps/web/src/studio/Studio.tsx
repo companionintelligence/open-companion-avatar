@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { Recipe } from '@ci-avatar/creator/recipes'
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import {
   AudioLines,
@@ -13,6 +14,8 @@ import {
   Library,
   PawPrint,
   PersonStanding,
+  Pencil,
+  UserRoundPlus,
   Play,
   ScanFace,
   ScanLine,
@@ -35,6 +38,12 @@ import {
   AvatarState,
   commandsFor,
   StudioPerformance,
+  commitRigSelection,
+  designs,
+  isLocalRig,
+  latestModel,
+  savedAvatar,
+  type SavedAvatar,
   StudioRig,
   StudioPortrait,
   TURNTABLE_RIG,
@@ -42,22 +51,27 @@ import {
   portraitOf,
   type Performance
 } from '@ci-avatar/core/services/studio'
-import { base, initial, perform, saved, start, store, download } from './guides'
 import {
-  bodies,
-  looks,
-  parsePack,
-  portablePack,
-  readPackFile,
-  readShelf,
-  type Pack,
-  type Body
-} from './format'
+  base,
+  initial,
+  perform,
+  saved,
+  start,
+  store,
+  download,
+  parseLocalGuide,
+  selectionFor,
+  type LocalGuide
+} from './guides'
+import { bodies, looks, portablePack, readPackFile, readShelf, type Pack, type Body } from './format'
 import { Checks, Workshop } from './Workshop'
 import { CreateYourself } from './CreateYourself'
 import { FoundryPanel } from './portrait/Panel'
 import type { Overlay } from './portrait/controller'
+import { WORKSHOP_RIG } from './privateModel'
 import './studio.css'
+
+const DesignEditor = lazy(() => import('@ci-avatar/core/components/studio'))
 
 type Crop = 'full' | 'head' | 'upper'
 type Props = {
@@ -66,6 +80,8 @@ type Props = {
   speaking: boolean
   voiceMode: string
   onPreview: (p: Performance) => void
+  detail: boolean
+  setDetail: (detail: boolean) => void
   crop: Crop
   setCrop: (c: Crop) => void
 }
@@ -101,7 +117,17 @@ const cached = () => {
     return null
   }
 }
-export default function Studio({ close, stop, speaking, voiceMode, onPreview, crop, setCrop }: Props) {
+export default function Studio({
+  close,
+  stop,
+  speaking,
+  voiceMode,
+  onPreview,
+  crop,
+  setCrop,
+  detail,
+  setDetail
+}: Props) {
   const [before] = useState(() => ({
     avatar: AvatarState.get(),
     portrait: StudioPortrait.get().current as Overlay | undefined,
@@ -125,19 +151,25 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
   const [review, setReview] = useState(false)
   const [loadingHead, setLoadingHead] = useState(false)
   const [capture, mode] = useState<'portrait' | 'turn' | 'foundry'>('portrait')
-  const [local, setLocal] = useState<string | undefined>(() =>
-    before.avatar.selectedModel.startsWith('blob:') ? before.avatar.selectedModel : undefined
-  )
-  const privateBody = local?.startsWith('blob:')
+  const [local, setLocal] = useState(() => selectionFor(before.avatar.selectedModel))
+  const [personal] = useSimpleStore(designs)
+  const [editor, edit] = useState<{ saved?: SavedAvatar; recipe?: Recipe }>()
+  const [embedded, setEmbedded] = useState<Recipe>()
+  const linked = draft.workshop ? savedAvatar(draft.workshop) : undefined
+  const design = !local && linked ? linked : undefined
+  const human = design?.design.workshop
+  const privateBody = !!local && (local.startsWith('blob:') || isLocalRig(local))
   const activeUrl = useRef<string | undefined>(undefined)
   function releasePreview() {
     if (activeUrl.current) URL.revokeObjectURL(activeUrl.current.split('#')[0])
     activeUrl.current = undefined
+    setEmbedded(undefined)
   }
-  function tryModel(url: string, message: string) {
+  function tryModel(url: string, message: string, recipe?: Recipe) {
     replacePortrait()
     releasePreview()
     activeUrl.current = url
+    setEmbedded(recipe)
     change('check')
     setLocal(url)
     setCrop('upper')
@@ -151,7 +183,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
   const body = base(draft.body)
   const role = useMemo(() => {
     const next = perform(draft)
-    if (local?.startsWith('blob:')) next.character.source = local
+    if (local) next.character.source = local
     return next
   }, [draft, local])
   const source = local ?? role.character.source
@@ -185,7 +217,6 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     notice('')
     askDelete(null)
     search('')
-    if (tab !== 'build' && local && !privateBody) setLocal(undefined)
     if (panel.current) panel.current.scrollTop = 0
   }
   function tryAction(action: () => void) {
@@ -199,7 +230,14 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     setDraft((old) => ({ ...old, ...p }))
     notice('')
   }
-  function open(p: Pack, i: number | null = null, external = false) {
+  function open(p: LocalGuide, i: number | null = null, external = false) {
+    const removed = p.workshop && !savedAvatar(p.workshop)
+    if (removed) {
+      // Keep an orphaned guide's text and voice editable. No deleted appearance
+      // is used for preview or included in a subsequent pack.
+      p = { ...p }
+      delete p.workshop
+    }
     replacePortrait()
     releasePreview()
     setDraft(p)
@@ -207,16 +245,58 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     setIndex(i)
     setReview(external)
     change('look')
+    if (removed) {
+      notice('Design removed. Choose a new appearance before saving this guide.', true)
+      return
+    }
     notice(
       external
         ? 'Review the role, speaking direction and voice before using this pack.'
         : 'Editing ' + p.name + '.'
     )
   }
+  function selectDesign(selected?: string) {
+    edit(undefined)
+    if (!selected && editor?.saved !== linked) {
+      notice('Design removed from this browser.')
+      return
+    }
+    replacePortrait()
+    releasePreview()
+    if (!selected) {
+      choose(draft.body)
+      return
+    }
+    if (isLocalRig(selected)) {
+      setLocal(selected)
+    } else {
+      const next = savedAvatar(selected)
+      if (!next) return
+      setLocal(undefined)
+      setDraft((old) => ({
+        ...old,
+        workshop: next.source,
+        name: old.name === body.name || old.name === design?.design.name ? next.design.name : old.name,
+        role: old.role === body.role || old.role === design?.design.role ? next.design.role : old.role
+      }))
+    }
+    setCrop('upper')
+    change('look')
+    notice(
+      isLocalRig(selected)
+        ? 'Previewing this file in this tab.'
+        : 'Design linked. Save your guide to keep its voice and role with this design.'
+    )
+  }
   function choose(id: Body) {
     replacePortrait()
     releasePreview()
     setLocal(undefined)
+    setDraft((old) => {
+      const next = { ...old }
+      delete next.workshop
+      return next
+    })
     const seed = start(id)
     const previous = start(draft.body)
     // Selecting another model should keep authored text and deliberate voice choices.
@@ -264,9 +344,10 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
   )
   function leave(apply: boolean) {
     tryAction(() => {
-      const chosen = apply && (!local || privateBody) ? perform(parsePack(draft)) : undefined
-      if (apply && privateBody && local && chosen) {
-        if (rig.source !== local) throw Error('Wait for the local model to load before continuing.')
+      const chosen = apply ? perform(parseLocalGuide(draft)) : undefined
+      if (local && chosen) {
+        if (privateBody && rig.source !== local)
+          throw Error('Wait for the local model to load before continuing.')
         chosen.character.source = local
       }
       if (apply && avatar.failedModel) throw Error('The preview could not load. Choose another guide.')
@@ -278,7 +359,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
         throw Error('Wait for the head to attach, or remove it before continuing.')
       const next = apply ? portrait : before.portrait
       if (!apply && next && priorControls) Object.assign(next.controls, priorControls)
-      if (next) Object.assign(next.controls, {pose:'Live',viseme:undefined})
+      if (next) Object.assign(next.controls, { pose: 'Live', viseme: undefined })
       replacePortrait(next)
       if (next !== before.portrait) before.portrait?.release()
       job.current++
@@ -289,10 +370,11 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
         if (before.avatar.selectedModel.startsWith('blob:') && before.avatar.selectedModel !== source)
           URL.revokeObjectURL(before.avatar.selectedModel.split('#')[0])
         StudioPerformance.set({ current: chosen })
+        commitRigSelection(source)
         updateModel(source)
-        if (!chosen) PersonalitySettingsState.set(before.manner)
       } else {
-        AvatarState.set(before.avatar)
+        const original = latestModel(before.avatar.selectedModel, sourceFor('june'))
+        AvatarState.set({ ...before.avatar, selectedModel: original })
         PersonalitySettingsState.set(before.manner)
       }
       close()
@@ -303,7 +385,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
       if (review) throw Error('Review this pack in Character before saving it.')
       if (!items) throw Error('Storage is unavailable. Export a pack instead.')
       if (local || portrait) throw Error('Local models stay in this session. Keep your original files.')
-      const p = parsePack(draft)
+      const p = parseLocalGuide(draft)
       const next = items.slice()
       const slot = copy || index === null ? next.length : index
       next[slot] = p
@@ -358,7 +440,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
       if (ticket === job.current) notice('Could not play this voice.', true)
     }
   }
-  const renderList = (list: Pack[], own: boolean) => {
+  const renderList = (list: LocalGuide[], own: boolean) => {
     const filtered = list
       .map((p, i) => ({ p, i }))
       .filter(({ p }) =>
@@ -368,17 +450,23 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
       filtered.map(({ p, i }) => (
         <div key={i} className="as-row">
           <button onClick={() => open(p, own ? i : null, !own)}>
-            <img alt="" src={portraitOf(perform(p).character.source)} />
+            {p.workshop && !savedAvatar(p.workshop) ? (
+              <UserRoundPlus size={18} />
+            ) : (
+              <img alt="" src={portraitOf(perform(p).character.source)} />
+            )}
             <span>
               <strong>{p.name}</strong>
-              <small>{p.role}</small>
+              <small>{p.workshop && !savedAvatar(p.workshop) ? 'Design removed' : p.role}</small>
             </span>
           </button>
           {own && (
             <>
-              <button title="Export" aria-label={'Export ' + p.name} onClick={() => packFile(p)}>
-                <Download size={17} />
-              </button>
+              {!p.workshop && (
+                <button title="Export" aria-label={'Export ' + p.name} onClick={() => packFile(p)}>
+                  <Download size={17} />
+                </button>
+              )}
               {deleting === i ? (
                 <button onClick={() => remove(i)}>Remove?</button>
               ) : (
@@ -404,6 +492,11 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
   }
   return (
     <section className="as-editor" data-studio="" aria-label="Companion Avatar Studio">
+      {editor && (
+        <Suspense fallback={<p role="status">Opening Workshop…</p>}>
+          <DesignEditor embedded {...editor} onClose={() => edit(undefined)} onUse={selectDesign} />
+        </Suspense>
+      )}
       <header className="as-top">
         <button
           ref={title}
@@ -463,6 +556,19 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
           )}
           {tab === 'look' && (
             <>
+              <div className="as-actions">
+                <button className="as-next" data-workshop="" onClick={() => edit({})}>
+                  <UserRoundPlus size={18} /> Create avatar
+                </button>
+                {(design || embedded) && (
+                  <button data-edit-design="" onClick={() => edit({ saved: design, recipe: embedded })}>
+                    <Pencil size={16} /> {embedded ? 'Edit a copy' : 'Edit design'}
+                  </button>
+                )}
+              </div>
+              {embedded && (
+                <p>Editing rebuilds the embedded design. Imported animation stays in the original GLB.</p>
+              )}
               <button
                 className="as-next"
                 onClick={() => {
@@ -518,15 +624,40 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                   </button>
                 </div>
               )}
-              {privateBody && (
+              {local && (
                 <button
                   onClick={() => {
+                    replacePortrait()
                     setLocal(undefined)
                     releasePreview()
                   }}
                 >
                   Return to library model
                 </button>
+              )}
+              {!!personal.length && (
+                <details open={!!design}>
+                  <summary>My designs · {personal.length}</summary>
+                  {personal.map((item) => (
+                    <div className="as-row" key={item.source}>
+                      <button
+                        data-design=""
+                        aria-pressed={item === design}
+                        onClick={() => selectDesign(item.source)}
+                      >
+                        {item.portrait && <img alt="" src={item.portrait} />}
+                        <span>
+                          {item.design.name}
+                          <small>{item.design.role}</small>
+                        </span>
+                        {item === design && <Check size={14} />}
+                      </button>
+                      <button aria-label={'Edit ' + item.design.name} onClick={() => edit({ saved: item })}>
+                        <Pencil size={16} />
+                      </button>
+                    </div>
+                  ))}
+                </details>
               )}
               <div className="as-section">
                 <strong>Appearance</strong>
@@ -553,16 +684,16 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                     <button
                       key={id}
                       data-body={id}
-                      aria-pressed={!local && draft.body === id}
+                      aria-pressed={!local && !design && draft.body === id}
                       onClick={() => choose(id)}
                     >
                       <img src={portraitOf(sourceFor(id))} alt="" />
                       <span>{base(id).name}</span>
-                      {!local && draft.body === id && <Check size={13} />}
+                      {!local && !design && draft.body === id && <Check size={13} />}
                     </button>
                   ))}
               </div>
-              {!local && body.outfits && (
+              {!local && !design && body.outfits && (
                 <label>
                   Outfit
                   <select value={draft.outfit} onChange={(e) => patch({ outfit: Number(e.target.value) })}>
@@ -654,7 +785,15 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
           )}
           {tab === 'check' && (
             <>
-              <Header title="Audition" />
+              <Header title="Audition">
+                <button
+                  aria-pressed={detail}
+                  onClick={() => setDetail(!detail)}
+                  title="Higher preview resolution for hair and fabric. Animation may slow down."
+                >
+                  Fine detail
+                </button>
+              </Header>
               <div className="as-actions">
                 {animal ? (
                   <>
@@ -782,7 +921,13 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                   key={source}
                   source={source}
                   overlay={portrait}
-                  supported={local ? local.endsWith(TURNTABLE_RIG) : draft.body === 'june'}
+                  supported={
+                    local
+                      ? local.endsWith(TURNTABLE_RIG) || local.endsWith(WORKSHOP_RIG)
+                      : design
+                        ? !!human?.portrait && !human.seated
+                        : draft.body === 'june'
+                  }
                   useJune={() => choose('june')}
                   onBusy={setLoadingHead}
                   setOverlay={replacePortrait}
@@ -800,6 +945,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                   onSelect={(selected) => {
                     replacePortrait()
                     setCrop('upper')
+                    releasePreview()
                     setLocal(selected)
                   }}
                 />
@@ -815,7 +961,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                 </button>
               </Header>
               <div className="as-actions">
-                <button disabled={!!local || !!portrait} onClick={() => packFile(draft)}>
+                <button disabled={!!local || !!portrait || !!design} onClick={() => packFile(draft)}>
                   <Download size={16} />
                   Export pack
                 </button>
@@ -833,6 +979,9 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                   />
                 </label>
               </div>
+              {design && (
+                <p>Designs stay in this browser. Use Edit design to export the avatar separately.</p>
+              )}
               <label className="as-search">
                 <Search size={17} />
                 <input

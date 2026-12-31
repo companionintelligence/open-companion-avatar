@@ -46,12 +46,15 @@ function fibres() {
         const wave = rand() * 14 - 7,
           phase = rand() * tau
         const shade = 106 + 136 * rand()
-        const tip = (0.72 + 0.28 * rand()) * height
+        // The dense underlayer must survive mip averaging when several
+        // shafts share one pixel. Outer flyaways keep their loose taper.
+        const taper = [0.12, 0.21, 0.28, 0.28][tile]
+        const tip = (1 - taper * rand()) * height
         const size = 0.47 + rand() * 1.06
         for (let row = 0; row < tip; row++) {
           const t = row / height
           const x = mix(start, 128 + lean, 0.47 * t) + wave * sin(t * 6.6 + phase)
-          const w = size * Math.min(1, (tip - row) / 69)
+          const w = size * Math.min(1, (tip - row) / (tile ? 69 : 43))
           for (let u = Math.floor(x) - 2; u <= Math.ceil(x) + 2; u++) {
             const alpha = Math.round(255 * clamp(w - abs(x - u) + 0.3))
             if (alpha === 0) continue
@@ -149,6 +152,7 @@ function scalp(points: Float32Array) {
   // The loose hair wraps below the hairline. Keep the inner layers outside
   // the cheeks through the full range of cheekbone and head-width edits.
   const lateral = rx * 1.17
+  const temple = Math.max(Math.abs(points[21 * 3]), Math.abs(points[6805 * 3])) + 0.009
   const clear = (p: Vector3) => {
     const y = p.y - center.y
     const zone = smooth((y + 0.097) * 28) * smooth((0.05 - y) * 22)
@@ -161,6 +165,12 @@ function scalp(points: Float32Array) {
         p.x += dx * k
         p.z += dz * k
       }
+      // Keep face-framing wisps on the temple side of the fitted outer
+      // eyelid. An isolated tapered fibre over a moving eye can alias to
+      // a series of dark dots at portrait and full-body distances.
+      const bend = smooth((0.033 - y) * 36) * smooth((y + 0.106) * 28)
+      if (dz > 0 && Math.abs(dx) < temple && dx !== 0)
+        p.x = mix(p.x, center.x + Math.sign(dx) * temple, bend)
     }
     return p
   }
@@ -562,7 +572,10 @@ export function realHair(
           mix(0.96, -0.69, (a - 0.88) / (PI - 0.88)) + 0.014 * sin(a * 7) - rand() * 0.027
         const lift = 0.008 + rand() * 0.014 + 0.002 * cos(a * 12)
         const fall =
-          (waves ? 0.183 : 0.101) + 0.024 * rand() + 0.009 * cos(a) + 0.011 * sin(7 * a + side)
+          (waves ? 0.183 : 0.103) +
+          (waves ? 0.024 : 0.014) * rand() +
+          0.009 * cos(a) +
+          0.008 * sin(7 * a + side)
         const fringe = i % 7 === 0
         const phase = 4.2 * a + side * 0.8 + rand() * 1.34
         const amp = waves ? 0.006 + rand() * 0.01 : 0.002 + rand() * 0.003
@@ -602,7 +615,7 @@ export function realHair(
         const pitch = 0.9 + 0.023 * sin(group * 2.31) + 0.018 * wisp()
         const lift = 0.007 + 0.003 * sin(group * 4.8) + wisp() * 0.003
         const bend = 0.024 * sin(group * 3.6) + 0.045 * wisp()
-        const end = 0.912 + 0.081 * sin(group * 2.77 + 0.93 * side) + 0.014 * wisp()
+        const end = 0.965 + 0.059 * sin(group * 2.77 + 0.93 * side) + 0.014 * wisp()
         // Stagger the ends in groups down the cheek and curve some of the
         // strands forward. A uniform stop leaves a hard edge under the ear.
         const longWisp = group % 3 === 1
@@ -619,7 +632,7 @@ export function realHair(
           v.x += side * 0.005 * sin(group + 6 * t) * t
           const fall = t ** 3
           v.y -= spread * fall
-          v.x -= side * (longWisp ? 0.024 : 0.009) * fall * fall
+          v.x -= side * (longWisp ? 0.014 : 0.008) * fall * fall
           v.z += 0.012 * Math.sin(group * 2.7 + t * PI) * fall
           return v
         })
@@ -633,7 +646,7 @@ export function realHair(
         const lift = rand() * 0.009
         const overlap = rand()
         const fall = rand() * 0.046 + (i % 4 === 0 ? 0.047 : 0)
-        const angle = 0.85 + rand() * 0.115
+        const angle = 0.946 + rand() * 0.115
         lock(
           16,
           0.001 + rand() * 0.003,
@@ -674,9 +687,14 @@ export function realHair(
   if (typeof Image !== 'undefined') material.specularColorMap = material.map
   const hair = new Mesh(geometry, material)
   hair.name = 'HairStrands'
-  if (rig) rig.finish(hair, strands.finish())
+  // Subpixel solid flyaways otherwise flash opaque pixels on displays
+  // without multisampling. Leave the underlying cards depth-writing.
+  const fibresMesh = strands.finish()
+  fibresMesh.material.transparent = true
+  fibresMesh.material.opacity = 0.43
+  if (rig) rig.finish(hair, fibresMesh)
   else {
     head.attach(hair)
-    head.attach(strands.finish())
+    head.attach(fibresMesh)
   }
 }

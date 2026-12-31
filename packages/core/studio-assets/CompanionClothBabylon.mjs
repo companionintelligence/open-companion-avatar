@@ -54,6 +54,9 @@ async function unpack(input) {
         'VRMC_springBone',
         'KHR_texture_transform',
         'KHR_materials_specular',
+        'KHR_materials_ior',
+        'KHR_materials_sheen',
+        'KHR_materials_anisotropy',
         'KHR_materials_unlit'
       ].includes(name)
     ),

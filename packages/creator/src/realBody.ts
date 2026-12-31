@@ -3,6 +3,7 @@ import {
   BufferGeometry,
   Float32BufferAttribute,
   Group,
+  MathUtils,
   Matrix4,
   Quaternion,
   Skeleton,
@@ -189,6 +190,22 @@ function bindPose(b: Base, pts: Float32Array, scene: Scene) {
   return { armature, skeleton: new Skeleton(bones), transforms }
 }
 
+// Measurements exclude arms, fingers and helper geometry. Use the dominant
+// bone on the undressed rest mesh, before binding it to a horizontal pose.
+export function torsoVertices() {
+  const b = (base ??= decode<Base>(model.body))
+  const indices: number[] = []
+  for (let i = 0; i < 13380; i++) {
+    const pairs = b.skin[i]
+    if (!pairs.length) continue
+    let best = 0
+    for (let j = 2; j < pairs.length; j += 2) if (pairs[j + 1] > pairs[best + 1]) best = j
+    const joint = b.joints[pairs[best]][0]
+    if (/Hips|Spine|Shoulder|UpLeg/.test(joint)) indices.push(i)
+  }
+  return indices
+}
+
 export function neutralPoints(recipe: Recipe, change?: Partial<Proportions>) {
   return shape((base ??= decode<Base>(model.body)), recipe, change)
 }
@@ -207,6 +224,11 @@ export function humanForm(scene: Scene, recipe: Recipe, change?: Proportions) {
   const point = new Vector3(),
     result = new Vector3(),
     tmp = new Vector3()
+
+  const shoulder = skeleton.getBoneByName('LeftArm')!.getWorldPosition(new Vector3())
+  const chest = skeleton.getBoneByName('Spine2')!.getWorldPosition(new Vector3())
+  const neck = skeleton.getBoneByName('Neck')!.getWorldPosition(new Vector3())
+  const smooth = MathUtils.smoothstep
 
   function surface(mesh: Surface, positions: Float32Array, weights: number[][], skin = false) {
     const uvs: number[] = [],
@@ -241,6 +263,29 @@ export function humanForm(scene: Scene, recipe: Recipe, change?: Proportions) {
         joints.push(j)
         influence.push(f)
         if (f) result.addScaledVector(tmp.copy(point).applyMatrix4(transforms[j]), f)
+      }
+      if (!skin && result.y > shoulder.y - 0.22) {
+        // The fitted collar can have less than 2 mm of ease over the sternum.
+        // Give the front and back panels room to slide over exposed skin as
+        // the shoulders roll. Work in the measured T pose, before normals,
+        // so the facing, buttons and both copies of a UV seam move together.
+        const y = result.y - shoulder.y
+        const dz = result.z - chest.z
+        const ease =
+          smooth(y, -0.22, -0.106) *
+          (1 - smooth(y, -0.013, 0.05)) *
+          (1 - smooth(Math.abs(result.x) / shoulder.x, 0.51, 1.05)) *
+          smooth(Math.abs(dz), 0.024, 0.06)
+        result.z += Math.sign(dz) * ease * 0.0045
+        // The trapezius rises above the shoulder joint just behind the
+        // neck. Blend the lifted yoke into the fold of the back collar.
+        const rise = result.y - neck.y
+        const rear =
+          smooth(rise, -0.072, -0.018) *
+          (1 - smooth(result.z - neck.z, 0, 0.056)) *
+          (1 - smooth(Math.abs(result.x) / shoulder.x, 0.52, 0.94))
+        result.y += 0.011 * rear
+        result.z -= 0.004 * rear
       }
       coords.push(result.x, result.y, result.z)
       return slot

@@ -2,6 +2,13 @@
 
 Open **Gallery → Avatars → Avatar Studio** in the Marketplace web app, or append `?studio=1` to its base address. Finish the first-visit screen if it appears. Author in a browser window before entering XR. The app uses the same stage, animated bodies, speech service, model settings and conversation as the room.
 
+## Build a guide with an editable avatar
+
+1. In **Character**, choose **Create avatar** to open Workshop. Pick a human, stylized character or creature. A detailed human can also use **Fit face from photos or video → Fit body proportions**. Review the fit, choose **Apply design** and adjust the hair or clothes. [Photo, body and export scenario](../tests/scenarios/face-fit.spec.ts) · [Workshop scenarios](../tests/scenarios/workshop.spec.ts)
+2. Choose **Save to Studio** to keep the editable design in this browser. Set the guide's role and voice. In **Audition**, use **Fine detail** to inspect hair and fabric at higher resolution on standard displays. This can slow playback. Choose **Save** to link the guide to the design. Reopen it through **Library** and choose **Edit design**. The link follows edits. [Reload and audition scenario](../tests/scenarios/studio-workshop.spec.ts)
+3. **My designs** lists the local characters. **Save changes** updates the shared design. Use a copy for independent changes. A guide with a personal design cannot be exported as a public guide pack. Export the avatar separately under **Edit design**. Treat fitted recipes and GLBs as private. [Guide format tests](../apps/web/src/studio/linkedGuide.node.test.ts) · [Library tests](../packages/core/src/components/studio/library.dom.test.ts)
+4. For an existing detailed Workshop human GLB, use **Create yourself → Preview**. In **Character**, choose **Edit a copy** to reopen its embedded recipe. This recreates the design and leaves the imported animation in the original file. Previewing alone does not add a design to your library. [Browser check with WORKSHOP=1](../apps/web/qa/foundry.mjs)
+
 ## Make an interview coach
 
 1. Choose **Library → Nora** and review her role, direction, example and voice. For a new character, use **Character → New guide**.
@@ -51,7 +58,7 @@ The ZIP includes the selected frame and marks. The worker levels the image, mask
 
 ## Fit a Character Foundry head
 
-1. In **Character**, choose June or preview a fitted Female 07 body from **Create yourself**. Choose **Fit a 3D head**, also available under **Capture → Foundry**.
+1. In **Character**, choose a standing detailed Workshop human or June. You can also preview a fitted Female 07 or compatible Workshop body through **Create yourself**. Choose **Fit a 3D head**, also available under **Capture → Foundry**. [Workshop attachment tests](../apps/web/src/studio/portrait/workshop.node.test.ts) · [Browser check](../apps/web/qa/foundry.mjs)
 2. Choose **Mobile / XR** for reduced geometry or **Original** to inspect the full mesh on desktop. Confirm permission to use the files and the person's likeness.
 3. Select a self-contained V4 head such as `guide.glb`. Include optional `guide_hair.glb`, `skin_gain.txt` and `skin_orm.png` in the **same selection**. The companion hair must use the V4 swing rig and 32-pair ribbon layout. Each file has a 96 MiB limit. Embedded PNGs are limited to 4096 pixels on each side. Links to other assets are rejected.
 4. Wait for **Attached**. Switch between Neutral, Blink, Smile and Jaw. Choose **Live** for body-driven gaze and expression. **Test speech** uses your configured voice service for a fixed sample. The portrait files stay on the device. In **Speech shapes**, select an example to hold its pose. Tap it again, collapse the section or switch to Audition to resume live motion. The [mouth controller](../apps/web/src/studio/portrait/phonemes.ts) adds lip rounding, widening, lower-lip contact, closure and tongue movement to the native jaw. It maps the full 15-cue viseme set, including silence. Sounds with the same visible articulation share a pose. Timing depends on which speech cues your voice service supplies. [Rig tests](../apps/web/src/studio/portrait/rig.node.test.ts) check the manual and live paths.
@@ -135,11 +142,11 @@ PORT=5173 HEAD_GLB="$HOME/PrivateAvatar/guide.glb" ORIGINAL=1 \
 
 [Soulgem](https://github.com/1337hero/soulgem/tree/f288cd98b284e24f1c197ee4b6541d539e18da47) informed the character and voice workflow and the decision to begin playback before complete timing analysis. [Splat Foundry](https://github.com/1337hero/splat-foundry/tree/c947334c317abca9369bd06c5dd375f3a3d25151) informed the separation of appearance correction, motion, fitting and offline compute. The implementation uses Companion's own runtime. No source, portraits or training weights from those projects are bundled.
 
-# Avatar Workshop
+## Avatar Workshop
 
 For external motion, hand gestures and avatar checks, see [Bringing motion and external assets into Avatar Studio](STUDIO-INTEROP.md). [Motion import scenario](../tests/scenarios/motion-files.spec.ts)
 
-Open **Gallery → People → Create avatar**. In **Settings → Avatar** the same picker is available. Give the avatar a name, choose a starting face and try **Shuffle** or adjust it by hand. Under **Motion**, play the voice sample and try `Wave then clap`. Select **Save & use** to add the result to **My avatars**. In Settings, also save the settings to remember the selection. [Browser scenario][browser] · [Picker stories][stories] · [Settings tests][settings]
+Open **Avatar Studio → Character → Create avatar**. In **Settings → Avatar** the same picker is available. Give the avatar a name, choose a starting face and try **Shuffle** or adjust it by hand. Under **Motion**, play the voice sample and try `Wave then clap`. Choose **Save to Studio** to return to the guide, or **Save & use** in the direct picker. [Integrated editor test](../tests/scenarios/studio-workshop.spec.ts) In Settings, also save the settings to remember the selection. [Browser scenario][browser] · [Picker stories][stories] · [Settings tests][settings]
 
 ## Make an original character
 

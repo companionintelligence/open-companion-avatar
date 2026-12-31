@@ -228,7 +228,9 @@ export function portraitShell(mesh: SkinnedMesh, look: Cut) {
       const belt = skirt
         ? smoothstep(Math.abs(y - waist), 0.004, 0.054)
         : smoothstep(y, torso.low, waist)
-      const collar = 1 - smoothstep(y, shoulder.y - 0.035, shoulder.y + 0.04)
+      // Blend the fitted yoke into the anchored neck. Near the opening
+      // even a small inward sweep can exceed the gap over the clavicle.
+      const collar = 1 - smoothstep(y, shoulder.y - 0.135, shoulder.y + 0.018)
       bind(i * 8 + 4, torso, x, y, z, (1 - arm) * belt * collar)
     }
   }

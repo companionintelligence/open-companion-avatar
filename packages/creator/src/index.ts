@@ -1,3 +1,4 @@
+import { prepareFittedExport } from './portableFabric'
 import { sparseExpressions } from './realSparse'
 import { buildPortrait, readyAvatar } from './real'
 export { sparseExpressions }
@@ -71,7 +72,9 @@ export async function exportGlb(
   animated: boolean | 'live' = false,
   voice?: VoiceTiming,
   customClip?: (scene: Scene) => AnimationClip,
+  wind = 4,
 ): Promise<ArrayBuffer> {
+  if (!Number.isFinite(wind) || wind < 0 || wind > 20) throw Error('Choose wind between 0 and 20.')
   const scene = createAvatar(recipe)
   try {
     await readyAvatar(scene)
@@ -87,7 +90,8 @@ export async function exportGlb(
         },
       }))
     }
-    const clips = animated ? animationClips(scene) : []
+    if (recipe.portrait) prepareFittedExport(scene, wind)
+    const clips = animated ? animationClips(scene, recipe.portrait ? wind : 0) : []
     const builtIn = clips.length
     if (voice && animated) clips.push(bindVoiceClip(scene, voice, clips[0]))
     if (customClip && animated) clips.push(customClip(scene))
@@ -102,8 +106,8 @@ export async function exportGlb(
         )
     }
     if (recipe.portrait && animated === true) {
-      for (let i = builtIn; i < clips.length; i++) clips[i] = bakeHairMotion(scene, clips[i])
-      await bakePortraitCloth(scene, clips)
+      for (let i = builtIn; i < clips.length; i++) clips[i] = bakeHairMotion(scene, clips[i], wind)
+      await bakePortraitCloth(scene, clips, wind)
     }
     const result = await exporter.parseAsync(scene, {
       binary: true,

@@ -67,6 +67,12 @@ export function markup(zh: boolean) {
  <input id="lab-turn" hidden type="file" accept="${videoTypes}">
  ${button('fitRefs', t('Use profile photos', '使用角色参考照'))}
  <div id="lab-evidence"></div>
+ <details id="lab-proportions"><summary>${t('Fit body proportions', '拟合身体比例')}</summary>
+ <p>${t('Use a front photo, 4–24 numbered views, or one 1–40 s full turn starting face-on. Show the feet and keep arms apart. Loose clothes affect the estimate. This adjusts build, hips and shoulders on the current rig.', '请正面站立，双臂张开，全身入镜。使用正面照、4–24 张按顺序编号的环绕照片，或 1–40 秒转身视频。宽松衣物会影响体型、臀围及肩宽估计。')}</p>
+ ${select('mask', t('Background', '背景'), ['auto', 'plain'], zh ? ['本地人物分割', '纯色或透明'] : ['Local segmentation', 'Plain or transparent'])}
+ <div class="labRow">${button('bodyFit', t('Choose body views', '选择身体照片或视频'))}${button('undoBuild', t('Undo body fit', '撤销身体拟合'))}</div>
+ <input id="lab-bodyViews" type="file" multiple hidden accept="image/jpeg,image/png,image/webp,${videoTypes}">
+ <p id="lab-measures"></p></details>
  <div class="labRow">${select('surface', t('Inspect surface', '查看表面'), ['skin', 'clay', 'coverage'], zh ? ['皮肤', '素模', '照片贡献'] : ['Skin', 'Clay', 'Photo coverage'])}</div>
  <p id="lab-legend" hidden>${t('Teal shows where photos contribute to the skin. Gray uses the base texture.', '青绿色表示照片贡献区域，灰色使用基础贴图。')}</p>
  <div class="labRow">${button('undoFit', t('Undo refit', '撤销重新拟合'))}${button('clearFit', t('Remove photo fit', '移除拟合'))}</div>
@@ -76,6 +82,7 @@ export function markup(zh: boolean) {
  <div class="labRow">${button('capture', t('Track video', '追踪视频'), true)}${button('faceTest', t('Try expressions', '测试表情'))}</div>
  <input id="lab-movie" hidden type="file" accept="${videoTypes}">
  <p id="lab-recorded"></p>
+ ${button('compose', t('Combine with motion and voice', '合并动作与语音'))}
  <div class="labRow">${button('faceGlb', t('Animated GLB', '动画 GLB'))}${button('faceLive', t('Live HTML', '实时 HTML'))}</div>
  <p>${t('Export your take here before closing. Apply design transfers appearance only.', '关闭前请在此导出表演。应用外观仅传递造型。')}</p>
  ${label('breeze', t('Hair and cloth wind', '头发和衣物风力'))}<input id="lab-breeze" type="range" min="0" max="1" step=".05" value=".2">
@@ -132,7 +139,15 @@ export function markup(zh: boolean) {
  <div>${label('seed', t('Seed', '种子'))}<input id="lab-seed" type="number" min="0" max="2147483647" value="42"></div></div>
  <div class="labRow">${button('generate', t('Generate locally', '本地生成'), true)}${button('again', t('Vary seed', '更换种子'))}</div>
  <p id="lab-take"></p>
- ${label('wind', t('Preview wind', '预览风力'))}<input id="lab-wind" type="range" min="0" max="1" step=".05" value=".2">
+ <hr><b>${t('Performance layers', '表演图层')}</b>
+ ${select('faceLayer', t('Face and head', '面部与头部'), ['prompt', 'capture', 'check'], zh ? ['根据提示', '已追踪视频', '测试表情'] : ['From prompt', 'Tracked video', 'Expression check'])}
+ ${button('trackFace', t('Track a face video', '追踪面部视频'))}
+ <div class="labRow">${button('speech', t('Add speech', '添加语音'))}${button('removeSpeech', t('Remove speech', '移除语音'))}</div>
+ <input type="file" hidden id="lab-audio" accept="audio/*">
+ <div id="lab-audioOptions">${select('includeSpeech', t('Voice export', '语音导出'), ['silent', 'live'], zh ? ['仅嘴型动画', '实时 HTML 包含录音'] : ['Lip motion only', 'Include recording in Live HTML'])}</div>
+ <p id="lab-mix"></p>
+ <p>${t('Speech drives the lips. All layers start together at their original speed. GLB never includes audio.', '语音驱动口型。所有图层原速同步开始。GLB 不含音频。')}</p>
+ ${label('wind', t('Hair and cloth wind', '头发和衣物风力'))}<input id="lab-wind" type="range" min="0" max="1" step=".05" value=".2">
  <div class="labRow">${button('bake', t('Animated GLB', '动画 GLB'))}${button('live', t('Live HTML', '实时 HTML'))}</div>
  <p>${t('GLB bakes cloth for the included clips. The offline HTML runs the cloth solver as you play. Apply design transfers appearance only.', 'GLB 烘焙已有动画的衣物运动。离线 HTML 支持实时布料模拟。应用外观仅传递造型。')}</p>
  </div>

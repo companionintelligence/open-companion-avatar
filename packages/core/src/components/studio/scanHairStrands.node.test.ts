@@ -48,6 +48,9 @@ function curtain() {
   xyz.push(0.23, 1.19, 0)
   norm.push(0, 0, 1)
   return {
+    fingerTags: new Float32Array(xyz.length / 3),
+    splat: new Float32Array((xyz.length / 3) * 4),
+    viewChecks: [],
     positions: new Float32Array(xyz),
     normals: new Float32Array(norm),
     indices: new Uint32Array(),

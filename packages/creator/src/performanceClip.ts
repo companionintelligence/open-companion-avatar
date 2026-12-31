@@ -1,6 +1,7 @@
 import {
   AnimationClip,
   Bone,
+  MathUtils,
   Quaternion,
   QuaternionKeyframeTrack,
   SkinnedMesh,
@@ -54,6 +55,29 @@ export function poseArms(root: Object3D, vectors: number[]) {
   root.updateMatrixWorld(true)
 }
 
+// A shared hip translation cannot remove opposing errors when both feet
+// support the body. Swing each leg by its small remaining horizontal error,
+// keeping knee flexion and foot orientation intact. For an almost horizontal
+// leg the correction is poorly conditioned, so leave high kicks alone.
+function plant(bones: Bone[], side: number, shift: Vector3) {
+  if (shift.lengthSq() < 1e-10) return
+  const parent = bones[0].parent!
+  const thigh = bones[1 + side],
+    foot = bones[7 + side]
+  const local = (b: Bone) => parent.worldToLocal(b.getWorldPosition(new Vector3()))
+  const from = local(foot).sub(local(thigh))
+  if (from.y > -0.28) return
+  const to = from.clone().add(shift)
+  const vertical = from.lengthSq() - to.x * to.x - to.z * to.z
+  if (vertical < 0.04) return
+  to.y = -Math.sqrt(vertical)
+  const swing = new Quaternion().setFromUnitVectors(from.normalize(), to.normalize())
+  const sole = foot.getWorldQuaternion(new Quaternion())
+  const hips = bones[0].quaternion
+  thigh.quaternion.premultiply(hips.clone().invert().multiply(swing).multiply(hips))
+  foot.quaternion.copy(foot.parent!.getWorldQuaternion(new Quaternion()).invert().multiply(sole))
+}
+
 // Bind the local model's 22 joints to this person's actual segment lengths.
 // Positions are world-space in metres. Core rotations use local xyzw.
 export function perform(root: Object3D, take: Take) {
@@ -72,6 +96,10 @@ export function perform(root: Object3D, take: Take) {
   const original = bones.map((b) => b.quaternion.clone()),
     origin = hips.position.clone()
   const scale = origin.y / 0.94
+  // A height edit scales the armature, not local hip translations. Evaluate
+  // contact in parent space or a tall actor over-corrects each foot plant.
+  const parent = hips.parent!
+  const heightScale = parent.getWorldScale(new Vector3()).y / root.getWorldScale(new Vector3()).y
   const shoes = root.getObjectByName('Footwear') ?? root.getObjectByName('Wolf3D_Outfit_Footwear')
   if (!(shoes instanceof SkinnedMesh)) throw Error('No shoe surface on this model.')
   const verts = shoes.geometry.attributes.position
@@ -85,7 +113,9 @@ export function perform(root: Object3D, take: Take) {
     q = new Quaternion()
   const source = bones.map(() => new Vector3())
   const pin = [new Vector3(), new Vector3()]
-  const contact = [false, false]
+  const contact = [-1, -1]
+  const correction = [new Vector3(), new Vector3()]
+  const slide = [new Vector3(), new Vector3()]
   const offset = new Vector3()
   const rotations = [0, 3, 6, 9]
   const twist = new Quaternion(),
@@ -101,7 +131,15 @@ export function perform(root: Object3D, take: Take) {
     for (let f = 0; f < frames; f++) {
       if (f >= starts[block + 1]) block++
       const { text, active } = parts[block]
-      const contactNow = (j: number) => !!(contacts[f * 4 + j * 2] || contacts[f * 4 + j * 2 + 1])
+      // Opposite arm vectors can interpolate through zero and turn an
+      // elbow by a half-turn in one frame. Bound the angular step on the
+      // local joint instead, then solve its children from the eased pose.
+      function ease(j: number, limit: number) {
+        if (!f) return
+        const next = bones[j].quaternion
+        q.fromArray(keys[j], 4 * f - 4).normalize()
+        if (q.angleTo(next) > limit) next.copy(q.rotateTowards(next, limit))
+      }
       // A short symmetric filter dampens landmark noise. Keep stance landmarks
       // exact. At action boundaries use a wider bridge for the upper body.
       const bridge = f - starts[block] < 2 || starts[block + 1] - f < 3
@@ -154,6 +192,7 @@ export function perform(root: Object3D, take: Take) {
       for (const j of [...lower, 13, 14, ...armJoints]) {
         const next = j + (j < 16 ? 3 : 2)
         aim(bones[j], bones[next], arm.subVectors(source[next], source[j]))
+        if (j >= 13) ease(j, j < 16 ? 0.43 : 0.72)
       }
       for (const side of [0, 1]) {
         const k = 7 + side
@@ -179,33 +218,44 @@ export function perform(root: Object3D, take: Take) {
               Math.atan2(-heading.z, heading.x),
             ),
           )
-          hand.quaternion.slerp(q.invert().multiply(palm), reach)
+          const fadeIn = MathUtils.smoothstep(f - starts[block], 0, 4)
+          const fadeOut = MathUtils.smoothstep(starts[block + 1] - f, 0, 5)
+          hand.quaternion.slerp(q.invert().multiply(palm), reach * fadeIn * fadeOut)
         }
+        ease(20 + side, 0.62)
       }
       root.updateMatrixWorld(true)
-      // Lock horizontal root drift only while a planted foot remains in
-      // contact. Keep the generated translation when airborne.
+      // The model marks ankle and toe support independently. On heel
+      // lift the pivot moves to the toe. Start a new pin on each change.
       down.set(0, 0, 0)
       let count = 0
       for (const side of [0, 1]) {
-        const planted = contactNow(side)
-        if (planted) {
-          bones[7 + side].getWorldPosition(point)
-          if (!contact[side]) pin[side].copy(point).add(offset)
-          down.add(arm.subVectors(pin[side], point))
+        const at = 4 * f + 2 * side
+        const key = contacts[at] ? 7 + side : contacts[at + 1] ? 10 + side : -1
+        if (key !== -1) {
+          parent.worldToLocal(bones[key].getWorldPosition(point))
+          if (key !== contact[side]) pin[side].copy(point).add(offset).add(slide[side])
+          down.add(correction[side].subVectors(pin[side], point).setY(0))
           count++
         }
-        contact[side] = planted
+        contact[side] = key
       }
-      if (count) offset.lerp(down.multiplyScalar(1 / count), 0.83)
+      if (count) offset.copy(down).divideScalar(count)
       hips.position.x += offset.x
       hips.position.z += offset.z
+      for (const side of [0, 1]) {
+        if (contact[side] !== -1)
+          slide[side].subVectors(correction[side], offset).clampLength(0, 0.045)
+        else slide[side].multiplyScalar(0.53)
+        plant(bones, side, slide[side])
+      }
+      root.updateMatrixWorld(true)
       let floor = Infinity
       for (const v of sole)
         floor = Math.min(floor, shoes.applyBoneTransform(v, point.fromBufferAttribute(verts, v)).y)
       if (!Number.isFinite(floor)) throw Error('Cannot measure shoe contact.')
       const air = count ? 0 : Math.max(0, Math.min(source[7].y, source[8].y) - 0.1) * scale
-      hips.position.y += air - floor
+      hips.position.y += air - floor / heightScale
       hips.position.toArray(pos, 3 * f)
       for (const j of tracked) bones[j].quaternion.normalize().toArray(keys[j], 4 * f)
     }
@@ -221,26 +271,42 @@ export function perform(root: Object3D, take: Take) {
     tracks.push(new QuaternionKeyframeTrack(names[j] + '.quaternion', times, keys[j]))
   }
   for (const side of ['Left', 'Right']) {
-    for (const [digit, finger] of ['Index', 'Middle', 'Ring', 'Pinky'].entries()) {
+    for (const [digit, finger] of ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb'].entries()) {
       for (let part = 1; part <= 3; part++) {
         const bone = root.getObjectByName(side + 'Hand' + finger + part)
         if (!bone) continue
         const values = new Float32Array(times.length * 4)
-        let bend = 0.12
+        let bend = 0.12,
+          spread = 0
         for (let i = 0; i < times.length; i++) {
           const { text, active } =
             parts[starts.slice(1).findIndex((end) => end > Math.min(frames - 1, i))]
-          const closed = active(side) && /fist|punch|box|grip/.test(text)
-          const open = active(side) && /wave|waving|hello|palm|clap/.test(text)
+          const point = active(side) && /\bpoint(?:s|ing)?\b/.test(text)
+          const closed =
+            active(side) && (/fist|punch|box|grip|grab/.test(text) || (point && digit !== 0))
+          const open =
+            active(side) && (/wave|waving|hello|palm|clap/.test(text) || (point && digit === 0))
+          const thumb = finger === 'Thumb'
           const target = closed
-            ? 0.94
+            ? thumb
+              ? 0.5
+              : part === 2
+                ? 1.15
+                : 0.83
             : open
-              ? -0.05
+              ? thumb
+                ? -0.23
+                : -0.05
               : 0.1 + 0.037 * digit + 0.027 * Math.sin(times[i] * 3 + part)
-          bend += (target - bend) * 0.46
-          q.setFromAxisAngle(arm.set(0, 0, 1), (side === 'Left' ? -1 : 1) * bend)
-            .premultiply(bone.quaternion)
-            .toArray(values, i * 4)
+          bend += (target - bend) * (part === 3 ? 0.36 : 0.46)
+          const sign = side === 'Left' ? -1 : 1
+          spread += ((part === 1 && open ? 0.054 * (digit - 1.35) : 0) - spread) * 0.46
+          q.setFromAxisAngle(arm.set(0, 0, 1), sign * bend)
+          if (thumb || spread)
+            q.multiply(
+              twist.setFromAxisAngle(arm.set(0, 1, 0), sign * (thumb ? bend * 0.8 : spread)),
+            )
+          q.premultiply(bone.quaternion).toArray(values, i * 4)
         }
         tracks.push(new QuaternionKeyframeTrack(bone.name + '.quaternion', times, values))
       }

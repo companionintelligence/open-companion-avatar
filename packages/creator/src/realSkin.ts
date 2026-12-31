@@ -1,4 +1,4 @@
-import { CanvasTexture, MathUtils } from 'three'
+import { type BufferGeometry, CanvasTexture, MathUtils } from 'three'
 
 // The face occupies a sideways island of the 2K MakeHuman atlas. Keep texture
 // detail in UV space so it follows deformation, including animated eyelids.
@@ -266,4 +266,81 @@ export function skinRoughness(personal?: Uint8ClampedArray) {
   const texture = new CanvasTexture(image)
   texture.anisotropy = 4
   return texture
+}
+
+// A narrow groove and a pair of softer ridges, parameterized in millimetres.
+// Fold the actual surface before computing animated normals and attaching
+// brows and lashes, so standard morph-target playback carries the detail.
+const fold = (d: number) => 0.33 * bell(d * 0.5) - bell(d)
+
+export function expressionRelief(geometry: BufferGeometry, points: Float32Array, age: number) {
+  const { position, normal } = geometry.attributes
+  const targets = new Map(geometry.morphAttributes.position!.map((t) => [t.name, t]))
+  const strength = 0.00055 + 0.00083 * smooth(age, 0, 100)
+  for (const [side, eye] of [
+    ['Left', 6805],
+    ['Right', 21],
+  ] as const) {
+    // Register each half of the face against its outer canthus and mouth
+    // corner after fitting. A skewed smile need not move the other cheek.
+    const sign = side === 'Left' ? 1 : -1
+    const scale = clamp(Math.abs(points[3 * eye]) / 0.046, 0.8, 1.25)
+    const lip = sign * points[3 * 3732] > 0 ? 3732 : 10400
+    for (let i = 0; i < position.count; i++) {
+      // A single central brow channel spans both sides. Visit the midline once.
+      if ((position.getX(i) >= 0) !== (sign > 0)) continue
+      const x = position.getX(i) * sign
+      const y = position.getY(i)
+      if (position.getZ(i) < points[3 * eye + 2] - 0.014 || normal.getZ(i) < 0.08) continue
+      const u = (x * 1000) / scale,
+        v = ((y - points[3 * eye + 1]) * 1000) / scale
+      if (v < -86 || v > 58) continue
+      function move(name: string, amount: number) {
+        if (Math.abs(amount) < 0.001) return
+        const t = targets.get(name)
+        if (t)
+          for (let k = 0; k < 3; k++)
+            t.setComponent(
+              i,
+              k,
+              t.getComponent(i, k) + strength * amount * normal.getComponent(i, k),
+            )
+      }
+      if (v > 17) {
+        const h = v + 0.005 * (u - 14) ** 2 + 0.44 * Math.sin(u * 0.22)
+        const forehead =
+          (fold((h - 32) / 2.6) + 0.64 * fold((h - 42) / 2.9)) *
+          smooth(v, 17, 30) *
+          (1 - smooth(u, 27, 48))
+        const outer = smooth(u, 7, 34)
+        move('browInnerUp', forehead * (1 - outer))
+        move('browOuterUp' + side, forehead * outer)
+      }
+      if (v > 1 && v < 34 && u < 22) {
+        const frown =
+          fold((u - 5 - 0.01 * (v - 9) ** 2) / 2.3) * smooth(u, 0, 3) * bell((v - 17) / 11)
+        move('browDown' + side, frown)
+      }
+      const d = ((x - Math.abs(points[3 * eye])) * 1000) / scale
+      if (d > 1 && Math.abs(v) < 20) {
+        const fan =
+          (fold((v + 0.42 * d + 1) / 1.75) + 0.62 * fold((v - 0.18 * d) / 1.6)) *
+          smooth(d, 1, 7) *
+          (1 - smooth(d, 11, 20))
+        move('eyeSquint' + side, 0.67 * fan)
+        move('cheekSquint' + side, 0.32 * fan)
+      }
+      const h = ((y - points[3 * lip + 1]) * 1000) / scale
+      if (h > -10 && h < 35) {
+        const dx = ((x - Math.abs(points[3 * lip])) * 1000) / scale
+        const smile =
+          fold((dx - 7 + 0.016 * (h + 3) ** 2) / 2.55) *
+          smooth(h, -10, 3) *
+          (1 - smooth(h, 17, 35)) *
+          smooth(u, 9, 17)
+        move('mouthSmile' + side, 0.95 * smile)
+        move('noseSneer' + side, 0.44 * smile)
+      }
+    }
+  }
 }

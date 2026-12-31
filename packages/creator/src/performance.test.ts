@@ -1,4 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { AnimationClip, AnimationMixer, Mesh, Quaternion, SkinnedMesh, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { acting, direct, motionQuality } from './acting'
@@ -7,9 +9,9 @@ import { localGenerator, resemblance, splitPrompt, type Take } from './performan
 import { createAvatar, disposeAvatar, people } from './index'
 
 const weights = 'sprongmotion-14m-v1.gguf'
-const assets = ['../motion/', '../../core/studio-assets/'].find((base) =>
-  existsSync(new URL(base + weights, import.meta.url)),
-)
+const assets = ['../motion/', '../../core/studio-assets/']
+  .map((base) => resolve(dirname(fileURLToPath(import.meta.url)), base))
+  .find((base) => existsSync(resolve(base, weights)))
 const prompt = 'walk forward then wave with the right hand and smile'
 
 function sample(text: string, dz = 0, left = 0, right = 0): Take {
@@ -150,8 +152,7 @@ describe('acting and retargeting', () => {
   it.skipIf(!assets)(
     'generates and replays a measured walk followed by a right-handed wave on the local model',
     async () => {
-      const read = (file: string) =>
-        Uint8Array.from(readFileSync(new URL(assets + file, import.meta.url)))
+      const read = (file: string) => Uint8Array.from(readFileSync(resolve(assets!, file)))
       const simd = read('sprongmotion.wasm')
       const runtime = WebAssembly.validate(simd) ? simd : read('sprongmotion-plain.wasm')
       const generate = await localGenerator(runtime.buffer, read(weights))
@@ -173,6 +174,22 @@ describe('acting and retargeting', () => {
         const clip = perform(scene, take)
         expect(clip.validate()).toBe(true)
         expect(clip.duration).toBe(4)
+        for (const height of [-80, 80]) {
+          const resized = createAvatar({ ...people[0].recipe, height })
+          try {
+            const hips = (model: AnimationClip) =>
+              model.tracks.find((t) => t.name === 'Hips.position')!.values
+            const root = hips(clip)
+            const scaled = hips(perform(resized, take))
+            // Skeleton-local translations must remain scale-independent.
+            expect(Math.max(...scaled.map((v, k) => Math.abs(v - root[k])))).toBeLessThan(1e-4)
+          } finally {
+            disposeAvatar(resized)
+          }
+        }
+        expect(
+          rotation(clip, 'RightHandThumb1', 3).angleTo(rotation(clip, 'LeftHandThumb1', 3)),
+        ).toBeGreaterThan(0.08)
         expect(new Set(clip.tracks.map((t) => t.name)).size).toBe(clip.tracks.length)
         expect(bind).toEqual([world('RightHand'), world('Hips')])
         const shoes = (scene.getObjectByName('Footwear') ??
@@ -260,4 +277,63 @@ describe('acting and retargeting', () => {
     },
     120000,
   )
+})
+
+// A toe pivot, opposing ankle errors in double support and an abrupt
+// reversal at the action boundary exercise the retargeter independently
+// of model sampling and seed selection.
+it('holds a toe pivot and two independent ankle plants while easing a reversing arm', () => {
+  const take = sample('raise the left arm')
+  take.words.push('lower the left arm')
+  take.starts = [0, 20, 40]
+  for (let f = 0; f < 40; f++) {
+    const joint = (j: number, x: number, y: number, z = 0) =>
+      take.joints.set([x, y, z], 66 * f + 3 * j)
+    for (const side of [0, 1]) {
+      const sign = side ? -1 : 1
+      const shift = f < 20 ? 0 : 0.027 * Math.sin((f - 20) * 0.23)
+      const pivot = f < 20 ? 0.93 * Math.sin((f * Math.PI) / 19) : 0
+      const x = sign * (0.09 + shift)
+      joint(1 + side, 0.09 * sign, 0.9)
+      joint(4 + side, 0.09 * sign, 0.5, 0.025)
+      joint(7 + side, x, 0.1)
+      joint(10 + side, x + 0.1 * Math.sin(pivot), 0.055, 0.1 * Math.cos(pivot))
+      joint(13 + side, 0.07 * sign, 1.4)
+      joint(16 + side, 0.18 * sign, 1.4)
+      joint(18 + side, 0.18 * sign, f < 20 ? 1.71 : 1.09)
+      joint(20 + side, 0.18 * sign, f < 20 ? 1.98 : 0.82)
+    }
+    take.contacts.set(f < 20 ? [0, 1, 0, 0] : [1, 0, 1, 0], f * 4)
+  }
+  const r = people[2].recipe
+  const scene = createAvatar({ ...r, portrait: { ...r.portrait!, cut: 'none' } })
+  const mixer = new AnimationMixer(scene)
+  try {
+    const clip = perform(scene, take)
+    mixer.clipAction(clip).play()
+    let drift = 0,
+      spin = 0
+    const anchors = new Map<string, Vector3>()
+    for (let f = 0; f < 40; f++) {
+      const t = f / 20
+      mixer.setTime(t)
+      for (const part of f < 20 ? ['LeftToeBase'] : ['LeftFoot', 'RightFoot']) {
+        const at = scene.getObjectByName(part)!.getWorldPosition(new Vector3()).setY(0)
+        if (!anchors.has(part)) anchors.set(part, at)
+        drift = Math.max(drift, anchors.get(part)!.distanceTo(at))
+      }
+      if (f)
+        for (const arm of ['LeftArm', 'LeftForeArm', 'LeftHand']) {
+          spin = Math.max(spin, rotation(clip, arm, t).angleTo(rotation(clip, arm, t - 0.05)))
+        }
+    }
+    expect(drift).toBeLessThan(0.001)
+    expect(spin).toBeLessThan(0.8)
+    expect(rotation(clip, 'LeftArm', 0.5).angleTo(rotation(clip, 'LeftArm', 1.75))).toBeGreaterThan(
+      3,
+    )
+  } finally {
+    mixer.stopAllAction()
+    disposeAvatar(scene)
+  }
 })

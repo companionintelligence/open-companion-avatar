@@ -123,6 +123,15 @@ try {
   console.log(await find('recorded').innerText(), await find('status').innerText())
   assert.match(await find('recorded').innerText(), /frames tracked/)
   await click('play')
+  const tracked = await find('recorded').innerText()
+  await click('faceTest')
+  assert.equal(await find('recorded').innerText(), tracked)
+  await find('manual').locator('summary').click()
+  await click('resume')
+  assert.equal(await find('recorded').innerText(), tracked)
+  await click('play')
+  await find('manual').locator('summary').click()
+  await find('breeze').fill('0.65')
   await find('time').fill('1.2')
   await ready()
   await find('faceGlb').scrollIntoViewIfNeeded()
@@ -136,7 +145,12 @@ try {
   const tracks = clip.channels.map((c) => [doc.nodes[c.target.node].name, c.target.path])
   const animated = tracks.filter((t) => t[1] === 'weights').map((t) => t[0])
   console.log(animated, tracks.filter((t) => t[1] === 'rotation').length)
-  assert(animated.includes('Expression') && animated.includes('Wardrobe'))
+  assert(animated.includes('Expression') && animated.includes('Wolf3D_Outfit_Top'))
+  assert.equal(doc.scenes[doc.scene].extras.companionCloth.breeze, 65)
+  assert.equal(
+    doc.scenes[doc.scene].extras.companionClothSolver.panels[0].node,
+    'Wolf3D_Outfit_Top',
+  )
   assert(tracks.some((t) => t[0] === 'Head' && t[1] === 'rotation'))
   // GLBs retain an editable recipe, including a single derived UV patch.
   // Verify that neither source images nor a clip are carried into the file.
@@ -171,6 +185,7 @@ try {
   await click('apply')
   await page.setViewportSize({ width: 1360, height: 900 })
   await page.goto(pathToFileURL(out + '/Live-face.html').href)
+  await page.waitForFunction(() => document.querySelector('#wind')?.value === '13')
   await page.waitForFunction(() =>
     document.querySelector('#motion')?.selectedOptions[0]?.textContent.includes('Face capture'),
   )

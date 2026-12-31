@@ -1,4 +1,5 @@
 // Run after build. Optional arguments are output directory and a local SnapHead sample.
+import { speech } from './testSpeech.mjs'
 import { chromium } from 'playwright'
 import process from 'node:process'
 import assert from 'node:assert/strict'
@@ -121,17 +122,43 @@ try {
   assert.equal(await find('bake').isEnabled(), true)
   await click('play')
   await page.screenshot({ path: out + '/Preview/Motion.png' })
+  const line = speech()
+  await find('faceLayer').selectOption('check')
+  await find('audio').setInputFiles(line)
+  await ready()
+  assert.match(await find('mix').innerText(), /Motion .* Expressions .* Speech/)
+  assert.equal(await find('includeSpeech').inputValue(), 'silent')
+  await click('play')
+  await click('play')
+  await find('wind').fill('0.75')
   await save('bake', 'Performance.glb')
+  await find('includeSpeech').selectOption('live')
   await save('live', 'Performance-live.html')
   const glb = await readFile(out + '/Performance.glb')
   const doc = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString())
   const clip = doc.animations.find((a) => a.name === 'Performance')
   assert(clip)
+  assert(!glb.includes(line.name) && !glb.includes(line.buffer))
+  assert.equal(doc.scenes[doc.scene].extras.companionCloth.breeze, 75)
+  assert(
+    clip.channels.some(
+      (c) => doc.nodes[c.target.node].name === 'Hips' && c.target.path === 'translation',
+    ),
+  )
+  assert(
+    clip.channels.some(
+      (c) => doc.nodes[c.target.node].name === 'Head' && c.target.path === 'rotation',
+    ),
+  )
+  const garment = clip.channels.find(
+    (c) => doc.nodes[c.target.node].name === 'Wolf3D_Outfit_Top' && c.target.path === 'weights',
+  )
+  assert(doc.accessors[clip.samplers[garment.sampler].input].count >= 65)
   const animated = clip.channels
     .filter((c) => c.target.path === 'weights')
     .map((c) => doc.nodes[c.target.node].name)
   console.log('Animated shapes', animated)
-  assert(animated.includes('Wardrobe'))
+  assert(animated.includes('Wolf3D_Outfit_Top'))
   assert(animated.length >= 3)
   await click('profile')
   await click('lang')
@@ -163,6 +190,8 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('#motion')?.selectedOptions[0]?.textContent.includes('Performance'),
   )
+  assert.equal(await page.locator('#wind').inputValue(), '15')
+  assert.equal(await page.locator('#voice').isVisible(), true)
   assert.deepEqual(errors, [])
   console.log('Passed offline')
 } catch (error) {

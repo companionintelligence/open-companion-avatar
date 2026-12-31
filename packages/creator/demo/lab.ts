@@ -5,9 +5,12 @@ import {
   clip,
   duration,
   type FaceRecording,
+  type Layers,
 } from './recordFace'
 import { fitPortrait, fromReference, type Evidence } from './portraitInput'
 import { fitTurn } from './videoFit'
+import { fitBuild } from '../src/portraitBuild'
+import { installed, photos } from './photographs'
 import type { Take } from '../src/performanceModel'
 import {
   storage,
@@ -17,6 +20,7 @@ import {
   filterItems,
   useItem,
   addItem,
+  assetCharacter,
   inferScene,
   type Library,
   type Kind,
@@ -27,6 +31,7 @@ import { reference, analyse } from './labReference'
 import { labScene } from './labScene'
 import { panels, markup } from './labView'
 import { livePage } from './livePage'
+import { decodeVoice, timedWave } from './voice'
 
 type Panel = (typeof panels)[number]
 type Download = (blob: Blob, name: string) => void
@@ -67,13 +72,24 @@ export function launchLab(
     id = resume?.id
   let library: Library = { version: 1, items: [] }
   let controller: AbortController | undefined
+  const check = expressionCheck()
+  const audio = new Audio()
+  audio.loop = true
+  let audioURL = ''
+  let voice: Awaited<ReturnType<typeof decodeVoice>> | undefined
+  let layers: Layers | undefined
+  let faceLayer = 'prompt'
+  let includeSpeech = 'silent'
+  let wind = 0.2
+  let previewFace: FaceRecording | undefined
   let recording: FaceRecording | undefined,
     manual = false
   let evidence: (Evidence & { second?: number })[] = []
   let beforeFit: Recipe | undefined
+  let buildUndo: Pick<Recipe, 'build' | 'hips' | 'shoulders'> | undefined
   let previousFit: { recipe: Recipe; evidence: typeof evidence } | undefined
   const current = () =>
-    panel === 'motion' ? take : panel === 'face' && !manual ? recording : undefined
+    panel === 'motion' ? layers : panel === 'face' && !manual ? previewFace : undefined
   let panel: Panel = startFace ? 'face' : 'profile',
     kind: Kind = 'hair',
     layout: Layout = 'classic'
@@ -92,6 +108,26 @@ export function launchLab(
   let prompt = defaultPrompt,
     seconds = '4',
     seed = '42'
+  function releaseAudio() {
+    audio.pause()
+    if (!audioURL) return
+    audio.removeAttribute('src')
+    audio.load()
+    URL.revokeObjectURL(audioURL)
+    audioURL = ''
+  }
+  function assembleLayers() {
+    const facial = faceLayer === 'capture' ? recording : faceLayer === 'check' ? check : undefined
+    layers =
+      take || facial || voice ? { body: take, face: facial, voice: voice?.timing } : undefined
+    time = 0
+    playing = false
+    releaseAudio()
+    if (voice && layers) {
+      const bytes = timedWave(voice, duration(layers))
+      audio.src = audioURL = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))
+    }
+  }
   const speed = () => +field('speed').value
   const stage = () => get<HTMLCanvasElement>('canvas')
   const title = () =>
@@ -145,6 +181,12 @@ export function launchLab(
     const fit = c.recipe.portrait?.identity
     get('clearFit').hidden = !fit
     get('undoFit').hidden = !previousFit
+    get('undoBuild').hidden = !buildUndo
+    const { build, hips, shoulders } = c.recipe
+    get('measures').textContent =
+      t('Build · hips · shoulders', '体型 · 臀部 · 肩宽') +
+      '   ' +
+      [build, hips ?? 0, shoulders ?? 0].join(' / ')
     get<HTMLSelectElement>('surface').options[2].disabled = !fit
     if (!fit && field('surface').value === 'coverage') field('surface').value = 'skin'
     get('legend').hidden = field('surface').value !== 'coverage'
@@ -154,16 +196,34 @@ export function launchLab(
         fit.views +
         t(fit.views === 1 ? ' view' : ' views', ' 个角度')
       : t('Personalize this face', '个性化面部')
-    get('faceGlb').disabled = get('faceLive').disabled = get('resume').disabled = !recording
-    get('recorded').textContent = recording
-      ? (recording.observed
-          ? recording.observed +
-            ' / ' +
-            recording.samples.length +
-            t(' frames tracked', ' 帧已追踪')
+    const stored = recording ?? previewFace
+    get('faceGlb').disabled = get('faceLive').disabled = get('resume').disabled = !stored
+    get('compose').disabled = !stored
+    get<HTMLSelectElement>('faceLayer').options[1].disabled = !recording
+    field('faceLayer').value = faceLayer
+    get('removeSpeech').disabled = !voice
+    get('audioOptions').hidden = !voice
+    field('includeSpeech').value = includeSpeech
+    get('mix').textContent = layers
+      ? [
+          take ? t('Motion', '动作') : t('Idle', '待机'),
+          layers.face &&
+            (layers.face.observed ? t('Tracked face', '面部追踪') : t('Expressions', '表情')),
+          voice && t('Speech', '语音'),
+        ]
+          .filter(Boolean)
+          .join(' + ') +
+        ' · ' +
+        duration(layers).toFixed(2) +
+        ' s'
+      : ''
+    if (!playing || panel !== 'motion' || !voice) audio.pause()
+    get('recorded').textContent = stored
+      ? (stored.observed
+          ? stored.observed + ' / ' + stored.samples.length + t(' frames tracked', ' 帧已追踪')
           : t('Expression check', '测试表情')) +
         '  ·  ' +
-        duration(recording).toFixed(2) +
+        duration(stored).toFixed(2) +
         ' s'
       : ''
     for (const name of ['play', 'time']) get(name).hidden = !preview
@@ -175,7 +235,7 @@ export function launchLab(
     get('spin').textContent = spin ? t('Stop', '停止') : t('Orbit', '旋转')
     field('time').max = String(selected ? duration(selected) : 0)
     field('time').value = String(time)
-    get('bake').disabled = get('live').disabled = !take
+    get('bake').disabled = get('live').disabled = !layers
     get('generate').disabled = !document.getElementById('motion-pack')
     get('take').textContent = take
       ? take.words.join(' → ') + ' · ' + take.frames / 20 + ' s · ' + take.seed
@@ -209,7 +269,7 @@ export function launchLab(
       'body',
       current(),
       time,
-      panel === 'motion' || panel === 'face' ? +field('wind').value : 0,
+      panel === 'motion' || panel === 'face' ? wind * 20 : 0,
       panel === 'face' && !current() ? poseValues() : undefined,
     )
     scene.draw(
@@ -230,7 +290,10 @@ export function launchLab(
     if (spin) rotate(36 * dt * speed())
     const selected = current()
     if (playing && selected) {
-      time = (time + speed() * dt) % duration(selected)
+      time =
+        panel === 'motion' && voice && !audio.paused
+          ? Math.min(duration(selected), audio.currentTime)
+          : (time + speed() * dt) % duration(selected)
       field('time').value = String(time)
     }
     paint()
@@ -257,6 +320,10 @@ export function launchLab(
   async function run(work: () => Promise<void>, msg = t('Working locally…', '正在本地处理…')) {
     if (busy || !dialog.open) return
     busy = true
+    if (!audio.paused) {
+      audio.pause()
+      playing = false
+    }
     cancelAnimationFrame(frame)
     get<HTMLFieldSetElement>('fields').disabled = true
     get('lang').disabled = get('apply').disabled = true
@@ -349,9 +416,12 @@ export function launchLab(
             void run(async () => {
               c = useItem(c, item)
               if (item.kind === 'character' || item.kind === 'print') {
-                beforeFit = previousFit = undefined
+                buildUndo = beforeFit = previousFit = undefined
                 evidence = []
-                recording = undefined
+                recording = previewFace = voice = undefined
+                faceLayer = 'prompt'
+                includeSpeech = 'silent'
+                assembleLayers()
               }
               if (item.kind === 'character' || item.kind === 'print')
                 id = item.kind === 'character' ? item.id : undefined
@@ -395,6 +465,8 @@ export function launchLab(
       prompt,
       seconds,
       seed,
+      breeze: String(wind),
+      wind: String(wind),
     }
     for (const [key, value] of Object.entries(values)) field(key).value = value
     for (const key of ['hairColor', 'top', 'shoes'] as const) field(key).value = c.recipe[key]
@@ -431,13 +503,25 @@ export function launchLab(
       message(t('Photos in memory until you save this character.', '保存角色时才会保存照片。'))
     })
   }
+  async function assetSheet(kind: Kind, scale: number) {
+    const neutral = assetCharacter(c, kind)
+    try {
+      await scene.use(neutral)
+      return scene.sheet(neutral, layout, zh, scale, kind)
+    } finally {
+      if (dialog.open) await scene.use(c)
+      else scene.clear()
+    }
+  }
   function save(action: 'character' | 'copy' | 'asset' | 'print') {
     void run(async () => {
       const type = action === 'asset' ? kind : action === 'print' ? 'print' : 'character'
       const canvas =
         type === 'character'
           ? scene.sheet(c, 'render', zh, 0.23)
-          : scene.sheet(c, layout, zh, 0.5, type === 'print' ? undefined : type)
+          : type === 'print'
+            ? scene.sheet(c, layout, zh, 0.5)
+            : await assetSheet(type, 0.5)
       const next = addItem(
         library,
         c,
@@ -457,13 +541,15 @@ export function launchLab(
   function card(action: 'show' | 'save' | 'asset') {
     void run(async () => {
       const asset = action === 'asset' ? kind : undefined
-      const canvas = scene.sheet(c, layout, zh, action === 'show' ? 0.64 : 1, asset)
+      const canvas = asset
+        ? await assetSheet(asset, 1)
+        : scene.sheet(c, layout, zh, action === 'show' ? 0.64 : 1)
       display(canvas)
       message((asset ?? layout) + '   ·   ' + canvas.width + ' × ' + canvas.height)
       if (action === 'show') return
       const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok))
       if (!blob) throw Error('PNG export failed.')
-      download(blob, title() + '-' + (asset ?? layout) + '.png')
+      download(blob, (asset ?? title() + '-' + layout) + '.png')
     })
   }
   function generate() {
@@ -500,11 +586,15 @@ export function launchLab(
           task.postMessage({ ...pack, ...request })
         })
         if (!dialog.open) return
-        time = 0
-        playing = true
+        assembleLayers()
+        playing = !voice
         face = false
         model()
-        message(t('Playing the selected take.', '正在播放所选动作。'))
+        message(
+          voice
+            ? t('Press Play to hear the performance.', '点击播放收听表演。')
+            : t('Playing the selected take.', '正在播放所选动作。'),
+        )
       },
       t('Starting local motion model…', '正在启动本地动作模型…'),
     )
@@ -513,17 +603,25 @@ export function launchLab(
     return document.getElementById('motion-pack')!.textContent!
   }
   function exportTake(live: boolean) {
-    const selected = panel === 'face' ? recording : take
+    const selected = panel === 'face' ? (recording ?? previewFace) : layers
     if (!selected) return
     playing = false
     void run(
       async () => {
-        const bytes = await exportGlb(c.recipe, live ? 'live' : true, undefined, (root) =>
-          clip(root, selected),
+        const bytes = await exportGlb(
+          c.recipe,
+          live ? 'live' : true,
+          undefined,
+          (root) => clip(root, selected),
+          wind * 20,
         )
+        const wav =
+          live && selected === layers && voice && includeSpeech === 'live'
+            ? timedWave(voice, duration(selected))
+            : undefined
         if (!dialog.open) return
         download(
-          live ? livePage(bytes) : new Blob([bytes], { type: 'model/gltf-binary' }),
+          live ? livePage(bytes, wav) : new Blob([bytes], { type: 'model/gltf-binary' }),
           title() + (live ? '-live.html' : '-performance.glb'),
         )
         message(t('Export ready.', '导出完成。'))
@@ -598,14 +696,27 @@ export function launchLab(
     })
   }
   function replay(take: FaceRecording) {
-    recording = take
+    previewFace = take
+    if (take.observed && recording !== take) {
+      recording = take
+      faceLayer = 'capture'
+      assembleLayers()
+    }
     manual = spin = false
     playing = face = true
     field('surface').value = 'skin'
     time = 0
     model()
     message(
-      t('Playing facial performance. Export to keep this take.', '正在播放面部表演。请导出保留。'),
+      recording && take !== recording
+        ? t(
+            'Previewing expressions. Replay and export keep your tracked take.',
+            '正在预览表情。重播和导出保留原追踪表演。',
+          )
+        : t(
+            'Playing facial performance. Export to keep this take.',
+            '正在播放面部表演。请导出保留。',
+          ),
     )
   }
   function mount() {
@@ -656,6 +767,45 @@ export function launchLab(
     get('fromPhotos').onclick = () => show('face')
     get('cancel').onclick = () => controller?.abort()
     get('fit').onclick = () => field('portraits').click()
+    if (!installed()) {
+      field('mask').value = 'plain'
+      field('mask').disabled = true
+    }
+    get('bodyFit').onclick = () => field('bodyViews').click()
+    field('bodyViews').onchange = () => {
+      const files = Array.from(field('bodyViews').files ?? [])
+      field('bodyViews').value = ''
+      if (!files.length) return
+      void run(async () => {
+        const result = await processMedia(async (signal) => {
+          const views = await photos(files, field('mask').value, (text) => {
+            signal.throwIfAborted()
+            message(text)
+          })
+          signal.throwIfAborted()
+          return fitBuild(c.recipe, views)
+        })
+        if (!dialog.open) return
+        const { build, hips, shoulders } = c.recipe
+        buildUndo = { build, hips, shoulders }
+        c.recipe = result.recipe
+        spin = playing = face = false
+        c.shot.angle = 0
+        field('zoom').value = '1'
+        await update(
+          t('Body fitted from ', '已拟合身体 · ') +
+            result.views +
+            t(' views. Inspect before saving.', ' 张。请在保存前检查。'),
+        )
+      })
+    }
+    get('undoBuild').onclick = () =>
+      void run(async () => {
+        if (!buildUndo) return
+        c.recipe = { ...c.recipe, ...buildUndo }
+        buildUndo = undefined
+        await update()
+      })
     get('fitTurn').onclick = () => field('turn').click()
     field('turn').onchange = () => {
       const file = field('turn').files?.[0]
@@ -710,9 +860,46 @@ export function launchLab(
       previewPose()
     }
     get('resume').onclick = () => {
-      if (recording) replay(recording)
+      const stored = recording ?? previewFace
+      if (stored) replay(stored)
     }
-    get('faceTest').onclick = () => replay(expressionCheck())
+    get('faceTest').onclick = () => replay(check)
+    get('compose').onclick = () => {
+      faceLayer = recording ? 'capture' : 'check'
+      assembleLayers()
+      show('motion')
+    }
+    get('trackFace').onclick = () => show('face')
+    field('faceLayer').onchange = () => {
+      faceLayer = field('faceLayer').value
+      assembleLayers()
+      model()
+    }
+    get('speech').onclick = () => field('audio').click()
+    field('audio').onchange = () => {
+      const file = field('audio').files?.[0]
+      field('audio').value = ''
+      if (file)
+        void run(async () => {
+          const result = await decodeVoice(file)
+          if (!dialog.open) return
+          voice = result
+          includeSpeech = 'silent'
+          assembleLayers()
+          model()
+          message(t('Press Play to hear the performance.', '点击播放收听表演。'))
+        })
+    }
+    field('includeSpeech').onchange = () => {
+      includeSpeech = field('includeSpeech').value
+    }
+    get('removeSpeech').onclick = () => {
+      voice = undefined
+      includeSpeech = 'silent'
+      assembleLayers()
+      model()
+      message(t('Speech removed.', '已移除语音。'))
+    }
     get('capture').onclick = () => field('movie').click()
     field('movie').onchange = () => {
       const file = field('movie').files?.[0]
@@ -727,10 +914,12 @@ export function launchLab(
     get('faceLive').onclick = () => exportTake(true)
     field('wind').oninput = () => {
       field('breeze').value = field('wind').value
+      wind = +field('wind').value
       refresh()
     }
     field('breeze').oninput = () => {
       field('wind').value = field('breeze').value
+      wind = +field('wind').value
       refresh()
     }
     get('refs').onclick = () => field('images').click()
@@ -870,8 +1059,19 @@ export function launchLab(
       )
       if (!get('generate').disabled) generate()
     }
+    field('speed').onchange = () => {
+      audio.playbackRate = speed()
+    }
     get('play').onclick = () => {
       playing = !playing
+      if (playing && panel === 'motion' && voice) {
+        audio.currentTime = time
+        audio.playbackRate = speed()
+        void audio.play().catch(() => {
+          if (dialog.open && playing && panel === 'motion' && voice)
+            message(t('Audio unavailable. Previewing motion only.', '音频不可用，仅预览动作。'))
+        })
+      }
       model()
     }
     get('bake').onclick = () => exportTake(false)
@@ -936,6 +1136,7 @@ export function launchLab(
   dialog.onclose = () => {
     draft = { character: c, id }
     controller?.abort()
+    releaseAudio()
     worker?.terminate()
     observer.disconnect()
     cancelAnimationFrame(frame)

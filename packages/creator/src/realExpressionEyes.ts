@@ -195,7 +195,7 @@ export function eyes(points: Float32Array, iris: string): [BufferGeometry, MeshS
     new MeshStandardMaterial({
       map: irisMap(iris),
       vertexColors: true,
-      roughness: 0.162,
+      roughness: 0.236,
     }),
   ]
 }

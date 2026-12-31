@@ -1,4 +1,7 @@
 import { inspect } from './inspect'
+import { workshopPortrait } from './portrait/workshop'
+
+export const WORKSHOP_RIG = '#/workshop/human.glb'
 
 // A local preview must not allow the loader to fetch textures, buffers or
 // extension payloads from another origin. Accept embedded GLB assets only.
@@ -82,5 +85,28 @@ export async function privateModel(input: Blob) {
     })
   }
   const rocket = nodes.some((n) => /^Bip01[ _]Head$/i.test(n.name ?? ''))
-  return { file, rocket, dropped, fitted: json.asset.generator === 'Companion Avatar Studio • turntable' }
+  const expression = drawables.find((node) => node.name === 'Expression' && node.skin !== undefined)
+  const mesh = expression && json.meshes[expression.mesh!]
+  const joints = expression && json.skins[expression.skin!]?.joints
+  const recipe =
+    Array.isArray(joints) &&
+    Array.isArray(mesh?.extras?.targetNames) &&
+    mesh.primitives?.some(
+      (p: { material?: number }) => p.material !== undefined && json.materials?.[p.material]?.name === 'Complexion'
+    )
+      ? workshopPortrait(
+          json.scenes?.[json.scene ?? 0]?.extras?.avatarWorkshop,
+          names,
+          new Set(joints.map((index: number) => nodes[index]?.name)),
+          new Set(mesh.extras.targetNames)
+        )
+      : undefined
+  return {
+    file,
+    rocket,
+    dropped,
+    recipe,
+    workshop: !!recipe,
+    fitted: json.asset.generator === 'Companion Avatar Studio • turntable'
+  }
 }

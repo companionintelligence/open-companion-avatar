@@ -45,3 +45,15 @@ export function createHairMotion(paths: { root: number[]; mid: number[]; tip: nu
   reset(): void
   rotations: Float32Array
 }
+
+export interface PortableRig {
+  settings: { breeze: number }
+  clips: { name: string; duration: number }[]
+}
+export function readStudioGLB(input: ArrayBuffer | Uint8Array): PortableRig
+export function createCloth(model: PortableRig): {
+  update(seconds: number, world: Float32Array): { name: string; positions: Float32Array }[]
+}
+export function createPose(model: PortableRig): {
+  sample(clip: PortableRig['clips'][number], time: number): Float32Array
+}

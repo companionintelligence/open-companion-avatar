@@ -173,3 +173,20 @@ it('reproduces a groom across rebuilds and reloads the solid fibres through glTF
     vi.unstubAllGlobals()
   }
 })
+
+// Mipmapping can turn an entire dense lock transparent when its tip is
+// only a few pixels wide. Measure actual coarse alpha coverage at the
+// jaw rather than counting the number of authored ribbons.
+it('keeps the dense bob underlayer visible in a portrait-size mip', () => {
+  const groomed = groom('bob', 2)
+  const material = groomed.mesh!.material as MeshPhysicalMaterial
+  const { width, data } = (material.map as DataTexture).image
+  let visible = 0
+  for (let x = 32; x < 224; x += 32) {
+    let opacity = 0
+    for (let y = 304; y < 336; y++)
+      for (let u = x; u < x + 32; u++) opacity += data![4 * (y * width + u) + 3]
+    if (opacity / (32 * 32 * 255) > material.alphaTest) visible++
+  }
+  expect(visible).toBeGreaterThanOrEqual(4)
+})

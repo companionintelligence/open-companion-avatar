@@ -22,6 +22,9 @@ function camera(hair = true): Camera {
 }
 function patch() {
   return {
+    fingerTags: new Float32Array(3),
+    splat: new Float32Array(12),
+    viewChecks: [],
     positions: new Float32Array([0, 1.68, 0.01, 0.008, 1.69, 0.01, 0.016, 1.68, 0.01]),
     normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
     indices: new Uint32Array([0, 2, 1]),

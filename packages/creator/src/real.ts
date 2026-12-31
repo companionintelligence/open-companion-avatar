@@ -125,7 +125,7 @@ export function buildPortrait(scene: Scene, r: Recipe) {
     map: texture(textures[key], false, true),
     normalMap: texture(textures[key + '.normal'], true, true),
     normalScale: new Vector2(0.54, 0.54),
-    ior: 1.42,
+    ior: 1.45,
     sheen: 0.067,
     sheenColor: 0xf7b68f,
     sheenRoughness: 0.83,
@@ -151,6 +151,7 @@ export function buildPortrait(scene: Scene, r: Recipe) {
     r.eyeliner,
     p.brow,
     true,
+    time,
   )
   skin.vertexColors = !!geometry.attributes.color
   animateSkinNormals(geometry)

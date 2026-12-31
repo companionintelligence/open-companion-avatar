@@ -1,16 +1,15 @@
 import {
-  AnimationClip,
+  type AnimationClip,
   AnimationMixer,
   AmbientLight,
-  Bone,
   DirectionalLight,
   LoadingManager,
   Mesh,
   OrthographicCamera,
   Scene,
   WebGLRenderer,
-  type KeyframeTrack,
 } from 'three'
+import { importedMotion } from '../src/performanceMix'
 import { portraitLight } from '../src/portraitLight'
 import { Vector3 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -75,13 +74,16 @@ async function run() {
   const voice = byId('voice') as HTMLAudioElement
   const encoded = byId('recording').textContent!.trim()
   byId('recording').remove()
-  const speech = animations.findIndex((a) => a.name === 'Voice')
+  const voiceTake = animations.findIndex((a) => a.name === 'Voice')
   const performanceTake = animations.findIndex((a) => a.name === 'Performance')
   const faceTake = animations.findIndex((a) => a.name === 'Face capture')
+  const speech = voiceTake >= 0 ? voiceTake : performanceTake
   const hips = scene.getObjectByName('Hips')
+  const restHips = hips?.position.clone()
   let discontinuity = false
   mixer.addEventListener('loop', ({ action }) => {
-    if (['Performance', 'Face capture'].includes(action.getClip().name)) discontinuity = true
+    if (/^(Performance$|Face capture$|Imported · )/.test(action.getClip().name))
+      discontinuity = true
   })
   if (encoded && speech >= 0) {
     const data = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0))
@@ -91,11 +93,16 @@ async function run() {
   if (performanceTake >= 0)
     status(
       voice.src
-        ? 'Playing your performance. Choose Voice to hear your recording.'
+        ? speech === performanceTake
+          ? 'Press Play to hear your performance. Save GLB keeps the animation only.'
+          : 'Playing your performance. Choose Voice to hear your recording.'
         : 'Playing your performance. Drag to turn or load another motion.',
     )
   if (faceTake >= 0) status('Playing your face capture. Drag to turn or choose another motion.')
   const wind = byId('wind') as HTMLInputElement
+  const breeze = scene.userData.companionCloth?.breeze
+  const initialWind = Number.isFinite(breeze) ? String(breeze / 5) : '4'
+  wind.value = initialWind
   byId('credit').textContent = design ? creditForPacks(design) : (photo.credit ?? '')
   const hasWind = !!(fabric.count || guides)
   byId('breeze').hidden = !hasWind
@@ -173,29 +180,13 @@ async function run() {
       )
       if ([...(json.images ?? []), ...(json.buffers ?? [])].some((item) => item.uri !== undefined))
         throw Error()
-      // Reuse only local rotations of matching named bones. Materials,
-      // geometry and extensions of the donor are not needed for playback.
+      // Rebind only compatible tracks, excluding live hair and cloth.
       const donor = await loader.parseAsync(buf, '')
       const imported: AnimationClip[] = []
       try {
         for (const clip of donor.animations.slice(0, 32)) {
-          const tracks: KeyframeTrack[] = []
-          for (const track of clip.tracks) {
-            if (!track.name.endsWith('.quaternion') || track.getValueSize() !== 4) continue
-            if (/^HairGuide\d+_\d+\./.test(track.name)) continue
-            const bone = scene.getObjectByName(track.name.slice(0, -11))
-            if (
-              bone instanceof Bone &&
-              track.times.length &&
-              track.times.every(Number.isFinite) &&
-              track.values.every(Number.isFinite)
-            )
-              tracks.push(track.clone())
-          }
-          if (tracks.length && clip.duration > 0 && Number.isFinite(clip.duration))
-            imported.push(
-              new AnimationClip('Imported · ' + (clip.name || 'Motion'), clip.duration, tracks),
-            )
+          const next = importedMotion(scene, donor.scene, clip, restHips)
+          if (next) imported.push(next)
         }
       } finally {
         donor.scene.traverse((n) => {
@@ -220,7 +211,7 @@ async function run() {
       }
       clips.value = String(original)
       select()
-      status('Playing matching bone rotations from your local file.')
+      status('Playing compatible body and face tracks from your local file.')
     } catch {
       status('Choose an embedded GLB up to 96 MB with matching animated joints.')
     }
@@ -251,7 +242,7 @@ async function run() {
   }
   byId('reset').onclick = () => {
     angle = 0
-    wind.value = '4'
+    wind.value = initialWind
     turning = close = false
     for (const k of ['turn', 'face']) byId(k).setAttribute('aria-pressed', 'false')
     select()
@@ -306,7 +297,11 @@ async function run() {
     const y =
       close && design ? (design.seated ? 1.24 : 1.59) * scale : height * (close ? 0.91 : 0.5)
     const target = new Vector3(0, y, 0)
-    if (hips && Number(clips.value) === performanceTake && !close) {
+    if (
+      hips &&
+      (Number(clips.value) === performanceTake || Number(clips.value) >= original) &&
+      !close
+    ) {
       hips.getWorldPosition(target)
       target.y = Math.max(y, (target.y + height * 0.52) * 0.5)
     }

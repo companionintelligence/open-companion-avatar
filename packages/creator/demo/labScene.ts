@@ -131,7 +131,7 @@ export function labScene() {
       sampleAction(preview!, time)
       root.updateMatrixWorld(true)
       const restart = elapsed < 0 || time < elapsed || time - elapsed > 0.15
-      updateHair(root, time, restart, wind * 20)
+      updateHair(root, time, restart, wind)
       if (restart) fabric?.reset()
       else if (time > elapsed) fabric?.update(time - elapsed, wind)
       elapsed = time
@@ -148,7 +148,7 @@ export function labScene() {
       if (manual) poseHumanFace(root, manual)
       if (action === 'reference' && c.shot.arms.length === 12) poseArms(root, c.shot.arms)
       updateHair(root, 0, true)
-      if (wind) updateHair(root, 0, false, wind * 20)
+      if (wind) updateHair(root, 0, false, wind)
       fabric?.reset()
     }
     root.updateMatrixWorld(true)

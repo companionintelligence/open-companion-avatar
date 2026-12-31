@@ -1007,7 +1007,7 @@ function portraitShell(mesh, look) {
     if (!skirt && y < length) bind(i * 8, legs[side], x, y, z, 1 - smoothstep(y, length - 0.07, length))
     if (y > torso.low) {
       const belt = skirt ? smoothstep(Math.abs(y - waist), 4e-3, 0.054) : smoothstep(y, torso.low, waist)
-      const collar2 = 1 - smoothstep(y, shoulder.y - 0.035, shoulder.y + 0.04)
+      const collar2 = 1 - smoothstep(y, shoulder.y - 0.135, shoulder.y + 0.018)
       bind(i * 8 + 4, torso, x, y, z, (1 - arm) * belt * collar2)
     }
   }

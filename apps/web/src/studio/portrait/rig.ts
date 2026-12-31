@@ -1,7 +1,8 @@
 import { Euler, Group, MathUtils, Matrix4, Object3D, Quaternion, SkinnedMesh } from 'three'
 import { fitPortrait, seatCollar, portraitBody, portraitHead, type Joint } from './body'
+import { seatWorkshopNeck } from './workshop'
 import { mouthMixer, mouthShapes, type PortraitViseme } from './phonemes'
-import { portraitMaterials, type PortraitOptions } from './materials'
+import { balanceWorkshopSkin, portraitMaterials, type PortraitOptions } from './materials'
 
 export { portraitVisemes, type PortraitViseme } from './phonemes'
 export type { PortraitOptions } from './materials'
@@ -89,7 +90,9 @@ export function attachPortrait(body: Object3D, head: Object3D, options: Portrait
     .multiplyMatrices(host.head.inverse, fit.transform)
     .decompose(anchor.position, anchor.quaternion, anchor.scale)
   const inputs = faceInputs(host.face)
-  const restoreCollar = seatCollar(portrait.skin)
+  const restoreCollar = host.workshop
+    ? seatWorkshopNeck(host.face, host.neck, portrait.skin, portrait.neck, fit)
+    : seatCollar(portrait.skin)
   const shapes = mouthShapes(portrait.skin, portrait.surfaces, portrait.left, portrait.right)
   const target = portrait.surfaces.flatMap((mesh) => {
     const values = mesh.morphTargetInfluences,
@@ -102,6 +105,9 @@ export function attachPortrait(body: Object3D, head: Object3D, options: Portrait
   const left = follow(host.left, portrait.left, fit.transform, true)
   const right = follow(host.right, portrait.right, fit.transform, true)
   const materials = portraitMaterials(portrait.surfaces, options)
+  const restoreTone = host.workshop
+    ? balanceWorkshopSkin(host.face, host.neck.bone, portrait.skin, portrait.neck.bone)
+    : undefined
   const inverse = new Matrix4()
   let disposed = false
   const update = (pose?: PortraitPose) => {
@@ -146,6 +152,7 @@ export function attachPortrait(body: Object3D, head: Object3D, options: Portrait
       host.restore()
       shapes.dispose()
       restoreCollar()
+      restoreTone?.()
       materials.dispose()
       for (const part of target) {
         for (let i = 0; i < part.values.length; i++) part.values[i] = part.original[i]

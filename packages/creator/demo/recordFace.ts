@@ -1,18 +1,40 @@
 import { Euler, Matrix4, Quaternion, type Object3D } from 'three'
 import { faceReader, channels } from './portraitInput'
 import { withPortraitVideo } from './portraitVideo'
+import { bindVoiceClip, type VoiceTiming } from '../src/humanVoice'
+import { composePerformance } from '../src/performanceMix'
+import { animationClips } from '../src/motion'
 import { faceTake } from '../src/faceTake'
 import { jawWithAperture } from '../src/lipAperture'
 import { perform } from '../src/performanceClip'
 import type { Take } from '../src/performanceModel'
 
 export type FaceRecording = { samples: Record<string, number>[]; fps: number; observed: number }
-export type Performance = Take | FaceRecording
+export type Layers = { body?: Take; face?: FaceRecording; voice?: VoiceTiming }
+export type Performance = Take | FaceRecording | Layers
 export function duration(t: Performance) {
-  return 'samples' in t ? t.samples.length / t.fps : t.frames / 20
+  if ('samples' in t) return t.samples.length / t.fps
+  if ('frames' in t) return t.frames / 20
+  return Math.max(
+    t.body ? t.body.frames / 20 : 0,
+    t.face ? t.face.samples.length / t.face.fps : 0,
+    t.voice?.duration ?? 0,
+  )
 }
 export function clip(root: Object3D, t: Performance) {
-  return 'samples' in t ? faceTake(root, t.samples, t.fps) : perform(root, t)
+  if ('samples' in t) return faceTake(root, t.samples, t.fps)
+  if ('frames' in t) return perform(root, t)
+  const face = t.face && faceTake(root, t.face.samples, t.face.fps)
+  if (t.body) {
+    const motion = perform(root, t.body)
+    return face || t.voice ? composePerformance(root, motion, face, t.voice) : motion
+  }
+  if (t.voice) {
+    const idle = root.animations.find((c) => c.name === 'Idle') ?? animationClips(root)[0]
+    return composePerformance(root, bindVoiceClip(root, t.voice, idle), face, t.voice)
+  }
+  if (!face) throw Error('Select a performance layer.')
+  return face
 }
 
 // Keep expression channels and relative rotations only. Video and audio

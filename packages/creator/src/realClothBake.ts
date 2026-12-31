@@ -45,12 +45,13 @@ export async function bakePortraitCloth(
     return
   }
   const frames: ReturnType<typeof snapshot>[] = []
-  // Cap the fallback near 24 MiB even on long clips. Allocate a higher
+  // Cap dense position and normal deltas at 40 MiB even on long clips.
+  // A 240-layer ceiling fits WebGL 2 array textures. Allocate a higher
   // sampling rate to the quick wrist swing and footfalls than breathing.
   const plans: Take[] = []
   const limit = Math.min(
-    120,
-    Math.floor((1024 * 1024) / surface.mesh.geometry.attributes.position.count),
+    240,
+    Math.floor((40 * 1024 * 1024) / (24 * surface.mesh.geometry.attributes.position.count)),
   )
   if (limit < clips.length * 2) {
     fabric.dispose()
@@ -66,7 +67,7 @@ export async function bakePortraitCloth(
     const loop = ['Idle', 'Talk', 'Wave', 'Walk'].includes(clip.name)
     const rate = clip.name === 'Idle' ? 4 : clip.name === 'Wave' ? 10 : 16
     const samples = Math.min(
-      Math.max(2, Math.ceil(clip.duration * rate)),
+      Math.max(2, Math.ceil(clip.duration * rate) + Number(!loop)),
       limit - total - 2 * (clips.length - 1 - plans.length),
     )
     plans.push({ clip, first: total, count: samples, cycle: clip.duration, loop })

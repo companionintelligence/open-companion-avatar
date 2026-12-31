@@ -1,11 +1,14 @@
 // Local acceptance. Supply your own approved V4 pack and optional fitted body.
 // No account, camera, microphone, uploads, screenshots or saved models.
+// WORKSHOP=1 MODEL=packages/creator/dist/proof/Animated-face.glb exercises
+// a fitted Workshop human from check:face instead of the turntable fixture.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { basename, dirname, join } from 'node:path'
-import { existsSync } from 'node:fs'
+import { existsSync, openAsBlob } from 'node:fs'
 
-const { PORT, HEAD_GLB, MODEL, ORIGINAL, CHROME } = process.env
+const { PORT, HEAD_GLB, MODEL, ORIGINAL, CHROME, WORKSHOP } = process.env
+assert(!WORKSHOP || MODEL, 'Set MODEL to the fitted Workshop GLB')
 const port = Number(PORT)
 assert(Number.isInteger(port) && port >= 1 && port <= 65535 && HEAD_GLB, 'Set PORT and HEAD_GLB')
 assert(/\.glb$/i.test(HEAD_GLB) && existsSync(HEAD_GLB))
@@ -68,8 +71,48 @@ try {
     await btn('Create yourself').click()
     await find('.tt-progress button').last().click()
     await find('.tt-workflow input[type=file]').setInputFiles(MODEL)
-    await find('.as-review').filter({ hasText: '67 channels' }).waitFor()
+    await find('.as-review').filter({ hasText: WORKSHOP ? '186 channels' : '67 channels' }).waitFor()
     await btn('Character').click()
+    if (WORKSHOP) {
+      const file = await openAsBlob(MODEL)
+      const length = new DataView(await file.slice(0, 20).arrayBuffer()).getUint32(12, true)
+      const meta = JSON.parse(await file.slice(20, 20 + length).text())
+      const views = meta.scenes[meta.scene ?? 0].extras.avatarWorkshop.portrait.identity.views
+      assert(Number.isInteger(views) && views > 0)
+      await btn('Edit a copy').click()
+      const editor = page.getByRole('dialog', { name: 'Avatar Workshop' })
+      const editFace = async () => {
+        await editor.locator('.studio-status').waitFor({ state: 'detached' })
+        await btn('Fit face from photos or video').click()
+        const frame = page.frameLocator('iframe[title="Local original character"]')
+        await frame.locator('#lab-fitted').filter({ hasText: views + ' view' }).waitFor()
+        return frame
+      }
+      const lab = await editFace()
+      await lab.locator('#lab-clearFit').click()
+      await lab.locator('#lab-fitted').filter({ hasText: 'Personalize this face' }).waitFor()
+      await lab.locator('#lab-apply').click()
+      await editor.getByRole('button', { name: 'Undo', exact: true }).click()
+      await editFace()
+      await btn('Return to Studio').click()
+      await editor.getByRole('button', { name: 'Close studio' }).click()
+      await editor.waitFor({ state: 'detached' })
+      assert(await find('#studio-save').isDisabled())
+      assert(
+        await page.evaluate(
+          (name) =>
+            !localStorage.getItem('ci_avatar_studio_v1') &&
+            [localStorage, sessionStorage].every((store) =>
+              Object.values(store).every((value) =>
+                !value.includes(name) && !/blob:|data:image|"identity":/.test(value)
+              )
+            ),
+          basename(MODEL)
+        ),
+        'Unsaved edits must stay out of browser storage'
+      )
+      console.log('Workshop fit reopened, removed and restored without persisting the copy.')
+    }
   }
   await find('[data-foundry-open]').click()
   const input = find('[data-portrait-input]')

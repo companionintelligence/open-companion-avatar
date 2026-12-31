@@ -90,6 +90,10 @@ it.each([2, 4.018])('replays %s seconds of head and face capture on a relaxed bo
       return faceTake(root, frames, fps)
     })
     const { scene, animations } = await new GLTFLoader().parseAsync(bytes, '')
+    expect(scene.userData.companionCloth).toMatchObject({ version: 1, breeze: 20 })
+    const solver = scene.userData.companionClothSolver
+    expect(solver.panels[0].node).toBe('Wolf3D_Outfit_Top')
+    expect(solver.panels[0].inverseMass.some((m: number) => !m)).toBe(true)
     const clip = animations.find((a) => a.name === 'Face capture')!
     expect(clip.duration).toBe(Math.fround(seconds))
     for (const track of clip.tracks) expect(track.times.at(-1)).toBe(Math.fround(seconds))

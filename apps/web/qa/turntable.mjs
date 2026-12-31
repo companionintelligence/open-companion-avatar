@@ -11,7 +11,13 @@ const origin = 'http://127.0.0.1:' + Number(PORT)
 const size = MOBILE ? { width: 412, height: 866 } : { width: 1440, height: 900 }
 await mkdir(OUTPUT, { recursive: true, mode: 0o700 })
 const browser = await chromium.launch({
-  args: ['--enable-gpu', '--use-angle=metal', '--disable-renderer-backgrounding', '--mute-audio']
+  args: [
+    '--disable-renderer-backgrounding',
+    '--mute-audio',
+    ...(process.platform === 'darwin'
+      ? ['--enable-gpu', '--use-angle=metal']
+      : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'])
+  ]
 })
 const log = []
 const t = Date.now()

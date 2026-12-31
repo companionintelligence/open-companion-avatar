@@ -71,6 +71,7 @@ function actor(scene: Object3D) {
     expression: Expression,
     simulationTime = time,
     individual = false,
+    wind = 0,
   ) {
     const t = (time / phases[action]) * Math.PI * 2
     const sin = Math.sin(t),
@@ -156,7 +157,7 @@ function actor(scene: Object3D) {
         if (dict[key] !== undefined) values[dict[key]] = w
     }
     if (scene.userData.avatarWorkshop?.seated) poseChair(scene, time, action)
-    updateHair(scene, simulationTime, rest, 0, individual)
+    updateHair(scene, simulationTime, rest, wind, individual)
     updateCloth(scene, simulationTime, rest)
     scene.updateMatrixWorld(true)
   }
@@ -182,7 +183,7 @@ export function poseAvatar(
   driver(scene).pose(seconds, pose, expression, seconds, true)
 }
 
-export function animationClips(scene: Object3D) {
+export function animationClips(scene: Object3D, wind = 0) {
   if (isCreature(scene.userData.avatarWorkshop?.family)) return creatureClips(scene)
   const { channels, faces, hips, pose } = driver(scene)
   function sample(name: string, move: Pose, expression: Expression) {
@@ -205,10 +206,11 @@ export function animationClips(scene: Object3D) {
       scene.getObjectByName('HairGuide0_0') ||
       scene.userData.avatarWorkshop?.clothMotion
     ) {
-      for (let i = 0; i < times.length - 1; i++) pose(times[i], move, expression)
+      for (let i = 0; i < times.length - 1; i++)
+        pose(times[i], move, expression, times[i], false, wind)
     }
     times.forEach((t, i) => {
-      pose(t, move, expression, duration + t)
+      pose(t, move, expression, duration + t, false, wind)
       for (const r of rotations) {
         r.bone.quaternion.toArray(r.values, i * 4)
         if (Math.abs(r.bone.quaternion.dot(r.local)) < 0.99999999) r.changed = true

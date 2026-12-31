@@ -49,12 +49,31 @@ describe('Character lab local library', () => {
     expect(asset.character.refs).toEqual([])
     expect(saved.items[1].character.refs).toEqual([snapshot])
     expect(
-      filterItems(readLibrary(JSON.parse(JSON.stringify(saved))), 'outfit', 'BLUE dress'),
+      filterItems(readLibrary(JSON.parse(JSON.stringify(saved))), 'outfit', 'DRESS'),
     ).toHaveLength(1)
     const updated = addItem(saved, b, snapshot, 'character', person.items[0].id)
     expect(updated.items).toHaveLength(2)
     expect(updated.items[0].character.refs).toEqual([])
     expect(saved.items[1].character.refs).toHaveLength(1)
+  })
+  it('limits new and legacy assets to fields applied by useItem and discards old identifiable previews', () => {
+    const donor = model()
+    donor.name = donor.tags = donor.bio = donor.shot.notes = 'private'
+    donor.recipe = structuredClone(people[2].recipe)
+    donor.refs = [snapshot]
+    donor.shot.pose = 'wave'
+    for (const kind of ['pose', 'hair', 'outfit', 'shoes'] as const) {
+      const saved = addItem(library(), donor, snapshot, kind)
+      const safe = saved.items[0]
+      expect(JSON.stringify(safe.character)).not.toContain('private')
+      expect(safe.character.refs).toEqual([])
+      const legacy = { ...safe, character: donor, picture: snapshot }
+      const restored = readLibrary({ version: 1, items: [legacy] }).items[0]
+      expect(restored.character).toEqual(safe.character)
+      expect(restored.picture).not.toBe(snapshot)
+      expect(useItem(model(), restored)).toEqual(useItem(model(), legacy))
+      expect(filterItems(saved, kind, 'private')).toHaveLength(0)
+    }
   })
   it('rejects remote photos, unsupported layouts and invalid pose snapshots before import', () => {
     const saved = addItem(library(), model(), snapshot, 'print', undefined, 'studio')

@@ -29,11 +29,18 @@ The [reference workflow](https://github.com/sleepy-zone/sleepy-character-lab#fea
 
 The [SleepyZone license](https://github.com/sleepy-zone/sleepy-character-lab/blob/main/LICENSE) is PolyForm Noncommercial. This independent implementation uses the [creator license](LICENSE). No SleepyZone code, templates or sample images are bundled.
 
+## Combine a recorded face, speech and a walk
+
+1. Choose **Face → Track video**. After tracking, **Try expressions** previews a demo. **Replay take** and the Face exports retain the tracked performance. [Offline capture and replay test](demo/check-face-lab.mjs)
+2. Choose **Combine with motion and voice**. Generate the body motion in **Motion**. Use **Face and head** to choose the recorded take, the demo or prompt-driven expressions. **Add speech** takes over lip and jaw timing while keeping the selected gaze and brows. All layers start together. A shorter face clip blends back to the body’s expressions. The last body pose holds if the recording lasts longer. [Layering tests](src/performanceMix.test.ts) · [Local motion test](src/performance.test.ts)
+3. Preview with **Play**. Adjust **Hair and cloth wind** before exporting. **Animated GLB** omits the audio recording. To send sound with the interactive file, choose **Include recording in Live HTML** explicitly. Keep that file private. [Audio and motion export test](demo/check-lab.mjs) · [Wind check](demo/check-face-lab.mjs)
+
 ## Animation and export limits
 
 - Detailed hair uses tapered individual fibers over a base and grouped strands. The roots stay attached as [shared guides](src/strandMotion.test.ts) flex with turns and wind. Each solid fiber has a separate spring for its tip in the editor and live HTML. Animated GLB records guide rotations. Live GLB requires a compatible spring solver. [Hair geometry and GLB tests](src/realHair.test.ts)
 - Skin has local variation in pigment, roughness and normals. Eye, lash, brow, jaw and mouth movement accompany expressions. These are digital human models. No real-person likeness or photorealism benchmark is implied. [Skin tests](src/realSkin.test.ts) · [Expression tests](src/realExpressions.test.ts)
 - **Animated GLB** bakes clothing motion for the included clips. Select **Performance** for text motion or **Face capture** for a facial take in a viewer that exposes multiple animations and supports animated morph weights. Playback of the recorded samples is independent of a live solver. [Baking tests](src/realCloth.test.ts) · [glTF animation channels](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#animations)
+- Direct fitted-human GLBs include a versioned solver profile on the scene and keep the editable Workshop recipe. The portable and Three.js cloth readers use the exported garment node and constraints. [Outfit tests](src/portableFabric.test.ts) · [Adapter test](../core/src/components/studio/workshop.node.test.ts)
 - **Live HTML** recomputes the fitted surface after skeletal motion. Open it locally, adjust wind or open a compatible motion GLB. Swept contacts operate on proxy geometry. Narrow folds, fast transitions and unsupported layers can still intersect. Generic viewers need their own solver to respond to new motion. [Fabric guide](FABRIC.md) · [Runtime](demo/live.ts)
 
 ## Rebuild the offline distribution

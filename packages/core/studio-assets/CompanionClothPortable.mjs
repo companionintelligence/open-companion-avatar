@@ -13,6 +13,9 @@ const extensions = new Set([
   'KHR_mesh_quantization',
   'KHR_texture_transform',
   'KHR_materials_specular',
+  'KHR_materials_ior',
+  'KHR_materials_sheen',
+  'KHR_materials_anisotropy',
   'KHR_materials_unlit',
   'VRMC_springBone'
 ])
@@ -286,7 +289,7 @@ function parseStudioGLB(input) {
   nodes.forEach((item, node) => {
     if (item.mesh === undefined) return
     const mesh = doc.meshes[item.mesh]
-    requireData(mesh?.primitives.length === 1 && validIndex(item.skin, skins.length))
+    requireData(mesh?.primitives.length === 1 && (item.skin === undefined || validIndex(item.skin, doc.skins.length)))
     const primitive = mesh.primitives[0]
     requireData(
       primitive.material === undefined || validIndex(primitive.material, doc.materials?.length),
@@ -299,15 +302,26 @@ function parseStudioGLB(input) {
     const positions = access.read(a.POSITION, 'VEC3', count)
     const normals = access.read(a.NORMAL, 'VEC3', count)
     const uv = a.TEXCOORD_0 === undefined ? null : access.read(a.TEXCOORD_0, 'VEC2', count)
-    const joints = access.read(a.JOINTS_0, 'VEC4', count)
-    const weights = access.read(a.WEIGHTS_0, 'VEC4', count)
+    // Rigid attachments such as earrings and hair roots inherit their
+    // node transform. Use a one-joint palette for the renderer without
+    // changing the source hierarchy or accepting incomplete skin data.
+    let skin = item.skin
+    const rigid = skin === undefined
+    if (rigid) {
+      requireData(a.JOINTS_0 === undefined && a.WEIGHTS_0 === undefined && skins.length < 64)
+      skin = skins.length
+      skins.push({ joints: [node], inverse: Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) })
+    }
+    const joints = rigid ? new Float32Array(4 * count) : access.read(a.JOINTS_0, 'VEC4', count)
+    const weights = rigid ? new Float32Array(4 * count) : access.read(a.WEIGHTS_0, 'VEC4', count)
+    if (rigid) for (let i = 0; i < weights.length; i += 4) weights[i] = 1
     const elements = doc.accessors[primitive.indices]?.count
     requireData(validIndex(elements - 1, 900000) && elements % 3 === 0)
     const indices = access.read(primitive.indices, 'SCALAR', elements, true)
     requireData(
       indices.every((v) => v < count) &&
         weights.every((v) => bounded(v, 1)) &&
-        joints.every((v) => validIndex(v, skins[item.skin].joints.length))
+        joints.every((v) => validIndex(v, skins[skin].joints.length))
     )
     for (let i = 0; i < weights.length; i += 4) {
       const sum = weights[i] + weights[i + 1] + weights[i + 2] + weights[i + 3]
@@ -334,7 +348,7 @@ function parseStudioGLB(input) {
     meshes.push({
       name: item.name,
       node,
-      skin: item.skin,
+      skin,
       material: primitive.material,
       indices,
       positions,

@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { sparseExpressions } from './realSparse'
-import { AnimationMixer, Mesh, Vector3 } from 'three'
+import { AnimationMixer, Float32BufferAttribute, Mesh, Scene, Vector3 } from 'three'
 import { createAvatar, disposeAvatar, people, poseAvatar, animationClips } from './index'
 import { analyzeVoice, bindVoiceClip, applyVoiceFrame } from './humanVoice'
-import { skinField } from './realSkin'
+import { expressionRelief, skinField } from './realSkin'
+import { humanForm } from './realBody'
 
 describe('portrait surface and acting', () => {
   it('uses smoother lips and nose, matte eyesockets and continuous atlas boundaries', () => {
@@ -138,4 +139,53 @@ describe('portrait surface and acting', () => {
       disposeAvatar(scene)
     }
   })
+})
+
+it('keeps expression creases on the active side, independent of neutral skin and speech', () => {
+  const { body, points } = humanForm(new Scene(), people[2].recipe)
+  const g = body().geometry
+  const position = g.attributes.position
+  const base = position.array.slice()
+  const measure = (age: number) => {
+    const names = [
+      'browDownLeft',
+      'browInnerUp',
+      'browOuterUpRight',
+      'eyeSquintRight',
+      'mouthSmileLeft',
+      'viseme_aa',
+    ]
+    const layers = names.map((name) => {
+      const target = new Float32BufferAttribute(position.count * 3, 3)
+      target.name = name
+      return target
+    })
+    g.morphAttributes.position = layers
+    expressionRelief(g, points, age)
+    return layers.map((layer) => {
+      const v = new Vector3()
+      let peak = 0
+      for (let i = 0; i < layer.count; i++) {
+        const movement = v.fromBufferAttribute(layer, i).length()
+        if (!movement) continue
+        if (layer.name.endsWith('Left') && position.getX(i) <= 0)
+          throw Error('Moved the opposite side')
+        if (layer.name.endsWith('Right') && position.getX(i) >= 0)
+          throw Error('Moved the opposite side')
+        if (position.getY(i) < points[13606 * 3 + 1] - 0.1) throw Error('Moved the neck')
+        peak = Math.max(peak, movement)
+      }
+      return peak
+    })
+  }
+  const young = measure(8),
+    older = measure(90)
+  expect(older.pop()).toBe(0)
+  for (const [i, peak] of older.entries()) {
+    expect(young[i]).toBeGreaterThan(0.000025)
+    expect(peak).toBeGreaterThan(1.5 * young[i])
+    expect(peak).toBeLessThan(0.001)
+  }
+  expect(position.array.every((v, i) => v === base[i])).toBe(true)
+  g.dispose()
 })

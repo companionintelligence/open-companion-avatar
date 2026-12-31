@@ -2,6 +2,18 @@
 
 Choose a human whose head and body are close to the intended result. Open **Fit face from photos or video** in the picker, or **Character lab → Face**. The selected body, hair and outfit remain editable. [Offline browser check](demo/check-face-lab.mjs)
 
+### Fit the body on the same character
+
+In **Face → Fit body proportions**, supply one full-length front image, 4–24 evenly spaced numbered images, or a 1–40 second video of one full turn. Start facing the camera with arms slightly apart. Select a plain or transparent background for cutouts. **Undo body fit** restores the three changed controls independently of the face. [Browser scenario](../../tests/scenarios/face-fit.spec.ts) · [Proportion tests](src/portraitBuild.test.ts)
+
+The fitter compares widths at seven heights on the selected rig with the central silhouette in each usable view. It adjusts build, hips and shoulders. Loose layers, arm overlap, perspective and uneven turn speed affect this estimate. It cannot recover hidden anatomy or the exact garment. [Shape tests](src/portraitBuild.test.ts)
+
+To repeat the [body measurement](demo/check-body-fit.mjs), pass an even number of registered views in rotation order, starting at the front. The script uses even indices for fitting and odd indices for testing. It reports mean absolute projected width error as a percentage of standing height. On 16 prepared views of the [Iwayama subject](https://github.com/HappyOcean/Full_Body_Photogrammetry), the 8 withheld views measured 3.52% on Jonah and 3.19% after fitting. This is one subject, with no independent 3D ground truth.
+
+```sh
+FIT_PERSON=Jonah node demo/check-body-fit.mjs /private/views/{00..15}.jpg
+```
+
 ### Choose one source for the face
 
 **Fit from photos** accepts one to six JPEG, PNG or WebP images together, plus HEIC or HEIF if the browser can decode them. On Mac, use Preview → File → Export → JPEG if decoding fails. Keep each file within 32 MiB and 64 megapixels. **Use profile photos** reuses existing references. [Photo reader tests](src/portraitInput.test.ts)
@@ -13,7 +25,7 @@ Choose a human whose head and body are close to the intended result. Open **Fit 
 1. Select a photo number or timestamp to rotate to its estimated angle. The same skin sample may be visible in several views. **Cancel** stops a pending read. When you replace an existing fit, **Undo refit** restores the previous face in the current session. **Remove photo fit** clears the fitted identity. [Camera tests](src/portraitSolve.test.ts) · [Cancel and retry](../../tests/scenarios/face-fit.spec.ts) · [Undo check](demo/check-face-lab.mjs)
 2. Inspect the face from the side. Switch **Inspect surface** to **Clay** for untextured skin or **Photo coverage** for the texture blend. Teal marks a contribution from the photographs. Gray marks the underlying atlas. This visualizes skin colour coverage only. Hair, eyes, teeth and the unseen cranium are separate. [Texture tests](src/portraitBake.test.ts) · [Inspector check](demo/check-face-lab.mjs)
 3. **Try expressions** plays a four-second rig check. **Pose the face** lets you inspect blink, gaze, smile, jaw, brows and pucker. **Track video** reads a local 0.5–12 second clip in a format your browser decodes. Start facing the camera, keep one face visible and avoid cuts. Capture samples at about 24 Hz, preserves the clip duration, measures head turns relative to the initial pose and fills short gaps. It rejects extended tracking losses. The take is silent. A [guarded lip-gap estimate](src/lipAperture.test.ts) can supplement a weak jaw signal during speech. [Tracking and timing tests](src/recordFace.test.ts) · [Scrubbing test](src/labScene.test.ts) · [Rig checks](src/faceTake.test.ts)
-4. Export from **Face** before leaving. Choose **Animated GLB** and play the **Face capture** clip in an animation-capable viewer. **Live HTML** runs the hair and cloth simulation offline. The pose sliders are for inspection. **Apply design** transfers appearance, and **Profile → Save locally** stores a character. Neither saves a performance. [Export and reload check](demo/check-face-lab.mjs)
+4. Export from **Face** before leaving, or use **Combine with motion and voice** to [layer a tracked face over generated body motion](CHARACTER-LAB.md#combine-a-recorded-face-speech-and-a-walk). [Layering tests](src/performanceMix.test.ts) Choose **Animated GLB** and play the **Face capture** clip in an animation-capable viewer. **Live HTML** runs the hair and cloth simulation offline. The pose sliders are for inspection. **Apply design** transfers appearance, and **Profile → Save locally** stores a character. Neither saves a performance. [Export and reload check](demo/check-face-lab.mjs)
 
 ### What a saved file contains
 

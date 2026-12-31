@@ -48,6 +48,8 @@ import './studio.css'
 
 type Props = {
   saved?: SavedAvatar
+  recipe?: Parameters<typeof fromRecipe>[0]
+  embedded?: boolean
   onClose: () => void
   onUse: (source?: string) => void
 }
@@ -60,7 +62,7 @@ function download(file: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
 }
 
-export default function Studio({ saved, onClose, onUse }: Props) {
+export default function Studio({ saved, recipe, embedded, onClose, onUse }: Props) {
   const dialog = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -74,7 +76,7 @@ export default function Studio({ saved, onClose, onUse }: Props) {
   const [panel, setPanel] = useState<Panel>('Profile')
   const [photo, setPhoto] = useState('')
   const [history, setHistory] = useState({
-    entries: [saved?.design ?? fromRecipe(people[0].recipe)],
+    entries: [saved?.design ?? fromRecipe(recipe ?? people[0].recipe)],
     at: 0,
   })
   const design = history.entries[history.at]
@@ -378,11 +380,11 @@ export default function Studio({ saved, onClose, onUse }: Props) {
         className="avatar-studio"
         role="dialog"
         aria-modal="true"
-        aria-label="Avatar studio"
+        aria-label={embedded ? 'Avatar Workshop' : 'Avatar studio'}
         tabIndex={-1}
       >
         <header>
-          <h2>Avatar studio</h2>
+          <h2>{embedded ? 'Avatar Workshop' : 'Avatar studio'}</h2>
           {rig ? (
             <button type="button" onClick={returnToDesign} disabled={exporting}>
               <ChevronLeft />
@@ -416,7 +418,11 @@ export default function Studio({ saved, onClose, onUse }: Props) {
                 onClick={() =>
                   edit(
                     saved?.design ??
-                      (design.workshop?.portrait ? fromRecipe(people[0].recipe) : start),
+                      (recipe
+                        ? fromRecipe(recipe)
+                        : design.workshop?.portrait
+                          ? fromRecipe(people[0].recipe)
+                          : start),
                   )
                 }
               >
@@ -988,7 +994,7 @@ export default function Studio({ saved, onClose, onUse }: Props) {
                 onClick={() => save(false)}
               >
                 <Check />
-                {saved ? 'Save changes' : 'Save & use'}
+                {saved ? 'Save changes' : embedded ? 'Save to Studio' : 'Save & use'}
               </button>
             </>
           )}

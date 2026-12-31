@@ -14,6 +14,7 @@ import data from '../real/expressions/face.json'
 import { eyes, lids } from './realExpressionEyes'
 import { eyebrows, eyelashes } from './realFaceHair'
 import type { Portrait } from './portraits'
+import { expressionRelief } from './realSkin'
 import { refineHead } from './realSurface'
 
 // CC0 MakeHuman extra-targets. Each record stores a HM08 vertex index
@@ -306,6 +307,7 @@ export function realExpressions(
   eyeliner = false,
   style: Portrait['brow'] = 'natural',
   refine = false,
+  age = 0,
 ): SkinnedMesh[] {
   settleLips(geometry, sourceIds, points)
   const mouth = oralGeometry(points)
@@ -369,12 +371,16 @@ export function realExpressions(
     if (oral) mouth.add(name, shift)
   }
   const edge = refine ? refineHead(geometry, points[13606 * 3 + 1]) : undefined
+  if (refine) expressionRelief(geometry, points, age)
   return [
     bindDetail(
       'Brows',
       eyebrows(geometry, style, hairColor),
       new MeshPhysicalMaterial({
         specularIntensity: 0.24,
+        transparent: true,
+        opacity: 0.59,
+        forceSinglePass: true,
         vertexColors: true,
         roughness: 0.84,
         side: DoubleSide,
@@ -387,6 +393,9 @@ export function realExpressions(
       eyelashes(geometry, sourceIds, hairColor, eyeliner, edge),
       new MeshPhysicalMaterial({
         specularIntensity: 0.26,
+        transparent: true,
+        opacity: 0.65,
+        forceSinglePass: true,
         vertexColors: true,
         side: DoubleSide,
         roughness: 0.78,

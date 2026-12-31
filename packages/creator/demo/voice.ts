@@ -45,6 +45,15 @@ export async function decodeVoice(file: File) {
   return { samples: mono, sampleRate: audio.sampleRate, timing, wav: wave(mono, audio.sampleRate) }
 }
 
+// Keep the audio and animation clocks identical without time-stretching
+// speech. Pad the end with silence if a gesture continues after the line.
+export function timedWave(voice: Awaited<ReturnType<typeof decodeVoice>>, duration: number) {
+  if (duration <= voice.timing.duration) return voice.wav
+  const samples = new Float32Array(Math.ceil(duration * voice.sampleRate))
+  samples.set(voice.samples)
+  return wave(samples, voice.sampleRate)
+}
+
 export async function fitVoice(model: Object3D, file: File) {
   const { timing, wav } = await decodeVoice(file)
   return { clip: bindVoiceClip(model, timing), wav }

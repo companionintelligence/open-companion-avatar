@@ -43,7 +43,7 @@ export const sample = (recipe: Recipe): Character => ({
 export function footwear(r: Recipe) {
   return shoeStyle(r.portrait!)
 }
-export function useItem(c: Character, item: Item): Character {
+export function useItem(c: Character, item: Pick<Item, 'kind' | 'character'>): Character {
   const source = item.character,
     a = source.recipe,
     p = a.portrait!
@@ -80,6 +80,25 @@ export function useItem(c: Character, item: Item): Character {
   }
   return { ...c, recipe }
 }
+// Match the data saved, rendered and exported to what applying the asset copies.
+// Always start from the same built-in mannequin, including its unfitted head.
+export function assetCharacter(c: Character, kind: Kind) {
+  const neutral = sample(structuredClone(people[0].recipe))
+  const result = useItem(neutral, { character: c, kind })
+  const p = result.recipe.portrait!
+  result.name = {
+    pose: result.shot.pose,
+    outfit: p.look,
+    hair: p.cut,
+    shoes: footwear(result.recipe),
+  }[kind]
+  return result
+}
+
+// Old libraries may contain a full portrait in a pose thumbnail. Drop the
+// picture on migration. The pose can be reapplied and rendered again locally.
+const emptyPreview =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 function image(s: unknown) {
   return (
     typeof s === 'string' &&
@@ -132,7 +151,16 @@ export function readLibrary(value: unknown): Library {
     })
   )
     throw Error('Choose a Character lab library with valid local pictures and recipes.')
-  return lib
+  return {
+    version: 1,
+    items: lib.items.map((item) => {
+      const { id, kind, picture } = item
+      if (kind === 'character' || kind === 'print') return item
+      const character = assetCharacter(item.character, kind)
+      const clean = JSON.stringify(character) === JSON.stringify(item.character)
+      return { id, kind, character, picture: clean ? picture : emptyPreview }
+    }),
+  }
 }
 export function addItem(
   lib: Library,
@@ -142,11 +170,9 @@ export function addItem(
   id?: string,
   layout?: Layout,
 ) {
-  const character = structuredClone(c)
-  if (kind !== 'character') character.refs = []
-  // An isolated hairstyle, outfit, pose or shoes never needs the donor's face.
-  if (kind !== 'character' && kind !== 'print' && character.recipe.portrait)
-    delete character.recipe.portrait.identity
+  const character =
+    kind === 'character' || kind === 'print' ? structuredClone(c) : assetCharacter(c, kind)
+  if (kind === 'print') character.refs = []
   const items = [
     { id: id ?? crypto.randomUUID(), character, picture, kind, layout },
     ...lib.items.filter((x) => x.id !== id),

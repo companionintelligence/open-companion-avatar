@@ -49,6 +49,42 @@ for (const source of ['photos', 'video'] as const)
         expect(views).toBeGreaterThan(1)
         await expect(lab.locator('#lab-recorded')).toBeEmpty()
       }
+      // The body pass and a face fit share a recipe but have independent undo.
+      let shape: number[] | undefined
+      if (source === 'photos') {
+        await lab.locator('#lab-proportions summary').click()
+        const before = await lab.locator('#lab-measures').innerText()
+        const silhouette = await page.evaluate(() => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 256
+          canvas.height = 420
+          const ctx = canvas.getContext('2d')!
+          ctx.fillRect(108, 10, 40, 68)
+          ctx.fillRect(82, 74, 92, 146)
+          ctx.fillRect(88, 220, 32, 190)
+          ctx.fillRect(136, 220, 32, 190)
+          return canvas.toDataURL().split(',')[1]
+        })
+        await lab.locator('#lab-mask').selectOption('plain')
+        const file = {
+          name: 'front.png',
+          mimeType: 'image/png',
+          buffer: Buffer.from(silhouette, 'base64'),
+        }
+        const fit = async () => {
+          await lab.locator('#lab-bodyViews').setInputFiles(file)
+          await expect(lab.locator('#lab-status')).toContainText('Body fitted from 1', {
+            timeout: 30000,
+          })
+          await expect(lab.locator('#lab-measures')).not.toHaveText(before)
+          await expect(lab.locator('#lab-fitted')).toHaveText(/1 view$/)
+        }
+        await fit()
+        await lab.locator('#lab-undoBuild').click()
+        await expect(lab.locator('#lab-measures')).toHaveText(before)
+        await fit()
+        shape = (await lab.locator('#lab-measures').innerText()).match(/-?\d+/g)!.map(Number)
+      }
       await lab.locator('#lab-apply').click()
       await expect(page.locator('iframe[title="Local original character"]')).toHaveCount(0)
       await ready()
@@ -61,6 +97,10 @@ for (const source of ['photos', 'video'] as const)
       const glb = await readFile(await (await download).path())
       const doc = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)))
       const p = doc.scenes[0].extras.avatarWorkshop.portrait
+      if (shape) {
+        const { build, hips, shoulders } = doc.scenes[0].extras.avatarWorkshop
+        expect([build, hips ?? 0, shoulders ?? 0]).toEqual(shape)
+      }
       expect(p.cut).toBe('waves')
       expect(p.identity.views).toBe(views)
       expect(p.identity.offsets).toHaveLength(1404)
