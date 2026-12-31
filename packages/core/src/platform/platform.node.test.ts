@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { detectWebGL2, probeWebGL2 } from './capabilities'
 import { detectSurfaceSync, isSpatial, SPATIAL_SURFACES, type Surface } from './surface'
 import { presetFor } from './presets'
 
@@ -12,6 +13,30 @@ function stubUA(ua: string | undefined) {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+describe('WebGL2 startup probe', () => {
+  it('reports false at the feature gate but preserves a failed read for the renderer', () => {
+    const blocked = new Error('graphics access denied')
+    const getContext = vi.fn(() => { throw blocked })
+    vi.stubGlobal('document', { createElement: () => ({ getContext }) })
+    expect(detectWebGL2()).toBe(false)
+    expect(probeWebGL2).toThrow(blocked)
+    expect(getContext).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries unavailable contexts and shares a working context only until it is lost', () => {
+    const first = { isContextLost: vi.fn(() => false) }
+    const second = {}
+    const getContext = vi.fn().mockReturnValueOnce(null).mockReturnValueOnce(first).mockReturnValue(second)
+    vi.stubGlobal('document', { createElement: () => ({ getContext }) })
+    expect(probeWebGL2()).toBeNull()
+    expect(detectWebGL2()).toBe(true)
+    expect(probeWebGL2()).toBe(first)
+    first.isContextLost.mockReturnValue(true)
+    expect(probeWebGL2()).toBe(second)
+    expect(getContext).toHaveBeenCalledTimes(3)
+  })
+})
 
 describe('detectSurfaceSync', () => {
   const cases: [string, string, Surface][] = [
