@@ -18,7 +18,7 @@ test('the phone apps are named Companion Avatar on the home screen and in their 
     assert.match(strings, new RegExp(`<string name="${name}">Companion Avatar</string>`));
   }
   const reasons = [...infoPlist.matchAll(/<key>NS\w+UsageDescription<\/key>\s*<string>([^<]*)<\/string>/g)];
-  assert.equal(reasons.length, 3);
+  assert.equal(reasons.length, 4);
   for (const [, reason] of reasons) assert.match(reason, /^Companion Avatar /);
 });
 
@@ -28,6 +28,15 @@ test('iOS says why it uses the microphone and speech recognition', () => {
     const reason = infoPlist.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`))?.[1];
     assert.ok(reason && reason.trim().length > 0, `Info.plist has no ${key}`);
   }
+});
+
+test('iOS says why it uses the camera, which it offers for a video or a photo of oneself', async () => {
+  // iOS puts Take Photo or Video on a file field that takes them, and ends an app that opens the camera without a reason.
+  const studio = path.join(here, '../../web/src/studio');
+  assert.match(await readFile(path.join(studio, 'CreateYourself.tsx'), 'utf8'), /accept="video\//);
+  assert.match(await readFile(path.join(studio, 'Workshop.tsx'), 'utf8'), /'photo' \? '\.jpg,/);
+  const reason = infoPlist.match(/<key>NSCameraUsageDescription<\/key>\s*<string>([^<]*)<\/string>/)?.[1];
+  assert.ok(reason && reason.trim().length > 0, 'Info.plist has no NSCameraUsageDescription');
 });
 
 test('iOS says why it reaches a server on the local network', () => {
@@ -69,6 +78,26 @@ test('Companion Avatar mobile config embeds the app and does not load the hosted
   assert.match(config, /appName:\s*'Companion Avatar'/);
   assert.match(config, /webDir:\s*'\.\.\/web\/dist'/);
   assert.doesNotMatch(config, /server:\s*\{[^}]*url:/s);
+});
+
+test('Capacitor is new enough to keep a page in a frame away from the native functions', async () => {
+  // GHSA-7h4g-wwcm-g79w, fixed in 8.7.0.
+  const versions = ['@capacitor/android', '@capacitor/core', '@capacitor/ios'].map((name) => pkg.dependencies[name]);
+  assert.deepEqual(new Set([...versions, pkg.devDependencies['@capacitor/cli']]), new Set([versions[0]]));
+  const [major, minor] = versions[0].split('.').map(Number);
+  assert.ok(major > 8 || (major === 8 && minor >= 7), `Capacitor ${versions[0]} is older than 8.7`);
+  // The web app inside brings the other half of it, from packages/core.
+  const lock = await readFile(path.join(here, '../../../pnpm-lock.yaml'), 'utf8');
+  assert.deepEqual([...new Set(lock.match(/@capacitor\/core@[\d.]+/g))], [`@capacitor/core@${versions[0]}`]);
+  // Xcode takes the framework from these two files, and Gradle from the third.
+  const swift = await readFile(path.join(here, '../ios/App/CapApp-SPM/Package.swift'), 'utf8');
+  assert.equal(swift.match(/capacitor-swift-pm\.git", exact: "([^"]+)"/)?.[1], versions[0]);
+  const resolved = JSON.parse(
+    await readFile(path.join(here, '../ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'), 'utf8')
+  );
+  assert.equal(resolved.pins.find((pin) => pin.identity === 'capacitor-swift-pm').state.version, versions[0]);
+  const settings = await readFile(path.join(here, '../android/capacitor.settings.gradle'), 'utf8');
+  assert.ok(settings.includes(`@capacitor+android@${versions[0]}_`), 'capacitor.settings.gradle names another version');
 });
 
 test('the device test is built outside the folder that a sync copies into the apps', async () => {
