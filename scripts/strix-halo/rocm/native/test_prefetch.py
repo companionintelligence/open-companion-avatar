@@ -34,6 +34,36 @@ class Profile(unittest.TestCase):
         with patch.object(prefetch, "page_bits", return_value=b"\1\1"):
             self.assertEqual(prefetch.plan([self.ck]), [(self.ck.name, 0, 8191)])
 
+    def test_order_by_link_preserves_all_spans(self):
+        page = mmap.PAGESIZE
+        rows = [("a", 0, 2 * page), ("a", page * 2, page), ("b", 0, 1), ("c", 0, 1)]
+        seen = {"a": [0, 52, 0], "b": [90], "c": [10]}
+        ordered = prefetch.order_by_link(rows, seen)
+        self.assertEqual(ordered, [rows[3], rows[0], rows[2], rows[1]])
+        self.assertCountEqual(ordered, rows)
+
+    def test_trace_requires_private_torch_and_ck(self):
+        self.ck.write_bytes(bytes(2 * mmap.PAGESIZE - 1))
+        files = [self.ck]
+        for name in ("libtorch_cpu.so", "libtorch_hip.so"):
+            path = self.root / name
+            path.write_bytes(bytes(2 * mmap.PAGESIZE - 1))
+            files.append(path)
+        with patch("prefetch.evict"), patch("prefetch.subprocess.Popen") as spawn:
+            child = spawn.return_value.__enter__.return_value
+            child.poll.return_value = 0
+            child.returncode = 0
+            with patch("prefetch.page_bits", return_value=b"\1\0"):
+                seen = prefetch.trace_link(files, self.base / "halo-staged")
+                self.assertTrue(all(table[0] > 0 for table in seen.values()))
+                self.assertEqual(spawn.call_args.args[0][1], "--check")
+                self.assertNotIn("HALO_PREFETCH", spawn.call_args.kwargs["env"])
+            with (
+                patch("prefetch.page_bits", side_effect=[b"\1\0", b"\0\0", b"\1\0"]),
+                self.assertRaisesRegex(RuntimeError, "Probe did not map"),
+            ):
+                prefetch.trace_link(files, self.base / "halo-staged")
+
     def test_disk_gate_rejects_prefetch_before_spawn(self):
         result = subprocess.run(
             [

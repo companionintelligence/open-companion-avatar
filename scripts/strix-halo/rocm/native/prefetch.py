@@ -6,6 +6,8 @@ import mmap
 import os
 import re
 import stat
+import subprocess
+import time
 from pathlib import Path
 
 from disk_cold import evict, page_bits
@@ -86,6 +88,69 @@ def plan(files):
     return sorted(rows, key=priority)
 
 
+def order_by_link(rows, seen):
+    """Prioritize the first observed page of each span. Preserve untouched kernels."""
+
+    def key(row):
+        name, pos, length = row
+        pages = seen[name][
+            pos // mmap.PAGESIZE : (pos + length - 1) // mmap.PAGESIZE + 1
+        ]
+        return min((x for x in pages if x), default=float("inf")), name, pos
+
+    return sorted(rows, key=key)
+
+
+def trace_link(files, launcher):
+    """Sample library residency while a separate load-only child links the engine."""
+    import numpy as np
+
+    lib = files[0].parent
+    env = dict(
+        os.environ,
+        HALO_CK_LIBRARY=str(lib / CK),
+        LD_LIBRARY_PATH=f"{lib}:/opt/rocm/lib",
+    )
+    for key in ("LD_PRELOAD", "LD_BIND_NOW", "HALO_PREFETCH"):
+        env.pop(key, None)
+    seen = {
+        p.name: np.zeros(
+            (p.stat().st_size + mmap.PAGESIZE - 1) // mmap.PAGESIZE, np.uint32
+        )
+        for p in files
+    }
+    evict(files)
+    cmd = [launcher, "--check", launcher.with_name("halo-engine.so")]
+    with subprocess.Popen(cmd, env=env) as child:
+        try:
+            start = time.monotonic()
+            while True:
+                done = child.poll() is not None
+                for path in files:
+                    table = seen[path.name]
+                    with path.open("rb") as f:
+                        bits = np.frombuffer(page_bits(f), dtype=np.uint8)
+                    table[(table == 0) & ((bits & 1) != 0)] = 1 + int(
+                        1000 * (time.monotonic() - start)
+                    )
+                if done:
+                    break
+                if time.monotonic() - start > 60:
+                    raise TimeoutError("Link probe timed out")
+                time.sleep(0.005)
+            if child.returncode:
+                raise subprocess.CalledProcessError(child.returncode, cmd)
+        finally:
+            if child.poll() is None:
+                child.kill()
+    if not all(
+        name in seen and np.any(seen[name])
+        for name in (CK, "libtorch_cpu.so", "libtorch_hip.so")
+    ):
+        raise RuntimeError("Probe did not map the private libraries")
+    return seen
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -94,12 +159,24 @@ def main():
         "--evict", action="store_true", help="Only from an idle benchmark copy"
     )
     mode.add_argument("--save", type=Path)
+    parser.add_argument(
+        "--trace-link",
+        type=Path,
+        metavar="HALO_STAGED",
+        help="With --save, evict private libraries and trace the staged linker to order reads",
+    )
     args = parser.parse_args()
+    if args.trace_link and not args.save:
+        parser.error("--trace-link requires --save")
     files = private_libraries(args.directory)
     if args.evict:
         print(evict(files))
         return
     rows = plan(files)
+    if args.trace_link:
+        rows = order_by_link(
+            rows, trace_link(files, args.trace_link.resolve(strict=True))
+        )
     with args.save.open("x") as out:
         for row in rows:
             print(*row, sep="\t", file=out)

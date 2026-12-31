@@ -240,6 +240,7 @@ int main(int argc, char** argv) {
         auto engine = checking ? std::filesystem::path(argv[2]) : dir / "halo-engine.so";
         if (auto ck = std::getenv("HALO_CK_LIBRARY"))
             if (!dlopen(ck, RTLD_LAZY | RTLD_GLOBAL)) throw std::runtime_error(dlerror());
+        mark("ck");
         auto lib = dlopen(engine.c_str(), RTLD_LAZY | RTLD_GLOBAL);
         if (!lib) throw std::runtime_error(dlerror());
         using Run = int(*)(int, char**, decltype(&fetch));

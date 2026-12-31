@@ -74,6 +74,7 @@ int run(const std::string& path, bool encode) {
         auto file = path + "/" + name + ".pt";
         check_private(file);
         auto graph = torch::jit::load(file);
+        if (profile) fprintf(stderr, "%s_graph_ms %.2f\n", name.c_str(), ms(begin));
         attach_weights(graph, path + "/" + name);
         graph.eval();
         if (profile) fprintf(stderr, "%s_loaded_ms %.2f\n", name.c_str(), ms(begin));
@@ -85,6 +86,7 @@ int run(const std::string& path, bool encode) {
     hipDeviceProp_t info{};
     TORCH_CHECK(hipGetDeviceProperties(&info, 0) == hipSuccess &&
                 std::string(info.gcnArchName).substr(0,7) == "gfx1151", "expected gfx1151");
+    if (profile) fprintf(stderr, "hip_ready_ms %.2f\n", ms(begin));
     auto file = path + (encode ? "/portrait.rgb" : "/reference.bf16");
     check_private(file);
     auto input = encode ? at::empty({512, 512, 3}, at::kByte)

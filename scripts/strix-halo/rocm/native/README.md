@@ -134,10 +134,16 @@ export LD_LIBRARY_PATH="$lib:/opt/rocm/lib"
 export HALO_CK_LIBRARY="$lib/libMIOpenCKGroupedConv_gfx1151.so"
 python prefetch.py "$lib" --evict
 python check.py "$bench/halo-staged" "$bench/profile" --trials 1
-python prefetch.py "$lib" --save "$bench/prefetch.tsv"
+python prefetch.py "$lib" --save "$bench/prefetch.tsv" --trace-link "$bench/halo-staged"
 HALO_PREFETCH=1 "$bench/halo-staged" --check-prefetch
 ```
 
+The optional `--trace-link` step keeps the full set of application reads.
+After collecting that set, it evicts just the private libraries and samples
+their page residency during a load-only child process. It orders the spans by
+first observed use so the loader can resolve dependencies before kernels
+needed later. Generate the plan once, outside the timed trials. Re-profile
+after library changes. Omit the flag to use the static priority order.
 The last command validates and reads the schedule without initializing HIP.
 Every row lists a library basename, byte offset and length. The launcher
 accepts at most 128 private objects, 4,096 spans of at most 1 MiB each and
@@ -153,6 +159,45 @@ again before accepting the result. The standard `check.py --disk-cold` gate
 rejects this mode because it covers only the model and worker files. Run
 `HALO_STAGED_TEST_BINARY="$bench/halo-staged" python -B -m unittest test_prefetch`
 to exercise the CPU probe and failure cases on Linux.
+
+### Automated gate for a profiled Q8 build
+
+With a matching prefetch plan next to the staged worker, restore the installed
+library paths for discovery. Use an existing local scratch directory with
+at least 10 GiB free in addition to the temporary copy. GNU cp, readelf and
+Linux /proc are required. The installed runtime and source profile stay in place.
+
+```bash
+unset LD_PRELOAD HALO_PREFETCH
+export HALO_STAGED=1 LD_LIBRARY_PATH=/opt/rocm/lib
+export HALO_CK_LIBRARY=/opt/rocm/lib/libMIOpenCKGroupedConv_gfx1151.so
+python -B check.py "$bench/halo-staged" "$bench/profile" \
+  --library-cold "$PRIVATE" --trials 6 --require-2s
+```
+
+One untimed process discovers the ROCm and LibTorch ELF files. Each timed
+process uses verified private copies under a fresh temporary directory.
+Before each launch the gate checks zero resident pages with mincore for
+the staged binary, engine, prefetch plan, Q8 files, graph files, descriptors,
+RGB portrait and libraries. It checks the live child mappings, 32-frame
+error and exact reset replay. A single first frame at or above two seconds
+fails the gate. The gate leaves OS and driver caches, kernel databases, device firmware
+and unrelated system libraries in their existing state. The timer includes
+the child’s HIP initialization. There is no driver reset, host reboot or
+page-cache flush on shared files. Input normalization, language inference,
+speech synthesis and browser playback are outside this measurement.
+
+On the Strix Halo test host the static schedule reached the first frame
+in a median 2.067 s across four runs. Reordering the same 1,367 spans
+by observed link time gave 1.849 s across 22 runs, with 19 under two
+seconds. The first launch in both fresh-copy groups missed at 2.428 s and
+2.477 s. In a separate ten-run group with the same private files already
+on disk, no discovery launch and a five-second pause after setup, the
+first launch took 2.058 s. All 22 runs had zero resident pages across
+1,431,270 pages and verified all 57 ROCm and LibTorch library mappings.
+All passed 32-frame image parity and exact reset replay. The strict
+two-second startup gate still fails. These numbers apply to this fixed Q8
+profile, runtime build and hardware.
 
 ## Run a private conversation
 
