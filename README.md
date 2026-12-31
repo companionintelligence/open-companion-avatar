@@ -537,13 +537,18 @@ docker network create avatar-demo
 docker run -d --name avatar-backend --network avatar-demo --network-alias proxy \
   --add-host=host.docker.internal:host-gateway -e APP_UPSTREAM=ollama \
   -e APP_OLLAMA_URL=http://host.docker.internal:11434 \
-  -e APP_OLLAMA_MODEL=gemma3:1b \
+  -e APP_OLLAMA_MODEL=gemma3:1b -e CI_TELEMETRY=off \
   ghcr.io/companionintelligence/ci-spatial-companion-proxy:$AVATAR_TAG
 docker run --rm --network avatar-demo -p 127.0.0.1:8080:5173 \
   -e APP_LLM_PROVIDER=proxy \
   -e APP_LLM_MODEL=gemma3:1b \
   ghcr.io/companionintelligence/ci-spatial-companion-webxr:$AVATAR_TAG
 ```
+
+`CI_TELEMETRY=off` keeps the proxy from sending crash reports to Companion Intelligence. Some of the published proxy
+images do that unless it is set, `latest` among them. A report has the error text and its stack, the last lines the proxy
+logged and the addresses it called, without request bodies or cookies. [More about its
+settings](docs/operations/error-reporting.md#separate-proxy-and-legacy-sdk-settings).
 
 The example assumes Ollama is reachable from the proxy with the named model installed.
 nginx routes `/api/chat` on the web origin to `proxy:8787`. Keep upstream credentials

@@ -65,6 +65,14 @@ describe('snap/snapcraft.yaml', () => {
   })
 })
 
+describe('the backend that README.md starts', () => {
+  // The published proxy image has an address for crash reports in it, and uses it unless CI_TELEMETRY is off.
+  it('reports no crashes', () => {
+    const command = /^docker run -d --name avatar-backend [^]*?ci-spatial-companion-proxy:/m.exec(read('README.md'))[0]
+    expect(command).toContain('-e CI_TELEMETRY=off')
+  })
+})
+
 describe('snap/gui/avatar-companion.desktop', () => {
   it('launches the snap app and shows the snap icon', () => {
     expect(entry(desktopFile, 'Exec')).toBe('avatar-companion')
