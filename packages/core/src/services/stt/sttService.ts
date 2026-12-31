@@ -73,6 +73,12 @@ interface WindowWithSpeech extends Window {
   webkitSpeechRecognition?: { new (): BaseSpeechRecognition }
 }
 
+/** Whether speech can become text here: through a server, or through the browser's recognizer, which Firefox lacks. */
+export function canTranscribe(remote: boolean): boolean {
+  const { SpeechRecognition, webkitSpeechRecognition } = window as WindowWithSpeech
+  return remote || Boolean(SpeechRecognition || webkitSpeechRecognition)
+}
+
 export interface RecognitionResult {
   text: string
   final: boolean
@@ -152,6 +158,7 @@ export const useSTTService = ({
 
     if (!windowWithSpeech.webkitSpeechRecognition && !windowWithSpeech.SpeechRecognition) {
       console.error('STT: Speech recognition not supported in this browser')
+      latestRef.current.onDenied?.('unsupported')
       return
     }
 

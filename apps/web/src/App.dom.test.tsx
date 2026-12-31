@@ -1,7 +1,15 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { AppConfigState, AvatarState, initialAppConfig, LLMSettingsState, TTSSettingsState, sceneFor } from '@ci-avatar/core'
+import {
+  AppConfigState,
+  AvatarState,
+  initialAppConfig,
+  LLMSettingsState,
+  STTSettingsState,
+  TTSSettingsState,
+  sceneFor
+} from '@ci-avatar/core'
 
 import { createFakeMicrophone, createFakeVad } from '../../../packages/core/src/services/vad/micVad.fake'
 import type { MicStreamHooks } from '../../../packages/core/src/services/vad/micVadController'
@@ -17,8 +25,17 @@ vi.mock('../../../packages/core/src/components/scene/Viewport3D', () => ({ Viewp
 vi.mock('../../../packages/core/src/components/scene/Scene3D', () => ({ Scene3D: () => null }))
 vi.mock('../../../packages/core/src/components/scene/avatar/AvatarModel', () => ({ AvatarModel: () => null }))
 vi.mock('../../../packages/core/src/services/vad/vadAssets', () => ({ vadAssetPaths: () => ({}) }))
+const detector = vi.hoisted(() => ({ speak: (): void => {}, hear: (_audio: Float32Array): void => {} }))
 vi.mock('../../../packages/core/node_modules/@ricky0123/vad-web', () => ({
-  MicVAD: { new: async (streams: MicStreamHooks) => createFakeVad(streams) }
+  MicVAD: {
+    new: async (
+      options: MicStreamHooks & { onSpeechRealStart: typeof detector.speak; onSpeechEnd: typeof detector.hear }
+    ) => {
+      detector.speak = options.onSpeechRealStart
+      detector.hear = options.onSpeechEnd
+      return createFakeVad(options)
+    }
+  }
 }))
 
 const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)))
@@ -28,6 +45,8 @@ const settle = () => wait(250)
 // ---- The server ------------------------------------------------------------
 
 let replies: Array<ReadableStreamDefaultController<Uint8Array>> = []
+/** Each answers one recording. */
+let transcripts: Array<(answer: Response) => void> = []
 
 const send = (event: object) =>
   replies[replies.length - 1].enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`))
@@ -57,6 +76,7 @@ const fakeFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Respon
     })
     return Promise.resolve(new Response(body))
   }
+  if (url.startsWith('/api/stt')) return new Promise((answer) => transcripts.push(answer))
   return Promise.reject(new Error(`unexpected request: ${url}`))
 }
 
@@ -132,6 +152,7 @@ const say = async (words: string, { final = true } = {}) => {
 
 beforeEach(async () => {
   replies = []
+  transcripts = []
   speaking = []
   vi.stubGlobal('fetch', vi.fn(fakeFetch))
   vi.stubGlobal('SpeechRecognition', FakeRecognition)
@@ -243,6 +264,79 @@ describe('the status pill', () => {
     await finishSentence()
 
     expect(pill()).toBe('Tap to listen')
+  })
+})
+
+describe('a voice that cannot be turned into text', () => {
+  const settings = STTSettingsState.get()
+  afterEach(() => STTSettingsState.set(settings))
+  const turnOn = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to listen' }))
+    await settle()
+  }
+
+  it('leaves the microphone closed and says why, in a browser without a recognizer', async () => {
+    // As in Firefox, with a server that transcribes nothing.
+    vi.stubGlobal('SpeechRecognition', undefined)
+    const open = vi.spyOn(navigator.mediaDevices, 'getUserMedia')
+    render(<App />)
+    await settle()
+    await turnOn()
+
+    expect(open).not.toHaveBeenCalled()
+    expect(AppConfigState.get().microphone).toBe(false)
+    expect(screen.getByRole('alert').textContent).toContain('This browser can’t turn speech into text.')
+  })
+
+  describe('by the server', () => {
+    const lost = () => screen.queryByRole('alert')?.textContent?.includes('Your words couldn’t be turned into text.')
+    const hear = async () => {
+      act(() => detector.hear(new Float32Array(160)))
+      await settle()
+    }
+    const answer = async (recording: number, response: Response) => {
+      act(() => transcripts[recording](response))
+      await settle()
+    }
+    const badGateway = () => new Response(null, { status: 502 })
+
+    beforeEach(async () => {
+      act(() => STTSettingsState.set((now) => ({ ...now, remote: true })))
+      render(<App />)
+      await settle()
+      await turnOn()
+    })
+
+    it('is said when the server failed, and the microphone stays on for another try', async () => {
+      expect(pill()).toBe('Listening')
+      await hear()
+      await answer(0, badGateway())
+      expect(lost()).toBe(true)
+      expect(pill()).toBe('Listening')
+      fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+      expect(screen.queryByRole('alert')).toBeNull()
+
+      await hear()
+      await answer(1, badGateway())
+      expect(lost()).toBe(true)
+      act(() => detector.speak())
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('stays on screen when earlier words arrive after it, and with them a reply', async () => {
+      await hear()
+      await hear()
+      await answer(1, badGateway())
+      await answer(0, Response.json({ text: 'Hello there' }))
+      expect(replies).toHaveLength(1)
+      expect(lost()).toBe(true)
+      await stream('Hello, it is good to see you')
+      await endReply()
+      expect(lost()).toBe(true)
+
+      await ask('What can you do?')
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
   })
 })
 

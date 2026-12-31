@@ -145,6 +145,25 @@ describe('40-render-config.sh', () => {
   })
 })
 
+it('takes two minutes of speech in one upload', () => {
+  const site = readFileSync(join(import.meta.dirname, 'default.conf'), 'utf8')
+  const route = /location = \/api\/stt \{([^}]*)\}/.exec(site)?.[1] ?? ''
+  // nginx refuses more than 1 MB unless it is told otherwise.
+  const megabytes = Number(/client_max_body_size (\d+)m;/.exec(route)?.[1] ?? 1)
+  // 16,000 samples a second, of four bytes each.
+  expect(megabytes * 2 ** 20).toBeGreaterThan(120 * 16_000 * 4)
+})
+
+it('sends 16-bit speech in the Marketplace package, whose proxy understands it', () => {
+  const file = join(import.meta.dirname, '../marketplace/ci-spatial-companion-webxr/docker-compose.json')
+  const { services } = JSON.parse(readFileSync(file, 'utf8')) as {
+    services: { isMain?: boolean; environment: { key: string; value: string }[] }[]
+  }
+  const web = services.find((service) => service.isMain)!
+  const env = Object.fromEntries(web.environment.map(({ key, value }) => [key, value]))
+  expect(render(env).stt).toEqual({ remote: true, pcm16: true })
+})
+
 it('enables PCM16 only for affirmative values on appliance and static builds', () => {
   for (const value of ['true', 'yes', '1', 'NO', 'garbage', 'true,"unsafe":1']) {
     const env = { APP_STT_REMOTE: 'true', APP_STT_PCM16: value }

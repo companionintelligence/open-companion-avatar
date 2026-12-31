@@ -28,6 +28,9 @@ import {
   ReportSheet,
   appReportDestination,
   askConsent,
+  canTranscribe,
+  MicrophoneNotice,
+  microphoneProblem,
   useVoiceBlocked,
   voiceDestination,
   useAgent,
@@ -52,6 +55,7 @@ import {
   type XRStore,
   type ActivationState,
   type ConversationStatus,
+  type MicrophoneProblem,
   type LLMConfig,
   type TTSConfig,
   type STTConfig,
@@ -173,14 +177,26 @@ export const App = () => {
     ]
   )
 
+  // Why voice input last failed, until the person dismisses it or tries again, as in apps/web.
+  const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
   // So the Mic button does not read on while nothing is listening. Turning it on again retries; after a
   // .wasm that did not load, only a reload does.
   const stopListening = () => AppConfigState.set((prev) => ({ ...prev, microphone: false }))
+  const stopListeningBecause = useCallback((problem: MicrophoneProblem) => {
+    AppConfigState.set((prev) => ({ ...prev, microphone: false }))
+    setMicProblem(problem)
+  }, [])
   const agent = useAgent(agentConfig, {
     onConversationOwnerChange: stopListening,
-    onMicUnavailable: stopListening,
-    onSpeechRecognitionDenied: stopListening
+    onMicUnavailable: (error) => stopListeningBecause(microphoneProblem(error)),
+    onSpeechRecognitionDenied: stopListeningBecause,
+    onTranscriptionFailed: () => setMicProblem('unheard'),
+    // Words from before the lost ones may still arrive, and so may the reply to them. Neither ends the notice.
+    onNextInput: () => setMicProblem((problem) => (problem === 'unheard' ? null : problem))
   })
+  useEffect(() => {
+    if (appState.microphone) setMicProblem(null)
+  }, [appState.microphone])
 
   // In the app the microphone turns on only once the person has allowed where its audio goes, as in apps/web:
   // their server's transcription, or the system's speech recognition.
@@ -191,11 +207,15 @@ export const App = () => {
   const voiceBlocked = useVoiceBlocked(sttSettings.remote)
   const withVoiceConsent = useCallback(
     (turnOn: () => void) => {
+      if (!canTranscribe(sttSettings.remote)) {
+        stopListeningBecause('unsupported')
+        return
+      }
       void askConsent(voiceDestination(sttSettings.remote), 'audio').then((allowed) => {
         if (allowed) turnOn()
       })
     },
-    [sttSettings.remote]
+    [sttSettings.remote, stopListeningBecause]
   )
   // Withdrawn in Settings: the microphone goes off.
   useEffect(() => {
@@ -359,6 +379,7 @@ export const App = () => {
             onClose={() => setReportingId(null)}
           />
         )}
+        <MicrophoneNotice problem={micProblem} onDismiss={() => setMicProblem(null)} />
         {/* After the report, so that the numbers to call lie over it. */}
         <SafetySheet characterName={avatarName} scripted={!modelAnswers} />
         <ConsentSheet generatedNotice={modelAnswers} />

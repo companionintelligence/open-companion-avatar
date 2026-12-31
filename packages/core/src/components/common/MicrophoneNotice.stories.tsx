@@ -39,6 +39,24 @@ export const SpeechRecognitionDown: Story = {
   }
 }
 
+/** Firefox has no recognizer, so the microphone is not turned on. */
+export const Unsupported: Story = {
+  args: { problem: 'unsupported' },
+  play: async ({ canvasElement }) => {
+    const notice = within(canvasElement).getByRole('alert')
+    await expect(notice).toHaveTextContent('This browser can’t turn speech into text')
+    await expect(notice).toHaveTextContent('type instead')
+  }
+}
+
+/** The server's transcription failed. The microphone is still on, so the words can be said again. */
+export const Unheard: Story = {
+  args: { problem: 'unheard' },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByRole('alert')).toHaveTextContent('Say them again')
+  }
+}
+
 export const DismissFires: Story = {
   args: { problem: 'failed' },
   play: async ({ args, canvasElement }) => {

@@ -35,6 +35,7 @@ import { PersonalitySettingsState } from './animation/personalityState'
 import { offerCrisisHelp } from './crisis/crisisHelp'
 import { AvatarState } from '../components/scene/avatar/avatarState'
 import { floatsWithoutBody } from '../components/scene/avatar/orb/orbCatalog'
+import { usePageHidden } from '../utils/usePageHidden'
 import { characterName } from './characters'
 import {
   acknowledge,
@@ -127,6 +128,10 @@ export interface AgentCallbacks {
    * transcribed. An app turns its mic setting off here and says why.
    */
   onSpeechRecognitionDenied?: (problem: MicrophoneProblem) => void
+  /** The server could not turn what was just said into text, so those words are lost. The microphone stays on. */
+  onTranscriptionFailed?: () => void
+  /** The person speaks again or sends a message, so what the app said about their last words is over. */
+  onNextInput?: () => void
 }
 
 // Return type for the hook
@@ -639,6 +644,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     if (!transcript) {
       dropTranscripts()
       offerCrisisHelp(text)
+      callbacks.onNextInput?.()
     }
     cancelTurn()
     // An order to the avatar's body is carried out here, and never waits for a model. What is left of the
@@ -773,15 +779,19 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
         limitTheWaitFor(utterance)
         await earlier
         if (!signal.aborted) turnsRef.current.takeSpoken(result.text, true)
-      }
+      } else if (!result.ok && !result.refused && !signal.aborted) callbacks.onTranscriptionFailed?.()
       transcribingRef.current.delete(utterance)
     })
     transcriptsDealtRef.current = Promise.allSettled([earlier, dealt]).then(() => {})
   }
 
+  // Nobody expects a page they cannot see to hear them, in a call in another tab for instance. The setting stays as
+  // it is, and the microphone opens again when the page is back.
+  const pageHidden = usePageHidden()
+
   // Initialize VAD service. It calls the handlers of the current render (see useVADService).
   const vad = useVADService({
-    config: vadConfig,
+    config: { ...vadConfig, microphoneEnabled: vadConfig.microphoneEnabled && !pageHidden },
     onVADResult: (result) => {
       callbacks.onVADResult?.(result)
     },
@@ -792,6 +802,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       callbacks.onSpeechStart?.()
     },
     onConfirmedSpeech: () => {
+      callbacks.onNextInput?.()
       // A brief noise must not silence the guide. Interrupt the active answer
       // once VAD confirms speech, without dropping the incoming transcript.
       if (appConfig.bargeInEnabled && speakingNow()) {

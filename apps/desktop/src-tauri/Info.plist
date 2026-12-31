@@ -6,5 +6,7 @@
   <false/>
   <key>NSMicrophoneUsageDescription</key>
   <string>Companion Avatar uses the microphone when you talk to your companion.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Companion Avatar uses speech recognition to turn what you say into messages to your companion.</string>
 </dict>
 </plist>

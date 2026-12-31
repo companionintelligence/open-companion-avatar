@@ -133,7 +133,8 @@ runtime integration 1), so no WebXR session runs there. Do not claim XR support 
    no commercial use) are kept in `NOTICE.md` as credit, beside that permission.
 6. **Updates.** Decide whether direct builds ship an updater. Tauri's updater needs a signing key that
    the owner generates and holds.
-7. **Privacy and export compliance.** `NSMicrophoneUsageDescription` is already in `Info.plist`.
+7. **Privacy and export compliance.** `NSMicrophoneUsageDescription` and
+   `NSSpeechRecognitionUsageDescription` are already in `Info.plist`.
    The Mac plist now declares `ITSAppUsesNonExemptEncryption=false`: the source audit found the
    browser's `crypto.getRandomValues` call for random IDs, but no custom encryption implementation;
    network encryption uses the system HTTPS/TLS stack. Confirm this classification in App Store

@@ -12,7 +12,7 @@ export { createSyntheticSpeechWav, syntheticSpeechDuration } from './services/tt
 export type { TTSConfig, WhisperData } from './services/tts/ttsConfig'
 
 // Services - STT
-export { useSTTService } from './services/stt/sttService'
+export { canTranscribe, useSTTService } from './services/stt/sttService'
 export { defaultSTTConfig } from './services/stt/sttConfig'
 export type { STTConfig } from './services/stt/sttConfig'
 

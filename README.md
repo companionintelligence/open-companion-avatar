@@ -566,17 +566,22 @@ text depends on `APP_STT_REMOTE` (`VITE_STT_REMOTE` at build time).
   Chromium.** On Chromium browsers such as Chrome, the recognizer streams the microphone audio to the browser
   vendor's speech service (Google's, for Chrome) to transcribe it, so your speech leaves your network even when the
   model and the voice are local. Other browsers handle it their own way, and a browser without `SpeechRecognition`,
-  such as Firefox, has no voice input in this mode.
+  such as Firefox, has no voice input in this mode: the microphone stays off, and the page says why.
 - **`true`: your own server.** The app never creates or starts the browser's recognizer. Each utterance the voice
   activity detector hears is posted as 16 kHz audio to the proxy's `/api/stt`, and the proxy sends it to the
   OpenAI-compatible transcription server at `APP_STT_URL` (default `http://host.docker.internal:8081`, model
   `APP_STT_MODEL`). The audio goes only where those two point. You need to run that server; the image does not
-  include one. There are no interim captions: the text appears when the utterance has been transcribed.
+  include one. There are no interim captions: the text appears when the utterance has been transcribed. When the server
+  cannot do that, the page says that the words were lost, and the microphone stays on
+  ([both tests](apps/web/src/App.dom.test.tsx)).
 
 Either way, each new message or utterance cancels the reply in progress, and so do **Stop** and a spoken "stop".
 With **Interrupt by speaking** off, speech heard while the avatar is speaking is ignored. Turning the microphone off (**Stop** or the
 **Mic** button) also drops what you have said that has not been sent as a message yet. Audio already posted for
 transcription has left the browser; its text is discarded.
+
+While the page is hidden, behind another tab, in a minimized window or behind another app on a phone, the microphone is
+closed. It opens again when the page is back ([test](packages/core/src/services/useAgent.voiceTurns.dom.test.tsx)).
 
 ## Core Features
 

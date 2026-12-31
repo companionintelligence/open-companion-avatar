@@ -35,6 +35,10 @@
         {
           "key": "APP_STT_REMOTE",
           "value": "true"
+        },
+        {
+          "key": "APP_STT_PCM16",
+          "value": "true"
         }
       ]
     },
