@@ -1,3 +1,4 @@
+import { Ollama } from 'ollama/browser'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -70,6 +71,20 @@ describe('the server a check goes to', () => {
   it("asks an Ollama server for its model list", () => {
     expect(ollamaTagsUrl('http://localhost:11434')).toBe('http://localhost:11434/api/tags')
     expect(ollamaTagsUrl(' https://ollama.example/ ')).toBe('https://ollama.example/api/tags')
+  })
+
+  it.each([
+    'localhost:11434',
+    '127.0.0.1:11434/',
+    'localhost',
+    '192.0.2.20:8080',
+    'ollama.example/behind/a/path',
+    '[::1]:11434',
+    'http://localhost:11434',
+    'https://ollama.example'
+  ])('asks the server that the chat would ask for %s', (address) => {
+    const { config } = new Ollama({ host: address }) as unknown as { config: { host: string } }
+    expect(new URL(ollamaTagsUrl(address)).href).toBe(new URL(`${config.host}/api/tags`).href)
   })
 
   it('takes the URL and model saved for the provider in use', () => {
