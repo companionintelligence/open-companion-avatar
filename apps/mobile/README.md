@@ -118,6 +118,21 @@ The iOS app's origin is `capacitor://localhost`, which the BFF does not allow by
 pnpm --filter @ci-avatar/mobile test:native
 ```
 
+### Android offline response gate
+
+Use the [replay checker](scripts/check-android-replay.mjs) on private Android Pocket QA results. The capture harness, synthetic voice clips and instrumented APK are separate QA assets. This checkout includes the validator and [synthetic regression tests](tests/android-replay.test.mjs). Running the validator requires only Node and the recorded JSON files.
+
+From the repository root, specify the planned trial count and supply one file per attempt, in order.
+
+```sh
+node apps/mobile/scripts/check-android-replay.mjs --trials 2 --turns 2 \
+  "$QA/run-01/stream.json" "$QA/run-02/stream.json"
+node --test apps/mobile/tests/android-replay.test.mjs
+```
+
+The default is two turns per trial. Use a separate invocation for each intended turn count. Keep interrupted attempts in the batch, including paths for missing reports. The checker fails on absent, incomplete or duplicate evidence, clock inconsistencies, recorded page errors, external requests, browser microphone attempts and legacy audio bridge calls. It checks the recorded events only. Verify disabled networking independently on the emulator. The raw files may contain transcripts or private settings. Keep them outside Git and share only the checker’s numbered results.
+
+Every turn must be **strictly under 2,000 ms** from the last voiced input sample to the first scheduled non-silent sample of the matching answer. This interval includes recognition, generation, synthesis and playback scheduling. The initial disclosure, app launch and microphone preparation happen separately. Scheduled Web Audio playback estimates onset. To establish acoustic latency on a headset, measure its speaker output. Record whether each run used a fresh installation, a fresh process or warmed models. See [Android recognition timing](../../packages/pocket-native/ears/README.md#recognition-timing) for the individual counters.
 
 ### Play signing and distribution
 

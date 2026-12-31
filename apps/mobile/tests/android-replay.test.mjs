@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { checkReplay } from '../scripts/check-android-replay.mjs'
+
+const script = fileURLToPath(new URL('../scripts/check-android-replay.mjs', import.meta.url))
+const privateValue = 'private-visitor-data'
+
+// Synthetic two-clock evidence. The disclosure finishes before the first fixture starts.
+function replay(offset = 1000000, latencies = [1250, 950]) {
+  const audio = at => ({ at, epoch: offset + at, seconds: 0.5, state: 'running', ended: at + 500 })
+  const detail = {
+    asked: 0, opened: 130, audio: [audio(160)], visits: [], audioJobs: [],
+    native: [{ id: 'PocketMic', op: 'start', start: 110, end: 130 }]
+  }
+  const inputs = latencies.map((_, i) => i + 3)
+  const turns = latencies.map((ms, i) => {
+    const turn = i + 1
+    const end = 2200 + i * 6000
+    const voiceEndMs = offset + end
+    const input = { play: inputs[i], startMs: voiceEndMs - 1200, voiceEndMs, actualTailMs: voiceEndMs + 15 }
+    const event = (type, time) => ({ turn, type, end: time, epoch: offset + time })
+    const recognized = { ...event('end', end + 400), text: privateValue, endpointMs: 280,
+      queueMs: 5, queuePeakMs: 25, decoderMs: 250, decoderStartMs: 30, decoderOnsetMs: 0,
+      finalizeMs: 45, deliveryMs: 8, nativeTailMs: 358 }
+    detail.visits.push(event('start', end - 1100), event('confirmed', end - 850), recognized)
+    const begin = { id: 'PocketNative', op: 'begin', turn, first: true, question: privateValue,
+      start: end + 420, end: end + 600, done: false }
+    const spoken = { id: 'PocketNative', op: 'speech', turn: 0, question: 'An answer.',
+      start: end + 700, end: end + 800, done: true }
+    detail.native.push(begin,
+      { id: 'PocketNative', op: 'next', turn, start: end + 600, end: end + 690, done: true }, spoken)
+    detail.audioJobs.push({ start: end + 810, end: end + 850, size: 1024 })
+    const played = audio(end + ms)
+    detail.audio.push(played)
+    return { input, played, recognized, begin, spoken, deliveryLag: 15, voiceMs: played.epoch - voiceEndMs,
+      sttMs: 400, computeMs: 280, ttsMs: 100, schedulingMs: ms - 800 }
+  })
+  return { inputs, start: { at: 50 }, tap: 100, detail, outside: [], errors: [], turns }
+}
+
+function sandbox(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'replay-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  let id = 0
+  return data => {
+    const file = join(dir, privateValue + id++ + '.json')
+    writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data))
+    return file
+  }
+}
+
+test('requires the requested count of distinct trials and all expected turns', t => {
+  const save = sandbox(t)
+  const a = save(replay())
+  const b = save(replay(2000000))
+  const run = (...args) => checkReplay(args, () => {})
+  assert.equal(run('--trials', '2', a, b), true)
+  assert.equal(run('--trials', '2', a, save(replay())), false)
+  assert.equal(run('--trials', '2', a), false)
+  assert.equal(run('--trials', '1', a, b), false)
+  assert.equal(run('--trials', '0'), false)
+  assert.equal(run('--trials', '1', '--turns', '1', a), false)
+  const single = save(replay(3000000, [950]))
+  assert.equal(run('--trials', '1', single), false)
+  assert.equal(run('--trials', '1', '--turns', '1', single), true)
+  const legacy = replay()
+  delete legacy.inputs
+  delete legacy.detail.audioJobs
+  legacy.turns.forEach((v, i) => {
+    v.input.play = i + 1
+    for (const key of Object.keys(v.recognized)) if (key.endsWith('Ms')) delete v.recognized[key]
+  })
+  assert.equal(run('--trials', '1', save(legacy)), true)
+})
+
+test('uses the last voiced sample and rejects an exact 2 s or a slower follow-up', t => {
+  const save = sandbox(t)
+  const run = times => checkReplay(['--trials', '1', save(replay(1000000, times))], () => {})
+  assert.equal(run([1999.999, 900]), true)
+  assert.equal(run([2000, 900]), false)
+  assert.equal(run([900, 2001]), false)
+  assert.equal(run([900, 2900]), false)
+})
+
+test('rejects missing completion evidence, unwanted I/O and inconsistent clocks or answers', t => {
+  const save = sandbox(t)
+  for (const mutate of [
+    x => { delete x.detail }, x => { delete x.outside }, x => { x.detail.asked = 1 },
+    x => x.errors.push(privateValue), x => x.outside.push(privateValue),
+    x => x.detail.native.push({ id: 'PocketEars', op: 'feed', start: 1, end: 2 }),
+    x => x.detail.visits.pop(), x => x.detail.audio.pop(), x => x.turns.pop(),
+    x => { delete x.detail.audioJobs[1].end }, x => { delete x.detail.opened },
+    x => { x.turns[1].input.play = 1 }, x => { x.turns[0].input.voiceEndMs += 50 },
+    x => { x.turns[1].voiceMs = '950' }, x => { x.turns[0].sttMs = null },
+    x => { x.turns[0].recognized.queueMs = 53 }, x => { x.detail.native.reverse() },
+    x => { x.turns[0].played.ended -= 210 }, x => { x.turns[1].played.state = 'suspended' },
+    x => { x.turns[0].played.epoch += 30; x.turns[0].voiceMs += 30 },
+    x => { x.turns[0].played = { ...x.turns[0].played, seconds: 0.7 } },
+    x => { x.turns[1].begin.question = 'unrelated' }, x => { x.turns[1].spoken.question = 'I’m an AI.' },
+    x => { x.detail.native[2].done = false }, x => { x.detail.native.pop() }
+  ]) {
+    const trial = replay()
+    mutate(trial)
+    assert.equal(checkReplay(['--trials', '1', save(trial)], () => {}), false, String(mutate))
+  }
+})
+
+test('CLI uses an error exit without leaking paths, recorded strings, hosts or JSON errors', t => {
+  const save = sandbox(t)
+  const bad = replay()
+  bad.errors.push(privateValue)
+  const args = [save(replay()), save(bad), save('{"text":"' + privateValue), privateValue + '-missing']
+  const run = files => spawnSync(process.execPath, [script, '--trials', String(files.length), ...files], { encoding: 'utf8' })
+  const passing = run(args.slice(0, 1))
+  assert.equal(passing.status, 0)
+  assert.match(passing.stdout, /1250 \/ 950 ms/)
+  const failed = run(args)
+  assert.equal(failed.status, 1)
+  assert.match(failed.stdout, /Trial 4 FAIL/)
+  for (const result of [passing, failed]) {
+    assert.equal((result.stdout + result.stderr).includes(privateValue), false)
+  }
+})

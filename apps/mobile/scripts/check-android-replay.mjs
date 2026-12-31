@@ -1,0 +1,134 @@
+// Validate private Pocket QA replay results. Never print paths, exception messages or captured strings.
+import { readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
+
+const limit = 2000
+const number = n => Number.isFinite(n) && n >= 0
+const epoch = n => number(n) && n > 0 && n <= Number.MAX_SAFE_INTEGER
+const equal = (a, b) => number(a) && number(b) && Math.abs(a - b) <= 0.001
+const empty = list => Array.isArray(list) && !list.length
+const text = value => typeof value === 'string' && value.trim().length > 0
+const integer = value => Number.isSafeInteger(value) && value > 0
+const ordered = (items, key) => items.every((item, i) => !i || item[key] >= items[i - 1][key])
+const durations = ['endpointMs', 'queueMs', 'queuePeakMs', 'decoderMs', 'decoderStartMs',
+  'decoderOnsetMs', 'finalizeMs', 'deliveryMs', 'nativeTailMs']
+const notice = /\bi(?:['’]m| am) an ai\b/i
+
+class Invalid extends Error {}
+function requireCheck(ok, reason) {
+  if (!ok) throw new Invalid(reason)
+}
+
+// The harness records Date.now() and performance.now() separately. Allow a little
+// scheduling jitter, but never subtract the tolerance from the latency budget.
+function validateTrial(trial, turns, seen) {
+  const { detail, outside, errors, inputs = [1, 2] } = trial
+  requireCheck(Array.isArray(trial.turns) && trial.turns.length === turns &&
+    Array.isArray(inputs) && inputs.length === turns, 'incomplete or unexpected turn count')
+  requireCheck(empty(outside) && empty(errors) && detail?.asked === 0, 'external I/O, browser capture, page error or missing audit')
+  const { native, audio, visits, opened } = detail
+  requireCheck(Array.isArray(native) && Array.isArray(audio) && Array.isArray(visits), 'missing event trace')
+  const allowed = {
+    PocketMic: ['prepare', 'start', 'stop'],
+    PocketNative: ['warm', 'begin', 'next', 'speech', 'reset', 'close']
+  }
+  for (const call of native) {
+    requireCheck(Object.hasOwn(allowed, call?.id) && allowed[call.id].includes(call.op), 'legacy or unexpected native I/O')
+    requireCheck(number(call.start) && number(call.end) && call.end >= call.start, 'incomplete native call')
+  }
+  requireCheck(ordered(native, 'start') && ordered(visits, 'end') && ordered(audio, 'at'), 'out-of-order trace')
+  const starts = native.filter(c => c.id === 'PocketMic' && c.op === 'start')
+  requireCheck(starts.length === 1 && number(trial.start?.at) && number(trial.tap) &&
+    trial.start.at <= trial.tap && trial.tap <= starts[0].start && equal(starts[0].end, opened), 'invalid microphone startup')
+  const begins = native.filter(c => c.op === 'begin')
+  requireCheck(begins.length === turns && audio.length > turns, 'missing disclosure or answer trace')
+  const offset = audio[0].epoch - audio[0].at
+  const aligned = (wall, page) => epoch(wall) && number(page) && Math.abs(wall - page - offset) <= 5
+  for (const clip of audio) {
+    requireCheck(aligned(clip.epoch, clip.at) && clip.state === 'running' &&
+      number(clip.seconds) && clip.seconds >= 0.16 && number(clip.ended) && clip.ended > clip.at &&
+      clip.ended - clip.at >= clip.seconds * 1000 - 180, 'interrupted playback or clock mismatch')
+  }
+  requireCheck(visits.every(v => aligned(v.epoch, v.end)), 'speech event clock mismatch')
+  if (detail.audioJobs !== undefined) {
+    requireCheck(Array.isArray(detail.audioJobs) && detail.audioJobs.every(job =>
+      number(job.start) && number(job.end) && job.end >= job.start && integer(job.size)), 'incomplete audio worker job')
+  }
+
+  let cursor = 0
+  let previousEnd = audio[0].ended
+  const times = trial.turns.map((row, index) => {
+    const { input, recognized, begin, spoken, played } = row
+    const n = index + 1
+    const check = (ok, reason) => requireCheck(ok, `turn ${n} ${reason}`)
+    check(integer(inputs[index]) && inputs[index] <= 8 && input?.play === inputs[index] &&
+      [input.startMs, input.voiceEndMs, input.actualTailMs].every(integer) &&
+      input.startMs > previousEnd + offset && input.startMs < input.voiceEndMs &&
+      input.voiceEndMs <= input.actualTailMs && input.actualTailMs <= recognized?.epoch, 'invalid input timing or order')
+    check(!seen.has(input.startMs), 'repeated input evidence')
+    seen.add(input.startMs)
+
+    const first = visits[cursor++]
+    const confirmed = visits[cursor]?.type === 'confirmed' ? visits[cursor++] : null
+    check(first?.type === 'start' && first.turn === n && first.epoch >= input.startMs && first.end >= opened &&
+      (!confirmed || (confirmed.turn === n && confirmed.end >= first.end && confirmed.end <= recognized.end)) &&
+      recognized.type === 'end' && recognized.turn === n && recognized.end >= first.end &&
+      isDeepStrictEqual(visits[cursor++], recognized) && text(recognized.text), 'missing or mismatched recognition')
+    if (durations.some(key => Object.hasOwn(recognized, key))) {
+      check(durations.every(key => Number.isSafeInteger(recognized[key]) && recognized[key] >= 0) &&
+        recognized.queuePeakMs >= recognized.queueMs && recognized.decoderOnsetMs <= recognized.decoderStartMs &&
+        recognized.nativeTailMs >= recognized.deliveryMs && recognized.endpointMs % 20 === 0,
+        'incomplete or inconsistent decoder timings')
+    }
+    check(isDeepStrictEqual(begins[index], begin) && begin.turn === n && begin.first === true &&
+      begin.question === recognized.text && begin.start >= recognized.end, 'missing matched generation')
+    const generation = native.filter(c => (c.op === 'begin' || c.op === 'next') && c.turn === n)
+    check(generation.at(-1)?.done === true &&
+      generation.slice(0, -1).every(c => c.done === false), 'unfinished generation')
+    const reply = native.find(c => c.op === 'speech' && c.start >= begin.start)
+    check(reply && isDeepStrictEqual(reply, spoken) && spoken.done === true && text(spoken.question) &&
+      !notice.test(spoken.question) && spoken.start >= begin.end &&
+      played && isDeepStrictEqual(audio.find(a => a.at >= spoken.end), played) &&
+      !native.some(c => c.op === 'speech' && c.start > spoken.start && c.start < played.at),
+      'missing or ambiguous first answer')
+    const elapsed = played.epoch - input.voiceEndMs
+    check(elapsed > 0 && row.voiceMs === elapsed &&
+      equal(row.deliveryLag, input.actualTailMs - input.voiceEndMs) &&
+      row.sttMs > 0 && equal(row.sttMs, recognized.epoch - input.voiceEndMs) &&
+      equal(row.computeMs, spoken.start - begin.start) && equal(row.ttsMs, spoken.end - spoken.start) &&
+      equal(row.schedulingMs, played.at - spoken.end), 'inconsistent timing')
+    previousEnd = played.ended
+    return elapsed
+  })
+  requireCheck(cursor === visits.length, 'extra speech events')
+  return times
+}
+
+export function checkReplay(args, report = console.log) {
+  const [flag, count, ...files] = args
+  const turns = files[0] === '--turns' ? files.splice(0, 2)[1] : '2'
+  if (flag !== '--trials' || ![count, turns].every(s => /^[1-9]\d*$/.test(s) && integer(Number(s))) ||
+      files.length !== Number(count)) {
+    report('Expected --trials T [--turns N] and exactly T stream.json files')
+    return false
+  }
+  const seen = new Set()
+  let pass = true
+  for (const [i, file] of files.entries()) {
+    try {
+      const times = validateTrial(JSON.parse(readFileSync(file, 'utf8')), Number(turns), seen)
+      const failed = times.some(ms => ms >= limit)
+      if (failed) pass = false
+      report(`Trial ${i + 1} ${failed ? 'FAIL' : 'PASS'}  ${times.map(ms => Math.floor(ms * 1000) / 1000).join(' / ')} ms`)
+    } catch (error) {
+      pass = false
+      report(`Trial ${i + 1} FAIL  ${error instanceof Invalid ? error.message : 'unreadable or malformed evidence'}`)
+    }
+  }
+  return pass
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (!checkReplay(process.argv.slice(2))) process.exitCode = 1
+}
