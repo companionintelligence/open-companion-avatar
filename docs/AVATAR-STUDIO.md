@@ -57,7 +57,7 @@ The ZIP includes the selected frame and marks. The worker levels the image, mask
 4. Wait for **Attached**. Switch between Neutral, Blink, Smile and Jaw. Choose **Live** for body-driven gaze and expression. **Test speech** uses your configured voice service for a fixed sample. The portrait files stay on the device. In **Speech shapes**, select an example to hold its pose. Tap it again, collapse the section or switch to Audition to resume live motion. The [mouth controller](../apps/web/src/studio/portrait/phonemes.ts) adds lip rounding, widening, lower-lip contact, closure and tongue movement to the native jaw. It maps the full 15-cue viseme set, including silence. Sounds with the same visible articulation share a pose. Timing depends on which speech cues your voice service supplies. [Rig tests](../apps/web/src/studio/portrait/rig.node.test.ts) check the manual and live paths.
 5. Check **Hair**, **Motion** and **Breeze** during a wave and a turn. Moving shoulder, neck and skull volumes push the hair joints away from the body. These are approximations, and individual strands can still cross a collar. Reduced motion turns off secondary swing.
 6. **Save 16-view study** creates a PNG of four expressions at 0°, 38°, 80° and 180° with a fixed camera. Select **Study the opposite side in raking light** to inspect 0°, −38°, −65° and −90° with a side light. The study resets the hair to its rest pose and leaves live animation running.
-7. **Use portrait** keeps this head in the current session for walking, turning and speaking. **Remove head** restores the body’s face. Canceling Studio restores the previous selection. To save or export a reusable guide, remove the private head first. Reloading clears the portrait.
+7. **Use portrait** keeps this head in the current session for walking, turning and speaking. **Remove head** restores the body’s face. Canceling Studio restores the previous selection. To save or export a reusable guide, remove the private head first. By default, reloading clears the portrait.
 
 This is a local file adapter for the [Character Foundry V4 export](https://github.com/1337hero/character-foundry/tree/e2a72082c264c4f8fb58740a47e88ab30107c7ef). It reads calibrated skin gains, applies the roughness map in Original, preserves corneal highlights and retargets the five sibling joints. It requires an existing fitted head. Two-video fitting continues to produce a separate rigged body. No upstream code, character files or checkpoints are bundled.
 
@@ -72,6 +72,14 @@ node apps/web/qa/prepare-portrait.mjs "$HOME/PrivateAvatar/guide.glb" "$HOME/Pri
 The converter looks for matching hair and calibration files beside the source. It preserves joints and facial deltas while reducing geometry and sizing embedded textures to at most 1024 pixels per side. Select the resulting files together in **Mobile / XR**. The **Prepared for XR** label confirms that the decoder skipped runtime simplification. To see the original geometry again, reopen the source files. See the [conversion tests](../scripts/avatars/prepare-portrait.test.mjs) and [browser acceptance test](../apps/web/qa/foundry.mjs).
 
 Direct Studio entry now starts with June when no guide has been selected, avoiding the initial load of a second character. [Selection tests](../packages/core/src/components/scene/avatar/avatarState.node.test.ts) cover existing choices and the standard room default. Measure time from page navigation and time from file selection separately. **Attached** follows a draw of the actual head, including its materials and motion rig.
+
+### Open a saved portrait at startup
+
+On a personal device, attach a prepared Mobile / XR head to June, wait for **Attached**, then select **Save on this device**. Bookmark **Open saved portrait** (`?studio=1&portrait=1`) in the same browser profile. The direct link reopens Foundry and loads the local files while the body and room start. A normal room or gallery link keeps the existing selection.
+
+This optional shortcut keeps one copy of the prepared files (up to 24 MiB in total) in this origin’s IndexedDB. Anyone with access to the same browser profile can open it. The link contains no portrait data. Keep the source files elsewhere because browser storage can be cleared. **Remove head** detaches the preview. **Forget saved portrait** deletes the stored copy without deleting the original files. The active preview can remain visible until removed or closed.
+
+Run the [browser acceptance test](../apps/web/qa/foundry.mjs) with `PIN_TEST=1` and a prepared `HEAD_GLB` to check opt-in, restore, existing guide preservation and deletion. [Storage tests](../apps/web/src/studio/portrait/device.node.test.ts) cover unavailable storage and invalid input. The `studio:portrait-drawn` performance mark is emitted on the animation frame after the head surface draws. Time from process launch separately when testing an XR shell. First-time permission and file selection, saved portrait launches, and the first run after headset boot are different measurements.
 
 ## Test a fitted voice
 
@@ -130,6 +138,17 @@ PORT=5173 HEAD_GLB="$HOME/PrivateAvatar/guide.glb" node apps/web/qa/foundry.mjs
 PORT=5173 HEAD_GLB="$HOME/PrivateAvatar/guide.glb" ORIGINAL=1 \
   MODEL="$HOME/PrivateAvatar/first/export/avatar-low.glb" node apps/web/qa/foundry.mjs
 ```
+
+### Measure a saved portrait launch
+
+Serve the production build on loopback. Use a prepared Mobile / XR pack with June. Run the first command to exercise saving, restoring and forgetting a portrait, then run the timing check.
+
+```sh
+PORT=5173 HEAD_GLB="$HOME/PrivateAvatar/guide.glb" PIN_TEST=1 node apps/web/qa/foundry.mjs
+PORT=5173 HEAD_GLB="$HOME/PrivateAvatar/guide.glb" TRIALS=10 LIMIT_MS=2000 node apps/web/qa/portrait-startup.mjs
+```
+
+The timing check measures initial consent and import separately. Each subsequent trial launches a fresh Chromium process with the same temporary profile. The test disables HTTP caching and service workers, keeps the locally saved pack and waits for the frame after the portrait draws. Every saved launch must beat the limit. The test deletes the profile on exit. This checks a simulated Android XR viewport. Measure native activity startup, immersive session entry and first audible reply separately.
 
 ## Design sources
 

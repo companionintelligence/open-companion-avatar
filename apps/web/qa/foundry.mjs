@@ -1,11 +1,11 @@
 // Local acceptance. Supply your own approved V4 pack and optional fitted body.
-// No account, camera, microphone, uploads, screenshots or saved models.
+// No account, camera, microphone or uploads. PIN_TEST uses ephemeral browser storage.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { basename, dirname, join } from 'node:path'
 import { existsSync } from 'node:fs'
 
-const { PORT, HEAD_GLB, MODEL, ORIGINAL, CHROME } = process.env
+const { PORT, HEAD_GLB, MODEL, ORIGINAL, CHROME, PIN_TEST } = process.env
 const port = Number(PORT)
 assert(Number.isInteger(port) && port >= 1 && port <= 65535 && HEAD_GLB, 'Set PORT and HEAD_GLB')
 assert(/\.glb$/i.test(HEAD_GLB) && existsSync(HEAD_GLB))
@@ -149,6 +149,43 @@ try {
   assert.equal(await find('[data-body=maya]').getAttribute('aria-pressed'), 'true')
   assert((await saved).ok())
   assert(!bodies.has(june))
+  if (PIN_TEST) {
+    // Exercise storage in an ephemeral profile. The first import above must
+    // never have saved anything, regardless of selection or audition.
+    const pinned = find('[data-portrait-pinned]')
+    const shortcut = origin + '/?studio=1&portrait=1'
+    await page.goto(shortcut)
+    await find('[data-body=june]').click()
+    await find('[data-foundry-open]').click()
+    assert.equal(await pinned.count(), 0)
+    await find('[data-portrait-rights]').check()
+    await input.setInputFiles(files)
+    await fitted()
+    await find('[data-portrait-pin]').click()
+    await pinned.waitFor()
+    // A direct saved link may preview June without changing the room default.
+    await page.goto(shortcut)
+    await fitted()
+    await pinned.waitFor()
+    assert.equal(await page.evaluate(() => localStorage.getItem('ci_avatar_selected_model')), maya)
+    assert(await page.evaluate(() => performance.getEntriesByName('studio:portrait-drawn').length > 0))
+    await btn('Forget saved portrait').click()
+    await pinned.waitFor({ state: 'detached' })
+    await page.reload()
+    await find('[data-body=maya]').waitFor()
+    assert.equal(await find('[data-portrait-status]').count(), 0)
+    assert.equal(await page.evaluate(() => new Promise((resolve, reject) => {
+      const db = indexedDB.open('ci.studio.local')
+      db.onsuccess = () => {
+        const count = db.result.transaction('portraits').objectStore('portraits').count()
+        count.onsuccess = () => resolve(count.result)
+        count.onerror = () => reject(count.error)
+        db.result.close()
+      }
+      db.onerror = () => reject(db.error)
+    })), 0)
+    console.log('Explicit pin, direct launch, original selection and local deletion passed.')
+  }
   assert.deepEqual(exceptions, [])
   assert.deepEqual(unsupported, [])
   console.log('Consent, bad pack, attach, expressions, audition, study, room, restore and reset passed.')

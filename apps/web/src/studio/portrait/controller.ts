@@ -50,6 +50,7 @@ export function createOverlay(source: string, pack: Pack) {
             if (drew) {
               drew = false
               status('Attached')
+              performance.mark?.('studio:portrait-drawn')
             }
             const pose = controls.pose
             sample.viseme = controls.viseme

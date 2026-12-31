@@ -1,3 +1,4 @@
+import { restoreAtLaunch } from './studio/portrait/device'
 import { StudioPerformance, StudioPortrait, type Performance as StudioRole } from '@ci-avatar/core/services/studio'
 import { useImprovements } from './ensemble/useImprovements'
 import { CastPanel } from './ensemble/CastPanel'
@@ -125,7 +126,7 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).get(
 export const App = () => {
   const [editing, setEditing] = useState(() => new URLSearchParams(location.search).get('studio') === '1')
   const [preview, setPreview] = useState<StudioRole>()
-  const [crop, setCrop] = useState<'full' | 'head' | 'upper'>('upper')
+  const [crop, setCrop] = useState<'full' | 'head' | 'upper'>(restoreAtLaunch ? 'head' : 'upper')
   const [{current: savedRole}] = useSimpleStore(StudioPerformance)
   const { isMobile } = useResponsiveLayout()
   const touchscreen = useTouchscreen()

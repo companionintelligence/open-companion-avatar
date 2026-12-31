@@ -261,6 +261,10 @@ export async function loadPack(files: File[], quality: Detail) {
       orm,
       skinGain,
       quality,
+      // Never retain auxiliary files which happened to be in the picker.
+      pinFiles: headPrepared && (!hair || hairPrepared) && quality === 'light'
+        ? [selected.head, selected.hair, selected.gains, selected.orm].filter((file): file is File => !!file)
+        : undefined,
       prepared: headPrepared && (!hair || hairPrepared),
       label: selected.head.name.slice(0, -4),
       faces: triangles(head),

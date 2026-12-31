@@ -711,3 +711,14 @@
 .as-sounds [aria-pressed='true'] small {
   color: inherit;
 }
+
+.as-device {
+  display: grid;
+  gap: 0.55rem;
+  border-top: 1px solid rgb(165 225 220 / 22%);
+  padding-block: 0.8rem;
+}
+.as-device a {
+  color: var(--studio-accent, #a1eedc);
+  text-underline-offset: 0.18em;
+}

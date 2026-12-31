@@ -57,6 +57,7 @@ import { Checks, Workshop } from './Workshop'
 import { CreateYourself } from './CreateYourself'
 import { FoundryPanel } from './portrait/Panel'
 import type { Overlay } from './portrait/controller'
+import { awaitingPortrait } from './portrait/device'
 import './studio.css'
 
 type Crop = 'full' | 'head' | 'upper'
@@ -109,8 +110,11 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     role: StudioPerformance.get().current
   }))
   const [priorControls] = useState(() => before.portrait && { ...before.portrait.controls })
-  const [draft, setDraft] = useState(() => initial(before.avatar.selectedModel, before.role))
-  const [tab, go] = useState<Tab>('look')
+  const [launchSaved] = useState(
+    () => awaitingPortrait() && !before.portrait && !before.avatar.selectedModel.startsWith('blob:')
+  )
+  const [draft, setDraft] = useState(() => initial(launchSaved ? sourceFor('june') : before.avatar.selectedModel, before.role))
+  const [tab, go] = useState<Tab>(launchSaved ? 'build' : 'look')
   const [feedback, say] = useState('')
   const [invalid, setInvalid] = useState(false)
   const [items, saveItems] = useState(cached)
@@ -124,7 +128,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
   const [deleting, askDelete] = useState<number | null>(null)
   const [review, setReview] = useState(false)
   const [loadingHead, setLoadingHead] = useState(false)
-  const [capture, mode] = useState<'portrait' | 'turn' | 'foundry'>('portrait')
+  const [capture, mode] = useState<'portrait' | 'turn' | 'foundry'>(launchSaved ? 'foundry' : 'portrait')
   const [local, setLocal] = useState<string | undefined>(() =>
     before.avatar.selectedModel.startsWith('blob:') ? before.avatar.selectedModel : undefined
   )
@@ -302,7 +306,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
     tryAction(() => {
       if (review) throw Error('Review this pack in Character before saving it.')
       if (!items) throw Error('Storage is unavailable. Export a pack instead.')
-      if (local || portrait) throw Error('Local models stay in this session. Keep your original files.')
+      if (local || portrait) throw Error('Remove the local model before saving a guide. Keep the original files.')
       const p = parsePack(draft)
       const next = items.slice()
       const slot = copy || index === null ? next.length : index
@@ -426,7 +430,7 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
       <div className="as-overlay">
         <div className="as-caption">
           <span>{privateBody ? 'Local model' : local ? 'Local portrait' : draft.name || body.name}</span>
-          <small>{local || portrait ? 'Session only' : draft.role}</small>
+          <small>{local || portrait ? 'Local portrait' : draft.role}</small>
         </div>
         <div className="as-camera" aria-label="Framing">
           {(
@@ -782,6 +786,8 @@ export default function Studio({ close, stop, speaking, voiceMode, onPreview, cr
                   key={source}
                   source={source}
                   overlay={portrait}
+                  restore={launchSaved && draft.body === 'june' && !local}
+                  canPin={draft.body === 'june' && !local}
                   supported={local ? local.endsWith(TURNTABLE_RIG) : draft.body === 'june'}
                   useJune={() => choose('june')}
                   onBusy={setLoadingHead}

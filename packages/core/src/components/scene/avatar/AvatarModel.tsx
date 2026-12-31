@@ -63,6 +63,7 @@ import type { useAnimationService } from '../../../services/animation/useAnimati
 import type { useEmoteService } from '../../../services/emote/useEmoteService'
 import type { useVisemeService } from '../../../services/visemes/useVisemeService'
 import type { useTTSService } from '../../../services/tts/ttsService'
+import { SpeechClock } from '../../../services/tts/speechClock'
 import type { AnimationClip } from '../../../services/animation/animationTypes'
 import { mannerOf } from '../../../services/animation/config/personalityConfig'
 import { PersonalitySettingsState } from '../../../services/animation/personalityState'
@@ -309,6 +310,7 @@ const AvatarModelComponent = ({
   const warnedUnmappedRef = useRef(false)
   const frameCounterRef = useRef(0)
   const scheduledSpeechRef = useRef(new ScheduledSpeechSource())
+  const speechClock = useRef(new SpeechClock())
   const guideVisemesRef = useRef(new GuideVisemes())
   const prevWeightsRef = useRef<VisemeWeights | null>(null)
   const lastTextRef = useRef<string>('')
@@ -803,10 +805,12 @@ const AvatarModelComponent = ({
       lipSyncRef.current = null
     }
 
-    const audioState = lipSyncRef.current?.update(delta) ?? null
-
     // 2. Phoneme / Text Viseme Schedule
     const speechInfo = liveTtsService?.actions.getCurrentSpeechInfo()
+    const { elapsed: spokenElapsed, audio: audioState } = speechClock.current.sample(
+      speechInfo,
+      lipSyncRef.current?.update(delta) ?? null
+    )
     const currentText = speechInfo?.text ?? ''
     if (currentText !== lastTextRef.current) {
       lastTextRef.current = currentText
@@ -817,13 +821,10 @@ const AvatarModelComponent = ({
       }
     }
 
-    let timedViseme: VisemeWeights | null = null
-    if (speechInfo && currentText.length > 0 && speechInfo.startTime > 0) {
-      const ctx = speechInfo.audioContext
-      const currentTime = ctx ? ctx.currentTime : performance.now() / 1000
-      const playbackTime = currentTime - speechInfo.startTime
-      timedViseme = phonemeEngineRef.current.getActiveViseme(playbackTime)
-    }
+    const timedViseme: VisemeWeights | null =
+      currentText && Number.isFinite(spokenElapsed) && spokenElapsed >= 0
+        ? phonemeEngineRef.current.getActiveViseme(spokenElapsed)
+        : null
 
     // 3. Blend audio + text into mouth weights. NOTHING is written to the rig
     //    here: every producer below publishes to the compositor, which arbitrates
@@ -848,16 +849,11 @@ const AvatarModelComponent = ({
     // utterance's own duration — the TTS service does not always clear the text
     // when a single utterance ends, and trusting it unbounded is what left the
     // mouth open indefinitely after the last word.
-    const spokenElapsed =
-      speechInfo && speechInfo.startTime > 0
-        ? (speechInfo.audioContext ? speechInfo.audioContext.currentTime : performance.now() / 1000) -
-          speechInfo.startTime
-        : Number.POSITIVE_INFINITY
     const textSpeaking =
       !analyser &&
       Boolean(speechInfo?.text) &&
       spokenElapsed < (speechInfo?.duration ?? 0) + SPEECH_TAIL_SECONDS
-    const isSpeaking = Boolean(audioState?.isSpeaking) || textSpeaking
+    const isSpeaking = spokenElapsed >= 0 && (Boolean(audioState?.isSpeaking) || textSpeaking)
     const talking = isSpeaking || conversationStatus === 'speaking'
     const manner = mannerOf(PersonalitySettingsState.get().selected)
     const face = emotesEnabled && emoteService ? emoteService.state.emote : undefined
@@ -915,7 +911,7 @@ const AvatarModelComponent = ({
         playbackSeconds: Number.isFinite(spokenElapsed) ? spokenElapsed : 0,
         loaded: scheduleLoaded
       },
-      visemeState: visemesEnabled ? visemeService?.state.viseme : undefined,
+      visemeState: visemesEnabled && spokenElapsed >= 0 ? visemeService?.state.viseme : undefined,
       acoustic: acousticWeights,
       isSpeaking
     })
