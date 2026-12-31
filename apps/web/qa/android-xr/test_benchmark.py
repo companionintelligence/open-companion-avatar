@@ -61,6 +61,40 @@ class Startup(unittest.TestCase):
         self.assertEqual((saved['passed'], saved['misses'], saved['setupMs']), (2, 1, 8400))
         self.assertIn(call('uninstall', PACKAGE, timeout=90), sim.command.call_args_list)
 
+    def test_fresh_installs_force_stop_after_each_save(self):
+        sim, report = Mock(), Mock()
+        sim.installed.side_effect = ['', 'package:ours', 'package:ours'] * 2
+        sim.command.return_value = 'Success'
+        marks = [['studio:portrait-read', 10], ['studio:portrait-drawn', 998]]
+        sim.trial.side_effect = [
+            dict(pid=i, setupMs=1700) if i % 2 else dict(timing(i), timeline=dict(androidXR=True, marks=marks))
+            for i in range(1, 5)
+        ]
+        with patch('builtins.print'), patch('benchmark.time.sleep') as sleep:
+            self.assertTrue(exercise(sim, 'qa.apk', 2, 2000, report, fresh_installs=True))
+            sleep.assert_not_called()
+        saved = json.loads(report.write_text.call_args.args[0])
+        tags = [c.args[0] for c in sim.trial.call_args_list]
+        self.assertEqual([s.split('-')[0] for s in tags], ['pin', 'draw', 'pin', 'draw'])
+        self.assertEqual(len(set(tags)), 4)
+        self.assertEqual([r['setupPid'] for r in saved['trials']], [1, 3])
+        self.assertEqual(saved['setupPassed'], 2)
+        self.assertEqual(sim.command.call_args_list.count(call('uninstall', PACKAGE, timeout=90)), 2)
+
+    def test_quick_default_draw_or_slow_fresh_setup_cannot_pass(self):
+        marks = [['studio:portrait-read', 10], ['studio:portrait-drawn', 998]]
+        for setup, pid, xr, evidence in [(2000, 1, True, marks), (1700, 2, True, marks),
+                                         (1700, 1, False, marks), (1700, 1, True, marks[1:]),
+                                         (1700, 1, True, marks[::-1]), (1700, 1, True, None)]:
+            with self.subTest(setup=setup, pid=pid, xr=xr, evidence=evidence):
+                sim, report = Mock(), Mock()
+                sim.installed.side_effect = ['', 'package:ours', 'package:ours']
+                sim.command.return_value = 'Success'
+                sim.trial.side_effect = [dict(pid=pid, setupMs=setup),
+                                         dict(timing(2), timeline=dict(androidXR=xr, marks=evidence))]
+                with patch('builtins.print'):
+                    self.assertFalse(exercise(sim, 'qa.apk', 1, 2000, report, fresh_installs=True))
+
     def test_failed_setup_blocks_all_and_preserves_changed_install(self):
         sim, report = Mock(), Mock()
         sim.installed.side_effect = ['', 'package:ours', 'package:other']

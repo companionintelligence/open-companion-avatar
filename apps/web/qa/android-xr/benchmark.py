@@ -140,43 +140,83 @@ def verdict(rows, planned, limit):
             'limitMs': limit, 'ok': planned > 0 and len(rows) == passed == planned, 'trials': rows}
 
 
-def exercise(sim, apk, count, limit, report):
+def restored(row):
+    """Require the saved portrait, not just a fast draw of the default avatar."""
+    timeline = row.get('timeline')
+    if not isinstance(timeline, dict) or timeline.get('androidXR') is not True:
+        return False
+    marks = timeline.get('marks')
+    if not isinstance(marks, list):
+        return False
+    names = [entry[0] for entry in marks if isinstance(entry, list) and len(entry) == 2]
+    return ('studio:portrait-read' in names and 'studio:portrait-drawn' in names
+            and names.index('studio:portrait-read') < names.index('studio:portrait-drawn'))
+
+
+def exercise(sim, apk, count, limit, report, *, fresh_installs=False):
     sim.verify()
-    if sim.installed():
-        raise RuntimeError('QA package already installed. Use a fresh disposable AVD.')
     token = secrets.token_hex(8)
     rows = []
     summary = verdict(rows, count, limit)
     installed = None
-    try:
+
+    def install_and_save(sequence):
+        nonlocal installed
+        if sim.installed():
+            raise RuntimeError('QA package already installed. Use a fresh disposable AVD.')
         status = sim.command('install', '--no-incremental', str(apk), timeout=180)
         if 'Success' not in status.splitlines():
             raise RuntimeError('Installation failed')
         installed = sim.installed()
         if not installed.startswith('package:'):
             raise RuntimeError('Package was not installed')
-        setup = sim.trial('pin-' + token)
-        summary['setupMs'] = setup['setupMs']
+        return sim.trial(f'pin-{token}-{sequence}')
+
+    def uninstall():
+        nonlocal installed
+        if installed:
+            owned, installed = installed, None
+            sim.verify()
+            if owned != sim.installed():
+                raise RuntimeError('Package changed during the run. Review the temporary AVD.')
+            if 'Success' not in sim.command('uninstall', PACKAGE, timeout=90).splitlines():
+                raise RuntimeError('Could not remove the private QA app. Discard the temporary AVD.')
+
+    setup = None
+    try:
         for index in range(count):
+            if setup is None or fresh_installs:
+                setup = install_and_save(index + 1)
+                # The very next trial force-stops the process. No settling delay,
+                # screenshot, report write or warm-up is allowed between the two.
             tag = f'draw-{token}-{index + 1}'
             try:
                 row = sim.trial(tag)
             except (RuntimeError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
                 row = {'error': type(error).__name__}
+            if fresh_installs:
+                row['setupMs'] = setup['setupMs']
+                row['setupPid'] = setup.get('pid')
+                if 'error' not in row and (not restored(row) or not row['setupPid']
+                                           or row['setupPid'] == row.get('pid')):
+                    row['error'] = 'MissingColdRestore'
+                uninstall()
             rows.append(row)
             summary = verdict(rows, count, limit)
-            summary['setupMs'] = setup['setupMs']
+            if fresh_installs:
+                summary['freshInstalls'] = True
+                summary['setupPassed'] = sum(0 < r['setupMs'] < limit for r in rows)
+                summary['ok'] = summary['ok'] and summary['setupPassed'] == count
+            else:
+                summary['setupMs'] = setup['setupMs']
             report.write_text(json.dumps(summary, indent=2))
             print(f'{index + 1}/{count}', row, flush=True)
         return summary['ok']
     finally:
-        report.write_text(json.dumps(summary, indent=2))
-        if installed:
-            sim.verify()
-            if installed != sim.installed():
-                raise RuntimeError('Package changed during the run. Review the temporary AVD.')
-            if 'Success' not in sim.command('uninstall', PACKAGE, timeout=90).splitlines():
-                raise RuntimeError('Could not remove the private QA app. Discard the temporary AVD.')
+        try:
+            uninstall()
+        finally:
+            report.write_text(json.dumps(summary, indent=2))
 
 
 def main():
@@ -186,6 +226,8 @@ def main():
     for name in ('hair', 'gain', 'orm'):
         parser.add_argument('--' + name)
     parser.add_argument('--build-tools', default='36.0.0')
+    parser.add_argument('--fresh-installs', action='store_true',
+                        help='Reinstall, pin and force-stop immediately for each launch. Also gate setup time.')
     parser.add_argument('--trials', type=int, default=5)
     parser.add_argument('--limit-ms', type=int, default=2000)
     parser.add_argument('--confirm-private-qa', action='store_true', required=True)
@@ -210,7 +252,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='avatar-xr-') as tmp:
         apk = build(Path(tmp), sdk, args, fixtures, password)
         report.touch(exist_ok=False)
-        passed = exercise(sim, apk, args.trials, args.limit_ms, report)
+        passed = exercise(sim, apk, args.trials, args.limit_ms, report, fresh_installs=args.fresh_installs)
     raise SystemExit(0 if passed else 1)
 
 

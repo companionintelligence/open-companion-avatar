@@ -25,6 +25,12 @@ python3 -B apps/web/qa/android-xr/benchmark.py \
 
 The confirmation flag authorizes packaging those files into a temporary signed APK, installing it on the specified emulator, automatically accepting the fixture permission prompt and saving the portrait there. The password is entered at a hidden terminal prompt and passed to the Android signer on standard input. The app requests no Android permissions. The runner refuses an existing QA package. It removes its installation after the tests if the target and install location still match. If the emulator disconnects or cleanup fails, discard the temporary AVD and its data. Never publish the APK or upload the fixture.
 
+## Test saving before an immediate restart
+
+Add `--fresh-installs` to the command above to repeat the entire test for each trial. On a disposable emulator the harness installs a clean QA app, imports and saves the synthetic portrait, then immediately force-stops the app. It reopens the saved portrait link in a new process and removes the QA app before the next trial. The first restart counts. There is no pause for WebView to flush local storage.
+
+Read `setupPassed` and `passed` separately. The first counts clean launches through the save confirmation. The second counts restored portraits with the Android XR flag, the read and draw marks in order, a distinct process and both elapsed times below the limit. Both counts must match `planned` for `ok`. Guest boot and package installation precede both measurements. See `test_fresh_installs_force_stop_after_each_save` and `test_quick_default_draw_or_slow_fresh_setup_cannot_pass`.
+
 ## Isolate a run
 
 Give the test its own AVD data directory. For a machine with an installed Android XR image and the XR Glasses profile, create a new profile and launch it in the foreground. Choose a free emulator port. Use the same `ANDROID_AVD_HOME` for profile creation and launch.

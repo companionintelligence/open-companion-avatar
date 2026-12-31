@@ -4,7 +4,7 @@ import { downloadFile } from '../guides'
 import { createOverlay, poses, type Overlay } from './controller'
 import { portraitVisemes, type PortraitViseme } from './rig'
 import type { Detail } from './budget'
-import { forgetPortrait, hasPortrait, pinPortrait, portraitLink, takePortrait } from './device'
+import { forgetPortrait, hasPortrait, pinPortrait, portraitLink, storedPermission, takePortrait } from './device'
 
 // Standard speech cues are grouped by what is visible on the face. Give
 // each a pronounceable example instead of asking the artist to know rig IDs.
@@ -53,8 +53,13 @@ export function FoundryPanel(props: Props) {
   const initial = useRef(props)
   useEffect(() => {
     const first = initial.current
-    if (!first.restore || first.overlay) return
     let cancelled = false
+    if (!first.restore || first.overlay) {
+      if (!hasPortrait()) void storedPermission().then(saved => {
+        if (saved && !cancelled) setPinned(true)
+      })
+      return () => { cancelled = true }
+    }
     // Let React discard the development-only first mount before claiming the pack.
     queueMicrotask(async () => {
       if (cancelled) return
@@ -68,7 +73,10 @@ export function FoundryPanel(props: Props) {
         setCurrent(true)
         first.setOverlay(createOverlay(first.source, restored))
       } else {
-        fail('The saved portrait could not be opened. Forget this copy or choose the files again.')
+        const saved = hasPortrait()
+        setPinned(saved)
+        fail(saved ? 'The saved portrait could not be opened. Forget this copy or choose the files again.'
+          : 'No saved portrait was found. Choose the files again.')
       }
       loading(false)
     })
