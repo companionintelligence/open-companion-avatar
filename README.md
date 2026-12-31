@@ -71,6 +71,8 @@ Most scenes have a host. The machine room has computers from 1956 to 1982, and t
 
 **Ask about the room.** In this build, open `/?portrait=john` for the machine room or `/?env=retrofutura` for Bay 07. Open **Chat**, choose a question in **Room guide** and look for the exhibit name below the answer. Once the room has loaded, the [guide works offline](tests/room-guide.spec.ts). Return to **Room guide** for another topic. The [guide tests](packages/core/src/services/llm/roomFacts.dom.test.ts) check that these exchanges stay out of model history. Your speech settings still apply if you enable a separate voice service.
 
+**Pocket portraits.** From **Gallery → People**, open the [local camera studio](docs/pocket-avatar.md) in the web build. Choose from 38 fictional speakers, ask a question about a single camera frame or create a portrait with permission. Speech and vision models load on demand on supported WebGPU devices.
+
 **Neural portraits and scenes.** Open the [Gaussian workshop](https://opencompanion.org/?env=gaussian-workshop).
 Open [Two voices](https://opencompanion.org/?duet=1) from **Gallery → People** to cast two presenters, play a conversation and export the scene with both voices. You can also [load your own script and audio](docs/DUET.md) in the browser.
 

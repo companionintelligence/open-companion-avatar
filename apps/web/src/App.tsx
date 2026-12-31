@@ -632,6 +632,7 @@ export const App = () => {
       </main>
       <Gallery
         duet
+        pocket={import.meta.env.VITE_MOBILE_STORE_BUILD !== 'true'}
         name={avatarName}
         scene={sceneFor(scene?.id)}
         scripted={llmSettings.llm_provider === 'script'}

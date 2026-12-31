@@ -5,6 +5,14 @@ upstream projects legally require us to reproduce. It is not a full dependency
 list — see [THIRD_PARTY.md](THIRD_PARTY.md) for that, and [CREDITS.md](CREDITS.md)
 for acknowledgements.
 
+## Pocket Avatar for the web
+
+Talking avatar by [Steve Darlow](https://darlow.me), [Pocket Avatar](https://github.com/kerpopule/pocket-avatar).
+Copyright 2026 Steve Darlow. The unmodified SDK includes its [Apache 2.0 license](apps/web/public/pocket-sdk/LICENSE),
+[notice](apps/web/public/pocket-sdk/NOTICE) and [third-party terms](apps/web/public/pocket-sdk/THIRD_PARTY.md).
+The 38 fictional portrait previews are unmodified and retain their
+[CC BY 4.0 license](apps/web/public/pocket-sdk/MODEL-LICENSE.md). Additional model assets load separately.
+
 ## Offline WebXR input models
 
 The [web input pack](apps/web/public/xr-input/) includes unmodified profiles

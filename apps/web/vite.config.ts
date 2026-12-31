@@ -147,6 +147,8 @@ export default defineConfig({
   // now gives MicVAD the folder vadAssets() serves instead.
   build: {
     rollupOptions: {
+      // Isolate the local portrait lab from telemetry, Hub sessions and the 3D scene.
+      input: process.env.VITE_MOBILE_STORE_BUILD === 'true' ? 'index.html' : ['index.html', 'pocket.html'],
       onwarn(warning, warn) {
         // @pixiv/three-vrm's MToonNodeMaterial keeps a runtime-guarded `FnCompat`
         // helper that calls three's pre-r168 `tslFn` only when REVISION < 168, and
