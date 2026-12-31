@@ -91,6 +91,9 @@ RUN found="$(grep -rlE --include=package.json '"cpu"[[:space:]]*:' node_modules)
 FROM denoland/deno:2.9.5 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+# The web container and a published port call from outside this container, which 127.0.0.1, the
+# proxy's own default, would not answer.
+ENV APP_LISTEN_HOST=0.0.0.0
 COPY LICENSE NOTICE.md /usr/share/doc/companion-avatar/
 COPY --from=deps /app ./
 COPY --from=build /app/apps/proxy/dist ./dist

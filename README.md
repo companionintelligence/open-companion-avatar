@@ -287,9 +287,10 @@ pnpm --filter @ci-avatar/web preview   # serve that build, with /api forwarded t
 pnpm lint && pnpm test                 # lint and the unit tests; TESTING.md has the rest
 ```
 
-`pnpm dev:web`, `pnpm dev:vision` and `pnpm dev:vanilla` answer this computer only ([test](scripts/dev-servers.test.mjs)).
-`pnpm dev:proxy` answers every computer on the network, without a sign-in, so run it only on a network you trust. To open the
-page on a headset or a phone, start its server with `--host`, on such a network too: `VITE_USE_SSL=true pnpm dev:web --host`.
+`pnpm dev:web`, `pnpm dev:vision` and `pnpm dev:vanilla` answer this computer only ([test](scripts/dev-servers.test.mjs)),
+and so does `pnpm dev:proxy` ([test](apps/proxy/test/listen.test.ts)). To open the page on a headset or a phone, start its
+server with `--host`: `VITE_USE_SSL=true pnpm dev:web --host`. The page's server passes `/api` on to the proxy, which has no
+sign-in, so do that only on a network you trust.
 The devices need HTTPS for the microphone and for WebXR, and they warn about the certificate, which this computer has made
 for itself.
 
@@ -381,6 +382,10 @@ curl http://127.0.0.1:8787/api/health
 ```
 
 The health check says `"status":"degraded"` until a text-to-speech server is running; chat works regardless.
+The proxy [answers only this computer](apps/proxy/test/listen.test.ts). `APP_LISTEN_HOST=0.0.0.0` lets other devices
+on your network call it too. It has no authentication, so do that only on a network you trust.
+The development server passes `/api` on to the proxy, so after `pnpm dev:web --host` other devices can use the model that
+way too.
 
 | Target | What to set in **Settings** (**Replies come from**: Proxy) | Also needed |
 | --- | --- | --- |

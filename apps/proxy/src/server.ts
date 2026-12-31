@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 
-import { resolveAllowedOrigin, resolveConfig, resolveTalkConfig } from './config.js'
+import { LOOPBACK, resolveAllowedOrigin, resolveConfig, resolveTalkConfig } from './config.js'
 import { chatRoutes } from './routes/chat.js'
 import { configRoutes } from './routes/config.js'
 import { healthRoutes } from './routes/health.js'
@@ -109,11 +109,13 @@ if (isMain) {
   resolveTalkConfig()
   const app = createApp()
   const { serve } = await import('@hono/node-server')
-  serve({ fetch: app.fetch, port: cfg.port }, () => {
+  serve({ fetch: app.fetch, hostname: cfg.host, port: cfg.port }, () => {
     void warmTimedSpeech(cfg)
     void warmLocalAsr(cfg)
   })
-  console.log(`[proxy] listening on :${cfg.port} → upstream=${cfg.upstream}`)
+  console.log(`[proxy] listening on ${cfg.host}:${cfg.port} → upstream=${cfg.upstream}`)
+  // Said at startup, so whoever calls it from another device can see why that fails.
+  if (cfg.host === LOOPBACK) console.log('[proxy] reachable from this computer only (APP_LISTEN_HOST=0.0.0.0 opens it to the network)')
   // Said at startup, so a deployment that meant to have a memory can see that it has none.
   const memoryUrl = cfg.ciServerUrl.replace(/\/\/[^/@]*@/, '//') // without a password the URL might carry
   console.log(`[proxy] memory ${memoryUrl ? `per request → ${memoryUrl}` : 'off (APP_CISERVER_URL is not set)'}`)

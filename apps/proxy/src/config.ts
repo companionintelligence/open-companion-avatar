@@ -59,6 +59,13 @@ export interface ResolvedConfig {
   memoryMaxResults: number
   /** Which upstream generates replies when APP_UPSTREAM=ci-server (env APP_MEMORY_GENERATION_UPSTREAM). */
   memoryGenerationUpstream: GenerationKind
+  /**
+   * The address to listen on (env APP_LISTEN_HOST). Whoever reaches this BFF can use its upstream without signing in,
+   * so by default that is this computer only. The container image sets 0.0.0.0, because nginx calls from another
+   * container. It is not APP_HOST: under that name Companion Hub gives every container of an app the app's address for
+   * browsers.
+   */
+  host: string
   port: number
   requestTimeoutMs: number
   /**
@@ -161,6 +168,9 @@ function parseOllamaNumCtx(raw: string | undefined): number | null {
   return tokens
 }
 
+/** Where only programs on this computer reach the BFF. */
+export const LOOPBACK = '127.0.0.1'
+
 export function resolveConfig(env: NodeJS.ProcessEnv = process.env): ResolvedConfig {
   const upstream = (env.APP_UPSTREAM ?? 'ollama') as UpstreamKind
   if (!VALID_UPSTREAMS.includes(upstream)) {
@@ -217,6 +227,7 @@ export function resolveConfig(env: NodeJS.ProcessEnv = process.env): ResolvedCon
     reportFile: (env.APP_REPORT_FILE ?? '').trim(),
     memoryMaxResults: Number(env.APP_MEMORY_MAX_RESULTS ?? '6'),
     memoryGenerationUpstream,
+    host: (env.APP_LISTEN_HOST ?? '').trim() || LOOPBACK,
     port: Number(env.PORT ?? 8787),
     requestTimeoutMs: Number(env.APP_REQUEST_TIMEOUT_MS ?? 60000),
     allowedOrigins: parseAllowedOrigins(env.APP_ALLOWED_ORIGINS),

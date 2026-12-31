@@ -20,7 +20,11 @@ The proxy reads its upstream from env at runtime: `APP_UPSTREAM` (`ollama` | `op
 `APP_OLLAMA_NUM_CTX` (the context window each chat asks Ollama for, as `options.num_ctx`; unset leaves the server's
 `OLLAMA_CONTEXT_LENGTH`, and 4096 keeps a small model from crowding others off a shared GPU),
 `APP_OPENAI_URL` / `APP_OPENAI_API_KEY` / `APP_OPENAI_MODEL`, `APP_AIAVATARKIT_URL`,
-`PORT` (8787). The AIAvatarKit and CC0 avatar notes are in [integrations.md](integrations.md).
+`PORT` (8787), `APP_LISTEN_HOST`. The AIAvatarKit and CC0 avatar notes are in [integrations.md](integrations.md).
+
+`APP_LISTEN_HOST` is the address it listens on. Unset, that is `127.0.0.1`, which [only the same computer
+reaches](../apps/proxy/test/listen.test.ts). The container image sets `0.0.0.0`, because nginx calls it from another
+container. Set `0.0.0.0` yourself only on a network you trust: whoever reaches the proxy can use its upstream.
 
 ### Companion Memory
 

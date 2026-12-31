@@ -11,6 +11,17 @@ describe('resolveConfig', () => {
     expect(cfg.port).toBe(8787)
   })
 
+  it('listens for this computer only unless APP_LISTEN_HOST names another address', () => {
+    expect(resolveConfig({}).host).toBe('127.0.0.1')
+    expect(resolveConfig({ APP_LISTEN_HOST: '  ' }).host).toBe('127.0.0.1')
+    expect(resolveConfig({ APP_LISTEN_HOST: ' 0.0.0.0 ' }).host).toBe('0.0.0.0')
+  })
+
+  it.each(['127.0.0.1', '192.0.2.10', 'avatar.example.com'])('listens in its container whatever address Companion Hub gives the app: %s', (address) => {
+    // The Hub's app.env goes to every container of an app, and wins over what the image sets.
+    expect(resolveConfig({ APP_LISTEN_HOST: '0.0.0.0', APP_HOST: address }).host).toBe('0.0.0.0')
+  })
+
   it('strips trailing slashes from upstream URLs', () => {
     const cfg = resolveConfig({ APP_OLLAMA_URL: 'http://host:11434/' })
     expect(cfg.ollamaUrl).toBe('http://host:11434')
