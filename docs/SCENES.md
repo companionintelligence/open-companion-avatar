@@ -55,6 +55,8 @@ Use **Join conversation** to interrupt or choose **Join live scene** for a greet
 that I collect postcards” in Maya’s kitchen, then ask “Nell, what do I collect?” Open **Cast memory**
 to check the note, switch automatic exchanges on or off, or **Forget this scene**.
 The [phone scenario](../tests/scenarios/live-cast.spec.ts) covers joining, clearing and leaving.
+Without a model, the phone and desktop apps offer only **Watch the handoff**
+([test](../apps/web/src/ensemble/CastPanel.dom.test.tsx)).
 
 The [cast tests](../packages/core/src/components/scene/environment/live/sceneCast.node.test.ts)
 check the two roles in each scene, their voices, accessible floor and available actions. They also name the

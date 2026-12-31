@@ -26,7 +26,7 @@ device. Details, what leaves the device and what is still open:
 | iOS Debug build, iPhone 17 Pro simulator | passes and runs; rebuilt after the review fixes |
 | iOS unsigned Release archive | passes; rebuilt after the review fixes |
 | Android debug APK (186 MB) | builds; ran on an API 36 emulator before the review fixes |
-| Android unsigned release AAB (181 MB) | builds; rebuilt after the review fixes; 16 KB alignment check passes |
+| Android unsigned release AAB (181 MB then, see Size below) | builds; rebuilt after the review fixes; 16 KB alignment check passes |
 | Desktop Tauri debug bundle | built before the review fixes; web layout checked in the browser pane; window not captured because the Mac was locked |
 
 ## Changes
@@ -121,9 +121,10 @@ although the skeptic refuted it as a defect.
 - **Android backup.** Done: `allowBackup` is false from v0.2.0, so web storage is no longer backed up
   to Google. Device-to-device transfer on Android 12 and later is unaffected; add data-extraction
   rules if that matters.
-- **Size.** The iOS app is 257 MiB, of which the VRMs are 141.6 MB. The Play AAB is 181 MB, under the
-  200 MB cellular warning. Both were measured on 2026-11-02. Since then twelve avatars were added, others rebuilt
-  and the props left out (`apps/mobile/STORE-PREP-IOS.md` has the sizes): measure again before a store build.
+- **Size.** The iOS app was 257 MiB on 2026-11-02, of which the VRMs were 141.6 MB. Since then twelve avatars were
+  added, others rebuilt and the props left out (`apps/mobile/STORE-PREP-IOS.md` has the sizes). The Play AAB of 1.3.0
+  is about 291 MB, over the 200 MB cellular warning (`apps/mobile/STORE-PREP-ANDROID.md`, item 13). Measure both again
+  before a store build.
 - **Usage strings.** iOS needs an `AudioData` declaration if `VITE_STT_REMOTE=true`. It is off in this
   build.
 - **Hugging Face download.** The iOS track listed a Hugging Face model download as a blocker. I have

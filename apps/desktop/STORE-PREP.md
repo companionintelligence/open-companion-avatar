@@ -83,7 +83,9 @@ Measured 2026-11-02 from `apps/web/dist` (read-only):
 - 82 model files (`.glb`, `.vrm`, `.gltf`, `.bin`) total 244.9 MB (233.5 MiB).
 
 Measured 2026-12-25 in what `scripts/pack-assets.mjs` copies from `assets/` into every web build, in
-decimal units. The whole of `apps/web/dist` is 294.1 MB.
+decimal units. The whole of `apps/web/dist` was 294.1 MB then and 497.9 MB on 2026-12-30. 84.4 MB of the
+latter were the live cast's voices, which the desktop apps no longer carry
+([test](../../scripts/pages-cast.test.mjs)).
 
 - All of it is 256.9 MB: avatars 200.6, rooms and their sounds 27.2, animations 18.3, recorded
   voices 10.8. The machine models in `assets/props/` and the clips that no avatar plays stay out.

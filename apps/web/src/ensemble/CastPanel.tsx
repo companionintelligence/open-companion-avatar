@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react'
 import { browserReady } from './inference'
 import { ChevronDown, ChevronUp, Pause, Play, Sparkles, Trash2, X } from 'lucide-react'
-import { journeyLength, visitingCast, visitStop, type VisitId, type Cast } from '@ci-avatar/core'
+import {
+  isNativeShell,
+  journeyLength,
+  useBack,
+  visitingCast,
+  visitStop,
+  type VisitId,
+  type Cast
+} from '@ci-avatar/core'
 import type { Display, Ensemble } from './ensemble'
 import { Invitation } from './Visits'
 import { arrivalFor, visitMemory } from './visitBook'
@@ -57,6 +65,7 @@ export function CastPanel({
   const [folded, fold] = useState(false)
   const [history, setHistory] = useState(false)
   const [supported, setSupported] = useState<boolean>()
+  useBack(!!company || intro, company ? leave : () => setIntro(false))
   useEffect(() => {
     if (!intro) return
     window.speechSynthesis?.getVoices()
@@ -199,11 +208,14 @@ export function CastPanel({
                 </button>
               </>
             ) : (
-              <p role="status">
-                {loading
-                  ? 'Loading the on-device model…'
-                  : 'Live dialogue needs a local model. In Settings, choose On-device (WebLLM) and restart, or open the local voice studio. The regular scene is still available.'}
-              </p>
+              // The apps have no such model to choose in Settings.
+              !isNativeShell() && (
+                <p role="status">
+                  {loading
+                    ? 'Loading the on-device model…'
+                    : 'Live dialogue needs a local model. In Settings, choose On-device (WebLLM) and restart, or open the local voice studio. The regular scene is still available.'}
+                </p>
+              )
             )}
           </section>
         )}
