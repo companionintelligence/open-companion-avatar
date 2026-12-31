@@ -240,7 +240,8 @@ not considered a passing lip-sync result.
 - **L3** — harness + `gen-webp.mjs` live; hero set in `docs/visual-tests/`; the
   production decoded-audio path is covered by `speechInfo`/`audioMetrics`/`faceSnapshot`.
 - **L4** — hospitality/retail/education specs and the visit live (`tests/scenarios/*.spec.ts`,
-  run with `pnpm test:l4` via `playwright.config.capture.ts`): each boots the real app in
+  run with `pnpm test:l4` via `playwright.config.capture.ts`, and by the
+  [candidate workflow](../.github/workflows/june-candidate.yml)): each boots the real app in
   offline `script` mode. The first three assert avatar boot → user turn → visible reply
   bubble → multi-turn/barge-in. [The visit](../tests/README.md#5-a-visit-scenariosvisitspects)
   also asserts where the avatar stands, which body it has and how high its hand is.
