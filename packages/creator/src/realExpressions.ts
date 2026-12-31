@@ -4,6 +4,7 @@ import {
   Color,
   DoubleSide,
   Float32BufferAttribute,
+  MathUtils,
   MeshStandardMaterial,
   MeshPhysicalMaterial,
   SkinnedMesh,
@@ -32,7 +33,64 @@ const shapes = Object.entries(data.shapes).map(([name, encoded]) => ({
   records: unpack(encoded),
 }))
 const teeth = unpack(data.teeth)
-const triangles = [...unpack(data.enamel), ...unpack(data.tongue).map((i) => i + teeth.length / 7)]
+const enamel = unpack(data.enamel)
+const triangles = [...enamel, ...unpack(data.tongue).map((i) => i + teeth.length / 7)]
+
+// The teeth have no UVs, and vertices of adjacent crowns are interleaved.
+// Recover each connected surface once from the immutable binding.
+function toothGroups() {
+  const group = Int32Array.from({ length: teeth.length / 7 }, (_, i) => i)
+  function root(i: number) {
+    while (i !== group[i]) i = group[i]
+    return i
+  }
+  for (let i = 0; i < enamel.length; i += 3) {
+    const id = root(enamel[i])
+    group[root(enamel[i + 1])] = id
+    group[root(enamel[i + 2])] = id
+  }
+  const crowns = new Map<number, number[]>()
+  for (let i = 0; i < group.length; i++) {
+    const id = root(i)
+    if (!crowns.has(id)) crowns.set(id, [])
+    crowns.get(id)!.push(3 * i)
+  }
+  return Array.from(crowns.values())
+}
+const crowns = toothGroups()
+
+function shadeTeeth(pos: Float32Array, color: Float32Array) {
+  const { smoothstep } = MathUtils
+  for (const crown of crowns) {
+    const upper = teeth[(crown[0] / 3) * 7] >= 15060
+    // Project onto the local tangent of the dental arch. Use the fitted
+    // crown's dimensions so edge shading scales with the avatar's jaw.
+    const slope = -crown.reduce((sum, i) => sum + pos[i], 0) / (0.022 * crown.length)
+    const across = (i: number) => pos[i] + slope * pos[i + 2]
+    const u = crown.map(across)
+    const y = crown.map((i) => pos[i + 1])
+    const left = Math.min(...u),
+      low = Math.min(...y)
+    const width = Math.max(1e-5, Math.max(...u) - left)
+    const height = Math.max(1e-5, Math.max(...y) - low)
+    for (const i of crown) {
+      const lateral = Math.abs((across(i) - left) / width - 0.5)
+      const v = (pos[i + 1] - low) / height
+      const t = upper ? v : 1 - v
+      const edge = smoothstep(lateral, 0.29, 0.5)
+      const neck = smoothstep(t, 0.26, 0.89)
+      const tip = 1 - smoothstep(t, 0, 0.22)
+      // Occlusion at contact points, warm dentine at the neck and less
+      // opaque enamel over the rounded incisal edge. Only alter the rest
+      // shape. The entire treatment follows the original jaw deltas.
+      const shade = (1 - 0.56 * edge) * (1 - 0.62 * neck) * (1 - 0.15 * tip)
+      color[i] *= shade * (1 - 0.13 * tip)
+      color[i + 1] *= shade * (1 - 0.14 * neck)
+      color[i + 2] *= shade * (1 - 0.3 * neck + 0.1 * tip)
+      pos[i + 1] += (upper ? 1 : -1) * edge * tip * height * 0.036
+    }
+  }
+}
 
 function bindDetail(
   name: string,
@@ -111,6 +169,7 @@ function oralGeometry(points: Float32Array) {
       }
   }
   place(points, pos, true)
+  shadeTeeth(pos, colors)
   g.setAttribute('position', new BufferAttribute(pos, 3))
   g.setAttribute('color', new BufferAttribute(colors, 3))
   g.setIndex(triangles)
@@ -405,7 +464,7 @@ export function realExpressions(
     bindDetail(
       'Mouth',
       mouth.geometry,
-      new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.58, specularIntensity: 0.06 }),
+      new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.43, specularIntensity: 0.12 }),
       skeleton,
     ),
   ]

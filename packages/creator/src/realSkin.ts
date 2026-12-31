@@ -254,16 +254,48 @@ export function portraitSurface(pixels: Uint8ClampedArray) {
 export function portraitRelief(pixels: Uint8ClampedArray) {
   return portraitSurface(pixels).relief
 }
+// A sparse second pigment layer across the bridge and upper cheeks. Keep
+// the pattern anchored when the head moves or is sculpted. The seed is a
+// built-in skin source index, never a hash of a personal photo or recipe.
+function melanin(source: number) {
+  let seed = (source + 1) * 28411
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  const marks = new Float32Array(size)
+  for (let i = 0; i < 590; i++) {
+    const v = (random() * 2 - 1) * 149
+    const u = 248 + (random() + random() - 1) * 68 + 6 * Math.cos(v * 0.079)
+    const strength =
+      (0.021 + 0.128 * random() ** 2) *
+      (1 - smooth(Math.abs(v), 94, 147)) *
+      smooth(u, 217, 235) *
+      (1 - smooth(u, 271, 312))
+    if (!strength) continue
+    const x = u + 1510 - left,
+      y = v + 1058 - top
+    const rx = 0.7 + random() ** 2 * 1.82,
+      ry = rx * (0.73 + random() * 0.63)
+    for (let j = Math.floor(y - 3 * ry); j <= y + 3 * ry; j++) {
+      for (let k = Math.floor(x - 3 * rx); k <= x + 3 * rx; k++) {
+        const a = j * width + k
+        marks[a] = Math.max(marks[a], strength * bell((j - y) / ry) * bell((k - x) / rx))
+      }
+    }
+  }
+  return marks
+}
+
 export function refineSkin(
   ctx: CanvasRenderingContext2D,
   normal: boolean,
   photo?: ReturnType<typeof portraitSurface>,
   age = 0,
+  source = 0,
 ) {
   const patch = ctx.getImageData(left, top, width, height)
   const p = patch.data
   const { pigment, warm, folds } = skinField()
   const strength = smooth(age, 4, 96)
+  const spots = normal ? null : melanin(source)
   const relief = photo?.relief ?? skinField().relief
   for (let i = width; i < size - width; i++) {
     const k = i * 4
@@ -291,9 +323,10 @@ export function refineSkin(
     } else {
       const value = 1 + pigment[i] * (1 - 0.65 * captured) + 0.32 * line * folds[i]
       const flush = warm[i] * (1 - 0.55 * captured)
-      p[k] *= value + flush * 0.47
-      p[k + 1] *= value - flush * 0.5
-      p[k + 2] *= value - flush
+      const spot = spots![i] * (1 - captured) * (0.84 + 0.36 * strength)
+      p[k] *= value + flush * 0.47 - spot * 0.72
+      p[k + 1] *= value - flush * 0.5 - spot
+      p[k + 2] *= value - flush - spot * 1.13
     }
   }
   ctx.putImageData(patch, left, top)

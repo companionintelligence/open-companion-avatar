@@ -272,7 +272,7 @@ export default function Studio({ saved, recipe, embedded, onClose, onUse }: Prop
             ? await (await import('@ci-avatar/creator/vrm')).exportVrm(recipe, author, access)
             : await (
                 await import('@ci-avatar/creator')
-              ).exportGlb(recipe, format === 'live' ? 'live' : true)
+              ).exportGlb(recipe, format === 'live' ? 'portable' : true)
       if (dialog.current)
         download(
           new Blob([data], {

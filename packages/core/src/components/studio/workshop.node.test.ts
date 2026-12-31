@@ -254,6 +254,40 @@ it.each([people[0], people.find(({ recipe }) => recipe.earrings === 'stars')!])(
     const result = cloth.update(1 / 60, pose.sample(model.clips.at(-1)!, 1))
     expect(result[0].positions.every(Number.isFinite)).toBe(true)
     expect(result[0].name).toBe('Wolf3D_Outfit_Top')
+    // Even a host without VRM support can drive the two solid hair layers
+    // on a held pose. Exercise the exact GLB buffers, including normalized
+    // byte skin weights, without mutating the instance shared by other hosts.
+    const still = pose.sample(model.clips[0], 0)
+    const copy = createCloth(model)
+    cloth.reset()
+    cloth.setFabric('Off')
+    cloth.setBreeze(100)
+    for (let i = 0; i < 9; i++) cloth.update(1 / 60, still)
+    expect(cloth.strands.size).toBe(2)
+    for (const [node, layer] of cloth.strands) {
+      const mesh = model.meshes.find((m) => m.node === node)!
+      expect(['HairFibres', 'HairWisps']).toContain(mesh.name)
+      const untouched = copy.strands.get(node)!
+      let changed = 0
+      for (let i = 0; i < layer.positions.length; i += 3) {
+        const delta = Math.hypot(
+          layer.positions[i] - mesh.positions[i],
+          layer.positions[i + 1] - mesh.positions[i + 1],
+          layer.positions[i + 2] - mesh.positions[i + 2]
+        )
+        if (mesh.weights[(4 * i) / 3] === 1 && delta !== 0) throw Error('Detached portable hair root')
+        if (!(delta < 0.004)) throw Error('Unbounded portable strand')
+        if (delta > 0.00001) changed++
+      }
+      expect(changed).toBeGreaterThan(1000)
+      expect(untouched.version).toBe(0)
+      expect(untouched.positions.every((v, i) => v === mesh.positions[i])).toBe(true)
+    }
+    cloth.reset()
+    for (const [node, layer] of cloth.strands) {
+      const rest = copy.strands.get(node)!.positions
+      expect(layer.positions.every((v, i) => v === rest[i])).toBe(true)
+    }
   },
   30000
 )

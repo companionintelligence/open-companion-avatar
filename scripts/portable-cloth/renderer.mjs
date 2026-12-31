@@ -235,6 +235,7 @@ export async function createRenderer(gl, model, cloth) {
       const normalMap = await materialTexture(material.normalTexture)
       const materialMap = await materialTexture(pbr.metallicRoughnessTexture)
       const panel = panels.get(mesh.node)
+      const strand = cloth.strands.get(mesh.node)
       const skin = model.skins[mesh.skin]
       const palette = new Float32Array(skin.inverse.length)
       const bones = texture()
@@ -244,7 +245,7 @@ export async function createRenderer(gl, model, cloth) {
       const vao = gl.createVertexArray()
       releases.push(() => gl.deleteVertexArray(vao))
       gl.bindVertexArray(vao)
-      const position = attribute(0, 3, mesh.positions, Boolean(panel || model.shapes?.has(mesh.node)))
+      const position = attribute(0, 3, mesh.positions, Boolean(panel || strand || model.shapes?.has(mesh.node)))
       const normal = attribute(1, 3, mesh.normals, Boolean(panel || model.shapes?.has(mesh.node)))
       if (mesh.uv) attribute(2, 2, mesh.uv)
       attribute(3, 4, mesh.joints)
@@ -261,6 +262,8 @@ export async function createRenderer(gl, model, cloth) {
         color,
         colors,
         panel,
+        strand,
+        strandVersion: -1,
         position,
         normal,
         normalMap,
@@ -340,7 +343,12 @@ export async function createRenderer(gl, model, cloth) {
       const { skin, palette, panel } = surface
       gl.bindVertexArray(surface.vao)
       const deformation = panel ?? morphs?.get(surface.node)
-      if (deformation) {
+      if (surface.strand) {
+        if (surface.strandVersion !== surface.strand.version) {
+          upload(surface.position, surface.strand.positions)
+          surface.strandVersion = surface.strand.version
+        }
+      } else if (deformation) {
         upload(surface.position, deformation.positions)
         upload(surface.normal, deformation.normals)
       }

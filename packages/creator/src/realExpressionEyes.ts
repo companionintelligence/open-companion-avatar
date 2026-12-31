@@ -36,6 +36,9 @@ const sq = (v: number) => v * v
 function irisMap(hex: string) {
   const size = 256
   const pixels = new Uint8Array(2 * size * size * 4)
+  // Reuse the same UVs on the gaze morph so the sharper tear-film lobe
+  // travels with the iris. Avoid creating image maps for headless fitting.
+  const finish = typeof Image !== 'undefined' ? new Uint8Array(pixels.length) : null
   const rgb = new Color(hex).convertLinearToSRGB().toArray()
   const random = sequence()
   for (let y = 0, i = 0; y < size; y++)
@@ -71,17 +74,46 @@ function irisMap(hex: string) {
         const bend = 2.1 * Math.sin(4 * a + 7 * r) + Math.cos(6 * a + 13 * r)
         vessel = Math.max(0, Math.sin(29 * a + bend)) ** 36 * smooth(r, 1.13, 1.99)
       }
-      const glow = 0.914 - 0.146 * MathUtils.clamp(v, -1, 1) + fibres
+      // Branching temporal/nasal vessels approach the limbus from the
+      // canthi. Keep the fine branches off the cornea and avoid a regular
+      // radial pattern around the iris.
+      if (r > 1 && Math.abs(v) < 1.4) {
+        const depth = Math.abs(u)
+        const phase = (x >= size ? 3.9 : 1.7) + (u > 0 ? 5.8 : 0)
+        const branch = v + 0.058 * Math.sin(10 * depth + phase + 7 * v)
+        const path = branch + 0.095 * Math.cos(5 * depth + phase)
+        const arc = (z: number) => Math.exp(-sq(z * 41))
+        const fork = Math.max(0, 1.83 - depth)
+        vessel =
+          0.33 * vessel +
+          smooth(r, 1.07, 1.66) *
+            (arc(path - 0.29) +
+              0.78 * arc(branch + 0.19 + 0.14 * fork) +
+              0.61 * arc(path - 0.29 + 0.31 * fork) +
+              0.42 * arc(branch - 0.005))
+      }
+      const glow = 0.936 - 0.206 * MathUtils.clamp(v, -1, 1) + fibres
       const haze = Math.exp(-sq((r - 1.07) / 0.115))
       for (let j = 0; j < 3; j++) {
         const pigment = rgb[j] * glow + 0.062 * ring * (2 - j)
         const body = (1 - pupil) * (0.034 + 0.008 * j) + pupil * pigment * rim
         const white =
-          0.704 - 0.019 * j - vessel * j * 0.068 + 0.012 * grain - haze * (0.124 - 0.036 * j)
+          0.755 -
+          0.013 * j -
+          vessel * (j === 0 ? 0.014 : 0.118) +
+          0.015 * grain -
+          haze * (0.126 - 0.036 * j)
         const tone = body * (1 - sclera) + white * sclera
         pixels[i++] = MathUtils.clamp(Math.round(255 * tone), 0, 255)
       }
       pixels[i++] = 255
+      if (finish) {
+        // glTF roughness occupies G. Use the same map in the metalness
+        // slot to avoid an extra image when exporting metallic-roughness.
+        finish[i - 4] = 255
+        finish[i - 3] = 164 + 74 * smooth(r, 0.72, 1.43) + 10 * grain
+        finish[i - 1] = 255
+      }
     }
   const map = new DataTexture(pixels, 2 * size, size)
   map.colorSpace = SRGBColorSpace
@@ -89,7 +121,14 @@ function irisMap(hex: string) {
   map.minFilter = LinearMipmapLinearFilter
   map.generateMipmaps = true
   map.needsUpdate = true
-  return map
+  const roughness = finish ? new DataTexture(finish, 2 * size, size) : null
+  if (roughness) {
+    roughness.magFilter = LinearFilter
+    roughness.minFilter = LinearMipmapLinearFilter
+    roughness.generateMipmaps = true
+    roughness.needsUpdate = true
+  }
+  return { map, roughness }
 }
 
 // Sample the actual lid curves in face space, including the slant of a
@@ -215,14 +254,17 @@ export function eyes(points: Float32Array, iris: string): [BufferGeometry, MeshP
   geo.setIndex(index)
   geo.computeVertexNormals()
   animateSkinNormals(geo)
+  const { map, roughness } = irisMap(iris)
   return [
     geo,
     new MeshPhysicalMaterial({
-      map: irisMap(iris),
+      map,
+      roughnessMap: roughness,
+      metalnessMap: roughness,
       vertexColors: true,
       // Standard glTF keeps a broad wet reflection. KHR_materials_clearcoat
       // adds a small, high-frequency glint that moves with the corneal dome.
-      roughness: 0.29,
+      roughness: roughness ? 0.397 : 0.29,
       ior: 1.38,
       clearcoat: 0.52,
       clearcoatRoughness: 0.158,

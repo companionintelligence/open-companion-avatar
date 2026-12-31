@@ -68,6 +68,9 @@
         font-weight: 560;
         cursor: pointer;
       }
+      button[hidden] { display: none }
+      button:disabled { opacity: .55; cursor: wait }
+      select { max-width: 100% }
       button[aria-pressed='true'],
       #play {
         background: #155d4c;
@@ -133,7 +136,8 @@
       <label id="hold-physics"><input id="simulate" type="checkbox" />Live physics on pause</label>
       <button id="reset">Reset</button>
       <button id="open">Open motion GLB</button><input type="file" accept=".glb" hidden />
-      <button id="save">Save GLB</button>
+      <button id="save" title="Save the original embedded animation set">Save GLB</button>
+      <button id="record" title="Save the selected motion with cloth at the current wind">Record motion GLB</button>
       <p role="status" id="message">Drag to turn. Open another Workshop photo GLB to try its bone motion.</p>
       <p id="credit"></p>
     </footer>

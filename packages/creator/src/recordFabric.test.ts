@@ -183,6 +183,10 @@ it('stores loose panel normals and animated positions with a pinned seam', async
   const bytes = await recordedGlb(scene, clip, -14)
   const loaded = await new GLTFLoader().parseAsync(bytes, '')
   const panel = loaded.scene.getObjectByName('Drape') as SkinnedMesh
+  const folds = loaded.animations[0].tracks.find((t) => t.name === 'Drape.morphTargetInfluences')!
+  // An imported one-shot may end in a different pose. Never loop its cloth back to key zero.
+  expect(folds.values.at(-1)).toBe(1)
+  expect(folds.times.at(-1)).toBeCloseTo(clip.duration)
   const { normal, position } = panel.geometry.morphAttributes
   expect(normal?.length).toBe(position?.length)
   expect(normal!.some((a) => a.array.some((x) => Math.abs(x) > 0.001))).toBe(true)

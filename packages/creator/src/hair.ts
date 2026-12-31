@@ -291,7 +291,7 @@ function dynamics(scene: Object3D) {
     if (portrait && individual && !flex) {
       flex = ['HairFibres', 'HairWisps'].map((name) => strandFlex(scene.getObjectByName(name)))
     }
-    if (flex) for (const layer of flex) layer?.(dt, seconds, force * amount, rebase || !individual)
+    if (flex) for (const layer of flex) layer?.(dt, seconds, force * amount, rebase || !individual, amount)
   }
 }
 const drivers = new WeakMap<Object3D, ReturnType<typeof dynamics>>()
