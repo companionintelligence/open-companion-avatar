@@ -54,6 +54,9 @@ export const JUNE = AvatarOptions['Rocketbox Female 07']
 /** Whether an avatar source is one of the Microsoft Rocketbox avatars, which have a Biped skeleton and their own clips. */
 export const isRocketboxAvatar = (source: string): boolean => source.includes('/rocketbox/')
 
+/** Whether an avatar source is a VRM. A query or a fragment may follow the file name (resolveAvatarSource lets them through). */
+export const isVrmSource = (source: string): boolean => /^[^?#]*\.vrm(?:[?#]|$)/i.test(source)
+
 /**
  * Pick the clip set from the file name. Aria and Nia have no gender in their paths, and Noor's path is misleading.
  * Retain the legacy file names for custom imports.
