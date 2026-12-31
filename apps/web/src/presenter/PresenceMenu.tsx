@@ -2,6 +2,8 @@ import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Matrix4, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Vector3 } from 'three'
 import { Panel } from '../walk/panel'
+import { inputKind } from '../walk/inputs'
+import { choosePointer, releaseAction } from './menuInput'
 import { floorPoint, frontOf } from './spatialInput'
 import type { Anchor } from './presenceFraming'
 import type { PresenterSession } from './session'
@@ -31,29 +33,53 @@ export default function PresenceMenu({ session, mode, onMode, place, status, han
       head: new Vector3(),
       look: new Vector3(),
       init: false,
+      presses: new Map<XRInputSource, { action?: string; point?: Vector3 }>(),
       active: undefined as XRInputSource | undefined,
     }),
     [],
   )
   const { panel, ray, transform, cursor, head, look } = ui
-  function point(frame: XRFrame, input: XRInputSource, select = false) {
+  function point(frame: XRFrame, input: XRInputSource) {
     const space = gl.xr.getReferenceSpace()
-    if (!space || frame.session.visibilityState !== 'visible') return false
+    if (!space || frame.session.visibilityState !== 'visible') return undefined
     const pose = frame.getPose(input.targetRaySpace, space)
-    if (!pose || !ui.init) return false
+    if (!pose || !ui.init) return undefined
     transform.fromArray(pose.transform.matrix)
     ray.ray.origin.setFromMatrixPosition(transform)
     ray.ray.direction.set(0, 0, -1).transformDirection(transform)
     const button = panel.pick(ray)
     const floor = button ? null : floorPoint(ray.ray.origin, ray.ray.direction, head)
-    panel.hover = button?.action
-    cursor.visible = Boolean(button || floor)
-    if (button) cursor.position.copy(button.point)
-    if (floor) cursor.position.set(floor[0], 0.015, floor[2])
-    if (select) {
-      ui.active = input
-      if (floor) place(floor)
-      switch (button?.action) {
+    const press = ui.presses.get(input)
+    const action = press
+      ? press.action && press.point
+        ? releaseAction(press.action, button?.action, ray.ray.distanceToPoint(press.point))
+        : undefined
+      : button?.action
+    // A pinch begun over the strip must never relocate the avatar.
+    const placement = press?.point ? null : floor
+    const target = button?.point ?? (action ? press?.point : undefined)
+    return { source: input, action, target, placement, priority: action ? 3 : target ? 2 : placement ? 1 : 0 }
+  }
+  useEffect(() => {
+    const xr = gl.xr.getSession()
+    if (!xr) return
+    const start = (e: XRInputSourceEvent) => {
+      const input = e.inputSource
+      if (inputKind(input) !== 'hand') return
+      ui.presses.delete(input)
+      const hit = point(e.frame, input)
+      if (hit) ui.presses.set(input, { action: hit.action, point: hit.target })
+    }
+    const end = (e: XRInputSourceEvent) => {
+      ui.presses.delete(e.inputSource)
+    }
+    const select = (e: XRInputSourceEvent) => {
+      const hit = point(e.frame, e.inputSource)
+      end(e)
+      if (!hit) return
+      ui.active = e.inputSource
+      if (hit.placement) place(hit.placement)
+      switch (hit.action) {
         case 'Holo':
           onMode('holo')
           break
@@ -74,36 +100,41 @@ export default function PresenceMenu({ session, mode, onMode, place, status, han
           ui.init = false
           break
         case 'Exit':
-          void frame.session.end().catch(() => {})
+          void xr.end().catch(() => {})
           break
       }
-    }
-    return cursor.visible
-  }
-  useEffect(() => {
-    const xr = gl.xr.getSession()
-    if (!xr) return
-    const select = (e: XRInputSourceEvent) => {
-      point(e.frame, e.inputSource, true)
     }
     const stop = () => {
       session.discard()
       session.interrupt()
     }
+    const cancel = () => ui.presses.clear()
     const reset = () => {
+      cancel()
       ui.init = false
     }
     const space = gl.xr.getReferenceSpace()
     space?.addEventListener('reset', reset)
+    xr.addEventListener('selectstart', start)
+    xr.addEventListener('selectend', end)
+    xr.addEventListener('visibilitychange', cancel)
+    xr.addEventListener('inputsourceschange', cancel)
     xr.addEventListener('select', select)
     xr.addEventListener('squeeze', stop)
     return () => {
       space?.removeEventListener('reset', reset)
+      xr.removeEventListener('selectstart', start)
+      xr.removeEventListener('selectend', end)
+      xr.removeEventListener('visibilitychange', cancel)
+      xr.removeEventListener('inputsourceschange', cancel)
       xr.removeEventListener('select', select)
       xr.removeEventListener('squeeze', stop)
     }
   })
-  useEffect(() => { panel.reset() }, [mode, panel])
+  useEffect(() => {
+    ui.presses.clear()
+    panel.reset()
+  }, [mode, panel, ui])
   useEffect(() => {
     cursor.renderOrder = 31
     return () => {
@@ -141,10 +172,16 @@ export default function PresenceMenu({ session, mode, onMode, place, status, han
       ['Holo', 'Flat', talk, 'Reset', 'Exit'],
       mode === 'flat' ? 'Flat' : 'Holo',
     )
-    const inputs = Array.from(frame.session.inputSources)
-    if (ui.active && inputs.includes(ui.active) && point(frame, ui.active)) return
-    for (const input of inputs) if (point(frame, input)) return
-    panel.hover = undefined
+    let hover: ReturnType<typeof point>
+    for (const input of frame.session.inputSources) {
+      const hit = point(frame, input)
+      if (hit) hover = choosePointer(hover, hit, ui.active)
+    }
+    panel.hover = hover?.action
+    if (hover?.target) cursor.position.copy(hover.target)
+    else if (hover?.placement) cursor.position.set(hover.placement[0], 0.015, hover.placement[2])
+    else return
+    cursor.visible = true
   })
   return (
     <>
