@@ -94,8 +94,14 @@ try {
       )
       const text = await answer.jsonValue()
       console.log({ q, text, modelFiles: models.size, elapsedMs: Math.round(performance.now() - start) })
-      assert.doesNotMatch(text, /not connected|check connection|could not run|unverified|stopped responding|ask me again/i)
-      assert.match(text, answers.length === 0 ? /store|storing|storage|programs|files|data/i : /disk|plastic|square|shutter|magnetic/i)
+      assert.doesNotMatch(
+        text,
+        /not connected|check connection|could not run|unverified|stopped responding|ask me again/i
+      )
+      assert.match(
+        text,
+        answers.length === 0 ? /store|storing|storage|programs|files|data/i : /disk|plastic|square|shutter|magnetic/i
+      )
       answers.push(text)
     }
     assert(models.size > 0, 'No local model requests. Check capability and the response source.')

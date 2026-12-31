@@ -128,8 +128,13 @@ export class PocketSession {
     signal.throwIfAborted()
     if (!able) throw Error('webgpu')
     this.status(here ? 'Opening cached model…' : 'Preparing local model…')
+    let lastPercent = -1
     await this.brain.load((f) => {
-      if (!signal.aborted) this.status('Loading local AI · ' + Math.min(100, Math.round(f * 100)) + '%')
+      if (signal.aborted || !Number.isFinite(f)) return
+      const percent = Math.max(0, Math.min(100, Math.floor(f * 100)))
+      if (percent <= lastPercent) return
+      lastPercent = percent
+      this.status(percent === 100 ? 'Starting local AI…' : 'Loading local AI · ' + percent + '%')
     }, signal)
     signal.throwIfAborted()
   }

@@ -23,7 +23,11 @@ function fixture(onSentence?: () => void) {
       onSentence?.()
       yield ' Second.'
     },
-    { ready: async () => ({ able: true, here: true }), load: vi.fn(async () => {}), end }
+    {
+      ready: async () => ({ able: true, here: true }),
+      load: vi.fn(async (_progress?: (fraction: number) => void) => {}),
+      end
+    }
   )
   const onDevice = vi.fn(() => brain)
   const model = new PocketModel(async () => ({ onDevice, useAssets: vi.fn() }))
@@ -81,6 +85,21 @@ describe('Pocket chat', () => {
     expect(request.updateMessages).not.toHaveBeenCalled()
     expect(request.setThinking).toHaveBeenLastCalledWith(false)
   })
+  it('publishes each progress percentage once and distinguishes download from startup', async () => {
+    const { model, onDevice } = fixture()
+    onDevice().load.mockImplementationOnce(async (update) => {
+      for (const value of [0, 0.501, 0.502, 0.4, 1, 1, 1]) update?.(value)
+    })
+    const statusCallback = vi.fn()
+    await model.answer({ ...params('hi'), statusCallback }, 'June')
+    expect(statusCallback.mock.calls.map(([status]) => status.text)).toEqual([
+      'Loading Pocket · 0%',
+      'Loading Pocket · 50%',
+      'Starting Pocket…',
+      'Pocket ready on this device'
+    ])
+  })
+
   it('stops a stalled worker and ignores its eventual completion', async () => {
     vi.useFakeTimers()
     try {

@@ -88,10 +88,19 @@ export class PocketModel {
       const sdk = await this.load()
       if (stale()) return cancelled
       const brain = (this.active = sdk.onDevice({ name, role: pocketGuide(name, userMessage, this.pairs) }))
+      // The SDK reports each downloaded block. Thousands of redundant React
+      // updates and console messages compete with the room's animation loop.
+      let lastPercent = -1
       await brain.load((fraction) => {
-        if (stale()) return
+        if (stale() || !Number.isFinite(fraction)) return
+        const percent = Math.max(0, Math.min(100, Math.floor(fraction * 100)))
+        if (percent <= lastPercent) return
+        lastPercent = percent
         progress()
-        statusCallback?.({ color: 'loading', text: 'Loading Pocket · ' + Math.round(fraction * 100) + '%' })
+        statusCallback?.({
+          color: 'loading',
+          text: percent === 100 ? 'Starting Pocket…' : 'Loading Pocket · ' + percent + '%'
+        })
       }, signal)
       if (stale()) return cancelled
       progress()
