@@ -22,13 +22,27 @@ node scripts/pocket-bridge/serve.mjs --mirror "$MIRROR" --character mara --port 
 | Unity project with `Assets/Apps/Avatar/Scripts/PocketAvatarPanel.cs` | Add **Companion Avatar → Pocket portrait panel** to an empty object, set **Local Origin** to `http://127.0.0.1:61773` and choose **Connect**. | Preview a single photo. Check orientation and choose Ask or discard. |
 | Unreal Linux Development with `Deployment/museum/POCKET.md` | Use the Gallery map and `-JuneMuseum -PocketAvatar -PocketPort=61773`. | Choose **Gallery still** or enable `-PocketWebcam` for a one-shot V4L2 capture, review it, then choose **Ask**. |
 
+## Keep the macOS speech engine ready
+
+For local conversations, compile the optional AVFoundation helper with Xcode Command Line Tools. It keeps one speech synthesizer in memory and sends the same 24 kHz mono audio to the avatar and playback. Use the installed macOS English voices Samantha and Daniel. No cloud account or microphone is involved.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+clang -O2 -fobjc-arc -framework AVFoundation -framework Foundation \
+  scripts/pocket-bridge/mac-speech.m -o "$HOME/.local/bin/companion-pocket-speech"
+node scripts/pocket-bridge/serve.mjs --mirror "$MIRROR" --character nia \
+  --mac-speech "$HOME/.local/bin/companion-pocket-speech"
+```
+
+Supply the absolute path of the helper you compiled. At startup the bridge silently synthesizes “Ready.” while loading the portrait. This primes the selected voice. Other voices load on first use. The helper reads each request on stdin and returns the audio in memory. Stop or Reset cancels any active synthesis and the next reply starts a fresh worker. An unavailable voice or failed helper reports an error. Omit the flag to use the ordinary system preview instead. The Hub pool uses its own speech path.
+
 ## Ask the local model
 
 With a verified full mirror, wait for the local chat control. Type a question, then a follow-up such as “What was a floppy disk used for?” and “What did it look like?” Use Stop to interrupt and Reset to forget the conversation. The bridge holds the last four completed text exchanges in memory. Switching portraits also forgets them. The previous clips are discarded on stop, reset or portrait change. The shared safety response runs before local inference.
 
 The native client checks `GET /v1/state` for `localChat: true`. This indicates the model files have the expected sizes. Run the verification command above for integrity. Send `{"op":"chat","text":"What was a floppy disk used for?"}` to `POST /v1/command`. Text is limited to 320 characters. The bridge accepts `{"op":"reset"}` during generation or playback. An accepted command returns 202. Poll for a fresh clip, response or error. Read-only Hub sessions reject commands. No Hub credentials are used for local chat.
 
-A 512-pixel JPEG and a question go to the bridge only when requested. The renderer page cannot request camera or microphone permission. Its local model sees that one frame. It receives no conversation history or Hub key. Stop clears the response text and retained audio, cancels outstanding playback and interrupts local vision. The process holds up to four recent clips in memory for connected clients. The macOS preview voice uses a temporary WAV removed after conversion. Run only one interactive client at a time. Explicit SSH forwarding makes the remote endpoint a recipient of any data you send through the tunnel.
+A 512-pixel JPEG and a question go to the bridge only when requested. The renderer page cannot request camera or microphone permission. Its local model sees that one frame. It receives no conversation history or Hub key. Stop clears the response text and retained audio, cancels outstanding playback and interrupts local vision. The process holds up to four recent clips in memory for connected clients. The default macOS preview uses a temporary WAV removed after conversion. The optional persistent helper does not write a WAV. Run only one interactive client at a time. Explicit SSH forwarding makes the remote endpoint a recipient of any data you send through the tunnel.
 
 ## Run a private Hub conversation
 
