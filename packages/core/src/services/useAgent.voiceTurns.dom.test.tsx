@@ -1744,3 +1744,47 @@ describe('museum guide routing', () => {
     expect(speeches).toHaveLength(0)
   })
 })
+
+describe('Pocket Android stream', () => {
+  it.each([true, false])('dictates locally with a saved remote recognizer set to %s', async remote => {
+    const packets: string[] = []
+    vi.doMock('./stt/pocketEars', async () => {
+      const actual = await vi.importActual<typeof import('./stt/pocketEars')>('./stt/pocketEars')
+      return {
+        ...actual,
+        usesPocketEars: (pocket: boolean) => pocket,
+        createPocketEars: (failed: () => void) => actual.createPocketEars(failed, async ({ op }) => {
+          packets.push(op)
+          return op === 'finish' ? { text: 'Which country is Rome in' } : {}
+        })
+      }
+    })
+    try {
+      vi.resetModules()
+      ;({ useAgent } = await import('./useAgent'))
+      const opts = config({
+        autoSubmitEnabled: false,
+        llm: { llm_provider: 'pocket' },
+        stt: { remote, language: 'en-US', continuous: true }
+      })
+      const mounted = await mountAgent(opts)
+      const vad = mic().options
+      await act(async () => {
+        vad.onSpeechStart()
+        for (let i = 0; i < 4; i++) vad.onFrameProcessed({ isSpeech: .99 }, new Float32Array(512))
+      })
+      await flush()
+      expect(packets).toEqual(['warm', 'begin', 'feed'])
+      await act(async () => vad.onSpeechEnd(new Float32Array(2048)))
+      await flush()
+      expect(mounted.agent().state.dictated?.text).toBe('Which country is Rome in')
+      expect(FakeRecognition.starts).toBe(0)
+      expect(transcriptions).toHaveLength(0)
+      expect(chats).toHaveLength(0)
+      mounted.unmount()
+      expect(packets.at(-1)).toBe('close')
+    } finally {
+      vi.doUnmock('./stt/pocketEars')
+    }
+  })
+})

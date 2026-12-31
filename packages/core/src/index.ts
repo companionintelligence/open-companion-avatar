@@ -349,3 +349,5 @@ export {
   type LatencyStage,
   type LatencyTrace
 } from './services/telemetry/latency'
+
+export { usesPocketEars } from './services/stt/pocketEars'

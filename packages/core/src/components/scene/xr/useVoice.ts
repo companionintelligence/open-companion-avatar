@@ -1,8 +1,9 @@
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppConfigState } from '../../../app/appConfig'
-import { STTSettingsState } from '../../../config/settingsStore'
+import { LLMSettingsState, STTSettingsState } from '../../../config/settingsStore'
 import { useVoiceBlocked } from '../../../services/consent/remoteConsent'
+import { usesPocketEars } from '../../../services/stt/pocketEars'
 import type { JuneTalk } from '../../../services/stt/useJuneTalk'
 
 /** What the panel's talk button says and does. */
@@ -28,6 +29,8 @@ const recognizes = () => 'SpeechRecognition' in window || 'webkitSpeechRecogniti
 export function useVoice(name?: string, talk?: JuneTalk): Voice | undefined {
   const [{ microphone }] = useSimpleStore(AppConfigState)
   const [{ remote }] = useSimpleStore(STTSettingsState)
+  const [{ llm_provider }] = useSimpleStore(LLMSettingsState)
+  const offline = usesPocketEars(llm_provider === 'pocket')
   const blocked = useVoiceBlocked(remote)
   const [error, setError] = useState<string>()
   /** Whether it is on because of a press here. */
@@ -52,7 +55,7 @@ export function useVoice(name?: string, talk?: JuneTalk): Voice | undefined {
   }
 
   if (talk) return { ...talk, live: talk.stage === 'recording' }
-  if (blocked || !(remote || recognizes())) return undefined
+  if (!offline && (blocked || !(remote || recognizes()))) return undefined
   const label = microphone ? 'Stop listening' : name ? `Talk to ${name}` : 'Talk'
   return { label, live: microphone, error, toggle, cancel }
 }

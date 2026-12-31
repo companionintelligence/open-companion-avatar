@@ -4,7 +4,7 @@ import { createAdaptiveEndpoint, handsFreeTiming } from './adaptiveEndpoint'
 
 // Use vad-web's actual v5 frame buffer and endpoint counter with deterministic
 // scores. This measures the configured silence window, not inference time.
-function detector() {
+function detector(offline = false) {
   const clips: Float32Array[] = []
   let score = 0
   let misfires = 0
@@ -20,7 +20,7 @@ function detector() {
     },
     32
   )
-  const endpoint = createAdaptiveEndpoint(0.8, processor.setOptions)
+  const endpoint = createAdaptiveEndpoint(0.8, processor.setOptions, () => offline)
   processor.resume()
   async function feed(count: number, confidence: number, amplitude: number) {
     score = confidence
@@ -129,4 +129,20 @@ describe('hands-free Silero v5 timing', () => {
     await quiet(1)
     expect(clips).toHaveLength(1)
   })
+})
+
+it('finalizes sustained Android Pocket speech at a clear 320 ms tail, retaining ordinary pause protection', async () => {
+  const { clips, speech, quiet } = detector(true)
+  await speech()
+  await quiet(9)
+  expect(clips).toHaveLength(0)
+  await quiet(1)
+  expect(clips).toHaveLength(1)
+  await speech()
+  await quiet(7)
+  await speech()
+  await quiet(18)
+  expect(clips).toHaveLength(1)
+  await quiet(6)
+  expect(clips).toHaveLength(2)
 })

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import type { Feeling } from '@ci-avatar/engine/walk'
 
@@ -25,6 +25,7 @@ import { rememberExplanation, takenUp } from './llm/config/guide'
 import { dangersIn } from './llm/config/urgentReply'
 import { resetActiveFace } from './face/faceCompositorRegistry'
 import { beginTurn, mark as markLatency } from './telemetry/latency'
+import { createPocketEars, usesPocketEars } from './stt/pocketEars'
 import { transcribeRemote } from './stt/remoteStt'
 import { GLB_ALL_CLIPS, VRMA_CLIPS } from './animation/config/animationClips'
 import { moodConfigurations } from './emote/configs/moodConfigurations'
@@ -350,7 +351,11 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   const ttsConfig = { ...defaultTTSConfig, ...config.tts,
     ...(pocket ? {mode: 'browser' as const, localVoiceOnly:true, recordings:undefined} : {})
   }
-  const sttConfig = { ...defaultSTTConfig, ...config.stt }
+  const offlineMic = usesPocketEars(pocket)
+  // The remote flag suppresses the browser recognizer. Offline audio has its
+  // own destination below, regardless of the saved transcription server.
+  const sttConfig = { ...defaultSTTConfig, ...config.stt, ...(offlineMic && { remote: true }) }
+  const ear = useRef<ReturnType<typeof createPocketEars> | null>(null)
   const llmConfig = useMemo(
     () => ({ ...defaultLLMConfig, ...config.llm, personality: personalitySettings.selected, avatar }),
     [config.llm, personalitySettings.selected, avatar]
@@ -715,6 +720,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
 
   /** Drops what the user has said that is not a turn yet, so that Stop or mic off is not followed by its reply. */
   const discardVoiceInput = () => {
+    ear.current?.cancel()
     dropTranscripts()
     stt.actions.discard()
     setCurrentInterimTranscript('')
@@ -768,6 +774,20 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     if (awaited || replyRef.current.streaming || turns.speakingNow()) turns.cancelTurn()
   }, [avatar, scripted, pocket, llmService.state.thinking])
 
+  const dictationDenied = useRef(callbacks.onSpeechRecognitionDenied)
+  useLayoutEffect(() => { dictationDenied.current = callbacks.onSpeechRecognitionDenied })
+  useLayoutEffect(() => {
+    if (!offlineMic || !vadConfig.microphoneEnabled) return
+    turnsRef.current.dropTranscripts()
+    const local = createPocketEars(() => dictationDenied.current?.('failed'))
+    ear.current = local
+    return () => {
+      local.close()
+      ear.current = null
+      turnsRef.current.dropTranscripts()
+    }
+  }, [offlineMic, vadConfig.microphoneEnabled])
+
   /** `later` has words to send: each request still out ahead of it has TRANSCRIPT_HOLD_MS left, at most. */
   const limitTheWaitFor = (later: PendingTranscript) => {
     for (const earlier of transcribingRef.current) {
@@ -777,25 +797,29 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   }
 
   /**
-   * Local transcription. The VAD has always captured this audio and dropped it on the floor; with
-   * `stt.remote` on we send it to the appliance's own Whisper instead of relying on
-   * webkitSpeechRecognition, which is Chromium-only and streams the microphone to Google.
+   * Android Pocket finishes the utterance already streamed to its local decoder.
+   * With server transcription selected outside Pocket, use the paired appliance.
    *
    * Utterances become turns in the order they were spoken, though a short one is often transcribed before
    * the long one ahead of it.
    */
   const transcribeUtterance = (audio: ArrayBuffer) => {
     // With barge-in off the browser's recognizer is off while the avatar speaks; this is the same here.
-    if (!appConfig.bargeInEnabled && (heardOverReplyRef.current || speakingNow())) return
+    if (!appConfig.bargeInEnabled && (heardOverReplyRef.current || speakingNow())) {
+      ear.current?.cancel()
+      return
+    }
 
     const utterance: PendingTranscript = { controller: new AbortController(), answered: false }
     const { signal } = utterance.controller
     transcribingRef.current.add(utterance)
-    const request = transcribeRemote(audio, VAD_SAMPLE_RATE, {
-      language: sttConfig.language.split('-')[0],
-      pcm16: sttConfig.pcm16 === true,
-      signal
-    })
+    const request = offlineMic
+      ? (ear.current?.finish(signal, audio) ?? Promise.resolve({ ok: false, text: '' }))
+      : transcribeRemote(audio, VAD_SAMPLE_RATE, {
+          language: sttConfig.language.split('-')[0],
+          pcm16: sttConfig.pcm16 === true,
+          signal
+        })
     const earlier = transcriptsDealtRef.current
     const dealt = request.then(async (result) => {
       utterance.answered = true
@@ -817,10 +841,13 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   // Initialize VAD service. It calls the handlers of the current render (see useVADService).
   const vad = useVADService({
     config: vadConfig,
+    offlineFrame: offlineMic ? (frame) => ear.current?.frame(frame) : undefined,
+    onMisfire: () => ear.current?.cancel(),
     onVADResult: (result) => {
       callbacks.onVADResult?.(result)
     },
     onSpeechStart: () => {
+      ear.current?.begin()
       // Browser recognition can finalize before the detector closes the utterance.
       if (!sttConfig.remote) beginTurn()
       heardOverReplyRef.current = sttConfig.remote && !appConfig.bargeInEnabled && speakingNow()

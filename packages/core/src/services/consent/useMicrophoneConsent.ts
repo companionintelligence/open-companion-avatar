@@ -5,10 +5,12 @@ import { askConsent, askedByIOS, consentApplies, hasConsent, useVoiceBlocked, vo
 
 /** Permission to share audio can persist. A request to start listening belongs
  * only to the current visitor, foreground page and chosen recognizer. */
-export function useMicrophoneConsent(remote: boolean, stopListening: () => void) {
+export function useMicrophoneConsent(remote: boolean, stopListening: () => void, offline = false) {
   const pending = useRef<AbortController | null>(null)
   const { microphone } = useAppConfig()
-  const blocked = useVoiceBlocked(remote)
+  const needsConsent = useVoiceBlocked(remote)
+  const blocked = !offline && needsConsent
+  const lastOffline = useRef(offline)
   const destinationId = voiceDestination(remote)?.id
 
   const cancelVoiceConsent = useCallback(() => {
@@ -25,6 +27,8 @@ export function useMicrophoneConsent(remote: boolean, stopListening: () => void)
 
   useConversationOwner(disarm)
   useLayoutEffect(() => {
+    if (lastOffline.current !== offline) disarm()
+    lastOffline.current = offline
     const hide = () => { if (document.hidden) disarm() }
     document.addEventListener('visibilitychange', hide)
     window.addEventListener('pagehide', disarm)
@@ -34,7 +38,7 @@ export function useMicrophoneConsent(remote: boolean, stopListening: () => void)
       window.removeEventListener('pagehide', disarm)
       cancelVoiceConsent()
     }
-  }, [cancelVoiceConsent, disarm, remote, destinationId])
+  }, [cancelVoiceConsent, disarm, remote, destinationId, offline])
   useLayoutEffect(() => {
     if (blocked && microphone) disarm()
   }, [blocked, microphone, disarm])
@@ -42,7 +46,7 @@ export function useMicrophoneConsent(remote: boolean, stopListening: () => void)
   const withVoiceConsent = useCallback((turnOn: () => void) => {
     cancelVoiceConsent()
     if (document.hidden) return
-    if (!consentApplies()) return turnOn()
+    if (offline || !consentApplies()) return turnOn()
     const controller = new AbortController()
     pending.current = controller
     const destination = voiceDestination(remote)
@@ -52,7 +56,7 @@ export function useMicrophoneConsent(remote: boolean, stopListening: () => void)
       if (!allowed || document.hidden || destination?.id !== voiceDestination(remote)?.id) return
       if (!destination || askedByIOS(destination.id) || hasConsent(destination.id, 'audio')) turnOn()
     })
-  }, [cancelVoiceConsent, remote])
+  }, [cancelVoiceConsent, remote, offline])
 
   return { withVoiceConsent, cancelVoiceConsent }
 }

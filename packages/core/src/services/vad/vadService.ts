@@ -10,6 +10,8 @@ interface VADProbs {
 
 interface UseVADServiceProps {
   config?: Partial<VADConfig>
+  offlineFrame?: (samples: Float32Array) => void
+  onMisfire?: () => void
   onVADResult?: (result: VADResult) => void
   onSpeechStart?: () => void
   onConfirmedSpeech?: () => void
@@ -24,6 +26,8 @@ const loadMicVAD = async (
   handlers: {
     threshold: number
     isWanted: () => boolean
+    offlineFrame: (samples: Float32Array) => void
+    offline: () => boolean
     onResult: (result: VADResult) => void
     onSpeechStart: () => void
     onConfirmedSpeech: () => void
@@ -44,7 +48,7 @@ const loadMicVAD = async (
   }
 
   try {
-    const endpoint = createAdaptiveEndpoint(threshold, (timing) => vad.setOptions(timing))
+    const endpoint = createAdaptiveEndpoint(threshold, (timing) => vad.setOptions(timing), handlers.offline)
     const vad = await MicVAD.new({
       ...vadAssetPaths(),
       ...streams,
@@ -62,6 +66,7 @@ const loadMicVAD = async (
       // A frame already being judged when the mic was turned off can still raise an event.
       onFrameProcessed: (probs: VADProbs, frame: Float32Array) => {
         if (!isWanted()) return
+        handlers.offlineFrame(frame)
         endpoint.frame(probs.isSpeech, frame)
         if (probs.isSpeech > threshold) {
           onResult({
@@ -105,6 +110,8 @@ const loadMicVAD = async (
 
 export const useVADService = ({
   config: configPartial = {},
+  offlineFrame,
+  onMisfire,
   onVADResult,
   onSpeechStart,
   onConfirmedSpeech,
@@ -120,9 +127,9 @@ export const useVADService = ({
   // callbacks once, when it is made. Both are read through this ref, so an event runs the current
   // render's handlers, the actions below keep one identity, and a render never starts or loads
   // anything.
-  const latestRef = useRef({ config, onVADResult, onSpeechStart, onConfirmedSpeech, onSpeechEnd, onUnavailable })
+  const latestRef = useRef({ config, offlineFrame, onMisfire, onVADResult, onSpeechStart, onConfirmedSpeech, onSpeechEnd, onUnavailable })
   useLayoutEffect(() => {
-    latestRef.current = { config, onVADResult, onSpeechStart, onConfirmedSpeech, onSpeechEnd, onUnavailable }
+    latestRef.current = { config, offlineFrame, onMisfire, onVADResult, onSpeechStart, onConfirmedSpeech, onSpeechEnd, onUnavailable }
   })
 
   const [controller] = useState(() => {
@@ -139,6 +146,8 @@ export const useVADService = ({
         loadMicVAD(streams, {
           threshold: latestRef.current.config.vadThreshold,
           isWanted: () => created.isWanted(),
+          offlineFrame: (frame) => latestRef.current.offlineFrame?.(frame),
+          offline: () => !!latestRef.current.offlineFrame,
           onResult: handleVADResult,
           onSpeechStart: () => {
             setIsDetecting(true)
@@ -149,7 +158,10 @@ export const useVADService = ({
             setIsDetecting(false)
             latestRef.current.onSpeechEnd?.(audio)
           },
-          onMisfire: () => setIsDetecting(false)
+          onMisfire: () => {
+            setIsDetecting(false)
+            latestRef.current.onMisfire?.()
+          }
         }),
       onListeningChange: setIsListening,
       onUnavailable: (error) => latestRef.current.onUnavailable?.(error)

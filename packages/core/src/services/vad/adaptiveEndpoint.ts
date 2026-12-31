@@ -6,12 +6,10 @@ export const handsFreeTiming = {
   redemptionMs: 24 * 32
 }
 
-const clearTailFrames = 15
-
 /** Use the shorter window only after sustained speech followed by a clear drop
  * in both voice probability and power. A speaker who pauses gets the original
  * inter-clause allowance for the rest of that utterance. */
-export function createAdaptiveEndpoint(threshold: number, setTiming: (update: Partial<typeof handsFreeTiming>) => void) {
+export function createAdaptiveEndpoint(threshold: number, setTiming: (update: Partial<typeof handsFreeTiming>) => void, offline: () => boolean = () => false) {
   let voiced = 0
   let power = 0
   let gap = 0
@@ -56,6 +54,8 @@ export function createAdaptiveEndpoint(threshold: number, setTiming: (update: Pa
     // A quiet tail is at least 20 dB below this turn's speech. Uncertain
     // scores or renewed sound restart this count, even on a noisy device.
     quiet = probability < 0.1 && energy < power * 0.01 ? quiet + 1 : 0
+    // Shorten only clear endings after sustained speech for streaming offline ASR.
+    const clearTailFrames = offline() && voiced >= 12 ? 10 : 15
     if (paused || quiet !== clearTailFrames) return
     // vad-web applies setOptions before it checks the current frame. Only
     // lower the minimum on the terminal frame. Never barge in on this weaker

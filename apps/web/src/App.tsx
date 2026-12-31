@@ -82,6 +82,7 @@ import {
   wakeAudioOnFirstGesture,
   type AvatarConversationStatus,
   useMicrophoneConsent,
+  usesPocketEars,
   ConsentSheet,
   CrisisHelp,
   useModelAnswers,
@@ -314,7 +315,7 @@ export const App = () => {
     // Opening settings hides the tour controls. Never leave their microphone running.
     if (controlsOpen) cancelTalk?.()
   }, [controlsOpen, cancelTalk])
-  const { withVoiceConsent, cancelVoiceConsent } = useMicrophoneConsent(sttSettings.remote, agent.actions.stopVADListening)
+  const { withVoiceConsent, cancelVoiceConsent } = useMicrophoneConsent(sttSettings.remote, agent.actions.stopVADListening, usesPocketEars(pocket))
 
   const handleAppStateChange = useCallback((newAppState: AppConfig) => {
     if (newAppState.microphone && !appState.microphone) {
