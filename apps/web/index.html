@@ -170,40 +170,42 @@
       </div>
     </div>
     <!-- The app cannot start without Object.hasOwn, which came with Chrome and Android System WebView 93 and with
-         Safari 15.4. An older one stayed on the start screen above. This says what to update instead, in words and
-         styles that old browsers know. -->
+         Safari 15.4. An older one stayed on the start screen above. The Android app asks for 108, because the layout
+         needs :has() (105) and dvh (108), and parts of it are off without them. This says what to update instead, in
+         words and styles that old browsers know. -->
     <script id="old-browser">
-      if (!Object.hasOwn) {
-        (function () {
-          var page = document.getElementById('root');
-          var webView = /; wv\).* Chrome\/(\d+)/.exec(navigator.userAgent);
-          // The iPhone, Mac and Linux apps. The web view there is a part of the system.
-          var app = /^(capacitor|tauri):$/.test(location.protocol);
-          var lines = webView
-            ? ['This device needs an update first',
-               'Companion Avatar needs Android System WebView 93 or later. This device has version ' + webView[1] + '.',
-               'Open Google Play and update Android System WebView and Google Chrome. Then open this app again.',
-               'If there is no update, look for a system update in the settings of this device.']
-            : app
-            ? ['This device needs an update first',
-               'Companion Avatar cannot start on this version of the system.',
-               'Update the system of this device in its settings. Then open this app again.']
-            : ['This browser is too old',
-               'Companion Avatar cannot start in it. Update the browser, or the system of this device, and try again.'];
-          // The iPhone app shows the page once this is there (SceneDelegate.swift), and main.tsx leaves it alone.
-          page.innerHTML = '<i class="app-container" style="display:none"></i>';
-          // index.css would put the lines side by side.
-          page.style.cssText = 'display:block;position:fixed;top:0;right:0;bottom:0;left:0;width:auto;height:auto;' +
-            'overflow:auto;padding:48px 24px;background:#041620;color:#fff;font:18px/1.5 system-ui,Roboto,sans-serif;' +
-            'text-align:center';
-          for (var i = 0; i < lines.length; i++) {
-            var line = document.createElement(i ? 'p' : 'h1');
-            line.style.cssText = 'max-width:480px;margin:0 auto 18px;font-size:' + (i ? 18 : 24) + 'px';
-            line.appendChild(document.createTextNode(lines[i]));
-            page.appendChild(line);
-          }
-        })();
-      }
+      (function () {
+        var webView = /; wv\).* Chrome\/(\d+)/.exec(navigator.userAgent);
+        // The Android app serves its pages from https://localhost. A website in another app's web view is not it.
+        var needed = webView && location.protocol === 'https:' && location.hostname === 'localhost' ? 108 : 93;
+        if (Object.hasOwn && !(webView && Number(webView[1]) < needed)) return;
+        var page = document.getElementById('root');
+        // The iPhone, Mac and Linux apps. The web view there is a part of the system.
+        var app = /^(capacitor|tauri):$/.test(location.protocol);
+        var lines = webView
+          ? ['This device needs an update first',
+             'Companion Avatar needs Android System WebView ' + needed + ' or later. This device has version ' + webView[1] + '.',
+             'Open Google Play and update Android System WebView and Google Chrome. Then open this app again.',
+             'If there is no update, look for a system update in the settings of this device.']
+          : app
+          ? ['This device needs an update first',
+             'Companion Avatar cannot start on this version of the system.',
+             'Update the system of this device in its settings. Then open this app again.']
+          : ['This browser is too old',
+             'Companion Avatar cannot start in it. Update the browser, or the system of this device, and try again.'];
+        // The iPhone app shows the page once this is there (SceneDelegate.swift), and main.tsx leaves it alone.
+        page.innerHTML = '<i class="app-container" style="display:none"></i>';
+        // index.css would put the lines side by side.
+        page.style.cssText = 'display:block;position:fixed;top:0;right:0;bottom:0;left:0;width:auto;height:auto;' +
+          'overflow:auto;padding:48px 24px;background:#041620;color:#fff;font:18px/1.5 system-ui,Roboto,sans-serif;' +
+          'text-align:center';
+        for (var i = 0; i < lines.length; i++) {
+          var line = document.createElement(i ? 'p' : 'h1');
+          line.style.cssText = 'max-width:480px;margin:0 auto 18px;font-size:' + (i ? 18 : 24) + 'px';
+          line.appendChild(document.createTextNode(lines[i]));
+          page.appendChild(line);
+        }
+      })();
     </script>
     <!-- three r182's WebGPU build reads self.GPUShaderStage while its module loads. Browsers
          only define that in a secure context (HTTPS or localhost), so on a plain-HTTP address,

@@ -18,9 +18,9 @@ const safari =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 15_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.3 Mobile/15E148 Safari/604.1'
 
 /** Opens the start page in a browser, and then lets the app start, as far as it can. */
-async function open(userAgent: string, hasOwn?: unknown, protocol = 'https:') {
+async function open(userAgent: string, hasOwn?: unknown, protocol = 'https:', hostname = 'localhost') {
   document.body.innerHTML = start
-  runInNewContext(script, { document, location: { protocol }, navigator: { userAgent }, Object: { hasOwn } })
+  runInNewContext(script, { document, location: { protocol, hostname }, navigator: { userAgent }, Object: { hasOwn } })
   await act(async () => void (await import('./main')))
   return document.body
 }
@@ -36,10 +36,23 @@ beforeEach(() => {
 describe('A browser that is too old for the app', () => {
   it('says in the Android app which part of the phone to update', async () => {
     const page = await open(webView(83))
-    expect(page.textContent).toContain('Companion Avatar needs Android System WebView 93 or later.')
+    expect(page.textContent).toContain('Companion Avatar needs Android System WebView 108 or later.')
     expect(page.textContent).toContain('This device has version 83.')
     expect(page.textContent).toContain('Open Google Play and update Android System WebView and Google Chrome.')
     expect(page.textContent).not.toContain('Opening your studio')
+    expect(page.textContent).not.toContain('The scene')
+  })
+
+  it('asks in the Android app for the first web view that knows the whole layout', async () => {
+    const page = await open(webView(107), Object.hasOwn)
+    expect(page.textContent).toContain('Companion Avatar needs Android System WebView 108 or later.')
+    expect(page.textContent).toContain('This device has version 107.')
+    expect(page.textContent).not.toContain('The scene')
+  })
+
+  it('names the version that the website needs in the web view of another app', async () => {
+    const page = await open(webView(83), undefined, 'https:', 'opencompanion.org')
+    expect(page.textContent).toContain('Companion Avatar needs Android System WebView 93 or later.')
     expect(page.textContent).not.toContain('The scene')
   })
 
@@ -61,8 +74,12 @@ describe('A browser that is too old for the app', () => {
     expect(page.querySelector('#root .app-container')).not.toBeNull()
   })
 
-  it('leaves every other browser alone', async () => {
-    const page = await open(webView(93), Object.hasOwn)
+  it.each([
+    ['the Android app from 108 on', webView(108), 'localhost'],
+    ['the website in the web view of another app from 93 on', webView(93), 'opencompanion.org'],
+    ['a new Safari', safari, 'opencompanion.org']
+  ])('leaves every other browser alone: %s', async (_, userAgent, hostname) => {
+    const page = await open(userAgent, Object.hasOwn, 'https:', hostname)
     expect(page.textContent).toContain('The scene')
     expect(page.textContent).not.toContain('Update')
   })
