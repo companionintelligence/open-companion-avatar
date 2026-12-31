@@ -44,6 +44,7 @@ import { llmLocal } from './models/llmLocal'
 import { llmOllama } from './models/llmOllama'
 import { llmProxy } from './models/llmProxy'
 import { SelectiveInputError } from './models/selectiveHistory'
+import { ollamaAddress } from '../connection/connectionHealth'
 import { askToSend, ConsentDeclinedError, consentApplies, serverDestination } from '../consent/remoteConsent'
 import { createCueParser } from '../cues/inlineCues'
 import { inRealRoom, RealRoomState } from '../stage/realRoom'
@@ -81,9 +82,7 @@ function newConversationId(): string {
 function chatServerUrl(config: LLMConfig): string | null {
   if (config.llm_provider === 'proxy') return config.proxy_url || '/api/chat'
   if (config.llm_provider === 'ollama' && config.ollama_model) {
-    const host = config.ollama_url?.trim()
-    // The Ollama client adds http:// to a bare host:port.
-    return host ? (host.includes('://') ? host : `http://${host}`) : null
+    return ollamaAddress(config.ollama_url ?? '') || null
   }
   if (config.llm_provider === 'openai' && config.openai_api_key && config.openai_model) {
     return config.openai_api_url || null

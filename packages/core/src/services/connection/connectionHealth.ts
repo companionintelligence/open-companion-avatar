@@ -39,13 +39,29 @@ export function bffHealthUrl(chatUrl?: string): string {
   return proxyRouteUrl('/api/health', chatUrl)
 }
 
+/**
+ * An Ollama server's address in full. The client that chats with it (llm/models/llmOllama.ts) takes `localhost` and
+ * `localhost:11434` for `http://localhost:11434`. A browser takes them for a page of this app, or for nothing it knows.
+ */
+export function ollamaAddress(typed: string): string {
+  const address = typed.trim().replace(/\/+$/, '')
+  if (!address || address.includes('://')) return address
+  try {
+    const url = new URL(`http://${address}`)
+    url.port ||= '11434'
+    return url.href.replace(/\/+$/, '')
+  } catch {
+    return address
+  }
+}
+
 /** Ollama's model list, under the server URL the user entered. */
 export function ollamaTagsUrl(baseUrl: string): string {
-  return `${baseUrl.trim().replace(/\/+$/, '')}/api/tags`
+  return `${ollamaAddress(baseUrl)}/api/tags`
 }
 
 async function fetchOllamaHealth(target: ConnectionTarget): Promise<ConnectionHealth> {
-  const base = (target.url ?? '').trim()
+  const base = ollamaAddress(target.url ?? '')
   if (!base) throw new Error('Enter the URL of your Ollama server, such as http://localhost:11434')
 
   let response: Response
