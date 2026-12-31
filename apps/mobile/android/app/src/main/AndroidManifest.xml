@@ -2,9 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- No Android backup: the WebView's storage holds the chat settings and the endpoint the user
-         picked, and nothing in the app restores from a backup. -->
+         picked, and nothing in the app restores from a backup. From Android 12 on, a transfer to a new
+         phone asks only the rules in data_extraction_rules.xml. -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

@@ -59,8 +59,8 @@ Capacitor's runtime and the Maven libraries Gradle resolves for the release buil
 sync first.
 
 The release build is not debuggable and does not allow Android backup (`allowBackup="false"`: the
-WebView's storage holds the user's settings and chosen server). On Android 12 and later a
-device-to-device transfer can still copy the app's data; `dataExtractionRules` would stop that too.
+WebView's storage holds the user's settings and chosen server). On Android 12 and later,
+`res/xml/data_extraction_rules.xml` also keeps the app's data out of a transfer to a new phone.
 
 ### Signing
 
