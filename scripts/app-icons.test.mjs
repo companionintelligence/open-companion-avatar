@@ -5,11 +5,13 @@
  * bottom. README.md, "Builds", names them.
  */
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { BADGES, badgedDesign } from './icon-source/badges.mjs'
+import { tauriIcons } from './icon-source/desktop.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const bytes = (path) => readFileSync(join(ROOT, path))
@@ -148,6 +150,18 @@ describe('the app icons', () => {
     for (const icon of config.bundle.icon) expect(bytes(`apps/desktop/src-tauri/${icon}`).length, icon).toBeGreaterThan(0)
     expect(png('apps/desktop/src-tauri/icons/128x128@2x.png')).toEqual({ width: 256, height: 256, alpha: true })
   })
+
+  it('come from the Tauri CLI for the desktop app, on Windows too', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'desktop icons '))
+    try {
+      tauriIcons(folder)
+      for (const icon of json('apps/desktop/src-tauri/tauri.conf.json').bundle.icon) {
+        expect(statSync(join(folder, basename(icon))).size, icon).toBeGreaterThan(0)
+      }
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 60_000)
 
   it('are all drawn by pnpm gen-icons', () => {
     expect(json('package.json').scripts['gen-icons']).toBe('node scripts/generate-icons.mjs')
