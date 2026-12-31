@@ -97,7 +97,7 @@ identity_names() {
 # keep their original Tauri identifier and settings container.
 BUNDLE_ID="com.companionintelligence.avatar"
 # TN3125 permits profile-free App Store distribution for unrestricted entitlements.
-# TestFlight still needs the profile. The signed sandbox, network and mic are checked in both modes.
+# TestFlight still needs the profile. The signed sandbox, network, mic and file picker are checked in both modes.
 if [ "$STORE_ONLY" -eq 1 ]; then
   APP_ID_PREFIX=""
   PROFILE_TEAM="$(identity_names "$CODE_IDENTITIES" |
@@ -192,6 +192,7 @@ const entitlements = [
   ] : []),
   '<key>com.apple.security.network.client</key><true/>',
   '<key>com.apple.security.device.audio-input</key><true/>',
+  '<key>com.apple.security.files.user-selected.read-only</key><true/>',
   '</dict></plist>'
 ].join('\n') + '\n';
 writeFileSync(entitlementsPath, entitlements);
@@ -214,7 +215,7 @@ NODE
 
 plutil -lint "$GENERATED_ENTITLEMENTS" >/dev/null
 if [ "$STORE_ONLY" -eq 1 ]; then
-  echo "macos-appstore: sandbox, network and microphone only."
+  echo "macos-appstore: sandbox, network, microphone and picked files only."
 fi
 if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "macos-appstore: preflight OK for $BUNDLE_ID. Matching app and installer identities are present."
@@ -289,15 +290,17 @@ SIGNED_APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.application-identi
 SIGNED_TEAM_ID="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.team-identifier' "$SIGNED_ENTITLEMENTS" 2>/dev/null || true)"
 SIGNED_NETWORK_CLIENT="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.network.client' "$SIGNED_ENTITLEMENTS" 2>/dev/null || true)"
 SIGNED_AUDIO_INPUT="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$SIGNED_ENTITLEMENTS" 2>/dev/null || true)"
+SIGNED_PICKED_FILES="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.files.user-selected.read-only' "$SIGNED_ENTITLEMENTS" 2>/dev/null || true)"
 [ "$SIGNED_SANDBOX" = "true" ] || die "the signed app does not carry App Sandbox."
 [ "$SIGNED_NETWORK_CLIENT" = "true" ] || die "the signed app does not have its required outbound network entitlement."
 [ "$SIGNED_AUDIO_INPUT" = "true" ] || die "the signed app does not have its required microphone entitlement."
+[ "$SIGNED_PICKED_FILES" = "true" ] || die "the signed app does not have the entitlement that its file pickers need."
 
 if [ "$STORE_ONLY" -eq 1 ]; then
   [ ! -e "$APP/Contents/embedded.provisionprofile" ] || die "unexpected profile in store-only build."
   plutil -convert json -o - "$SIGNED_ENTITLEMENTS" | node -e '
     const entitlements = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-    const allowed = ["com.apple.security.app-sandbox", "com.apple.security.network.client", "com.apple.security.device.audio-input"];
+    const allowed = ["com.apple.security.app-sandbox", "com.apple.security.network.client", "com.apple.security.device.audio-input", "com.apple.security.files.user-selected.read-only"];
     if (Object.keys(entitlements).some(key => !allowed.includes(key))) throw Error("Unexpected signed entitlement. Use a matching provisioning profile.");
   '
 else
