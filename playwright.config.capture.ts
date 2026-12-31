@@ -18,7 +18,8 @@ import { defineConfig, devices } from '@playwright/test'
  *   pnpm exec playwright test -c playwright.config.capture.ts tests/scenarios
  */
 const PORT = Number(process.env.CAPTURE_PORT || 5178)
-const BASE_URL = process.env.CAPTURE_BASE_URL || `http://localhost:${PORT}`
+// Not localhost: there the development server's page starts an emulated headset, whose button covers the page's own.
+const BASE_URL = process.env.CAPTURE_BASE_URL || `http://127.0.0.1:${PORT}`
 
 export default defineConfig({
   testDir: './tests',
