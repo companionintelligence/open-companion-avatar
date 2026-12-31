@@ -19,7 +19,7 @@ Set the **public** Avatar project address in `XR_SENTRY_DSN` only where approved
 | Route | Build input and check |
 |---|---|
 | [Pages](../.github/workflows/pages-deploy.yml) | `APP_PROXY_URL` supplies the operator route. Without it the workflow omits the XR address. Check the final Pages output after public configuration is generated. |
-| [Web container](../.github/workflows/docker-publish.yml) | Build the public project address into the browser bundle. Validate the paired proxy’s permission endpoint from the web origin before promoting new digest pins. |
+| [Web container](../.github/workflows/docker-publish.yml) | Build the public project address into the browser bundle. Validate the paired proxy’s permission endpoint from the web origin before promoting new digest pins. Publish both images after the desktop release, [from the tag it makes](PUBLISHING.md#cut-a-release). |
 | [iOS and Android](../.github/workflows/mobile-release.yml) | Use the mobile store build with `VITE_XR_PACKAGE=mobile`. The optional API base adds an operator check. Confirm that both signed artifacts contain the correct web payload. |
 | [Desktop](../.github/workflows/native-release.yml) and [MSIX](../.github/workflows/windows-store.yml) | Use `VITE_XR_PACKAGE=desktop`. Verify the payload embedded in Tauri, especially if platform packaging triggers another web build. |
 | [Vision Pro](../apps/vision-pro/APP_STORE_PUBLISHING.md) | Supply `XR_SENTRY_DSN` to the wrapper for the `vision` channel. Check hosted content and the exported IPA separately. |
