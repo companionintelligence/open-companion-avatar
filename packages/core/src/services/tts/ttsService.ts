@@ -18,7 +18,7 @@ import { isIOSShell } from '../../config/nativeShell'
 import { inBay07 } from '../llm/config/bay07'
 import { cleanText } from './textUtils'
 import { takeJuneNotice } from './hostedNotice'
-import { CUT_OFF, deviceVoice } from './deviceVoice'
+import { CUT_OFF, deviceVoice, hasDeviceVoices } from './deviceVoice'
 import { offerVoice, type SayNow } from './hearVoice'
 import { recordingOf, type LineTimings } from './recordings'
 import { atSpeed, timingsAt } from './tempo'
@@ -297,7 +297,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
 
   // Generate audio using browser speech synthesis
   const generateBrowserAudio = useCallback(async (_message: QueuedMessage) => {
-    if (!('speechSynthesis' in window) || deviceSilent.current) {
+    if (!hasDeviceVoices() || deviceSilent.current) {
       throw new Error('Speech synthesis not supported')
     }
 
@@ -689,7 +689,9 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
             if (nextMessage.error !== 'POCKET_TTS_UNREACHABLE') {
               console.warn(`Skipping message ${nextMessage.id} due to error:`, nextMessage.error)
             }
-            nextMessage.heard?.(false)
+            // Whoever tries a voice is told beside the button. Everybody else would wait for a sound that cannot come.
+            if (nextMessage.heard) nextMessage.heard(false)
+            else if (config.mode === 'browser' && !hasDeviceVoices()) onNoDeviceVoice?.()
             messageQueue.current = messageQueue.current.filter((msg) => msg.id !== nextMessage.id)
             nextExpectedId.current = nextMessage.id + 1
             continue

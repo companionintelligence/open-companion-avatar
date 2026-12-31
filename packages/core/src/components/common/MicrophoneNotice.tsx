@@ -1,6 +1,6 @@
 import { isNativeShell } from '../../config/nativeShell'
 import type { MicrophoneProblem } from '../../services/vad/microphoneProblem'
-import { sheetButtonStyle } from './sheetStyles'
+import { Notice } from './Notice'
 
 /** What happened, and what to do about it. In the apps a permission is in the device's Settings. */
 function wording(problem: MicrophoneProblem, native: boolean): string {
@@ -22,7 +22,7 @@ function wording(problem: MicrophoneProblem, native: boolean): string {
       )
     case 'speech-down':
       return (
-        `This ${native ? 'device' : 'browser'} can’t reach its speech recognition service, so your voice ` +
+        `Speech recognition isn’t working ${native ? 'on this device' : 'in this browser'}, so your voice ` +
         `can’t be turned into text. Try again later${native ? '' : ' or in another browser'}, or type instead.`
       )
     case 'missing':
@@ -41,34 +41,5 @@ interface MicrophoneNoticeProps {
 /** Says why voice input does not work, on every layout: the status pill hides while the controls are open. */
 export const MicrophoneNotice = ({ problem, onDismiss }: MicrophoneNoticeProps) => {
   if (!problem) return null
-  return (
-    <div
-      role="alert"
-      style={{
-        position: 'absolute',
-        // Where the captions are, clear of the avatar's face, but all on a page that is no higher than the notice.
-        bottom: 'min(var(--caption-bottom, 11rem), 100% - 11rem)',
-        left: 0,
-        right: 0,
-        margin: '0 auto',
-        width: 'min(22rem, calc(100% - 2rem))',
-        boxSizing: 'border-box',
-        zIndex: 1100,
-        display: 'flex',
-        alignItems: 'center',
-        gap: '0.75rem',
-        padding: '1rem',
-        borderRadius: 'var(--radius-lg)',
-        background: 'var(--card)',
-        border: '0.0625rem solid var(--xr-glass-border)',
-        boxShadow: 'var(--xr-elevation)',
-        color: 'var(--card-foreground)'
-      }}
-    >
-      <p style={{ flex: 1, margin: 0, fontSize: '0.9rem', lineHeight: 1.5 }}>{wording(problem, isNativeShell())}</p>
-      <button type="button" onClick={onDismiss} style={sheetButtonStyle}>
-        OK
-      </button>
-    </div>
-  )
+  return <Notice onDismiss={onDismiss}>{wording(problem, isNativeShell())}</Notice>
 }

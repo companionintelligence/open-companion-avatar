@@ -18,12 +18,12 @@ const actions = {
   stopSpeaking: vi.fn()
 }
 
-function show(section: Section, scene = sceneFor('none'), scripted = true) {
+function show(section: Section, scene = sceneFor('none'), scripted = true, voice = defaultTTSConfig) {
   GalleryState.set({ here: false, open: true, pressed: true, section })
   return render(
     <>
       <GalleryButton />
-      <Gallery scene={scene} scripted={scripted} voice={defaultTTSConfig} agent={{ actions }} />
+      <Gallery scene={scene} scripted={scripted} voice={voice} agent={{ actions }} />
     </>
   )
 }
@@ -235,7 +235,11 @@ it('says so where nobody can be shown, and offers no orders', async () => {
 })
 
 describe('voices', () => {
+  const deviceVoices = () => vi.stubGlobal('speechSynthesis', { getVoices: () => [], speak: vi.fn(), cancel: vi.fn() })
+  afterEach(() => vi.unstubAllGlobals())
+
   it('lets the animal on screen speak its own introduction', async () => {
+    deviceVoices()
     setSelectedAvatarModel('/assets/avatars/maine-coon-cat-rigged.glb')
     show('voices')
     await screen.findByRole('tablist')
@@ -243,7 +247,20 @@ describe('voices', () => {
     expect(actions.speak.mock.calls.join(' ')).toContain('I’m Maine Coon, a curious cat')
   })
 
+  it('are offered only where they can be heard, when the app cannot use the voices of the device', async () => {
+    // As in the Android app, whose web view has no speechSynthesis.
+    show('voices', sceneFor('none'), true, { ...defaultTTSConfig, recordings: june.id })
+    await screen.findByRole('tablist')
+    expect(screen.getByText(/speaks with a recorded voice, in recorded lines only\./)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Hear Maya' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Hear Stella' })).toBeDisabled()
+    expect(screen.queryByText(/in a voice of this device/)).toBeNull()
+    act(() => setSelectedAvatarModel('/assets/avatars/maine-coon-cat-rigged.glb'))
+    expect(screen.getByText(/speaks with no voice, as this app can’t use those of this device\./)).toBeInTheDocument()
+  })
+
   it('are heard from the avatar itself when that is who is on screen', async () => {
+    deviceVoices()
     show('voices')
     await screen.findByRole('tablist')
     press('Hear June')

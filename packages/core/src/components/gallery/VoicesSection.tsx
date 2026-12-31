@@ -6,6 +6,7 @@ import { CAST, characterFor, type Character } from '../../services/characters'
 import { ConversationStatusState } from '../../services/conversation/conversationStatus'
 import { sentencesOf } from '../../services/stage'
 import { resumeAudioGraph } from '../../services/tts/audioGraph'
+import { hasDeviceVoices } from '../../services/tts/deviceVoice'
 import type { TTSConfig } from '../../services/tts/ttsConfig'
 import { ANIMAL_CHARACTERS } from '../scene/avatar/animalCatalog'
 import { AvatarState } from '../scene/avatar/avatarState'
@@ -20,6 +21,10 @@ const accents = { 'en-GB': 'British English', 'en-US': 'American English' }
 const voiceNow = ({ mode, voice }: TTSConfig, recorded: boolean) => {
   if (mode === 'local') return 'a voice made on this device'
   if (mode !== 'browser') return 'the voice of your speech server'
+  if (!hasDeviceVoices())
+    return recorded
+      ? 'a recorded voice, in recorded lines only'
+      : 'no voice, as this app can’t use those of this device'
   if (recorded) return 'a recorded voice'
   return ['', 'male', 'female'].includes(voice) ? 'this device’s own voice' : 'the voice chosen in Settings'
 }
@@ -39,6 +44,10 @@ export function VoicesSection({ name, voice, agent }: GalleryProps) {
   const recorded = Boolean(shown && voice.recordings && recordingsOf(voice.recordings, lineOf(shown)))
   const speaking = (character: Character) =>
     character === shown ? status === 'speaking' : playing === character.id
+  // Only the avatar itself speaks through a server. The others are recorded, or need a voice of the device.
+  const audible = (character: Character) =>
+    hasDeviceVoices() ||
+    (character === shown ? voice.mode !== 'browser' || recorded : Boolean(recordingsOf(character.id, lineOf(character))))
 
   const hear = (character: Character) => {
     const silence = speaking(character)
@@ -68,6 +77,7 @@ export function VoicesSection({ name, voice, agent }: GalleryProps) {
             <button
               type="button"
               aria-label={`${speaking(character) ? 'Stop' : 'Hear'} ${character.name}`}
+              disabled={!audible(character)}
               onClick={() => hear(character)}
             >
               {speaking(character) ? (
@@ -80,7 +90,9 @@ export function VoicesSection({ name, voice, agent }: GalleryProps) {
               <strong>{character.name}</strong>
               <small>
                 {accents[character.voice.accent]}
-                {!recordingsOf(character.id, lineOf(character)) && ', in a voice of this device'}
+                {audible(character)
+                  ? hasDeviceVoices() && !recordingsOf(character.id, lineOf(character)) && ', in a voice of this device'
+                  : ', which can’t be heard here'}
               </small>
               <p>“{lineOf(character)}”</p>
             </div>

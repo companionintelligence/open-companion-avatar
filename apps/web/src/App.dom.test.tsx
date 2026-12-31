@@ -11,6 +11,7 @@ import {
   sceneFor
 } from '@ci-avatar/core'
 
+import type { SceneConfig } from '../../../packages/core/src/components/scene/sceneTypes'
 import { createFakeMicrophone, createFakeVad } from '../../../packages/core/src/services/vad/micVad.fake'
 import type { MicStreamHooks } from '../../../packages/core/src/services/vad/micVadController'
 import { App } from './App'
@@ -21,7 +22,13 @@ import { rememberOnboarded } from './lib/onboardingFlag'
  * (a reply that the test streams), the browser's voice (it speaks until the test ends the sentence),
  * and the microphone with what listens to it: the speech detector and the browser's recognizer.
  */
-vi.mock('../../../packages/core/src/components/scene/Viewport3D', () => ({ Viewport3D: () => null }))
+const scene = vi.hoisted(() => ({ config: undefined as SceneConfig | undefined }))
+vi.mock('../../../packages/core/src/components/scene/Viewport3D', () => ({
+  Viewport3D: ({ sceneConfig }: { sceneConfig: SceneConfig }) => {
+    scene.config = sceneConfig
+    return null
+  }
+}))
 vi.mock('../../../packages/core/src/components/scene/Scene3D', () => ({ Scene3D: () => null }))
 vi.mock('../../../packages/core/src/components/scene/avatar/AvatarModel', () => ({ AvatarModel: () => null }))
 vi.mock('../../../packages/core/src/services/vad/vadAssets', () => ({ vadAssetPaths: () => ({}) }))
@@ -325,6 +332,8 @@ describe('a voice that cannot be turned into text', () => {
     })
 
     it('stays on screen when earlier words arrive after it, and with them a reply', async () => {
+      // Without a voice the reply would bring a notice of its own.
+      giveTheBrowserAVoice()
       await hear()
       await hear()
       await answer(1, badGateway())
@@ -362,6 +371,106 @@ it('keeps the last reply on screen in the tour until the visitor says something'
   await say('What is', { final: false })
   expect(screen.getByLabelText('You caption').textContent).toContain('What is')
   expect(screen.queryByLabelText('June caption')).toBeNull()
+})
+
+describe('a reply that nobody can hear', () => {
+  const settings = TTSSettingsState.get()
+  afterEach(() => TTSSettingsState.set(settings))
+
+  // As in the Android app, whose web view has no speechSynthesis.
+  const reply = async (sentence: string) => {
+    await ask('Hello')
+    await stream(sentence)
+    await endReply()
+  }
+  const notice = () => screen.queryByRole('alert')?.textContent ?? ''
+
+  it('is said to be there to read, once in a visit, with what to do to hear the next', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<App />)
+    await settle()
+    expect(notice()).toBe('')
+
+    await reply('Hello, it is good to see you')
+    expect(notice()).toContain('so this reply is text only')
+    expect(notice()).toContain('choose a speech server in Settings')
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(notice()).toBe('')
+
+    await reply('It is good to see you once more')
+    expect(notice()).toBe('')
+  })
+
+  it('stays on the picture, where the chat of a phone is closed at first', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
+    render(<App />)
+    await settle()
+    expect(screen.queryByRole('button', { name: 'Show Chat' })).not.toBeNull()
+    await reply('Hello, it is good to see you')
+    expect(screen.getByLabelText(/ caption$/).textContent).toContain('Hello, it is good to see you.')
+  })
+
+  it('stays on the picture of a small world too, in place of its story', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+    const later = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    const caption = () => screen.queryByLabelText(/ caption$/)?.textContent ?? ''
+    const story = () => screen.queryByLabelText('Story dialogue')
+    try {
+      history.replaceState(null, '', '/?env=tidewatch')
+      Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
+      render(<App />)
+      await settle()
+      // What the scene does when a member of its cast speaks.
+      act(() => scene.config?.diorama?.onLine?.({
+        id: 'tidewatch', index: 0, total: 1, activation: false, speaker: 'Oscar', role: '', title: '', words: 'The tide turns.'
+      }))
+      expect(story()).not.toBeNull()
+
+      await reply('Hello, it is good to see you')
+      expect(caption()).toContain('Hello, it is good to see you.')
+      expect(story()).toBeNull()
+
+      // However long somebody takes over the notice, the reply it speaks of is still there afterwards.
+      await later(20_000)
+      expect(caption()).toContain('Hello, it is good to see you.')
+      fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+      await later(4000)
+      expect(caption()).toContain('Hello, it is good to see you.')
+
+      await later(4000)
+      expect(caption()).toBe('')
+      expect(story()).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('is not spoken of once a server is to speak', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<App />)
+    await settle()
+    await reply('Hello, it is good to see you')
+    expect(notice()).not.toBe('')
+
+    act(() => TTSSettingsState.set((now) => ({ ...now, mode: 'remote' })))
+    expect(notice()).toBe('')
+  })
+
+  it('is not what a phone with a voice says', async () => {
+    giveTheBrowserAVoice({ iPhone: true })
+    render(<App />)
+    await settle()
+    await reply('Hello, it is good to see you')
+    await finishSentence()
+    expect(notice()).toBe('')
+    expect(screen.queryByLabelText(/ caption$/)).toBeNull()
+  })
 })
 
 it("wakes the sound inside the visitor's first tap, which Safari on iPhone waits for", async () => {

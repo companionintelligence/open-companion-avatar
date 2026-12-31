@@ -111,8 +111,11 @@ Check cold launches separately from warmed sessions. Measure from the end of spe
   with the page.
 - **TTS** (`services/tts/`) — five kinds of voice (`TTSConfig.mode`), picked in Settings › Voice:
   - `browser` (the default) — the device's own voices, through `speechSynthesis`. Nothing to install. The hosts'
-    [recorded lines](#recorded-lines) play in this mode too. A device that has not begun a sentence after 8 seconds is
-    left alone until the next tap or key, and the reply can still be read.
+    [recorded lines](#recorded-lines) play in this mode too. Android's web view has no `speechSynthesis`, so in the
+    Android app nothing else is heard in this mode: the app says so when a reply is not spoken
+    ([tests](../apps/web/src/App.dom.test.tsx)), and Settings calls the mode **Recorded lines only**
+    ([tests](../packages/core/src/components/control/VoicePicker.dom.test.tsx)). A device that has not begun a
+    sentence after 8 seconds is left alone until the next tap or key, and the reply can still be read.
   - `local` — Piper voices through **vits-web**, in a Web Worker (`vits.worker.ts`). A voice is about 60 MB and is
     downloaded the first time it speaks. The phone stores' builds leave this out.
   - `remote` — `POST /api/tts` on the proxy, which asks the speech server at `APP_TTS_URL`.

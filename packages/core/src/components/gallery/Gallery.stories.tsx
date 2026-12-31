@@ -94,6 +94,25 @@ export const NobodyThere: Story = {
 
 export const Voices: Story = { beforeEach: at('voices') }
 
+/** As in the Android app, which cannot use the voices of its device. What has been recorded can still be heard. */
+export const RecordedVoicesOnly: Story = {
+  args: { voice: { ...defaultTTSConfig, recordings: CAST[0].id } },
+  beforeEach: () => {
+    const putBack = at('voices')()
+    const voices = Object.getOwnPropertyDescriptor(window, 'speechSynthesis')!
+    Reflect.deleteProperty(window, 'speechSynthesis')
+    return () => {
+      Object.defineProperty(window, 'speechSynthesis', voices)
+      putBack()
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const gallery = within(canvasElement)
+    await expect(await gallery.findByRole('button', { name: 'Hear Maya' })).toBeEnabled()
+    await expect(gallery.getByRole('button', { name: 'Hear Stella' })).toBeDisabled()
+  }
+}
+
 export const Scenes: Story = {
   beforeEach: at('scenes'),
   play: async ({ canvasElement }) => {
