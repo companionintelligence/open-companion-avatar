@@ -1,7 +1,9 @@
 package computer.ci.avatar;
 
 import android.content.Context;
+import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,6 +19,7 @@ import org.json.JSONObject;
 public final class OfflineEar implements AutoCloseable {
     private static final String MODEL = "vosk-model-small-en-us-0.15/";
     private static final String SHA = "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498";
+    private static final String STORED_SHA = "35c29bcfce4b66d47bd5bc5cb065ab7bc0cf6130dfc68c0910a4d599165e4a37";
     private final Context app;
     private long model, decoder;
     private int size;
@@ -43,7 +46,18 @@ public final class OfflineEar implements AutoCloseable {
         if (!tmp.delete() || !tmp.mkdir()) throw new IOException();
         try {
             MessageDigest hash = MessageDigest.getInstance("SHA-256");
-            try (InputStream asset = context.getAssets().open("PocketEars/en.zip");
+            // Both distributions contain the same files, so reuse the verified
+            // cache. Only an absent new pack permits looking for the old asset.
+            InputStream input;
+            String expected;
+            try {
+                input = context.getAssets().open("PocketEars/en.voskpack");
+                expected = STORED_SHA;
+            } catch (FileNotFoundException oldPack) {
+                input = context.getAssets().open("PocketEars/en.zip");
+                expected = SHA;
+            }
+            try (BufferedInputStream asset = new BufferedInputStream(input, 262144);
                  DigestInputStream raw = new DigestInputStream(asset, hash);
                  ZipInputStream zip = new ZipInputStream(raw)) {
                 String root = tmp.getCanonicalPath() + File.separator;
@@ -70,7 +84,7 @@ public final class OfflineEar implements AutoCloseable {
             }
             StringBuilder hex = new StringBuilder();
             for (byte b : hash.digest()) hex.append(String.format("%02x", b & 255));
-            if (!SHA.contentEquals(hex)) throw new IOException();
+            if (!expected.contentEquals(hex)) throw new IOException();
             // Tune the local copy only. Cap decoder search on a CPU shared with
             // the renderer and LLM. Leave model weights and dictionary intact.
             File config = new File(tmp, "conf/model.conf");

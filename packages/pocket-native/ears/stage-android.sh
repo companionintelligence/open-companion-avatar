@@ -22,7 +22,7 @@ unzip -p "$input/vosk.aar" jni/arm64-v8a/libvosk.so > "$out/libvosk.so"
 for f in "$out/libvosk.so" "$out/libpocket_ears.so"; do
  "${bin[0]}/llvm-readelf" -W -l "$f" | awk '/LOAD / {if ($NF != "0x4000" && $NF != "0x10000") exit 1; found=1} END { if (!found) exit 1 }'
 done
-cp "$input/en.zip" "$assets/"
+python3 "$src/store_model.py" "$input/en.zip" "$assets"
 cp "$input/COPYING" "$assets/VOSK-LICENSE"
-printf '%s\n' 'Vosk Android 0.3.75 and US English 0.15 by Alpha Cephei Inc. Apache License 2.0' 'The app changes decoder settings in its extracted copy of conf/model.conf.' > "$assets/VOSK-NOTICE"
+printf '%s\n' 'Vosk Android 0.3.75 and US English 0.15 by Alpha Cephei Inc. Apache License 2.0' 'The build repacks the original model without compression. The app changes decoder settings in its extracted copy of conf/model.conf.' > "$assets/VOSK-NOTICE"
 unzip -p "$input/en.zip" vosk-model-small-en-us-0.15/README >> "$assets/VOSK-NOTICE"

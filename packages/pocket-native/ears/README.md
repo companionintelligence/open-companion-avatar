@@ -19,7 +19,15 @@ bash packages/pocket-native/ears/stage-android.sh "$EAR_INPUTS" "$POCKET_NATIVE_
 (cd apps/mobile/android && ./gradlew :app:assembleDebug)
 ```
 
-The compressed model occupies about 40 MB. Leave at least another 90 MB free for first use. The app installs a verified copy outside backups. It tunes search in the extracted configuration only. The model weights and vocabulary stay unchanged.
+The input is a 41 MB ZIP. [store_model.py](store_model.py) repacks the same 14 files in a deterministic, uncompressed 71 MB archive for faster first use. Android and Unity hosts should store the voskpack extension without further compression. Confirm the final APK contains assets/PocketEars/en.voskpack with ZIP method STORED. Leave at least another 90 MB free on the device for extraction.
+
+[OfflineEar](../../../apps/mobile/android/app/src/main/java/computer/ci/avatar/OfflineEar.java) verifies the expected package digest before installing it outside backups. If en.voskpack is absent it can still read a pinned legacy en.zip. An invalid new archive fails closed. Existing verified model directories remain usable with either form. Only decoder search settings in the extracted configuration differ from upstream.
+
+Verify byte equality, pin checking and migration of a prior staging directory from packages/pocket-native/ears.
+
+```sh
+VOSK_MODEL_ZIP="$EAR_INPUTS/en.zip" python3 -B -m unittest -v test_store_model.py
+```
 
 ## Verify
 
