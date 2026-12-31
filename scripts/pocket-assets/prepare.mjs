@@ -1,15 +1,16 @@
 // Offline by default. Stage only pinned runtime data into an external static root.
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { link, lstat, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { link, lstat, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import lock from './assets.lock.json' with { type: 'json' }
+import { filesFor } from './pack.mjs'
 
 const repo = fileURLToPath(new URL('../../', import.meta.url))
 const bundled = join(repo, 'apps/web/public/pocket-sdk')
-const lock = JSON.parse(await readFile(new URL('assets.lock.json', import.meta.url), 'utf8'))
 
 // Refuse stale bytes or symlinks instead of replacing anything already on disk.
 async function check(path, [size, hash]) {
@@ -59,29 +60,34 @@ async function stage(root, name, record, download) {
   }
 }
 
-async function run() {
-  const { values } = parseArgs({ options: {
+export function preparePlan(args) {
+  const { values } = parseArgs({ args, options: {
     stage: { type: 'string' },
     verify: { type: 'string' },
     'with-vlm': { type: 'boolean' },
+    'text-only': { type: 'boolean' },
   } })
   const folder = values.stage ?? values.verify
-  if ((values.stage != null && values.verify != null) || (!folder && values['with-vlm'])) {
-    throw Error('Use either --stage PATH or --verify PATH, optionally with --with-vlm')
+  if (values['text-only'] && values['with-vlm']) throw Error('Choose either --text-only or --with-vlm')
+  if ((values.stage != null && values.verify != null) || (!folder && (values['text-only'] || values['with-vlm']))) {
+    throw Error('Use either --stage PATH or --verify PATH, optionally with --text-only or --with-vlm')
   }
-  const download = values.stage != null
-  const paths = { ...lock.bundled }
+  let files = Object.entries(lock.bundled)
   if (folder != null) {
     if (basename(resolve(folder)) !== 'pocket-sdk') throw Error('Choose a destination ending in /pocket-sdk')
     if (resolve(folder).startsWith(repo)) throw Error('Stage outside the repository')
-    if (download) await mkdir(folder, { recursive: true })
-    for (const [name, record] of Object.entries(lock.assets)) {
-      if (values['with-vlm'] || !name.startsWith('makers/brain/')) paths[name] = record
-    }
+    files = filesFor(values['text-only'] ? 'text' : 'full')
+    if (!values['text-only'] && !values['with-vlm']) files = files.filter(([name]) => !name.startsWith('makers/brain/'))
   }
+  return { folder, download: values.stage != null, files }
+}
+
+async function run() {
+  const { folder, download, files } = preparePlan(process.argv.slice(2))
+  if (download) await mkdir(folder, { recursive: true })
   const root = await realpath(folder ?? bundled)
   if (folder != null && root.startsWith((await realpath(repo)) + sep)) throw Error('Stage outside the repository')
-  const queue = Object.entries(paths)
+  const queue = files.slice()
   await Promise.all(Array.from({ length: 4 }, async () => {
     for (let item; (item = queue.shift());) {
       const [name, record] = item
@@ -94,11 +100,13 @@ async function run() {
       }
     }
   }))
-  const total = Object.values(paths).reduce((sum, [size]) => sum + size, 0)
-  console.log(`Verified ${Object.keys(paths).length} files (${total} bytes) in ${root}`)
+  const total = files.reduce((sum, [, [size]]) => sum + size, 0)
+  console.log(`Verified ${files.length} files (${total} bytes) in ${root}`)
 }
 
-run().catch(error => {
-  console.error(error.message)
-  process.exitCode = 1
-})
+if (import.meta.main ?? (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]))) {
+  run().catch(error => {
+    console.error(error.message)
+    process.exitCode = 1
+  })
+}

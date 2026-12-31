@@ -240,6 +240,31 @@ export async function create(host, { frame, audio, status = () => {}, output }) 
     })
   }
 
+  function chat(question, name, history, role) {
+    return enqueue(async (ticket) => {
+      if (ticket !== generation) return ''
+      vision = new AbortController()
+      const { signal } = vision
+      try {
+        // No look callback or image. Each invocation gets only its own
+        // approved text context. The SDK reuses the loaded worker.
+        brain = sdk.onDevice({ name, role })
+        status('Loading local chat')
+        await brain.load(undefined, signal)
+        if (signal.aborted) return ''
+        let reply = ''
+        for await (const sentence of brain(question, history, signal)) {
+          if (signal.aborted) return ''
+          reply = (reply + ' ' + sentence).trim()
+          if (reply.length >= 320) break
+        }
+        return reply
+      } finally {
+        vision = undefined
+      }
+    })
+  }
+
   function ask(jpegBase64, question) {
     return enqueue(async (ticket) => {
       if (typeof question !== 'string' || !question.trim()) throw Error('Question required')
@@ -283,5 +308,5 @@ export async function create(host, { frame, audio, status = () => {}, output }) 
     actor?.destroy()
     void context?.close().catch(() => {})
   }
-  return { select, play, ask, stop, destroy }
+  return { select, play, ask, chat, stop, destroy }
 }

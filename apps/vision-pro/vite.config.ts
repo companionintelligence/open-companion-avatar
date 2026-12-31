@@ -1,3 +1,4 @@
+import { pocketPack } from '../../scripts/pocket-assets/pack.mjs'
 import react from '@vitejs/plugin-react'
 import webspatial from '@webspatial/vite-plugin'
 import { defineConfig, loadEnv } from 'vite'
@@ -28,6 +29,7 @@ export default defineConfig(({ command, mode }) => ({
     __REPORT_ENDPOINT__: JSON.stringify(reportEndpointFor(mode, command))
   },
   plugins: [
+    pocketPack(),
     // SSL is optional for dev - Cloudflare tunnel handles HTTPS termination
     // Set VITE_USE_SSL=true if you need direct HTTPS access (e.g., for visionOS testing)
     // For production builds, SSL is typically handled by the hosting provider

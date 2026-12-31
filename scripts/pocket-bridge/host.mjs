@@ -1,7 +1,9 @@
+import { pocketGuide } from '../../packages/core/src/services/llm/models/pocketGuide.ts'
 import { createServer } from 'node:http'
-import { readFileSync, realpathSync, createReadStream } from 'node:fs'
+import { statSync, readFileSync, realpathSync, createReadStream } from 'node:fs'
 import { once } from 'node:events'
 import { extname, join, sep } from 'node:path'
+import { conversation } from './conversation.mjs'
 import { chromium } from 'playwright'
 import { urgentReply } from '../../packages/core/src/services/llm/config/urgentReply.ts'
 import { listen, wav } from './protocol.mjs'
@@ -111,9 +113,21 @@ export async function start({
     pending,
     sequence = 0,
     latest = {}
+  const models = Object.entries(lock.assets).filter(([key]) => key.startsWith('makers/brain/'))
+  const localChat =
+    !readonly &&
+    models.length > 0 &&
+    models.every(([path, [bytes]]) => statSync(join(mirror, path), { throwIfNoEntry: false })?.size === bytes)
+  const turns = conversation((question, name, history) =>
+    page.evaluate(
+      ([q, n, h, role]) => window.actor.chat(q, n, h, role),
+      [question, name, history, pocketGuide(name, question, history)]
+    )
+  )
   const tracks = new Map()
   const close = async () => {
     serial++
+    turns.reset()
     controller?.abort()
     tracks.clear()
     for (const service of [server, web]) {
@@ -126,6 +140,7 @@ export async function start({
     if (!cast.some((p) => p.id === id)) throw Error('Unknown portrait')
     text = ''
     phase = 'loading'
+    turns.reset()
     tracks.clear()
     latest = {}
     await page.evaluate((id) => window.actor.select(id), id)
@@ -154,7 +169,9 @@ export async function start({
     return answer.slice(0, 320)
   }
   async function command(cmd, ticket) {
-    if (cmd.op === 'stop') {
+    if (cmd.op === 'stop' || cmd.op === 'reset') {
+      if (cmd.op === 'reset') turns.reset()
+      else turns.interrupt()
       controller?.abort()
       tracks.clear()
       pending = undefined
@@ -167,12 +184,14 @@ export async function start({
     if (cmd.op === 'select') return select(cmd.id)
     phase = 'thinking'
     text = ''
-    const line = cmd.op === 'ask' ? await ask(cmd.jpeg, cmd.text) : cmd.text
+    const turn = cmd.op === 'chat' ? await turns.ask(cmd.text, cast.find((p) => p.id === character).name) : undefined
+    const line = cmd.op === 'ask' ? await ask(cmd.jpeg, cmd.text) : (turn?.line ?? cmd.text)
     if (ticket !== serial) return
     text = line
     controller = new AbortController()
     const pcm = await synthesize(line, character, controller.signal)
     if (ticket === serial) await play(pcm, line, ticket)
+    if (ticket === serial) turn?.commit()
   }
   const studio = {
     cast,
@@ -181,11 +200,17 @@ export async function start({
     play,
     ask,
     close,
-    state: () => ({ character, phase, text, audio, sequence }),
+    state: () => ({ character, phase, text, audio, sequence, localChat }),
     frame: () => ({ ...latest, sequence }),
     sound: (id) => tracks.get(id),
     accept(cmd) {
-      if (!page || phase === 'loading' || (phase !== 'idle' && phase !== 'error' && cmd.op !== 'stop')) return false
+      if (readonly || (cmd.op === 'chat' && !localChat)) return false
+      if (
+        !page ||
+        phase === 'loading' ||
+        (phase !== 'idle' && phase !== 'error' && cmd.op !== 'stop' && cmd.op !== 'reset')
+      )
+        return false
       const ticket = ++serial
       void command(cmd, ticket).catch((error) => {
         if (ticket !== serial) return
@@ -242,7 +267,8 @@ export async function start({
         output: window.audioTap
       })
     })
-    await select(character)
+    // Compile the same local guard used on every turn during the first portrait load.
+    await Promise.all([select(character), Promise.resolve().then(() => urgentReply('Hello.'))])
     return studio
   } catch (e) {
     await close()

@@ -29,6 +29,58 @@ Serve the complete directory at the same origin under `/pocket-sdk/` and build t
 
 This subset omits voice copying, whole-body packs, offline stockpiling and the larger 2B model. Verify any wider distribution separately. In particular, the largest optional ONNX file exceeds 220 MB and may exceed a static hosting provider's individual-file limit.
 
+
+## Build an app with a pinned local model
+
+Choose one profile. Use separate mirrors outside the repository for different profiles. The stage command can download model files. The build reads only the matching locked files and verifies sizes and SHA-256 digests in the output. Keep the generated model directory out of Git.
+
+| Profile | Files and bytes in the verified pack | Included |
+| --- | --- | --- |
+| `text` | 80 files, 369,933,198 bytes | SDK, licenses, thumbnails, LFM2.5-VL-450M and WASM support. Use the main app's existing avatar and local system voice. |
+| `full` | 347 files, 998,981,345 bytes | Adds animated talking portraits and bundled voice assets for the web studio and native bridge. |
+
+These are uncompressed pack sizes. The app, model cache and GPU allocations need additional space. The web workspace already ships some SDK files, so these figures are also different from the increase in download size.
+
+```sh
+export POCKET_MIRROR="$HOME/.local/share/companion/text/pocket-sdk"
+node scripts/pocket-assets/prepare.mjs --stage "$POCKET_MIRROR" --text-only
+node scripts/pocket-assets/prepare.mjs --verify "$POCKET_MIRROR" --text-only
+POCKET_PACK=text pnpm --filter @ci-avatar/web build
+```
+
+For a portrait build, use a new mirror.
+
+```sh
+export POCKET_MIRROR="$HOME/.local/share/companion/full/pocket-sdk"
+node scripts/pocket-assets/prepare.mjs --stage "$POCKET_MIRROR" --with-vlm
+node scripts/pocket-assets/prepare.mjs --verify "$POCKET_MIRROR" --with-vlm
+POCKET_PACK=full pnpm --filter @ci-avatar/web build
+```
+
+Set the same two environment variables for the build that actually generates each app's web content. The chosen mirror must match the profile or contain the full set. Omit both variables for the usual build. Use a clean output directory. The packer refuses Cloudflare Pages builds because the model has files above that host's per-file limit. Never upload a stripped pack.
+
+| Target | Build from the repository root | Check before promotion |
+| --- | --- | --- |
+| Web / WebXR | `POCKET_PACK=full pnpm --filter @ci-avatar/web build` | Serve on localhost or HTTPS. Verify range responses, WebGPU and Cache Storage. |
+| Desktop | Pass `POCKET_PACK=full` and the exported mirror to the Tauri build | Check the installed shell's custom protocol, CSP, worker loading and storage. |
+| iOS, iPadOS and Android | `POCKET_PACK=text node apps/mobile/scripts/build-store-web.mjs` | Sync the resulting web build into the native target. Confirm byte ranges, storage, launch and background recovery on each device. |
+| visionOS | `POCKET_PACK=text pnpm --dir apps/vision-pro build` | This builds a browser preview. Follow the hosted site and container checks below. |
+| Unity and Unreal | [Run the bridge](../pocket-bridge/README.md) using the full mirror | The development client displays the workstation's portrait and sends commands to that process. The game executable does not contain these weights. |
+
+### visionOS window and native room
+
+The WebSpatial container loads its site from a configured origin. Create the hosted site with the correct HTTPS report endpoint in the existing build environment. Use the text profile for the window.
+
+```sh
+XR_ENV=avp POCKET_PACK=text pnpm --filter @ci-avatar/vision-pro build
+```
+
+Deploy that output to the chosen origin, including `/pocket-sdk/`. Keep the pack in the signing environment as well. With `POCKET_PACK=text`, the preview and store pipelines check the origin selected by `XR_PRE_SERVER` or `XR_PROD_SERVER` respectively. Test the installed window before release. The separate Swift immersive room closes the web window and still uses its explicitly connected Qwen4 voice gateway. Choosing Pocket in the window does not move that gateway onto the headset.
+
+### Browser verification
+
+To exercise the 3D chat with outgoing requests blocked, serve the packed web output on loopback and run `node apps/web/qa/pocket-main.mjs PORT` with that port. The test opens a fresh Chromium profile, selects Pocket via its saved preference, asks two synthetic questions and checks for model fetches, answers and absence of capture or network writes. For a text web studio, also run `node apps/web/qa/pocket-text.mjs PORT`. Use an accelerated browser with WebGPU, shader-f16, sufficient storage buffer size and Cache Storage. A passed capability check does not guarantee the model fits while rendering a 3D room.
+
 ## Attribution and terms
 
 - The [SDK](../../apps/web/public/pocket-sdk/LICENSE) uses Apache 2.0. Preserve [NOTICE](../../apps/web/public/pocket-sdk/NOTICE), [THIRD_PARTY.md](../../apps/web/public/pocket-sdk/THIRD_PARTY.md) and the [credit guidance](../../apps/web/public/pocket-sdk/CREDIT.md).

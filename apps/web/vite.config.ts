@@ -1,3 +1,4 @@
+import { pocketPack } from '../../scripts/pocket-assets/pack.mjs'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react-swc'
 import { defineConfig, type Plugin } from 'vite'
@@ -111,6 +112,7 @@ function mobileStoreVoiceWorker(): Plugin {
 
 export default defineConfig({
   plugins: [
+    pocketPack(),
     ...(process.env.VITE_USE_SSL === 'true' ? [basicSsl()] : []),
     mobileStoreVoiceWorker(),
     react(),
@@ -148,7 +150,7 @@ export default defineConfig({
   build: {
     rollupOptions: {
       // Isolate the local portrait lab from telemetry, Hub sessions and the 3D scene.
-      input: process.env.VITE_MOBILE_STORE_BUILD === 'true' ? 'index.html' : ['index.html', 'pocket.html'],
+      input: process.env.VITE_MOBILE_STORE_BUILD === 'true' && process.env.POCKET_PACK !== 'full' ? 'index.html' : ['index.html', 'pocket.html'],
       onwarn(warning, warn) {
         // @pixiv/three-vrm's MToonNodeMaterial keeps a runtime-guarded `FnCompat`
         // helper that calls three's pre-r168 `tslFn` only when REVISION < 168, and

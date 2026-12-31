@@ -58,8 +58,10 @@ export function valid(msg, cast) {
   switch (msg.op) {
     case 'select':
       return keys === 'id,op' && cast.some((p) => p.id === msg.id)
+    case 'reset':
     case 'stop':
       return keys === 'op'
+    case 'chat':
     case 'speak':
       return keys === 'op,text' && line
     case 'ask':

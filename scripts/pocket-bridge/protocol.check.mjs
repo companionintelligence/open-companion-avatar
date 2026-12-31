@@ -27,6 +27,21 @@ test('bound camera input and accept only the exact native commands', () => {
     assert.equal(jpeg(value), undefined)
 })
 
+test('local chat is bounded text only and reset takes no arguments', () => {
+  const chat = { op: 'chat', text: 'a'.repeat(320) }
+  assert.equal(valid(chat, cast), true)
+  assert.equal(valid({ op: 'reset' }, cast), true)
+  assert.equal(valid({ op: 'chat' }, cast), false)
+  assert.equal(valid({ ...chat, op: 'ask' }, cast), false)
+  assert.equal(valid({ ...chat, op: 'reset' }, cast), false)
+  for (const text of [null, false, 5, ['hello'], '', '  ', 'a\0b', 'a'.repeat(321)])
+    assert.equal(valid({ ...chat, text }, cast), false)
+  for (const extra of [{ jpeg: portrait.toString('base64') }, { history: [] }, { id: 'mara' }, { url: 'local' }]) {
+    assert.equal(valid({ ...chat, ...extra }, cast), false)
+    assert.equal(valid({ op: 'reset', ...extra }, cast), false)
+  }
+})
+
 test('emit mono little-endian PCM and bound the clip duration', () => {
   for (const b of [null, Buffer.alloc(0), Buffer.alloc(5), Buffer.alloc(48000 * 60 + 2)]) assert.throws(() => wav(b))
   const pcm = Buffer.from([0, 1, 0, 2])
@@ -40,13 +55,17 @@ test('emit mono little-endian PCM and bound the clip duration', () => {
 })
 
 test('private session rejects cross-origin control and remains read-only during capture', async (t) => {
+  const commands = []
   const studio = {
     cast,
     readonly: true,
     state: () => ({ phase: 'idle' }),
     sound: (n) => (n === 2 ? wav(Buffer.alloc(2)) : undefined),
     frame: () => ({ bytes: portrait, sequence: 5, at: 100 }),
-    accept: (cmd) => cmd.op === 'stop'
+    accept(cmd) {
+      commands.push(cmd)
+      return ['chat', 'reset', 'stop'].includes(cmd.op)
+    }
   }
   const server = await listen(0, studio)
   t.after(() => {
@@ -93,10 +112,23 @@ test('private session rejects cross-origin control and remains read-only during 
   assert.equal((await call('audio/1.wav')).status, 404)
   assert.equal((await call('audio/2.wav')).headers['content-type'], 'audio/wav')
   const stop = { op: 'stop' }
-  assert.equal((await call('command', stop)).status, 403)
+  const chat = { op: 'chat', text: 'Tell me about tape drives' }
+  const reset = { op: 'reset' }
+  for (const cmd of [stop, chat, reset]) assert.equal((await call('command', cmd)).status, 403)
   studio.readonly = false
   assert.equal((await call('command', stop, { 'Content-Type': 'text/plain' })).status, 415)
   assert.equal((await call('command', { op: 'stop', extra: 1 })).status, 400)
+  for (const cmd of [chat, reset]) {
+    assert.equal((await call('command', cmd, { Origin: 'null' })).status, 403)
+    assert.equal((await call('command', { ...cmd, jpeg: portrait.toString('base64') })).status, 400)
+  }
+  assert.deepEqual(commands, [])
+  for (const cmd of [chat, reset]) {
+    const res = await call('command', cmd)
+    assert.equal(res.status, 202)
+    assert.deepEqual(JSON.parse(res.bytes), { accepted: true })
+  }
+  assert.deepEqual(commands, [chat, reset])
   assert.equal((await call('command', { op: 'speak', text: 'test' })).status, 409)
   assert.equal((await call('command', stop)).status, 202)
   assert.equal((await call('command', { text: 'x'.repeat(490000) })).status, 413)

@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { filesFor } from './pack.mjs'
+import { preparePlan } from './prepare.mjs'
 
 const sdk = new URL('../../apps/web/public/pocket-sdk/', import.meta.url)
 const entry = fileURLToPath(new URL('prepare.mjs', import.meta.url))
@@ -48,6 +50,22 @@ test('every character has a thumbnail, matching SDK head pair, full picture and 
     assert.match(lock.sources[source], /^https:\/\//)
     assert.ok(!lock.sources[source].includes('/main/'))
   }
+})
+
+test('stage and verify use the same text dependencies as the Vite pack', () => {
+  const folder = join(tmpdir(), 'pocket-sdk')
+  const full = Object.entries({ ...lock.bundled, ...lock.assets })
+  const renderer = full.filter(([name]) => !name.startsWith('makers/brain/'))
+  assert.deepEqual(preparePlan([]).files, Object.entries(lock.bundled))
+  for (const mode of ['--stage', '--verify']) {
+    assert.deepEqual(preparePlan([mode, folder, '--text-only']), {
+      folder, download: mode === '--stage', files: filesFor('text')
+    })
+    assert.deepEqual(preparePlan([mode, folder]).files, renderer)
+    assert.deepEqual(preparePlan([mode, folder, '--with-vlm']).files, full)
+    assert.throws(() => preparePlan([mode, folder, '--with-vlm', '--text-only']), /either --text-only or --with-vlm/)
+  }
+  assert.throws(() => preparePlan(['--text-only']), /--stage PATH or --verify PATH/)
 })
 
 test('verification rejects stale bytes and conflicting targets without modifying them', async t => {
