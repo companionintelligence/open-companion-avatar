@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { Mesh, MeshStandardMaterial, Texture } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { describe, expect, it } from 'vitest'
@@ -16,6 +16,14 @@ function read(path: string) {
 }
 
 describe('environment assets', () => {
+  // Every app carries the whole folder (scripts/pack-assets.mjs).
+  it('are all in use', () => {
+    const folder = '/assets/environments/worlds/'
+    const used = new Set(sceneIds.flatMap(id => Object.values(worldFiles(id)).flat()))
+    const files = readdirSync(new URL('../../../../../../..' + folder, import.meta.url)).map(name => folder + name)
+    expect(files.filter(file => !used.has(file))).toEqual([])
+  })
+
   it.each([...new Set(sceneIds.flatMap(id => worldFiles(id).models))])('%s has valid triangle indices after simplification', async path => {
     const bytes = read(path)
     const gltf = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) as ArrayBuffer, '')
