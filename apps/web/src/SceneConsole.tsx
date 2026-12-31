@@ -41,6 +41,7 @@ import {
   MuseumView,
   exhibitNames,
   nobodyHere,
+  useBack,
   type JuneTalk,
   type SceneConfig,
   type SceneSpec,
@@ -102,6 +103,7 @@ export function SceneConsole({
   const exhibit = cases[index]
   const inspect = (i: number) =>
     MuseumView.set({ room: scene.id, exhibit: cases[(i + cases.length) % cases.length].id })
+  useBack(!!exhibit, () => MuseumView.set({}))
   const action = exhibit?.use && (using.includes(exhibit.id) ? exhibit.use.off : exhibit.use.on)
   const control = playback && transport[playback.action]
   const [avatar] = useSimpleStore(AvatarState)

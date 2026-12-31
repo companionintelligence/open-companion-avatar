@@ -1,5 +1,7 @@
 import { useEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from 'react'
 
+import { useBack } from '../../utils/useBack'
+
 /** The cards that are open, the one on top last. */
 const cards: HTMLElement[] = []
 /** Where to find help (CrisisHelp) lies above them all, and its numbers can be reached whatever is open below. */
@@ -14,10 +16,11 @@ const reachableAbove = () => {
 
 /**
  * What a card over the page owes the person who reads it. It takes the focus, which also puts away a phone's
- * keyboard, keeps it, and gives it back to where it was. Escape closes the card on top, and no key goes on to the
- * page behind it, where the arrows would walk the avatar about. The card needs `tabIndex={-1}`.
+ * keyboard, keeps it, and gives it back to where it was. Escape and Android's Back close the card on top, and no key
+ * goes on to the page behind it, where the arrows would walk the avatar about. The card needs `tabIndex={-1}`.
  */
 export function useModal(card: RefObject<HTMLElement | null>, onClose: () => void, open = true): void {
+  useBack(open, onClose, true)
   const close = useRef(onClose)
   useEffect(() => {
     close.current = onClose

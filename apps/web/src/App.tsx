@@ -33,6 +33,7 @@ import {
   Gallery,
   GalleryButton,
   GalleryState,
+  closeGallery,
   RealRoomState,
   type RealRoomStatus,
   StageState,
@@ -65,6 +66,7 @@ import {
   AppConfigState,
   type AppConfig,
   useAppConfig,
+  useBack,
   defaultVadConfig,
   defaultSTTConfig,
   defaultLLMConfig,
@@ -525,6 +527,7 @@ export const App = () => {
     )
     rememberOnboarded()
   }, [llmSettings.llm_provider])
+  useBack(micProblem !== null, () => setMicProblem(null))
 
   return (
     <div className={studio ? 'app-container studio-shell' : galleryOpen ? 'app-container with-gallery' : 'app-container'}>
@@ -715,7 +718,7 @@ export const App = () => {
             agent.actions.stopVADListening()
             agent.actions.toggleMicrophone(false)
           }
-          GalleryState.set(prev => ({ ...prev, open: false }))
+          closeGallery()
           setEditing(true)
         } : undefined}
         duet
