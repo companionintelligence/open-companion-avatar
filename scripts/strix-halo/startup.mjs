@@ -1,14 +1,30 @@
-// Recognition has its own Python process. Keep it loading while the private
-// model is checked, Kokoro warms and the first local safety check compiles.
-// No conversation opens until every dependency has actually succeeded.
-export async function prepareVoice({ llm, asr, tts, synthesize, urgentReply, warmup }, signal) {
-  const speech = Promise.all([llm.resident(signal), tts.ready]).then(async ([profile]) => {
+// No conversation opens until all dependencies have succeeded. A private
+// broker's catalog is unrelated to the local speech socket. Its round trip
+// can overlap Kokoro's fixed, local test phrase. Dedicated installations
+// still check local GPU residency before starting speech synthesis.
+export async function prepareVoice(
+  { llm, asr, tts, synthesize, urgentReply, warmup, overlapCatalog = false, mark = () => {} },
+  signal
+) {
+  signal.throwIfAborted()
+  const model = llm.resident(signal)
+  const speech = Promise.all([tts.ready, overlapCatalog ? undefined : model]).then(async () => {
     signal.throwIfAborted()
     await synthesize('Welcome to the museum.', signal)
-    return profile
   })
   const safety = Promise.resolve().then(() => urgentReply('Hello.'))
-  const [profile] = await Promise.all([speech, asr.ready, safety, warmup?.()])
+  const measured = async (label, ready) => {
+    const value = await ready
+    mark(label)
+    return value
+  }
+  const [profile] = await Promise.all([
+    measured('modelCheckMs', model),
+    measured('asrReadyMs', asr.ready),
+    measured('ttsReadyMs', speech),
+    measured('safetyReadyMs', safety),
+    warmup && measured('hubVerifiedMs', warmup())
+  ])
   signal.throwIfAborted()
   return profile
 }

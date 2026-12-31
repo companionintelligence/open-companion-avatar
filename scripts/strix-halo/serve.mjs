@@ -2,18 +2,14 @@
 import { readFileSync, lstatSync } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
 import { once } from 'node:events'
-import { WebSocketServer } from 'ws'
 import { rendererBridge } from './bridge.mjs'
 import { supervisedRenderer } from './resident.mjs'
-import { attach, persona, june } from './session.mjs'
 import { prepareVoice, waitForVoice } from './startup.mjs'
 import { poolModel } from './pool.mjs'
 import { localModel } from './qwen.mjs'
-import { run } from '../live-presenter/host.mjs'
 import { museumSpeech } from '../rooms/speechPool.mjs'
 import { startWorker } from '../live-stories/speechWorkers.mjs'
 import { timedSpeech } from '../live-stories/timedSpeech.mjs'
-import { urgentReply } from '../../packages/core/src/services/llm/config/urgentReply.ts'
 
 process.umask(0o077)
 const env = process.env
@@ -33,6 +29,13 @@ if (hubWarmup && (!env.HALO_HUB_SOCKET || !['june', 'sasha'].includes(hubWarmup)
 const llm = env.HALO_HUB_SOCKET
   ? poolModel({ socketPath: env.HALO_HUB_SOCKET, report })
   : localModel({ socketPath: env.HALO_OLLAMA_SOCKET, port: Number(env.HALO_OLLAMA_PORT || 11434) })
+// performance.now() is relative to Node process start, including module
+// loading. Keep startup metrics separate from per-turn audio latency.
+const startup = {}
+function mark(stage) {
+  startup[stage] = Math.round(performance.now())
+}
+mark('workersStartMs')
 const asr = startWorker('asr', () => process.exit(1), process.env, true)
 const tts = env.AVATAR_MUSEUM_SPEECH_SOCKET
   ? museumSpeech()
@@ -65,9 +68,16 @@ async function start() {
   if (resident) renderer = supervisedRenderer(env.HALO_RENDERER, report)
   // One opt-in, non-personal readiness check. Overlap it with ASR and
   // Kokoro startup, and never queue a real visitor behind a model load.
+  const session = import('./session.mjs')
+  const safety = import('../../packages/core/src/services/llm/config/urgentReply.ts')
   const voice = prepareVoice({
-    llm, asr, tts, synthesize, urgentReply,
-    warmup: hubWarmup ? () => llm.warmup(hubWarmup === 'june' ? june : persona, deadline) : undefined
+    llm, asr, tts, synthesize, mark,
+    overlapCatalog: inference === 'pool',
+    urgentReply: async text => (await safety).urgentReply(text),
+    warmup: hubWarmup ? async () => {
+      const { june, persona } = await session
+      await llm.warmup(hubWarmup === 'june' ? june : persona, deadline)
+    } : undefined
   }, deadline).then((profile) => {
     if (!resident) renderer = rendererBridge()
     return profile
@@ -75,10 +85,21 @@ async function start() {
   // The private system prompt contains no visitor history. Pre-fill just
   // that prefix while the renderer loads. Never hold the mic for this hint.
   if (resident && env.HALO_OLLAMA_SOCKET)
-    void llm.prime(persona, AbortSignal.timeout(3000)).then(
+    void session.then(({ persona }) => llm.prime(persona, AbortSignal.timeout(3000))).then(
       () => report({ prefix: 'ready' }),
       () => report({ prefix: 'skipped' })
     )
+  const [profile, url] = await Promise.all([voice, listen(session, voice)])
+  mark('serverReadyMs')
+  report({ cpu, ...profile, startup })
+  console.log(url)
+}
+
+async function listen(session, voice) {
+  // Do not make a cold recognizer wait behind the web module graph.
+  const [{ WebSocketServer }, { run }, { attach }] = await Promise.all([
+    import('ws'), import('../live-presenter/host.mjs'), session
+  ])
   const prefetch = env.HALO_PAGE_OVERLAP === '1'
   if (!prefetch) await voice
   const wss = new WebSocketServer({
@@ -110,12 +131,10 @@ async function start() {
   })
   listener = server
   const url = origin + '/?presenter=sasha&latency=' + (env.HALO_RENDERER ? 'balanced' : 'voice')
-  const serving = once(server, 'listening').then(() => {
-    if (prefetch) console.log('HALO_PAGE ' + url)
-  })
-  const [profile] = await Promise.all([voice, serving])
-  report({ cpu, ...profile })
-  console.log(url)
+  await once(server, 'listening')
+  mark('listeningMs')
+  if (prefetch) console.log('HALO_PAGE ' + url)
+  return url
 }
 for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(name, shutdown)
 // Optional lifetime tied to the launcher. Close only our own workers.

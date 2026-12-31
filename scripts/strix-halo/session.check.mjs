@@ -441,3 +441,74 @@ test('the optional readiness turn overlaps workers and gates acceptance', async 
   await assert.rejects(ready, /unverified/)
   assert.deepEqual(events, ['probe', 'speech', false])
 })
+
+for (const failure of ['none', 'catalog', 'recognizer', 'tts', 'safety', 'probe']) {
+  test('private Hub boot can overlap Kokoro but gates every dependency: ' + failure, async () => {
+    const catalog = Promise.withResolvers()
+    const recognizer = Promise.withResolvers()
+    const tts = Promise.withResolvers()
+    const safety = Promise.withResolvers()
+    const probe = Promise.withResolvers()
+    const calls = []
+    const marks = []
+    const decisions = []
+    const ready = prepareVoice(
+      {
+        llm: { resident: () => catalog.promise },
+        asr: { ready: recognizer.promise },
+        tts: { ready: Promise.resolve() },
+        urgentReply: () => safety.promise,
+        synthesize(text) {
+          calls.push(text)
+          return tts.promise
+        },
+        warmup: () => probe.promise,
+        overlapCatalog: true,
+        mark: label => marks.push(label)
+      },
+      AbortSignal.timeout(3000)
+    )
+    waitForVoice(ready)({}, (...args) => decisions.push(args))
+    await flush()
+    assert.deepEqual(calls, ['Welcome to the museum.'])
+    assert.deepEqual(decisions, [])
+    const stages = { catalog, recognizer, tts, safety, probe }
+    const pending = failure === 'none' ? 'catalog' : failure
+    for (const [stage, task] of Object.entries(stages)) {
+      if (stage !== pending) task.resolve()
+    }
+    await flush()
+    assert.deepEqual(decisions, [])
+    assert.equal(marks.length, 4)
+    if (failure === 'none') {
+      catalog.resolve({ via: 'pool' })
+      assert.deepEqual(await ready, { via: 'pool' })
+      assert.deepEqual(decisions, [[true]])
+      assert.deepEqual(marks.sort(), ['asrReadyMs', 'hubVerifiedMs', 'modelCheckMs', 'safetyReadyMs', 'ttsReadyMs'])
+    } else {
+      stages[failure].reject(Error(failure))
+      await assert.rejects(ready, new RegExp(failure))
+      assert.deepEqual(decisions, [[false, 503]])
+      assert.equal(marks.length, 4)
+    }
+  })
+}
+
+test('expired startup never submits a readiness request', async () => {
+  const calls = []
+  await assert.rejects(
+    prepareVoice(
+      {
+        llm: { resident: () => calls.push('catalog') },
+        asr: { ready: Promise.resolve() },
+        tts: { ready: Promise.resolve() },
+        urgentReply: () => calls.push('safety'),
+        synthesize: () => calls.push('voice'),
+        warmup: () => calls.push('probe')
+      },
+      AbortSignal.abort(Error('expired'))
+    ),
+    /expired/
+  )
+  assert.deepEqual(calls, [])
+})
