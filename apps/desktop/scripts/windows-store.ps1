@@ -1,4 +1,5 @@
-# Run with PowerShell 7. Provider values are the exact strings from Partner Center / Product identity.
+#Requires -Version 7
+# Provider values are the exact strings from Partner Center / Product identity.
 [CmdletBinding()]
 param(
     [string]$Name = $env:MSIX_PACKAGE_NAME,

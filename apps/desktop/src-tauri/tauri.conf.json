@@ -34,6 +34,8 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Companion Intelligence",
+    "copyright": "Copyright LifeScope INC, DBA Companion Intelligence",
     "category": "Productivity",
     "resources": {
       "notices/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
