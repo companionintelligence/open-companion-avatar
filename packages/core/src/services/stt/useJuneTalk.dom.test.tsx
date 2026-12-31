@@ -62,10 +62,11 @@ afterEach(() => {
 const setup = () => {
   const actions = { submitMessage: vi.fn(), stopSpeaking: vi.fn() }
   const conversation = { actions: { getMessagebyId: (id: string) => ({ id, isUser: id.startsWith('visitor') }) } }
+  const initialProps: { enabled: boolean; messages?: string[] } = { enabled: true }
   const view = renderHook(
-    ({ enabled, messages = [] }: { enabled: boolean; messages?: string[] }) =>
+    ({ enabled, messages = [] }) =>
       useJuneTalk(enabled, { state: { messages }, actions, services: { conversation } } as unknown as AgentService),
-    { initialProps: { enabled: true } }
+    { initialProps }
   )
   const tap = () => { act(() => { void view.result.current?.toggle() }) }
   const record = async () => {

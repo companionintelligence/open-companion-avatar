@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { AppConfigState } from '../../../app/appConfig'
 import { AvatarState } from '../../../components/scene/avatar/avatarState'
@@ -149,7 +149,10 @@ describe('a reply without a model', () => {
       const all = catalogue.triggers
         .filter(saidByEveryHost)
         .flatMap(({ responses }) => responses.map(({ response }) => response))
-      const phrases = catalogue.triggers.filter(saidByEveryHost).flatMap(({ triggers }) => triggers)
+      const phrases = catalogue.triggers.filter(saidByEveryHost).flatMap(({ triggers }) => {
+        assert.isDefined(triggers)
+        return triggers
+      })
       const elsewhere: string[] = []
       for (const phrase of phrases) {
         const question = phrase.replace(/^… | …$/g, '')
@@ -215,8 +218,11 @@ describe('a reply without a model', () => {
         introduction,
         'Ask me to come closer, take two steps back, follow you or wave.'
       ])
-      for (const { responses, triggers } of catalogue.triggers)
-        if (responses.length) said.push(await ask(triggers[0]?.replace('…', 'this') ?? 'Who won the match?'))
+      for (const { responses, triggers } of catalogue.triggers) {
+        if (!responses.length) continue
+        assert.isDefined(triggers)
+        said.push(await ask(triggers[0]?.replace('…', 'this') ?? 'Who won the match?'))
+      }
       const unspoken = said.flatMap(sentencesOf).filter((sentence) => !recordingOf(character, sentence))
       expect(unspoken).toEqual([])
       // Nothing of theirs is there to be offered or explained.

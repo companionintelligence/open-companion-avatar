@@ -349,7 +349,7 @@ describe('small talk with a host', () => {
     leaveStage()
   })
 
-  it.each(['record-shop', 'old-gate', 'northern-lights', 'star-deck', 'concert-stage'])(
+  it.each(['record-shop', 'old-gate', 'northern-lights', 'star-deck', 'concert-stage'] as const)(
     'does not offer to start what is on already: %s',
     (id) => {
       const scene = sceneFor(id)!
