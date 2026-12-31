@@ -1,0 +1,178 @@
+{
+ "mara": {
+  "name": "Mara",
+  "voice": "af_heart",
+  "box": [
+   165,
+   339
+  ]
+ },
+ "leo": {
+  "name": "Leo",
+  "voice": "am_michael",
+  "box": [
+   176,
+   367
+  ]
+ },
+ "nia": {
+  "name": "Nia",
+  "voice": "af_bella",
+  "box": [
+   166,
+   333
+  ]
+ },
+ "violet": {
+  "name": "Violet",
+  "voice": "af_jessica"
+ },
+ "yuki": {
+  "name": "Yuki",
+  "voice": "jf_alpha"
+ },
+ "chip": {
+  "name": "Chip",
+  "voice": "am_santa"
+ },
+ "bruno": {
+  "name": "Bruno",
+  "voice": "pm_alex"
+ },
+ "omar": {
+  "name": "Omar",
+  "voice": "bm_george",
+  "box": [
+   163,
+   331
+  ]
+ },
+ "lena": {
+  "name": "Lena",
+  "voice": "bf_emma",
+  "box": [
+   162,
+   337
+  ]
+ },
+ "ravi": {
+  "name": "Ravi",
+  "voice": "am_fenrir",
+  "box": [
+   177,
+   353
+  ]
+ },
+ "grace": {
+  "name": "Grace",
+  "voice": "bf_isabella"
+ },
+ "finn": {
+  "name": "Finn",
+  "voice": "am_puck"
+ },
+ "rosa": {
+  "name": "Rosa",
+  "voice": "ef_dora"
+ },
+ "mateo": {
+  "name": "Mateo",
+  "voice": "em_alex"
+ },
+ "zuri": {
+  "name": "Zuri",
+  "voice": "af_kore"
+ },
+ "kai": {
+  "name": "Kai",
+  "voice": "am_eric"
+ },
+ "walter": {
+  "name": "Walter",
+  "voice": "bm_lewis"
+ },
+ "opal": {
+  "name": "Opal",
+  "voice": "bf_lily"
+ },
+ "dex": {
+  "name": "Dex",
+  "voice": "am_onyx"
+ },
+ "enzo": {
+  "name": "Enzo",
+  "voice": "im_nicola"
+ },
+ "june": {
+  "name": "June",
+  "voice": "af_sarah"
+ },
+ "ash": {
+  "name": "Ash",
+  "voice": "am_liam"
+ },
+ "blaze": {
+  "name": "Blaze",
+  "voice": "am_adam"
+ },
+ "jade": {
+  "name": "Jade",
+  "voice": "af_nova"
+ },
+ "lin": {
+  "name": "Lin",
+  "voice": "zm_yunxi"
+ },
+ "ren": {
+  "name": "Ren",
+  "voice": "jm_kumo"
+ },
+ "rusty": {
+  "name": "Rusty",
+  "voice": "bm_fable"
+ },
+ "max": {
+  "name": "Max",
+  "voice": "am_echo"
+ },
+ "nana": {
+  "name": "Nana",
+  "voice": "af_aoede"
+ },
+ "theo": {
+  "name": "Theo",
+  "voice": "bm_daniel"
+ },
+ "pearl": {
+  "name": "Pearl",
+  "voice": "af_alloy"
+ },
+ "arun": {
+  "name": "Arun",
+  "voice": "hm_omega"
+ },
+ "indigo": {
+  "name": "Indigo",
+  "voice": "am_onyx+bm_lewis@0.5"
+ },
+ "pixel": {
+  "name": "Pixel",
+  "voice": "am_puck+am_echo@0.4"
+ },
+ "poppy": {
+  "name": "Poppy",
+  "voice": "af_sky"
+ },
+ "penny": {
+  "name": "Penny",
+  "voice": "af_river"
+ },
+ "sonny": {
+  "name": "Sonny",
+  "voice": "am_fenrir+em_alex@0.4"
+ },
+ "toby": {
+  "name": "Toby",
+  "voice": "am_liam+am_puck@0.5"
+ }
+}

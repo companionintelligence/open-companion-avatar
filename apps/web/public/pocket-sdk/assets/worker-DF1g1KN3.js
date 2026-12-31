@@ -1,0 +1,1 @@
+import{n as e}from"./assets-CdsJ0wBk.js";const t=e.then(()=>import(`./think-DMe2WNwu.js`));self.onmessage=({data:e})=>{t.then(t=>t.take(e),e=>postMessage({failed:String(e?.message??e)}))};
