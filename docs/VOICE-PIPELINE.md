@@ -82,7 +82,9 @@ Check cold launches separately from warmed sessions. Measure from the end of spe
   continuous. It is not on-device on Chromium, which sends the audio to the browser vendor. In the
   native apps it is not started until the person has allowed its audio (`services/consent/`), nor is
   audio sent to a server transcription. On iOS the system's own alert asks about the recognizer, with the
-  app's `NSSpeechRecognitionUsageDescription`, and the app shows no sheet for it. With `remote`
+  app's `NSSpeechRecognitionUsageDescription`, and the app shows no sheet for it. A recognizer that has not
+  returned a word by the third utterance counts as one that does not work: Android's web view has one even where
+  nothing answers behind it ([tests](../packages/core/src/services/useAgent.voiceTurns.dom.test.tsx)). With `remote`
   on, the recognizer is never started; each utterance goes to the proxy's `/api/stt` (`remoteStt.ts`), which
   calls the Whisper server at `APP_STT_URL`. Utterances are sent in the order they were spoken: one that is
   transcribed first waits for those before it, and a request still unanswered 15 s after a later one answered
