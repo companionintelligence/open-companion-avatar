@@ -303,6 +303,14 @@ function parseStudioGLB(input) {
     const positions = access.read(a.POSITION, 'VEC3', count)
     const normals = access.read(a.NORMAL, 'VEC3', count)
     const uv = a.TEXCOORD_0 === undefined ? null : access.read(a.TEXCOORD_0, 'VEC2', count)
+    // Workshop stores the groom dye and local skin shading in linear RGB.
+    // Retain optional vertex alpha for translucent accessories too.
+    let colors = null
+    if (a.COLOR_0 !== undefined) {
+      const type = doc.accessors[a.COLOR_0]?.type
+      requireData(type === 'VEC3' || type === 'VEC4', 'Invalid vertex colors.')
+      colors = access.read(a.COLOR_0, type, count)
+    }
     // Rigid attachments such as earrings and hair roots inherit their
     // node transform. Use a one-joint palette for the renderer without
     // changing the source hierarchy or accepting incomplete skin data.
@@ -360,6 +368,7 @@ function parseStudioGLB(input) {
       positions,
       normals,
       uv,
+      colors,
       joints,
       weights
     })

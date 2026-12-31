@@ -10,6 +10,7 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec2 uv;
 layout(location=3) in vec4 joints;
 layout(location=4) in vec4 weights;
+layout(location=5) in vec4 vertexColor;
 uniform highp sampler2D bones;
 uniform mat3 camera;
 uniform vec3 eye;
@@ -19,6 +20,7 @@ uniform bool floorPass;
 out vec3 vNormal;
 out vec3 vWorld;
 out vec2 vUv;
+out vec4 vColor;
 
 mat4 bone(float index) {
   int i = int(index);
@@ -37,6 +39,7 @@ void main() {
     vWorld = (skin * vec4(position, 1.0)).xyz;
     vNormal = mat3(skin) * normal;
     vUv = uv;
+    vColor = vertexColor;
   }
   vec3 p = camera * (vWorld - eye);
   gl_Position = vec4(p.xy * focus, 1.001 * p.z - 0.050025, p.z);
@@ -60,6 +63,7 @@ uniform bool floorPass;
 in vec3 vWorld;
 in vec3 vNormal;
 in vec2 vUv;
+in vec4 vColor;
 out vec4 pixel;
 
 // Recover the tangent frame after both deformation passes. This also
@@ -85,7 +89,7 @@ void main() {
     pixel = vec4(0.015,0.02,0.04,0.66*(1.0-smoothstep(0.02,1.0,length(vUv))));
     return;
   }
-  vec4 texel = texture(colorMap, (colorUV * vec3(vUv,1.0)).xy) * tint;
+  vec4 texel = texture(colorMap, (colorUV * vec3(vUv,1.0)).xy) * tint * vColor;
   vec2 material = texture(materialMap, (materialUV * vec3(vUv,1.0)).xy).gb;
   float r = clamp(roughness * material.x, 0.08, 1.0);
   float m = metallic * material.y;
@@ -102,7 +106,7 @@ void main() {
   vec3 specular = mix(vec3(0.055),texel.rgb,m) * (sheen + 0.2 * m);
   float edge = pow(max(0.0, 1.0 - abs(dot(view,n))),3.0);
   vec3 rgb = texel.rgb * light * (1.0-0.45*m) + specular + vec3(0.021,0.031,0.052)*edge;
-  pixel = vec4(pow(max(vec3(0.0),rgb), vec3(1.0/2.2)),1.0);
+  pixel = vec4(pow(max(vec3(0.0),rgb), vec3(1.0/2.2)),cutoff < 0.0 ? texel.a : 1.0);
 }`
 
 function program(gl) {
@@ -245,6 +249,7 @@ export async function createRenderer(gl, model, cloth) {
       if (mesh.uv) attribute(2, 2, mesh.uv)
       attribute(3, 4, mesh.joints)
       attribute(4, 4, mesh.weights)
+      const colors = mesh.colors ? attribute(5, mesh.colors.length / (mesh.positions.length / 3), mesh.colors) : null
       buffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices)
       gl.bindVertexArray(null)
       surfaces.push({
@@ -254,6 +259,7 @@ export async function createRenderer(gl, model, cloth) {
         palette,
         bones,
         color,
+        colors,
         panel,
         position,
         normal,
@@ -268,7 +274,7 @@ export async function createRenderer(gl, model, cloth) {
         tint: pbr.baseColorFactor ?? [1, 1, 1, 1],
         roughness: pbr.roughnessFactor ?? 1,
         twoSided: material.doubleSided,
-        cutoff: material.alphaMode === 'MASK' ? (material.alphaCutoff ?? 0.5) : 0
+        cutoff: material.alphaMode === 'MASK' ? (material.alphaCutoff ?? 0.5) : material.alphaMode === 'BLEND' ? -1 : 0
       })
     }
   } catch (error) {
@@ -281,6 +287,9 @@ export async function createRenderer(gl, model, cloth) {
     gl.bindBuffer(gl.ARRAY_BUFFER, handle)
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, values)
   }
+  // Establish opaque depth (including masked locks) before blending the
+  // much finer hair fibres, brows, eyelashes and transparent lenses.
+  surfaces.sort((a, b) => Number(a.cutoff < 0) - Number(b.cutoff < 0))
   function draw(world, { yaw = 0, elevation = 0.08, distance = 4.55 } = {}, morphs) {
     const width = gl.drawingBufferWidth,
       height = gl.drawingBufferHeight
@@ -320,7 +329,14 @@ export async function createRenderer(gl, model, cloth) {
     gl.disable(gl.BLEND)
     gl.enable(gl.DEPTH_TEST)
     gl.uniform1i(uniforms.floorPass, 0)
+    gl.vertexAttrib4f(5, 1, 1, 1, 1)
+    let blending = false
     for (const surface of surfaces) {
+      if (!blending && surface.cutoff < 0) {
+        blending = true
+        gl.enable(gl.BLEND)
+        gl.depthMask(false)
+      }
       const { skin, palette, panel } = surface
       gl.bindVertexArray(surface.vao)
       const deformation = panel ?? morphs?.get(surface.node)
@@ -350,6 +366,8 @@ export async function createRenderer(gl, model, cloth) {
       gl.uniform1f(uniforms.normalScale, surface.normalScale)
       gl.drawElements(gl.TRIANGLES, surface.count, gl.UNSIGNED_INT, 0)
     }
+    gl.depthMask(true)
+    gl.disable(gl.BLEND)
     gl.bindVertexArray(null)
     gl.activeTexture(gl.TEXTURE0)
   }

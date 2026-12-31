@@ -78,6 +78,11 @@ export function verifyModel(model, cloth, render) {
   verifyBind(model, bind)
   for (const mesh of model.meshes) {
     const source = model.document.meshes[model.document.nodes[mesh.node].mesh]
+    const color = source.primitives[0].attributes.COLOR_0
+    if (color !== undefined) {
+      const width = model.document.accessors[color].type === 'VEC3' ? 3 : 4
+      check(mesh.colors?.length === (mesh.positions.length / 3) * width, 'Lost vertex colors on ' + mesh.name)
+    }
     if (mesh.name === 'Wolf3D_Head') check(source.primitives[0].targets.length > 0, 'Lost face shapes')
     if (panels.some((p) => p.node === mesh.name))
       check(!source.primitives[0].targets, 'Retained recorded garment motion')
