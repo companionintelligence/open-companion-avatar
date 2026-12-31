@@ -315,7 +315,24 @@ export const App = () => {
     // Opening settings hides the tour controls. Never leave their microphone running.
     if (controlsOpen) cancelTalk?.()
   }, [controlsOpen, cancelTalk])
-  const { withVoiceConsent, cancelVoiceConsent } = useMicrophoneConsent(sttSettings.remote, agent.actions.stopVADListening, usesPocketEars(pocket))
+  const localMic = usesPocketEars(pocket)
+  const { withVoiceConsent, cancelVoiceConsent } = useMicrophoneConsent(sttSettings.remote, agent.actions.stopVADListening, localMic)
+  const initializeDetector = agent.actions.initializeVAD
+  // The bundled detector can compile while the guide is idle. Controller.load
+  // cannot request a stream. Only a later start after the mic tap can do so.
+  useEffect(() => {
+    if (!localMic || !stage.ready || showOnboarding || appState.microphone || document.hidden ||
+        typeof window.requestIdleCallback !== 'function') return
+    const idle = window.requestIdleCallback(() => {
+      if (!document.hidden) initializeDetector()
+    }, { timeout: 1500 })
+    return () => window.cancelIdleCallback(idle)
+  }, [localMic, stage.ready, showOnboarding, appState.microphone, initializeDetector])
+
+  // Leave time for on-device recognition during setup and visitor speech.
+  // The scene never paces immersive frames and the guide keeps full lip sync.
+  const preparingInput = localMic && appState.microphone && !agent.state.ttsIsSpeaking &&
+    (!agent.state.vadIsListening || agent.state.vadIsDetecting)
 
   const handleAppStateChange = useCallback((newAppState: AppConfig) => {
     if (newAppState.microphone && !appState.microphone) {
@@ -358,7 +375,7 @@ export const App = () => {
   useEffect(() => {
     const starting = appState.microphone && !wasListening.current
     wasListening.current = appState.microphone
-    if (starting && usesPocketEars(pocket) && !showOnboarding && !company && !document.hidden &&
+    if (starting && localMic && !showOnboarding && !company && !document.hidden &&
         (!talk || talk.stage === 'idle') && !agent.state.llmThinking && !agent.state.ttsIsSpeaking) {
       introduce()
     }
@@ -521,7 +538,7 @@ export const App = () => {
         <h1 className="visually-hidden">{pageName}</h1>
         <ReplyAnnouncer characterName={avatarName} conversation={agent.services.conversation.state} />
         <Viewport3D
-          pocketWaiting={llmSettings.llm_provider === 'pocket' && agent.state.llmThinking}
+          pocketWaiting={preparingInput || (pocket && agent.state.llmThinking)}
           talk={talk}
           sceneConfig={activeSceneConfig}
           visemeService={agent.services.visemes}
