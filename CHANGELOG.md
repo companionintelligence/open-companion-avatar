@@ -89,6 +89,7 @@ iPhone and iPad build that went to Apple on December 25, 2026 does not have what
 - When Ollama does not answer, the app names what to add to `OLLAMA_ORIGINS`, or says that it needs an https address.
 - An Android phone with an old Android System WebView stayed on the start screen. Now the app says what to update.
 - The Android app closed when you answered Android's first question about the microphone.
+- With Android System WebView or Chrome 93 to 110, many panels had no background and were hard to read.
 - Moving to a new Android phone no longer copies the app's settings.
 
 ### For servers

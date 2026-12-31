@@ -33,7 +33,7 @@ export const ConnectionStatusPanel = ({
         padding: '0.75rem',
         borderRadius: 'var(--radius-md)',
         border: '0.0625rem solid var(--border)',
-        background: 'color-mix(in srgb, var(--popover) 75%, transparent)',
+        background: 'var(--popover-75)',
         fontSize: '0.8rem',
         color: 'var(--muted-foreground)'
       }}
