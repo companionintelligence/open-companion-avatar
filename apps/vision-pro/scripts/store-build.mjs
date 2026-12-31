@@ -1,5 +1,6 @@
 // Prepare a WebSpatial IPA. Uploading is deliberately separate from the build.
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { checkReportEndpoint } from '../../../scripts/report-endpoint.mjs'
 import { checkRelease } from '../../mobile/scripts/check-release.mjs'
+import lock from '../../../scripts/pocket-assets/assets.lock.json' with { type: 'json' }
 
 function publicUrl(value, key) {
   let url
@@ -41,12 +43,14 @@ export function plan(env, store, candidate = checkRelease()) {
   }
   const serverKey = store ? 'XR_PROD_SERVER' : 'XR_PRE_SERVER'
   const base = publicUrl(env[serverKey], serverKey)
+  if (env.POCKET_PACK && !['text', 'full'].includes(env.POCKET_PACK))
+    throw new Error('Use POCKET_PACK=text or POCKET_PACK=full')
   publicUrl(checkReportEndpoint(env.REPORT_ENDPOINT, { release: true }), 'REPORT_ENDPOINT')
   // In the pinned builder updateVersion() sets CURRENT_PROJECT_VERSION only.
   const args = ['build', '--platform', 'visionos', '--base', base, '--bundle-id', id, '--teamId', team,
     '--version', String(build)]
   if (store) args.push('--buildType', 'app-store-connect')
-  return { id, build, appleVersion, args, base,
+  return { id, build, appleVersion, args, base, pocket: Boolean(env.POCKET_PACK),
     settings: 'MARKETING_VERSION = ' + appleVersion + '\nCURRENT_PROJECT_VERSION = ' + build + '\n' }
 }
 
@@ -75,21 +79,69 @@ export function verifyPrivacy(info) {
   }
 }
 
+// The window loads Pocket from the hosted origin, independently of the native
+// room. Verify the entry module and probe large files without downloading them.
+async function verifyPocket(get) {
+  const entry = 'pocket-avatar.js'
+  const [size, sha] = lock.bundled[entry]
+  const sdk = await get('/pocket-sdk/' + entry)
+  if (sdk.status !== 200 || !sdk.body || !/^(application|text)\/javascript\s*(;|$)/i.test(sdk.headers.get('content-type'))) {
+    await sdk.body?.cancel()
+    throw new Error('Expected Pocket JavaScript module')
+  }
+  const hash = createHash('sha256')
+  let received = 0
+  for await (const chunk of sdk.body) {
+    received += chunk.length
+    if (received > size) throw new Error('Oversized Pocket module')
+    hash.update(chunk)
+  }
+  if (received !== size || hash.digest('hex') !== sha) throw new Error('Hosted Pocket SDK differs from candidate')
+
+  const weights = Object.keys(lock.assets).filter(name => name.startsWith('makers/brain/') && name.endsWith('.onnx_data'))
+  if (!weights.length) throw new Error('Missing Pocket model pins')
+  const runtimes = ['asyncify', 'jspi'].map(type => 'photo/run/ort-wasm-simd-threaded.' + type + '.wasm')
+  for (const name of [...runtimes, ...weights]) {
+    const [total] = lock.assets[name]
+    const response = await get('/pocket-sdk/' + name, { Range: 'bytes=0-0', 'Accept-Encoding': 'identity' })
+    const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+    if (response.status !== 206 || response.headers.get('content-range') !== 'bytes 0-0/' + total ||
+        !response.body || mime === 'text/html' || (name.endsWith('.wasm') && mime !== 'application/wasm')) {
+      // A server ignoring Range may be sending the entire model.
+      await response.body?.cancel()
+      throw new Error('Invalid Pocket asset range or content type for ' + name)
+    }
+    let bytes = 0
+    for await (const chunk of response.body) {
+      bytes += chunk.length
+      if (bytes > 1) break
+    }
+    if (bytes !== 1) throw new Error('Invalid Pocket range body for ' + name)
+  }
+}
+
 // The WebSpatial CLI reads the local manifest even when the hosted origin
 // serves an unrelated web app. Check the actual entry point before signing.
-export async function verifyHost(base, request = fetch) {
+export async function verifyHost(base, request = fetch, pocket = false) {
+  const page = publicUrl(base, 'WebSpatial host')
   const local = JSON.parse(readFileSync(new URL('../public/manifest.json', import.meta.url), 'utf8'))
-  const get = async path => {
-    const response = await request(new URL(path, base), { redirect: 'error', signal: AbortSignal.timeout(15000) })
-    if (!response.ok) throw new Error('WebSpatial host returned HTTP ' + response.status)
+  const get = async (path, headers) => {
+    const response = await request(new URL(path, page), {
+      headers, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000)
+    })
+    if (!response.ok || response.redirected) {
+      await response.body?.cancel()
+      throw new Error('WebSpatial host returned HTTP ' + response.status + ' for ' + path)
+    }
     return response
   }
-  const html = await (await get(base)).text()
+  const html = await (await get(page)).text()
   if (!/<html\b[^>]*\bclass=["'][^"']*\bis-spatial\b/i.test(html)) {
     throw new Error('Expected the XR_ENV=avp WebSpatial entry point')
   }
   const manifest = await (await get('/manifest.json')).json().catch(() => null)
   if (!isDeepStrictEqual(manifest, local)) throw new Error('Hosted WebSpatial manifest differs from candidate')
+  if (pocket) await verifyPocket(get)
 }
 
 async function main(mode) {
@@ -100,7 +152,8 @@ async function main(mode) {
   process.chdir(fileURLToPath(new URL('../', import.meta.url)))
   const folder = 'build/' + mode + '-' + expected.build
   if (existsSync(folder)) throw new Error('Use a clean checkout or move the previous output first')
-  await verifyHost(expected.base)
+  await verifyHost(expected.base, fetch, expected.pocket)
+  if (expected.pocket) console.log('Verified hosted Pocket SDK and text model range responses')
   const temp = mkdtempSync(join(tmpdir(), 'avatar-vision-'))
   try {
     const config = writeVisionConfig(temp, expected)

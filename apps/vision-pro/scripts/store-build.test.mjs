@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { plan, verifyHost, verifyPrivacy, writeVisionConfig } from './store-build.mjs'
+import lock from '../../../scripts/pocket-assets/assets.lock.json' with { type: 'json' }
 
 test('the app target receives its own plist and retains the candidate versions', t => {
   const dir = mkdtempSync(join(tmpdir(), 'vision-test-'))
@@ -44,6 +45,72 @@ test('the hosted origin must serve this spatial build before signing', async () 
   await assert.rejects(verifyHost(base, site(html, html)), /manifest/)
   await assert.rejects(verifyHost(base, site(html, '{}')), /manifest/)
   await assert.rejects(verifyHost(base, async () => new Response('', { status: 403 })), /403/)
+})
+
+test('only explicit Pocket candidates require the hosted text model on their selected origin', () => {
+  const env = { XR_TEAM_ID: 'ABCDE12345', XR_BUNDLE_ID: 'com.example.vision',
+    XR_PRE_SERVER: 'https://preview.example/', XR_PROD_SERVER: 'https://store.example/',
+    REPORT_ENDPOINT: 'https://store.example/report' }
+  const candidate = { appleVersion: '1.2', build: 504004 }
+  assert.equal(plan(env, false, candidate).pocket, false)
+  const preview = plan({ ...env, POCKET_PACK: 'text' }, false, candidate)
+  const store = plan({ ...env, POCKET_PACK: 'full' }, true, candidate)
+  assert.equal(preview.pocket, true)
+  assert.equal(preview.base, env.XR_PRE_SERVER)
+  assert.equal(store.pocket, true)
+  assert.equal(store.base, env.XR_PROD_SERVER)
+  assert.throws(() => plan({ ...env, POCKET_PACK: 'typo' }, true, candidate), /POCKET_PACK/)
+})
+
+test('Pocket preflight pins the module and checks the origin’s WASM and model range responses', async () => {
+  const base = 'https://spatial.example/app/'
+  const sdk = readFileSync(new URL('../../web/public/pocket-sdk/pocket-avatar.js', import.meta.url))
+  const manifest = readFileSync(new URL('../public/manifest.json', import.meta.url))
+  const js = { 'content-type': 'text/javascript; charset=utf-8' }
+  const ranges = []
+  const host = (override = () => undefined) => async (url, options) => {
+    assert.equal(url.origin, 'https://spatial.example')
+    assert.equal(url.username + url.password + url.search + url.hash, '')
+    assert.equal(options.credentials, 'omit')
+    assert.equal(options.redirect, 'error')
+    assert.equal(options.cache, 'no-store')
+    if (url.pathname === '/app/') return new Response('<html class="is-spatial">')
+    if (url.pathname === '/manifest.json') return new Response(manifest)
+    assert.match(url.pathname, /^\/pocket-sdk\//)
+    const name = url.pathname.slice('/pocket-sdk/'.length)
+    if (name === 'pocket-avatar.js') return override(name) ?? new Response(sdk, { headers: js })
+    assert.deepEqual(options.headers, { Range: 'bytes=0-0', 'Accept-Encoding': 'identity' })
+    ranges.push(name)
+    const headers = { 'content-range': 'bytes 0-0/' + lock.assets[name][0],
+      'content-type': name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream' }
+    return override(name, headers) ?? new Response('x', { status: 206, headers })
+  }
+  await verifyHost(base, host(), true)
+  assert.equal(ranges.filter(name => name.endsWith('.wasm')).length, 2)
+  assert.equal(ranges.filter(name => name.endsWith('.onnx_data')).length, 3)
+  assert.ok(ranges.some(name => name.includes('decoder_model_merged')))
+  for (const url of ['http://spatial.example', 'https://id@spatial.example', base + '?key=abc', base + '#fragment'])
+    await assert.rejects(verifyHost(url, () => assert.fail('unexpected request'), true), /public HTTPS/)
+
+  for (const [response, error] of [
+    [new Response('<html>'), /JavaScript/],
+    [new Response('another build', { headers: js }), /differs/],
+    [new Response('', { status: 302, headers: { location: 'https://unrelated.example' } }), /302/]
+  ]) await assert.rejects(verifyHost(base, host(() => response), true), error)
+
+  for (const bad of [
+    () => new Response('whole file'),
+    headers => new Response('x', { status: 206, headers: { ...headers, 'content-range': 'bytes 0-0/1' } }),
+    headers => new Response('x', { status: 206, headers: { ...headers, 'content-type': 'text/html' } }),
+    headers => new Response('xx', { status: 206, headers })
+  ]) {
+    const wrongModel = host((name, headers) => name.includes('decoder_model_merged') ? bad(headers) : undefined)
+    await assert.rejects(verifyHost(base, wrongModel, true), /decoder_model_merged/)
+  }
+  const wrongMime = host((name, headers) => name.endsWith('.wasm')
+    ? new Response('x', { status: 206, headers: { ...headers, 'content-type': 'application/octet-stream' } })
+    : undefined)
+  await assert.rejects(verifyHost(base, wrongMime, true), /\.wasm/)
 })
 
 test('Deno and pnpm package locally through the same validated WebSpatial tasks', () => {
