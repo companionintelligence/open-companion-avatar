@@ -34,10 +34,19 @@ describe('the files', () => {
     const closure = [...npmClosure(parsePnpmLock(read('pnpm-lock.yaml')), ['packages/core']).values()]
     const vad = closure.filter((p) => p.name === '@ricky0123/vad-web')
     expect(vad.map((p) => p.version)).toEqual([assets.versions['@ricky0123/vad-web']])
-    // The lockfile holds two onnxruntime-web versions (vits-web pins an older one).
+    // The lockfile holds several onnxruntime-web versions (vits-web pins an older one).
     expect(read('pnpm-lock.yaml')).toContain(
       `  '@ricky0123/vad-web@${assets.versions['@ricky0123/vad-web']}':\n    dependencies:\n      onnxruntime-web: ${assets.versions['onnxruntime-web']}\n`
     )
+  })
+
+  it('resolves the recognizer’s ONNX declarations from the same runtime as its web backend', () => {
+    // Transformers imports onnxruntime-common in env.d.ts. Hoisting the older
+    // vits-web declarations here would reject the worker’s wasm and mjs URLs.
+    const core = createRequire(path.join(root, 'packages/core/package.json'))
+    const recognizer = createRequire(core.resolve('@huggingface/transformers'))
+    const backend = createRequire(recognizer.resolve('onnxruntime-web'))
+    expect(recognizer.resolve('onnxruntime-common')).toBe(backend.resolve('onnxruntime-common'))
   })
 
   it('are byte for byte the installed ones', () => {
