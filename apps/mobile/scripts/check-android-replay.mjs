@@ -75,8 +75,10 @@ function validateTrial(trial, turns, seen) {
       (!confirmed || (confirmed.turn === n && confirmed.end >= first.end && confirmed.end <= recognized.end)) &&
       recognized.type === 'end' && recognized.turn === n && recognized.end >= first.end &&
       isDeepStrictEqual(visits[cursor++], recognized) && text(recognized.text), 'missing or mismatched recognition')
-    if (durations.some(key => Object.hasOwn(recognized, key))) {
-      check(durations.every(key => Number.isSafeInteger(recognized[key]) && recognized[key] >= 0) &&
+    const cpu = recognized.decoderCpuMs
+    if (cpu !== undefined || durations.some(key => Object.hasOwn(recognized, key))) {
+      check((cpu === undefined || (Number.isSafeInteger(cpu) && cpu >= 0)) &&
+        durations.every(key => Number.isSafeInteger(recognized[key]) && recognized[key] >= 0) &&
         recognized.queuePeakMs >= recognized.queueMs && recognized.decoderOnsetMs <= recognized.decoderStartMs &&
         recognized.nativeTailMs >= recognized.deliveryMs && recognized.endpointMs % 20 === 0,
         'incomplete or inconsistent decoder timings')

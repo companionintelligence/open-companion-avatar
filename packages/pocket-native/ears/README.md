@@ -26,9 +26,12 @@ Only successful `end` events include these timing fields. All are elapsed intege
 | `decoderStartMs` | Time spent opening this decoder on the session worker. A decoder claimed from initial standby reports zero. |
 | `decoderOnsetMs` | Time spent synchronously opening a missing decoder inside the onset callback. Check queue delays too if frames arrived during preparation. |
 | `decoderMs` | Accumulated time in Vosk feed calls across the turn, including any final partial packet. |
+| `decoderCpuMs` | CPU time consumed on the decoder thread inside the same feed calls. Omitted if the Android thread clock is unavailable, denied or moves backwards. |
 | `finalizeMs` | Partial packet flush and recognizer finalization. |
 | `deliveryMs` | Posting the event from the decoder worker through dispatch on the Android UI thread. |
 | `nativeTailMs` | Last frame classified as voiced, measured from its read completion to UI dispatch. This excludes subsequent WebView and JavaScript callbacks. |
+
+Compare `decoderCpuMs` with `decoderMs` on the same turn. A large elapsed-time gap suggests that the thread waited or was descheduled. The CPU counter excludes work on other threads and cannot establish the cause of a delay by itself.
 
 For a long tail, first compare quiet duration with the queue, finalization and UI delays. Compare native dispatch with the replay harness's independently measured time to the JavaScript callback. The detector's last voiced frame can differ from the known last sample of a test clip. Report only durations in shared diagnostics and keep transcripts and session identifiers private.
 

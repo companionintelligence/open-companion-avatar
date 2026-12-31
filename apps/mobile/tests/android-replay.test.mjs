@@ -25,7 +25,7 @@ function replay(offset = 1000000, latencies = [1250, 950]) {
     const input = { play: inputs[i], startMs: voiceEndMs - 1200, voiceEndMs, actualTailMs: voiceEndMs + 15 }
     const event = (type, time) => ({ turn, type, end: time, epoch: offset + time })
     const recognized = { ...event('end', end + 400), text: privateValue, endpointMs: 280,
-      queueMs: 5, queuePeakMs: 25, decoderMs: 250, decoderStartMs: 30, decoderOnsetMs: 0,
+      queueMs: 5, queuePeakMs: 25, decoderMs: 250, decoderCpuMs: 198, decoderStartMs: 30, decoderOnsetMs: 0,
       finalizeMs: 45, deliveryMs: 8, nativeTailMs: 358 }
     detail.visits.push(event('start', end - 1100), event('confirmed', end - 850), recognized)
     const begin = { id: 'PocketNative', op: 'begin', turn, first: true, question: privateValue,
@@ -68,6 +68,10 @@ test('requires the requested count of distinct trials and all expected turns', t
   const single = save(replay(3000000, [950]))
   assert.equal(run('--trials', '1', single), false)
   assert.equal(run('--trials', '1', '--turns', '1', single), true)
+  const optionalClock = replay()
+  delete optionalClock.turns[0].recognized.decoderCpuMs
+  optionalClock.turns[1].recognized.decoderCpuMs = 0
+  assert.equal(run('--trials', '1', save(optionalClock)), true)
   const legacy = replay()
   delete legacy.inputs
   delete legacy.detail.audioJobs
@@ -97,6 +101,7 @@ test('rejects missing completion evidence, unwanted I/O and inconsistent clocks 
     x => { delete x.detail.audioJobs[1].end }, x => { delete x.detail.opened },
     x => { x.turns[1].input.play = 1 }, x => { x.turns[0].input.voiceEndMs += 50 },
     x => { x.turns[1].voiceMs = '950' }, x => { x.turns[0].sttMs = null },
+    x => { x.turns[0].recognized.decoderCpuMs = -1 }, x => { x.turns[1].recognized.decoderCpuMs = '13' },
     x => { x.turns[0].recognized.queueMs = 53 }, x => { x.detail.native.reverse() },
     x => { x.turns[0].played.ended -= 210 }, x => { x.turns[1].played.state = 'suspended' },
     x => { x.turns[0].played.epoch += 30; x.turns[0].voiceMs += 30 },

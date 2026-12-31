@@ -36,6 +36,13 @@ public final class PocketMic extends Plugin {
     private static final Frame END = new Frame();
 
     private static long ms(long nanos) { return TimeUnit.NANOSECONDS.toMillis(nanos); }
+    // Never substitute elapsed time for a missing CPU clock or fail the microphone
+    // because a device disallows an optional diagnostic.
+    private static long cpuNanos() {
+        try { return android.os.Debug.threadCpuTimeNanos(); }
+        catch (RuntimeException | LinkageError unavailable) { return -1; }
+    }
+
     private static final String UNAVAILABLE = "OFFLINE_UNAVAILABLE";
     private static final String DENIED = "PERMISSION_DENIED";
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
@@ -233,7 +240,7 @@ public final class PocketMic extends Plugin {
         OfflineEar ear;
         boolean primed;
         final PocketEndpoint.Packets packets = new PocketEndpoint.Packets();
-        long queued, peakQueue, decodeTime, decoderStart, onsetWait;
+        long queued, peakQueue, decodeTime, decodeCpu, decoderStart, onsetWait;
         // Up to three seconds of jitter while the first decoder starts. Never drop a word
         // silently or let a stalled consumer grow memory without bound.
         final ArrayBlockingQueue<Frame> audio = new ArrayBlockingQueue<>(150);
@@ -340,7 +347,7 @@ public final class PocketMic extends Plugin {
         @Override public void begin() throws Exception {
             turn++;
             peakQueue = queued;
-            decodeTime = 0;
+            decodeTime = decodeCpu = 0;
             onsetWait = 0;
             if (!primed) {
                 prime();
@@ -353,8 +360,11 @@ public final class PocketMic extends Plugin {
         private void decode(byte[] packet) throws Exception {
             if (packet == null) return;
             long before = System.nanoTime();
+            long cpuBefore = decodeCpu < 0 ? -1 : cpuNanos();
             ear.feed(packet);
+            long cpuAfter = cpuBefore < 0 ? -1 : cpuNanos();
             decodeTime += System.nanoTime() - before;
+            decodeCpu = cpuBefore < 0 || cpuAfter < cpuBefore ? -1 : decodeCpu + (cpuAfter - cpuBefore);
         }
 
         @Override public void feed(byte[] pcm) throws Exception { decode(packets.append(pcm)); }
@@ -375,6 +385,7 @@ public final class PocketMic extends Plugin {
                 data.put("queueMs", ms(queued));
                 data.put("queuePeakMs", ms(peakQueue));
                 data.put("decoderMs", ms(decodeTime));
+                if (decodeCpu >= 0) data.put("decoderCpuMs", ms(decodeCpu));
                 data.put("decoderStartMs", ms(decoderStart));
                 data.put("decoderOnsetMs", ms(onsetWait));
                 data.put("finalizeMs", ms(finalized - before));
