@@ -109,7 +109,13 @@ export function releaseNotes({
       'session says **Scripted**. If a first message is answered with "run Check connection", open Settings and ' +
       'press **Check connection** once.'
   )
-  line('- Spoken replies, with the system voice, where the app\'s WebView offers speech synthesis.')
+  line(
+    '- Spoken replies, with the system voice, where the app\'s WebView offers speech synthesis.' +
+      (apk
+        ? ' Android\'s does not: there the built-in demo plays recorded lines, and all other replies are text only ' +
+          'unless your own server speaks them.'
+        : '')
+  )
   line(
     '- **On-device** (Settings) is meant to run a small language model with WebGPU. Its engine ships with the app; the ' +
       'model downloads from huggingface.co (and its compiled library from raw.githubusercontent.com) the first time. ' +
@@ -128,9 +134,10 @@ export function releaseNotes({
       'any setting.'
   )
   line(
-    '- No server-side voices, server-side speech recognition or live talk: the app reaches those through a server ' +
-      'address built into it, and these builds have none. Companion memory works when the server you pick is set ' +
-      'up with it.'
+    '- No server-side speech recognition or live talk: the app reaches those through a server address built into it, ' +
+      'and these builds have none. The server you pick with **Proxy** can speak the replies if it has a speech server ' +
+      'behind it: choose **A speech server** as the kind of voice. Companion memory works when the server you pick is ' +
+      'set up with it.'
   )
   line('- Voice input depends on the WebView\'s speech recognition, which the app WebViews may not offer. Text chat always works.')
   line('- No WebXR or immersive mode: it is not available in the apps\' WebViews. Use the website on a headset.')
@@ -164,8 +171,8 @@ export function releaseNotes({
   line()
   line(
     notarized
-      ? 'The app is signed with a Developer ID certificate and notarized by Apple. Open the .dmg, drag **Avatar ' +
-          'Companion** to Applications and open it; macOS asks once whether to open an app from the internet.'
+      ? 'The app is signed with a Developer ID certificate and notarized by Apple. Open the .dmg, drag **Companion ' +
+          'Avatar** to Applications and open it; macOS asks once whether to open an app from the internet.'
       : 'The app is ad-hoc signed and not notarized, so macOS will not open it with a double-click the first time. ' +
           'Open the .dmg and drag **Companion Avatar** to Applications. Then right-click (or Control-click) it in ' +
           'Applications, choose **Open**, and click **Open** again. If macOS still refuses (on macOS 15 and later it ' +
