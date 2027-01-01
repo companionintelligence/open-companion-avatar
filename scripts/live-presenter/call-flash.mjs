@@ -85,7 +85,9 @@ export function flashPool(workers) {
             if (!p) return
             const index = Math.floor((sample - p.offset) / 960)
             // Never replay late pictures. Late batches simply leave Pocket in place.
-            if (index <= p.last) return
+            // Browser captures can be less than 40 ms apart. Do not insert a
+            // Pocket image between two samples of the same FlashHead picture.
+            if (index <= p.last) return null
             p.last = index
             const picture = p.frames.get(index)
             for (const frame of p.frames.keys()) if (frame <= index) p.frames.delete(frame)
@@ -121,5 +123,12 @@ export function loadFlash(root, env = process.env) {
   if (new Set(ids).size !== ids.length || ids.length > 2 || ids.some((id) => !/^[0-9]$/.test(id)))
     throw Error('Expected one or two local FlashHead GPU indices')
   const photo = join(root, 'pocket/files/people/mara-big.jpg')
-  return flashPool(ids.map((id) => new LinesWorker(executable, [id, photo, '--crop', '100'], { side: 384 })))
+  return flashPool(
+    ids.map(
+      (id) =>
+        new LinesWorker(executable, [id, photo, '--crop', '100', '--steps', '4', '--jpeg-quality', '89'], {
+          side: 384,
+        })
+    )
+  )
 }

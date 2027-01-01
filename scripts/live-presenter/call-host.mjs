@@ -57,7 +57,14 @@ export function callHost({
       res.writeHead(403).end()
       return
     }
-    const features = { flash: flash?.available() ? ['mara'] : [], photos, body, cast, clones: clones?.names }
+    const features = {
+      flash: flash?.available() ? ['mara'] : [],
+      photos,
+      body,
+      voices: !!synthesize,
+      cast,
+      clones: clones?.names,
+    }
     if (req.url === '/call?features=1') {
       res
         .writeHead(200, {
@@ -153,6 +160,7 @@ export function callHost({
         const deliver = lease
           ? (jpeg, id, sample) => {
               const frame = lease.picture(id, sample)
+              if (frame === null) return
               if (frame) send(frame.toString('base64'), id, sample, 'flash')
               else send(jpeg, id, sample)
             }

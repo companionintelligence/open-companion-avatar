@@ -212,3 +212,13 @@ it('updates saved FlashHead options when the host finishes loading or loses the 
   fireEvent.click(next.getByRole('button', { name: 'Save and call' }))
   expect(calls.at(-1)?.prefs.flash).toBeUndefined()
 })
+
+it('keeps only the default voice when no voice bank is installed', () => {
+  features.textContent = JSON.stringify({ voices: false })
+  render(<PhoneCall />)
+  const panel = openPicker()
+  const voice = panel.getByLabelText('Voice') as HTMLSelectElement
+  expect(voice.disabled).toBe(true)
+  expect(voice.options).toHaveLength(1)
+  expect(voice.value).toBe('')
+})

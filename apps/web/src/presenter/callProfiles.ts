@@ -15,6 +15,7 @@ export type Profile = { actor: CallActor; prefs: CallPreferences; id?: string }
 export type Guest = { name: string; photo: string; voice: CallActor; style?: CallPreferences['style'] }
 export type Features = {
   flash?: CallActor[]
+  voices?: boolean
   photos?: boolean
   body?: boolean
   clones?: string[]
@@ -45,6 +46,7 @@ export function callFeatures(): Features {
   try {
     const value = JSON.parse(document.getElementById('call-features')?.textContent || '{}')
     return {
+      voices: value.voices === true,
       photos: value.photos === true,
       body: value.body === true,
       flash: flashActors(value.flash),
@@ -133,7 +135,7 @@ export function savedCast(features: Features) {
         if (photo) clean.photo = photo
         if (typeof displayName === 'string' && validName(displayName)) clean.displayName = displayName
         if (typeof memory === 'string' && memory.length <= 480) clean.memory = memory
-        if (cast.includes(voice)) clean.voice = voice
+        if (features.voices && cast.includes(voice)) clean.voice = voice
         if (typeof style === 'string' && Object.hasOwn(styles, style))
           clean.style = style as keyof typeof styles
         if (body && features.body && actor !== 'mara') clean.body = true

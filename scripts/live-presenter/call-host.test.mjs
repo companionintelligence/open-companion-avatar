@@ -67,7 +67,7 @@ test('only the private entry receives a call marker and microphone access', asyn
   const availability = await get('/call?features=1')
   assert.equal(availability.headers['cache-control'], 'no-store')
   assert.equal(availability.headers['content-type'], 'application/json')
-  assert.deepEqual(JSON.parse(availability.body), { flash: [], photos: false, body: false, cast: [] })
+  assert.deepEqual(JSON.parse(availability.body), { flash: [], photos: false, body: false, voices: false, cast: [] })
   assert.equal((await get('/call?features=1', { host, origin: 'https://other.ts.net' })).code, 403)
   assert.match(page.body, /avatar-phone-call/)
   assert.equal(page.headers['cache-control'], 'no-store')

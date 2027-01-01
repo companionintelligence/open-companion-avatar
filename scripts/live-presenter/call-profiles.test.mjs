@@ -58,7 +58,7 @@ test('only the current turn on the leased GPU may supply a timed portrait', () =
   assert.equal(a.picture('one', 0), undefined)
   assert.equal(a.picture('one', 1950), image)
   devices[0].emit('frame', { id, index: 2, jpeg: image })
-  assert.equal(a.picture('one', 2000), undefined)
+  assert.equal(a.picture('one', 2000), null, 'skip a second browser capture within the same FlashHead frame')
   assert.equal(b.picture('one', 1950), undefined)
   controller.abort()
   assert.equal(devices[0].stopped, id)

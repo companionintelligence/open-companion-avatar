@@ -127,6 +127,7 @@ export function CallPicker({
       actor,
       prefs: {
         ...prefs,
+        voice: features.voices ? prefs.voice : undefined,
         flash: allowFlash ? prefs.flash : undefined,
         displayName: name === names[actor] && !prefs.photo ? undefined : name,
         memory: prefs.memory?.trim() || undefined,
@@ -312,18 +313,23 @@ export function CallPicker({
           <label>
             Voice
             <select
-              value={prefs.clone ? 'clone:' + prefs.clone : voice}
+              disabled={!features.voices && !features.clones?.length}
+              value={prefs.clone ? 'clone:' + prefs.clone : features.voices ? voice : ''}
               onChange={(e) => {
                 const key = e.target.value
                 if (key.startsWith('clone:')) edit({ voice: undefined, clone: key.slice(6) })
-                else edit({ voice: key as CallActor, clone: undefined })
+                else edit({ voice: key ? (key as CallActor) : undefined, clone: undefined })
               }}
             >
-              {cast.map((key) => (
-                <option key={key} value={key}>
-                  {voices[key]}
-                </option>
-              ))}
+              {features.voices ? (
+                cast.map((key) => (
+                  <option key={key} value={key}>
+                    {voices[key]}
+                  </option>
+                ))
+              ) : (
+                <option value="">Host default</option>
+              )}
               {!!features.clones?.length && (
                 <optgroup label="Private voices">
                   {features.clones.map((clone) => (
