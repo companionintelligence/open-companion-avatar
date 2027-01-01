@@ -240,6 +240,7 @@ public final class PocketMic extends Plugin {
         OfflineEar ear;
         boolean primed, prepareNext;
         PocketTurnPriority priority;
+        final PocketDecodeHints hints = BuildConfig.POCKET_QA_DECODE_HINTS ? new PocketDecodeHints() : null;
         long finishedAt;
         final PocketEndpoint.Packets packets = new PocketEndpoint.Packets();
         long queued, peakQueue, decodeTime, decodeCpu, decoderStart, onsetWait;
@@ -356,6 +357,7 @@ public final class PocketMic extends Plugin {
         }
 
         private void releasePriority() {
+            if (hints != null) hints.close();
             if (priority != null) priority.close();
             priority = null;
         }
@@ -372,6 +374,7 @@ public final class PocketMic extends Plugin {
                 onsetWait = decoderStart;
             }
             primed = false;
+            if (hints != null) hints.start(getContext());
             dispatch(event("start", null), 0);
         }
 
@@ -381,7 +384,9 @@ public final class PocketMic extends Plugin {
             long cpuBefore = decodeCpu < 0 ? -1 : cpuNanos();
             ear.feed(packet);
             long cpuAfter = cpuBefore < 0 ? -1 : cpuNanos();
-            decodeTime += System.nanoTime() - before;
+            long elapsed = System.nanoTime() - before;
+            decodeTime += elapsed;
+            if (hints != null) hints.report(elapsed);
             decodeCpu = cpuBefore < 0 || cpuAfter < cpuBefore ? -1 : decodeCpu + (cpuAfter - cpuBefore);
         }
 
@@ -404,6 +409,7 @@ public final class PocketMic extends Plugin {
                 data.put("queueMs", ms(queued));
                 data.put("queuePeakMs", ms(peakQueue));
                 data.put("decoderMs", ms(decodeTime));
+                if (hints != null) data.put("decoderHintReports", hints.reports());
                 if (decodeCpu >= 0) data.put("decoderCpuMs", ms(decodeCpu));
                 data.put("decoderStartMs", ms(decoderStart));
                 data.put("decoderOnsetMs", ms(onsetWait));
