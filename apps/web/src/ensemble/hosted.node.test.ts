@@ -308,7 +308,12 @@ it('acknowledges a note in the addressed voice and keeps both speakers focused a
 describe('a returning visitor’s next step', () => {
   it('can resume each real home, leaves forks to the visitor, and stays put on a question', () => {
     for (const scene of SCENES.filter(hasJourney)) {
-      const packet = { ...visit, id: scene.id, text: 'Let’s pick up where we left off.', progress: { step: 0, away: false } }
+      const packet = {
+        ...visit,
+        id: scene.id,
+        text: 'Let’s pick up where we left off.',
+        progress: { step: 0, away: false }
+      }
       const start = unpack(packet)
       expect(start.choices, scene.id).toHaveLength(1)
       expect(start.choices[0], scene.id).not.toBe('talk')

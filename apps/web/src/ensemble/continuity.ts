@@ -1,4 +1,12 @@
-import { conversationOwner, beginning, keepTurns, recall, validProgress, type Memory, type Progress } from '@ci-avatar/core'
+import {
+  conversationOwner,
+  beginning,
+  keepTurns,
+  recall,
+  validProgress,
+  type Memory,
+  type Progress
+} from '@ci-avatar/core'
 
 // The anonymous profile preserves existing keys. Never include the owner in an AI packet.
 export function castScope(id: string) {
@@ -15,7 +23,7 @@ type Snapshot = { progress: Progress; notes: Memory['notes']; guestNotes: Memory
 export type Continuity = Snapshot & { expires: number; revision: string }
 
 function notes(value: unknown): value is Memory['notes'] {
-  return Array.isArray(value) && value.length === 2 && value.every(n => typeof n === 'string' && n.length <= 240)
+  return Array.isArray(value) && value.length === 2 && value.every((n) => typeof n === 'string' && n.length <= 240)
 }
 
 function chapter(p: Progress) {
@@ -30,10 +38,22 @@ export function readContinuity(id: string): Continuity | undefined {
     if (!raw) return
     const value: Continuity = JSON.parse(raw)
     const progress = chapter(value?.progress)
-    if (progress && Number.isSafeInteger(value.expires) && value.expires > Date.now() &&
-        value.expires <= Date.now() + lifetime && typeof value.revision === 'string' &&
-        notes(value.notes) && notes(value.guestNotes)) {
-      return { progress, notes: value.notes, guestNotes: value.guestNotes, expires: value.expires, revision: value.revision }
+    if (
+      progress &&
+      Number.isSafeInteger(value.expires) &&
+      value.expires > Date.now() &&
+      value.expires <= Date.now() + lifetime &&
+      typeof value.revision === 'string' &&
+      notes(value.notes) &&
+      notes(value.guestNotes)
+    ) {
+      return {
+        progress,
+        notes: value.notes,
+        guestNotes: value.guestNotes,
+        expires: value.expires,
+        revision: value.revision
+      }
     }
   } catch {
     // No usable save. Corrupt or expired entries must never reach an inference request.
@@ -47,7 +67,9 @@ function dropSession(id: string) {
   try {
     sessionStorage.removeItem(key(id))
     sessionStorage.removeItem(journal(id))
-  } catch { /* private window */ }
+  } catch {
+    /* private window */
+  }
 }
 
 export function clearContinuity(id: string) {
@@ -66,10 +88,13 @@ export function saveContinuity(id: string, current: Continuity | undefined, data
   const progress = chapter(data.progress)
   if (!progress || !notes(data.notes) || !notes(data.guestNotes)) return
   const snapshot = { progress, notes: data.notes, guestNotes: data.guestNotes }
-  if (current &&
-      JSON.stringify(progress) === JSON.stringify(current.progress) &&
-      current.notes.every((note,i) => note === data.notes[i]) &&
-      current.guestNotes.every((note,i) => note === data.guestNotes[i])) return current
+  if (
+    current &&
+    JSON.stringify(progress) === JSON.stringify(current.progress) &&
+    current.notes.every((note, i) => note === data.notes[i]) &&
+    current.guestNotes.every((note, i) => note === data.guestNotes[i])
+  )
+    return current
   try {
     const saved = { ...snapshot, expires: Date.now() + lifetime, revision: crypto.randomUUID() }
     localStorage.setItem(key(id), JSON.stringify(saved))
@@ -83,7 +108,9 @@ export function saveContinuity(id: string, current: Continuity | undefined, data
 function mark(id: string, saved: Continuity) {
   try {
     sessionStorage.setItem(key(id), saved.revision)
-  } catch { /* the checkpoint remains usable without session storage */ }
+  } catch {
+    /* the checkpoint remains usable without session storage */
+  }
 }
 
 // Choosing a tab-only visit leaves the separate browser save untouched. Clear
@@ -93,7 +120,9 @@ export function openContinuity(id: string, enabled: boolean) {
   try {
     const previous = sessionStorage.getItem(key(id)) ?? undefined
     if (previous !== saved?.revision) dropSession(id)
-  } catch { /* no local transcript */ }
+  } catch {
+    /* no local transcript */
+  }
   if (saved) mark(id, saved)
   return saved
 }
@@ -109,9 +138,12 @@ export function tabProgress(id: string) {
 export function setContinuity(id: string, enabled: boolean) {
   if (!enabled) return true
   const saved = openContinuity(id, true)
-  return !!saved || !!saveContinuity(id, undefined, {
-    progress: tabProgress(id),
-    notes: recall(castScope(id)).notes,
-    guestNotes: recall(castScope(id) + '.guest').notes
-  })
+  return (
+    !!saved ||
+    !!saveContinuity(id, undefined, {
+      progress: tabProgress(id),
+      notes: recall(castScope(id)).notes,
+      guestNotes: recall(castScope(id) + '.guest').notes
+    })
+  )
 }

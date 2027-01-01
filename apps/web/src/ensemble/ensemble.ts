@@ -65,7 +65,15 @@ import { outcomes, saveDecision, onOutcomes, clearDecisions } from './outcomes'
 import { voice, warmVoices } from './voices'
 import { generate, hosted, type Engine } from './inference'
 import { delay, perform } from './speech'
-import { castScope, clearContinuity, openContinuity, readContinuity, saveContinuity, tabProgress, type Continuity } from './continuity'
+import {
+  castScope,
+  clearContinuity,
+  openContinuity,
+  readContinuity,
+  saveContinuity,
+  tabProgress,
+  type Continuity
+} from './continuity'
 
 type Errand = { owner: Resident; partner?: Resident; target: string; period: number }
 export type Display = {
@@ -99,14 +107,18 @@ export type Display = {
 // Only a clear selection at a real fork should commit a branch. A mention
 // inside a question or a refusal ("don't call the market") is not a vote.
 function spokenChoice(text: string, labels: string[]) {
-  const clean = (s: string) => s.toLowerCase().trim().replace(/[.!?]+$/, '')
+  const clean = (s: string) =>
+    s
+      .toLowerCase()
+      .trim()
+      .replace(/[.!?]+$/, '')
   const choice = clean(text)
     .replace(/^(?:please |let['’]s |i(?:['’]d like to|['’]ll)? )/, '')
     .replace(/^(?:go with|choose|pick|try|take) (?:the )?/, '')
     .replace(/,? please$/, '')
   if (/^(?:first(?: one| option)?|option (?:one|1))$/.test(choice)) return 0
   if (/^(?:second(?: one| option)?|option (?:two|2))$/.test(choice)) return 1
-  return labels.findIndex(label => clean(label) === choice)
+  return labels.findIndex((label) => clean(label) === choice)
 }
 
 export class Ensemble {
@@ -153,7 +165,7 @@ export class Ensemble {
     this.scope = castScope(scene.id)
     this.journal = 'ci.scene.journey.1.' + this.scope
     this.saved = preview ? undefined : openContinuity(scene.id, remember)
-    const progress = preview ? { ...beginning(), away: true } : this.saved?.progress ?? tabProgress(scene.id)
+    const progress = preview ? { ...beginning(), away: true } : (this.saved?.progress ?? tabProgress(scene.id))
     this.scene = progress.away ? fieldScene(scene.id) : scene
     this.cast = cast
     this.agent = agent
@@ -185,7 +197,12 @@ export class Ensemble {
       rememberAcrossVisits: !!this.saved,
       memoryError: remember && !this.saved,
       otherSave: !preview && !this.saved && !!readContinuity(scene.id),
-      remembered: !!(this.saved || this.memory.turns.length || this.guestMemory.turns.length || progress.guest !== undefined),
+      remembered: !!(
+        this.saved ||
+        this.memory.turns.length ||
+        this.guestMemory.turns.length ||
+        progress.guest !== undefined
+      ),
       automatic: !preview && !matchMedia('(prefers-reduced-motion: reduce)').matches
     }
     this.unsubscribePast = onOutcomes(scene.id, () => {
@@ -1114,7 +1131,13 @@ export class Ensemble {
     this.memory = { turns: [], notes: ['', ''] }
     this.guestMemory = { turns: [], notes: ['', ''] }
     this.take = []
-    this.update({rememberAcrossVisits: false, otherSave: !!current, notes: this.memory.notes, guestNote: '', lines: []})
+    this.update({
+      rememberAcrossVisits: false,
+      otherSave: !!current,
+      notes: this.memory.notes,
+      guestNote: '',
+      lines: []
+    })
     return false
   }
 

@@ -39,9 +39,17 @@ let last: Display
 let company: Ensemble
 
 function open(engine: Engine = model, remembered = false) {
-  return new Ensemble(kitchen, cast, {} as AgentService, engine, (s) => {
-    last = s
-  }, false, remembered)
+  return new Ensemble(
+    kitchen,
+    cast,
+    {} as AgentService,
+    engine,
+    (s) => {
+      last = s
+    },
+    false,
+    remembered
+  )
 }
 beforeEach(() => {
   owner = null
@@ -732,7 +740,11 @@ describe('returning to a cast on this browser', () => {
   const key = 'ci.scene.continuity.1.kitchen'
   const travel = () => {
     company.close()
-    for (const prefix of ['ci.scene.ensemble.1.kitchen', 'ci.scene.ensemble.1.kitchen.guest', 'ci.scene.journey.1.kitchen'])
+    for (const prefix of [
+      'ci.scene.ensemble.1.kitchen',
+      'ci.scene.ensemble.1.kitchen.guest',
+      'ci.scene.journey.1.kitchen'
+    ])
       sessionStorage.removeItem(prefix)
     company = open(model, !!readContinuity('kitchen'))
   }
@@ -846,11 +858,19 @@ describe('a saved cast chapter', () => {
     }
     expect(clearContinuity('kitchen')).toBe(true)
     expect(setContinuity('kitchen', true)).toBe(true)
-    expect(Object.keys(readContinuity('kitchen')!).sort()).toEqual(['expires', 'guestNotes', 'notes', 'progress', 'revision'])
+    expect(Object.keys(readContinuity('kitchen')!).sort()).toEqual([
+      'expires',
+      'guestNotes',
+      'notes',
+      'progress',
+      'revision'
+    ])
   })
 
   it('leaves a working, visibly unsaved tab if device storage is blocked', async () => {
-    const blocked = () => { throw Error('denied') }
+    const blocked = () => {
+      throw Error('denied')
+    }
     vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked })
     expect(setContinuity('kitchen', false)).toBe(true)
     expect(setContinuity('kitchen', true)).toBe(false)
@@ -907,7 +927,7 @@ describe('a saved cast chapter', () => {
 
   it('never overwrites the current save with a stale chapter', () => {
     company.rememberAcrossVisits(true)
-    const newer = { ...readContinuity('kitchen'), revision: 'a-new-chapter', progress: {step: 1, away: false} }
+    const newer = { ...readContinuity('kitchen'), revision: 'a-new-chapter', progress: { step: 1, away: false } }
     localStorage.setItem(key, JSON.stringify(newer))
     company.travel(true)
     expect(readContinuity('kitchen')).toEqual(newer)

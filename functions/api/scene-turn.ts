@@ -228,11 +228,12 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
     const unspoken = (line: string) =>
       /[[\]{}]|\b(?:start|stop|show|put)-[a-z][\w-]*\b/i.test(line) ||
       names.includes(line.replace(/[^a-z]/gi, '').toLowerCase())
-    const speaksOfSelf = (line: string, index: number) =>
-      line.split(/[^a-z]+/i).includes(people[index].name)
+    const speaksOfSelf = (line: string, index: number) => line.split(/[^a-z]+/i).includes(people[index].name)
     const broken = (lines: { lead: string; reply: string }) =>
       (!anchor && (unspoken(lines.lead) || speaksOfSelf(lines.lead, turn.first))) ||
-      unspoken(lines.reply) || speaksOfSelf(lines.reply, 1 - turn.first) || lines.lead === lines.reply
+      unspoken(lines.reply) ||
+      speaksOfSelf(lines.reply, 1 - turn.first) ||
+      lines.lead === lines.reply
     let lines = await take(choices)
     if (broken(lines)) {
       lines = await take([lines.action], true)
