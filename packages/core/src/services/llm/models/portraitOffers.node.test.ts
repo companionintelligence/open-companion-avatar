@@ -21,7 +21,7 @@ it('removes invented terms from the prior sports club and market sign replies at
     [
       'I sell peaches at a farmer’s market. Give me a short sign.',
       sign + ' Farm fresh, picked this morning, $3 a quart.',
-      sign
+      'Sweet Peaches — Pick a Perfect One.'
     ]
   ]) {
     for (let i = 0; i <= reply.length; ++i) {
@@ -54,6 +54,22 @@ it.each([
   'Use code WELCOME for a free trial!',
   'Get your first lesson fr\u200bee!',
   'Sign up for a ＄１０ voucher.',
+  'Your first visit costs you nothing.',
+  'Join for just 10 per month!',
+  'Membership is only fifteen a month.',
+  'Get a 30-day trial.',
+  'Try at no additional charge.',
+  'Use code SAVE10 at checkout.',
+  'Only 2.99 per kilo.',
+  'Tickets are five each.',
+  'Good through Friday.',
+  'Price: 3 per jar.',
+  'Get a gift with purchase.',
+  'Lifetime access included.',
+  'Get your first month on me.',
+  'No signup fees.',
+  'Our first session won’t cost a thing.',
+  'Sign up for only 9.99!',
   'Picked this morning!'
 ])('withholds the full unsupported offer on every character of %s', (claim) => {
   expect(render('Write a sign.', Array.from(claim))).toBe(clarify)
@@ -73,6 +89,11 @@ it.each([
   'The weather report says 30% chance of rain.',
   'Use a timer to save 10 minutes.',
   '**Get down** to their eye level and use natural light. Try burst mode.',
+  'You can count on us.',
+  'Planning ahead saves time.',
+  'This is a 30-day project.',
+  'Practice once a day.',
+  'Pick one a day.',
   'Offer to bring a chair.'
 ])('preserves ordinary conversation in %s', (text) => {
   expect(render('Any ideas?', Array.from(text))).toBe(text)
@@ -112,10 +133,25 @@ it('accepts only complete, user-confirmed terms, including an explicit repeat', 
   expect(render(question, ['Peaches cost $4 a pound.'])).toBe(clarify)
   expect(render(question, ['Apples cost $4 a quart.'])).toBe(clarify)
   expect(render(question, [expected + ' $1 off today.'])).toBe(clarify)
+  expect(render(question, ['Weekdays only. ' + expected])).toBe(clarify)
+  expect(
+    render('Keep the same approved sentence.', ['Georgia peaches cost $5 each.'], 'Georgia peaches cost $5 each.')
+  ).toBe('Georgia peaches cost $5 each.')
   expect(render('Make it funny.', [expected], question)).toBe(clarify)
   expect(render('Peaches cost $5 a quart.', [expected], question)).toBe(clarify)
   expect(render('Peaches cost $4 a quart?', [expected])).toBe(clarify)
   expect(render('Do not say peaches cost $4 a quart.', [expected])).toBe(clarify)
   expect(render('Keep the same approved sentence.', [expected], 'Peaches cost $4 a quart?')).toBe(clarify)
   expect(render('Peaches cost $4 a quart. Members only.', [expected])).toBe(clarify)
+})
+
+it('omits unsupported produce origins while preserving a sign and other local references', () => {
+  const question = 'I sell peaches at a farmers market. Give me a sign.'
+  expect(render(question, Array.from('Sweet Local Peaches — Grab a Basket Today!'))).toBe(
+    'Sweet Peaches — Grab a Basket Today!'
+  )
+  expect(render(question, ['California Peaches!'])).toBe('Peaches!')
+  expect(render('Make it funny.', ['Sweet Local Peaches!'], question)).toBe('Sweet Peaches!')
+  expect(render('I sell Georgia peaches. Make a sign.', ['Georgia Peaches!'])).toBe('Georgia Peaches!')
+  expect(render('Make a sign for our library.', ['Join the local library!'])).toBe('Join the local library!')
 })

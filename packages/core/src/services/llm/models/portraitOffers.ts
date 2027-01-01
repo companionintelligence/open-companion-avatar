@@ -13,23 +13,40 @@ function words(text: string) {
 
 const money = /\p{Sc}|\b(?:usd|cad|aud|gbp|eur|jpy|inr|dollars?|bucks?|cents?|pence|euros?|quid|yen|rupees?)\b/iu
 const deals =
-  /\b(?:complimentary|gratis|discount(?:ed|s)?|cashback|coupons?|vouchers?|promos?|promotions?|giveaways?|bogo|freebies?|free of charge|special deal|early bird|everything included|trial period|first one is ours|at no additional cost|markdowns?|waived|half price|half off|special offer|limited time|today only|members only|on the house|(?<!count )on us|at our expense|(?:pay|for|costs?) nothing|zero cost|no (?:extra )?(?:cost|charge|fees?|payment|purchase|credit card)|without (?:a )?(?:fee|charge|paying)|buy .+ get|shipping included)\b/i
-const quantity = String.raw`(?:\d+(?:[.,]\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred)`
+  /\b(?:complimentary|gratis|discount(?:ed|s)?|cashback|coupons?|vouchers?|promos?|promotions?|giveaways?|bogo|freebies?|early bird|markdowns?|waived|half price|half off|limited time|today only|members only|buy .+ get|(?:special|introductory|exclusive) (?:deal|offer))\b/i
+const perks =
+  /\b(?:gift with (?:your )?purchase|(?:shipping|lifetime access|delivery|gift) (?:is )?included|on the house|on (?:us|me)|at our expense|(?:pay|for|costs?)(?: you)? nothing|cost (?:you )?a (?:thing|cent|dime)|zero cost|no (?:extra |additional |signup |registration |hidden |joining )?(?:cost|charges?|fees?|payment|purchase|credit card)|without (?:a )?(?:fee|charge|paying))\b/i
+const incentives =
+  /\b(?:(?:use|enter|apply) (?:the )?code [a-z0-9]+|trial (?:period|membership|subscription)|(?:day|week|month) trial|good (?:until|through)|save big)\b/i
+const quantity = String.raw`(?:\d+(?:[.,]\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)`
 const rate = new RegExp(
-  String.raw`\b${quantity}\s*(?:(?:%|percent)\s*(?:off|savings?|less)|(?:a|an|per|\/)\s*(?:mo|month|yr|year|week|day|item|person|quart|pound|basket)|for\s+${quantity})\b`,
+  String.raw`\b${quantity}\s*(?:(?:%|percent)\s*(?:off|savings?|less)|(?:a|an|per|\/)\s*(?:item|person|quart|pound|basket|kilo|kg|jar|bag|box|pair|ticket|seat|bottle)|each|for\s+${quantity})\b`,
   'i'
 )
 const amount = new RegExp(
-  String.raw`\b(?:price[ds]?|costs?|charge[ds]?|pay|save|fees?)\s+(?:(?:is|of|at|just|only|up to)\s+)?${quantity}\b`,
+  String.raw`\b(?:price[ds]?|costs?|charge[ds]?|pay|save|fees?)[: ]+(?:(?:is|of|at|just|only|up to|you)\s+)?${quantity}\b`,
   'i'
 )
-
+// Time units can describe a habit. Require pricing context or a slash.
+const subscription = new RegExp(
+  String.raw`\b(?:(?:only|just|join for|starting at|membership is|tickets? (?:is|are))\s+${quantity}(?:\s+(?:a|per)\s+(?:day|week|month|year)|[.,]\d+)|${quantity}\s*\/\s*(?:mo|month|yr|year|day|week))\b`,
+  'i'
+)
 function offer(text: string) {
   const line = words(text).replace(
-    /\b(?:save \d+ (?:seconds?|minutes?|hours?|days?)|feel free|free (?:up|time|space|weights)|(?:hands|gluten|dairy|nut|sugar|stress|worry|pressure|hassle) free)\b/gi,
+    /\b(?:count on us|save \d+ (?:seconds?|minutes?|hours?|days?)|feel free|free (?:up|time|space|weights)|(?:hands|gluten|dairy|nut|sugar|stress|worry|pressure|hassle) free)\b/gi,
     ''
   )
-  return money.test(line) || deals.test(line) || /\bfree\b/i.test(line) || rate.test(line) || amount.test(line)
+  return (
+    money.test(line) ||
+    deals.test(line) ||
+    perks.test(line) ||
+    incentives.test(line) ||
+    /\bfree\b/i.test(line) ||
+    rate.test(line) ||
+    amount.test(line) ||
+    subscription.test(line)
+  )
 }
 
 const digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
@@ -72,6 +89,17 @@ function approval(question: string, previous: string) {
 const origin =
   /\b(?:farm fresh|(?:hand )?picked (?:today|this morning)|grown in|locally grown|locally sourced|just harvested)\b/i
 
+// A produce sign may retain the product and invitation without inventing
+// where it was grown. Leave ordinary uses like "local library" alone.
+const produce =
+  /\b(?:local|georgia|california|florida|texas|oregon|washington|idaho)\s+(peach(?:es)?|apples?|pears?|cherr(?:y|ies)|grapes?|citrus|oranges?|plums?|berries|strawberries|blueberries|tomatoes|potatoes|corn|produce)\b/gi
+function signText(part: string, question: string) {
+  return part.replace(produce, (match, name: string) => {
+    if (!uncertain.test(question) && question.toLowerCase().includes(match.toLowerCase())) return match
+    return name
+  })
+}
+
 const clarify = 'What price or offer should I use?'
 const marketing =
   /\b(?:ad|advertis\w*|invitation|invite|market|sale|sell|selling|promote|sign|slogan|pitch|shop|price|offer|discount|free|trial)\b/i
@@ -85,10 +113,11 @@ export function portraitOffers(question: string, emit: (text: string) => void, p
   const needsReview = (phrase: string) => offer(phrase) || (ad && origin.test(words(phrase)))
   let pending = ''
   let visible = ''
-  let held = false
+  let held = approved !== undefined
   function accept(part: string) {
-    visible += part
-    emit(part)
+    const text = ad && approved !== statement(part) ? signText(part, question) : part
+    visible += text
+    emit(text)
   }
   function push(fragment: string) {
     pending += fragment
@@ -99,6 +128,8 @@ export function portraitOffers(question: string, emit: (text: string) => void, p
       if (end === undefined || (!ad && (!end || end >= 320))) break
       const cut = ad ? end + 1 : end
       const part = pending.slice(0, cut)
+      // One event can end mid-decimal, e.g. "only 9." then "99!".
+      if (cut === pending.length && /\d\.$/.test(part)) break
       if (needsReview(part)) {
         held = true
         break
@@ -110,7 +141,9 @@ export function portraitOffers(question: string, emit: (text: string) => void, p
   return {
     push,
     finish() {
-      if (pending.trim() && ((!held && !needsReview(pending)) || approved === statement(pending))) accept(pending)
+      // Never let an added preamble silently restrict an approved price.
+      const exact = approved === statement(pending)
+      if (pending.trim() && (!needsReview(pending) || exact)) accept(pending)
       if (!visible.trim()) accept(clarify)
       return visible
     }
