@@ -1472,3 +1472,96 @@ test('a binary portrait keeps its own playback position, skips corrupt and retir
   expect(s.decode).toHaveBeenCalledTimes(2)
   s.session.close()
 })
+
+test('a late closing pose can paint in a network gap without showing the next two prefetched poses', async () => {
+  const s = timedPhone()
+  Object.assign(s.contexts[0], { outputLatency: 0.04 })
+  s.session.ask('Hi')
+  s.socket.receive(phrase)
+  s.frame(301, 0)
+  await vi.advanceTimersByTimeAsync(130)
+  expect(s.draws()).toEqual([301])
+  let finish!: () => void
+  s.decode.mockImplementationOnce(async (blob) => {
+    await new Promise<void>((done) => (finish = done))
+    return { width: blob.size, height: 384, close: s.close }
+  })
+  s.frame(302, 1920)
+  s.frame(303, 2400)
+  s.frame(304, 3360)
+  await vi.advanceTimersByTimeAsync(60)
+  // The last sample was heard at 165 ms. Decode finishes 25 ms later.
+  finish()
+  await vi.advanceTimersByTimeAsync(20)
+  expect(s.draws()).toEqual([301, 302])
+  await vi.advanceTimersByTimeAsync(200)
+  s.socket.receive({ ...phrase, seq: 1, offset: 2400 })
+  expect(s.starts[1]).toBeCloseTo(0.422)
+  await vi.advanceTimersByTimeAsync(50)
+  expect(s.draws()).toEqual([301, 302])
+  await vi.advanceTimersByTimeAsync(10)
+  expect(s.draws()).toEqual([301, 302, 303])
+  await vi.advanceTimersByTimeAsync(40)
+  expect(s.draws()).toEqual([301, 302, 303, 304])
+  s.session.interrupt()
+  expect(s.controls().at(-1)).toEqual({ op: 'interrupt', id: 'one', heardSamples: 3552 })
+  s.session.close()
+  expect(s.close).toHaveBeenCalledTimes(4)
+})
+
+test('an obsolete pose cannot reappear when speech resumes after a long gap', async () => {
+  const s = timedPhone()
+  s.session.ask('Hi')
+  s.socket.receive(phrase)
+  s.frame(301, 0)
+  await vi.advanceTimersByTimeAsync(400)
+  s.frame(302, 1920)
+  await vi.advanceTimersByTimeAsync(40)
+  s.socket.receive({ ...phrase, seq: 1, offset: 2400 })
+  // Another old JPEG misses the last paint before the next phrase starts.
+  await vi.advanceTimersByTimeAsync(11)
+  s.frame(303, 2399)
+  await vi.advanceTimersByTimeAsync(40)
+  expect(s.draws()).toEqual([301])
+  s.session.close()
+  expect(s.close).toHaveBeenCalledTimes(3)
+})
+
+test('a device timestamp anchored at sample zero still governs playback and interruptions', async () => {
+  const s = timedPhone()
+  await vi.advanceTimersByTimeAsync(100)
+  Object.assign(s.contexts[0], {
+    outputLatency: 0.015,
+    getOutputTimestamp: () => ({ contextTime: 0, performanceTime: 100 }),
+  })
+  s.session.ask('Hi')
+  s.socket.receive(phrase)
+  s.frame(301, 0)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(s.draws()).toEqual([])
+  await vi.advanceTimersByTimeAsync(40)
+  expect(s.draws()).toEqual([301])
+  s.session.interrupt()
+  expect(s.controls().at(-1)).toEqual({ op: 'interrupt', id: 'one', heardSamples: 360 })
+  s.session.close()
+})
+
+test.each(['unavailable', 'all-zero'])('%s device timestamps fall back to output latency', async (mode) => {
+  const s = timedPhone()
+  Object.assign(s.contexts[0], {
+    outputLatency: 0.05,
+    getOutputTimestamp: () => {
+      if (mode === 'unavailable') throw new DOMException('Output changed', 'InvalidStateError')
+      return { contextTime: 0, performanceTime: 0 }
+    },
+  })
+  s.session.ask('Hi')
+  s.socket.receive(phrase)
+  s.frame(301, 0)
+  await vi.advanceTimersByTimeAsync(70)
+  expect(s.draws()).toEqual([])
+  await vi.advanceTimersByTimeAsync(10)
+  expect(s.draws()).toEqual([301])
+  expect(s.state()?.phase).toBe('Speaking')
+  s.session.close()
+})

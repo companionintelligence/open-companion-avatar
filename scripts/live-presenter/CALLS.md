@@ -76,11 +76,31 @@ export AVATAR_CALL_PYTHON=/absolute/path/to/venv/bin/python
 export AVATAR_TTS_THREADS=6 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 ```
 
-The [gateway](call-voice.mjs) warms the local CPU worker before listening. A failed warm-up stops startup. To use the original host-browser voices, unset `CALL_KOKORO` and restart the gateway. An interruption releases the caller while the [worker finishes and discards its cancelled job](../live-stories/voiceFailover.test.mjs).
+The [gateway](call-voice.mjs) warms the selected local worker before listening. A failed warm-up stops startup. To use the original host-browser voices, unset `CALL_KOKORO` and restart the gateway. An interruption releases the caller while the [worker finishes and discards its cancelled job](../live-stories/voiceFailover.test.mjs).
 
 The [voice tests](../live-stories/test_timed_kokoro.py) cover how the host reads times, ranges, temperatures, abbreviations and links and adjusts pacing and pauses for questions and clauses.
 
 The [Gaussian faces](../../apps/web/src/presenter/measureLips.node.test.ts) use timed speech sounds and measured audio energy. With Phonon, they estimate English mouth shapes against the waveform. [Mara](../../apps/web/src/presenter/hostMara.node.test.ts) plans motion directly from the audio and needs extra time on the first phrase. In a continuous reply, the next packet can travel up to 200 ms early. [Picture timing tests](../../apps/web/src/presenter/session.dom.test.ts) cover device output delay, dropped frames and interruption. Headset delay depends on what the browser reports.
+
+### Optional GPU speech and dedicated local chat
+
+Keep the tokenizer, style packs and dictionary from [timed Kokoro](#timed-kokoro-voices). For GPU speech use a separate Python 3.12 environment for `AVATAR_CALL_PYTHON`. The [ROCm adapter](../live-stories/call_kokoro_rocm.py) was tested with ROCm PyTorch 2.8, `kokoro==0.9.4` and `loguru==0.7.3`. Provision these two local files outside the web root from [hexgrad/Kokoro-82M at the pinned revision](https://huggingface.co/hexgrad/Kokoro-82M/tree/f3ff3571791e39611d31c381e3a41a3af07b4987).
+
+- `config.json`
+- `kokoro-v1_0.pth`
+
+Set `CALL_KOKORO_ROCM` to their absolute parent directory. The [adapter tests](../live-stories/test_timed_kokoro.py) cover rejection of a mismatched snapshot and reuse of the same style, tokens and sample clock. The worker checks both file digests before importing the model and disables Hub downloads. To select a card, point `AVATAR_CALL_PYTHON` at an executable wrapper like this one. Keep device filtering inside the voice worker so both FlashHead workers can still see their respective cards.
+
+```sh
+#!/bin/sh
+export ROCR_VISIBLE_DEVICES=1 MIOPEN_FIND_MODE=2
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
+exec /absolute/path/to/voice-rocm/bin/python "$@"
+```
+
+Retain the original CPU environment for `AVATAR_MOTION_PYTHON`. To revert, unset `CALL_KOKORO_ROCM`, restore the CPU voice executable and restart. Run the [normalization and five-voice checks](../live-stories/test_kokoro_rocm.py) with the configured environment using `(cd scripts/live-stories && "$AVATAR_CALL_PYTHON" -B -m unittest test_kokoro_rocm)`. Use [the real call benchmark](../measure-host-call.mjs) to measure the full path after startup.
+
+If a shared Ollama server evicts the call model or loads a large context, a second local instance can use the installed call model and a smaller context. For example, use a dedicated service with `OLLAMA_HOST=127.0.0.1:25859`, `OLLAMA_NO_CLOUD=1`, `OLLAMA_CONTEXT_LENGTH=8192` and a local copy of the model. Set `CALL_OLLAMA_PORT=25859` on the gateway. Allow headroom for both model instances. The [session tests](call-session.test.mjs) cover the fixed loopback address, refusal of remote models and the one-token idle warm-up. With no override the gateway uses port 11434.
 
 ### Optional native motion for Mara
 
@@ -94,13 +114,13 @@ export CALL_MARA_MODELS="$PWD/apps/web/dist/pocket/files/photo/m"
 
 The [host adapter](../../apps/web/src/presenter/maraMotion.node.test.ts) uses the 1.5.1 quick planner. It times a local probe before switching and keeps the host browser worker available if the native worker returns an invalid window. Native startup requires all three pinned files. To revert to browser motion, unset `CALL_MARA_MODELS` and restart. Retain the [Pocket Avatar and Callable credits](../../apps/web/public/credits/pocket-notices.txt).
 
-With native motion enabled, the [gateway](call-host.test.mjs) prepares one unused Mara browser when it has no callers. The [standby](call-standby.mjs) suspends portrait animation using [Pocket’s sleep control](../../apps/web/src/presenter/hostMara.node.test.ts) and holds model memory. It can stay available while the first caller uses Jane. The second call takes priority over the spare. Each browser serves at most one caller. A second Mara, an immediate reconnect or the first visit during startup can still have a cold start. Set `CALL_MARA_STANDBY=0` and restart to disable this memory tradeoff.
+With native motion enabled, the [gateway](call-host.test.mjs) can hold a fresh Mara renderer in memory using [Pocket’s sleep control](../../apps/web/src/presenter/hostMara.node.test.ts). On Linux, `CALL_MARA_DRI_PRIME` sets the Mesa device preference only for Pocket browsers. Set `CALL_MARA_STANDBY=0` and restart to turn off Mara preloading.
 
 [Mara’s motion tests](../../apps/web/src/presenter/maraMotion.node.test.ts) cover the native opening window, brief closures on P, B and M, rounded vowels and a return to rest during measured silence. They use the timing of the same speech sent to the phone. A slow or busy planner retains the longer lead. The [phone](../../apps/web/src/presenter/session.dom.test.ts) can request [binary portraits](call-session.test.mjs) with a short JSON header and the original JPEG bytes. Older clients keep their JSON packets.
 
 ### What happens during a pause
 
-With **Hands free** and Kokoro, the [speech gate](../../apps/web/src/presenter/voiceGate.node.test.ts) can send the current utterance after 80 ms of quiet. If speech resumes, the next two attempts wait 96 and 128 ms to avoid mistaking short gaps before consonants for the end of the question. Confirmation still requires 440 ms of quiet. The [host](call-session.test.mjs) may pass a provisional transcript to local Ollama and synthesize the opening phrase. The [phone](../../apps/web/src/presenter/session.dom.test.ts) revokes that work if speech resumes. Only a sample-for-sample match can release a draft. Unconfirmed drafts expire after 2.5 seconds. A discarded draft cannot reach the screen, speakers or conversation history. Keep model request logging off on the host.
+With **Hands free** and Kokoro, the [speech gate](../../apps/web/src/presenter/voiceGate.node.test.ts) can send the current utterance after 80 ms of quiet. If speech resumes, the next two attempts wait 96 and 128 ms to avoid mistaking short gaps before consonants for the end of the question. Confirmation still requires 440 ms of quiet. The [host](call-session.test.mjs) may pass a provisional transcript to local Ollama and synthesize the opening phrase. [FlashHead](call-profiles.test.mjs) can render that clip privately. It attaches a turn ID only when the exact clip is confirmed. The [phone](../../apps/web/src/presenter/session.dom.test.ts) revokes that work if speech resumes. Only a sample-for-sample match can release a draft. Unconfirmed drafts expire after 2.5 seconds. A discarded draft cannot reach the screen, speakers or conversation history. Keep model request logging off on the host.
 
 The [gateway](call-session.test.mjs) limits previews to three within the first ten seconds. A client without draft support can still request recognition alone. If a preview cannot be sent or no longer matches, the phone sends the full recording when you finish. Use **Ask once** to keep speech on the phone until you tap **Send**.
 
@@ -129,15 +149,16 @@ export CALL_CAST_STANDBY=1 CALL_PHOTOS=1 CALL_BODIES=1
 export CALL_FLASHHEAD=/absolute/path/to/launch CALL_FLASH_GPUS=0,1
 ```
 
-- [Standby](call-host.test.mjs) starts a separate, unused renderer for each of the five presets when idle and refreshes the [local chat model](call-session.test.mjs). Each connection consumes its slot. Reconnecting immediately or using the same actor twice can require a fresh load. Extra portraits and full-body views also load on demand.
+- [Standby](call-host.test.mjs) preloads a separate renderer for each preset, refills while connected and refreshes the [local chat model](call-session.test.mjs) while idle. Set `CALL_CAST_STANDBY_DEPTH=2` for a second visit to each preset. With every option above enabled, budget for ten idle portrait browsers, four body browsers, one guest browser and up to two callers. A browser serves one caller and is then closed. Rapid repeats that drain a queue and requests during service startup can still load on demand. The [guest spare](../../apps/web/src/presenter/hostMara.node.test.ts) loads public assets only. Each new photo still needs face fitting.
 - [Photo calls](../check-call-cast.mjs) include the 18 fictional adult portraits in [cast](../../apps/web/src/presenter/cast), generated offline with RealVisXL V5.0 Lightning (revision `f4454158cedaab9f0688c199561d6c92525f3a85`). The installer needs no image generator. Use a centered portrait you have permission to animate. The phone crops and re-encodes it, then sends the square JPEG and selected settings to this host for the call. The [host](call-profiles.test.mjs) accepts no image URLs. These portraits use Pocket. The four [animated body rigs](../../packages/core/src/components/neural/callMotion.node.test.ts) work with Jane, Jack, John and Sasha. [Expression tests](../../apps/web/src/presenter/phraseExpression.node.test.ts) cover speech emphasis and reduced motion.
 - Install [native voices](#timed-kokoro-voices) to use all five voice choices. See [optional consented voices](CLONES.md) for private references. Cloning can add seconds. The gateway does not synthesize provisional speech in a cloned voice.
 - For FlashHead, use the [AMD launcher](../../docs/NEURAL-PLUGINS.md#flashhead-on-amd) with its models installed locally. Use `CALL_FLASH_GPUS=0` for a single card. The [pool tests](call-profiles.test.mjs) cover individual GPU reservations and stale pictures. Each worker holds Mara on its own GPU. Calls use four denoising steps at 384 pixels. The [throughput benchmark](../neural-host/check-rocm.mjs) uses the launcher's default step count. Open `/call?presenter=mara&renderer=flash` once ready or choose FlashHead in **All**. The [gateway](call-host.mjs) keeps Pocket on the same speech clock for listening, startup and late frames. The FlashHead badge indicates the worker assigned at connection.
 
-Run these [gallery](../check-call-cast.mjs) and [timing](../measure-host-call.mjs) checks against a configured private host. The second uses five different recordings in one hands-free call. It requires FlashHead pictures on every turn and reports the median, nearest-rank p95 and count below 800 ms. Add `--cast` to repeat the same questions with every preset. Use more runs to characterize the tail.
+Run these [gallery](../check-call-cast.mjs) and [timing](../measure-host-call.mjs) checks against a configured private host. The timing check uses five different recordings in one hands-free call. It requires FlashHead pictures on every turn and reports the median, nearest-rank p95 and count below 800 ms. Add `--cast` to repeat the same questions with every preset. The [frame report](../measure-host-call.test.mjs) compares FlashHead timestamps with each phrase’s 960-sample grid. It measures packet timestamps, not physical display delay. The [switch check](../check-call-switch.mjs) separately measures poster, ready and live times for the presets and a bundled portrait. Its optional budget applies to preset switches, returns and the final selection in a burst.
 
 ```sh
 node scripts/check-call-cast.mjs https://your-host.your-tailnet.ts.net:15847
+node scripts/check-call-switch.mjs https://your-host.your-tailnet.ts.net:15847 300
 node scripts/measure-host-call.mjs https://your-host.your-tailnet.ts.net:15847 1 --flash --conversation
 ```
 

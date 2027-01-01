@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { PresenterSession, type CallActor, type State } from './session'
 import { CallPicker, Portrait } from './CallPicker'
-import { callFeatures, cast, names, preset, type Profile } from './callProfiles'
+import { callFeatures, cast, names, preset, preview, type Profile } from './callProfiles'
 import './phone.css'
 
 const initial: State = { phase: 'Connecting', error: '', caption: '', idle: false, video: false }
@@ -27,6 +27,7 @@ export function PhoneCall() {
     }
     return preset(actor)
   })
+  const [connection, setConnection] = useState(0)
   const [picker, setPicker] = useState(false)
   const { actor, prefs } = profile
   const name = prefs.displayName ?? names[actor]
@@ -39,7 +40,9 @@ export function PhoneCall() {
 
   function choose(next: Profile) {
     session.current?.close()
-    if (canvas.current) canvas.current.width = 448
+    // Profiles and the Mara preset share an actor. Give every connection its
+    // own canvas so even a late decode cannot draw into the next call.
+    setConnection((previous) => previous + 1)
     setPicker(false)
     setEnded(false)
     setText('')
@@ -55,7 +58,11 @@ export function PhoneCall() {
     document.title = prefs.photo || prefs.displayName ? 'Companion call' : names[actor] + ' · Companion call'
     let call: PresenterSession<CallActor>
     try {
-      session.current = call = new PresenterSession(actor, canvas.current!, setState, undefined, false, prefs)
+      const target = canvas.current!
+      const update = (next: State) => {
+        if (canvas.current === target) setState(next)
+      }
+      session.current = call = new PresenterSession(actor, target, update, undefined, false, prefs)
     } catch {
       setState({ ...initial, phase: 'Offline', error: 'Check your browser’s audio settings and reconnect.' })
       return
@@ -147,9 +154,15 @@ export function PhoneCall() {
         </button>
       </nav>
       {picker && <CallPicker current={profile} choose={choose} cancel={() => setPicker(false)} />}
-      <div className="pc-picture" data-pocket={actor === 'mara'}>
-        <canvas key={actor} ref={canvas} aria-label={name + ' portrait'} width={448} height={448} />
-        {!idle && !offline && <LoaderCircle className="pc-spinner" size={30} aria-label="Loading portrait" />}
+      <div className="pc-picture" data-pocket={actor === 'mara'} data-live={idle}>
+        {/* Keep the same five small images mounted, even with a no-store gateway.
+            A private photo, on the other hand, disappears with its connection. */}
+        {cast.map((key) => {
+          const image = preview(preset(key))
+          return image && <img key={key} src={image} hidden={actor !== key || !!prefs.photo} alt="" />
+        })}
+        {prefs.photo && <img key={'photo-' + connection} src={preview(profile)} alt="" />}
+        <canvas key={connection} ref={canvas} aria-label={name + ' portrait'} width={448} height={448} />
         <strong>{name}</strong>
         {prefs.flash && !offline && (
           <small className="pc-engine">
@@ -161,6 +174,9 @@ export function PhoneCall() {
           </small>
         )}
         <span role="status">
+          {!idle && !offline && (
+            <LoaderCircle className="pc-spinner" size={14} aria-label="Loading portrait" />
+          )}
           {handsFree && !offline && <Mic size={16} />}
           {ended ? 'Disconnected' : phase}
         </span>

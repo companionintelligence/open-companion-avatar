@@ -23,6 +23,7 @@ export function callHost({
   recognize,
   motion,
   castStandby = false,
+  standbyDepth = 1,
   flash,
   clones,
   cast = [],
@@ -102,12 +103,11 @@ export function callHost({
   const preload = [...(standby ? ['mara'] : []), ...(castStandby ? ['jane', 'jack', 'john', 'sasha'] : [])]
   const pool =
     preload.length > 0 &&
-    rendererStandby(
-      renderer,
-      () => server.listening && !wss.clients.size,
-      preload,
-      () => Math.max(2, preload.length) - wss.clients.size
-    )
+    rendererStandby(renderer, () => server.listening, preload, {
+      depth: castStandby ? standbyDepth : 1,
+      body: castStandby && body,
+      photos: castStandby && photos,
+    })
   if (pool) server.once('listening', pool.warm)
   if (castStandby) {
     // Keep only the host's validated GGUF tag ready between calls. A missed
@@ -133,10 +133,6 @@ export function callHost({
     if (!allowed(req, true) || req.url !== '/session') return socket.destroy()
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.on('error', () => ws.terminate())
-      if (pool)
-        ws.once('close', () => {
-          if (!wss.clients.size) pool.schedule()
-        })
       if (wss.clients.size > 2) {
         ws.send(JSON.stringify({ event: 'failure', code: 'busy' }))
         ws.close(1013)
@@ -157,19 +153,8 @@ export function callHost({
       const createRenderer = async (actor, send, signal, profile = {}) => {
         const lease = profile.flash ? flash?.take() : undefined
         if (lease) signal.addEventListener('abort', () => lease.close(), { once: true })
-        const deliver = lease
-          ? (jpeg, id, sample) => {
-              const frame = lease.picture(id, sample)
-              if (frame === null) return
-              if (frame) send(frame.toString('base64'), id, sample, 'flash')
-              else send(jpeg, id, sample)
-            }
-          : send
-        const custom = profile.photo || profile.body
-        if (custom && pool) pool.trim()
-        const view = custom
-          ? await renderer(fail)(actor, deliver, signal, profile)
-          : await reserve(actor, deliver, signal)
+        const deliver = lease ? (jpeg, id, sample) => lease.deliver(send, jpeg, id, sample) : send
+        const view = await reserve(actor, deliver, signal, profile)
         const prepare = profile.clone
           ? (text, turn) => clones.speak(profile.clone, text, turn)
           : synthesize && ((text, turn) => synthesize(profile.voice ?? actor, text, turn, profile.style))
@@ -177,11 +162,18 @@ export function callHost({
         return {
           ...view,
           engine: profile.flash ? (lease ? 'flash' : 'pocket') : undefined,
-          prepare: profile.clone ? undefined : prepare,
+          prepare: profile.clone
+            ? undefined
+            : async (text, turn) => {
+                const clip = await prepare(text, turn)
+                turn.throwIfAborted()
+                lease?.preview(clip, turn)
+                return clip
+              },
           async speak(text, audio, turn, position, prepared) {
             const clip = prepared ?? (await prepare(text, turn))
             turn.throwIfAborted()
-            lease?.begin(position, clip.pcm, turn)
+            lease?.begin(position, clip.pcm, turn, prepared)
             await view.speak(text, audio, turn, position, clip)
           },
         }
@@ -230,6 +222,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     recognize,
     motion,
     castStandby,
+    standbyDepth: process.env.CALL_CAST_STANDBY_DEPTH === '2' ? 2 : 1,
     clones,
     flash,
     photos,

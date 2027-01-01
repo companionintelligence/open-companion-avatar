@@ -59,7 +59,11 @@ export function privateRenderer(assets, onFailure, synthesize, motion, recognize
     throw Error('Expected loopback assets')
   return async (name, sendPortrait, signal, profile = {}) => {
     signal.throwIfAborted()
+    // Mesa can dedicate a GPU to Pocket independently of the local LLM.
+    // The choice is local to this child and never comes from the phone.
+    const device = process.platform === 'linux' && name === 'mara' && process.env.CALL_MARA_DRI_PRIME
     const browser = await chromium.launch({
+      ...(device && { env: { ...process.env, DRI_PRIME: device } }),
       // A persistent standby must not intercept the service manager's
       // termination signal and leave a gateway listening during a restart.
       handleSIGTERM: false,
@@ -125,14 +129,22 @@ export function privateRenderer(assets, onFailure, synthesize, motion, recognize
       await page.evaluate((options) => window.studio.open(options), {
         actor: name,
         native: Boolean(synthesize),
+        ...(!sendPortrait && profile.guestStandby && { guestStandby: true }),
         ...(profile.photo ? { photo: profile.photo } : {}),
         ...(profile.body ? { body: true, reducedMotion: profile.reducedMotion } : {}),
       })
       const cdp = await page.context().newCDPSession(page)
       // Capture the compositor, including the GPU worker's offscreen canvas
       // and visible attribution. A slow phone never queues old frames here.
-      async function startCapture(send) {
-        if (!sendPortrait) await page.evaluate((show) => window.studio.appear(show), true)
+      async function startCapture(send, preferences = {}) {
+        signal.throwIfAborted()
+        if (!sendPortrait) {
+          // Apply private input only after exclusive checkout, before the first capture.
+          if (preferences.reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' })
+          if (preferences.photo) await page.evaluate((jpeg) => window.studio.change(jpeg), preferences.photo)
+          signal.throwIfAborted()
+          await page.evaluate((show) => window.studio.appear(show), true)
+        }
         signal.throwIfAborted()
         cdp.on('Page.screencastFrame', ({ sessionId, data, metadata }) => {
           void cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {})

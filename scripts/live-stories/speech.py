@@ -90,7 +90,7 @@ def room_onnx(engine, voice_path):
     return synthesize
 
 
-def timed_clip(audio, units, lengths, tail=1700):
+def timed_clip(audio, units, lengths, tail=1700, *, call=False):
     if len(lengths) != len(units)+2 or sum(lengths)*600 != len(audio) or not np.isfinite(audio).all():
         raise ValueError("Misaligned speech")
     active = np.flatnonzero(np.abs(audio) > 0.003)
@@ -104,8 +104,16 @@ def timed_clip(audio, units, lengths, tail=1700):
         ipa.append([round(cursor/24000, 5), phoneme, frames/40])
         cursor += frames*600
     wave = audio[start:end]
-    gain = min(2, .125/max(.02, np.sqrt(np.mean(wave**2))))
-    buf = (np.tanh(wave*gain)*32767).astype("<i2")
+    if call:
+        # One linear gain for the whole phrase. Measure only speech so a
+        # longer breath cannot make the preceding word louder. Keep headroom
+        # for consonant peaks and retain the entire trimmed waveform.
+        voiced = audio[active]
+        gain = min(2, .125 / np.sqrt(np.mean(voiced**2)), .96 / np.max(np.abs(voiced)))
+        buf = np.rint(wave * (gain * 32767)).astype("<i2")
+    else:
+        gain = min(2, .125/max(.02, np.sqrt(np.mean(wave**2))))
+        buf = (np.tanh(wave*gain)*32767).astype("<i2")
     return {"pcm": base64.b64encode(buf).decode(), "ipa": ipa, "rate": 24000}
 
 

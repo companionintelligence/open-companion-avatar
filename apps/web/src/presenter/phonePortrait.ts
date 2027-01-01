@@ -2,10 +2,18 @@
 // buffers can put the listener several pictures behind it.
 export function audibleTime(context: AudioContext) {
   const now = context.currentTime
-  const stamp = context.getOutputTimestamp?.()
-  if (stamp?.contextTime && stamp.performanceTime) {
-    const age = (performance.now() - stamp.performanceTime) / 1000
-    const played = stamp.contextTime + age
+  let stamp: AudioTimestamp | undefined
+  try {
+    stamp = context.getOutputTimestamp?.()
+  } catch {
+    // Output device changes can temporarily leave the timestamp unavailable.
+  }
+  // Sample zero is valid with a device timestamp. Ignore the all-zero pair
+  // returned before audio output starts.
+  const { contextTime = -1, performanceTime = 0 } = stamp ?? {}
+  if (contextTime >= 0 && performanceTime > 0) {
+    const age = (performance.now() - performanceTime) / 1000
+    const played = contextTime + age
     if (age >= -0.1 && age < 0.2 && played >= 0 && played <= now && now - played <= 0.5) return played
   }
   const latency = (context.outputLatency || 0) + (context.baseLatency || 0)
@@ -105,7 +113,7 @@ export class PhonePortrait {
     this.decoding = false
   }
 
-  paint(sample: number) {
+  paint(sample: number, oldest: number) {
     // A network burst or missed paint can make several images due at once.
     // Skip compressed backlog, keeping a decode already in flight and the
     // newest due frame. Never replay stale mouth poses after a long stall.
@@ -115,7 +123,7 @@ export class PhonePortrait {
     let due: ImageBitmap | undefined
     while (this.frames.length && this.frames[0].sample <= sample) {
       const first = this.frames[0]
-      const stale = sample - first.sample > 24000 * 0.12
+      const stale = first.sample < oldest
       if (!stale && !first.image) break
       this.frames.shift()
       if (stale) first.image?.close()

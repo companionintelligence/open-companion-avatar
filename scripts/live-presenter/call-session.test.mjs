@@ -597,3 +597,33 @@ test('standby checks local weights before extending the call model lifetime', as
   assert(c.requests.at(-1).url.endsWith('/generate'))
   assert.deepEqual(c.requests.at(-1).body, { model, stream: false, keep_alive: '1h' })
 })
+
+test('a dedicated call worker stays on loopback and primes decoding before the first question', async (t) => {
+  const previous = process.env.CALL_OLLAMA_PORT
+  t.after(() => {
+    if (previous === undefined) delete process.env.CALL_OLLAMA_PORT
+    else process.env.CALL_OLLAMA_PORT = previous
+  })
+  const { warm } = await import('./call-session.mjs')
+  const c = call(t, { boot: false })
+  const signal = new AbortController().signal
+  for (const value of ['22', '65536', '1234@elsewhere', '1234/path', '']) {
+    process.env.CALL_OLLAMA_PORT = value
+    await assert.rejects(warm(model, signal), /port/)
+  }
+  assert.equal(c.requests.length, 0)
+  process.env.CALL_OLLAMA_PORT = '16666'
+  await warm(model, signal, true)
+  assert.deepEqual(c.requests.map(({ url }) => url), ['show', 'generate', 'chat'].map(
+    (route) => 'http://127.0.0.1:16666/api/' + route
+  ))
+  assert.equal(c.requests.at(-1).body.options.num_predict, 1)
+  assert.equal(c.requests.at(-1).body.messages.length, 1)
+  assert.deepEqual(c.sent, [])
+  c.send({ op: 'boot', name: 'mara' })
+  await tick()
+  c.send({ op: 'ask', text: 'What time?' })
+  await tick()
+  assert.equal(c.requests.filter(({ url }) => url.endsWith('/chat')).length, 2)
+  assert.ok(c.requests.every(({ url }) => url.startsWith('http://127.0.0.1:16666/api/')))
+})

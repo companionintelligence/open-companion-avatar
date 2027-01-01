@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
-import { LinesWorker } from '../neural-host/drivers.mjs'
+import { FPS, LinesWorker, RATE } from '../neural-host/drivers.mjs'
+
+const samplesPerFrame = RATE / FPS
 
 // Each process owns its model and one GPU. Only the caller holding the
 // lease may send speech. The host's Pocket clock always drives playback.
@@ -40,7 +42,7 @@ export function flashPool(workers) {
             jpeg.length > 256000 ||
             !Number.isSafeInteger(index) ||
             index <= active.last ||
-            index * 960 >= active.length
+            index * samplesPerFrame >= active.length
           )
             return
           // Bound lookahead to four seconds per phrase even when capture stalls.
@@ -61,14 +63,29 @@ export function flashPool(workers) {
         worker.on('frame', frame)
         worker.on('done', done)
         const lease = {
-          begin({ id, offset }, base64, signal) {
+          // Prepare without a turn id. No portrait, even an idle capture,
+          // can select the result until speak confirms this exact clip.
+          preview(clip, signal) {
+            lease.begin({ offset: 0 }, clip.pcm, signal, clip)
+          },
+          begin({ id, offset }, base64, signal, clip) {
             if (signal.aborted || slot.lease !== lease) return
+            const first = phrases[0]
+            if (!offset && id && clip && first?.draft === clip) {
+              first.signal.removeEventListener('abort', clear)
+              first.signal = signal
+              signal.addEventListener('abort', clear, { once: true })
+              first.draft = undefined
+              first.id = id
+              return
+            }
             if (!offset) clear()
             const pcm = Buffer.from(base64, 'base64')
             if (!pcm.length || pcm.length > 24000 * 2 * 20 || phrases.length >= 6) return
             phrases.push({
               id,
               offset,
+              draft: id ? undefined : clip,
               key: randomUUID(),
               signal,
               pcm,
@@ -79,19 +96,24 @@ export function flashPool(workers) {
             signal.addEventListener('abort', clear, { once: true })
             start()
           },
-          picture(id, sample) {
-            if (!id || slot.lease !== lease) return
+          deliver(send, jpeg, id, sample) {
+            if (!id || slot.lease !== lease) return send(jpeg, id, sample)
             const p = phrases.find((p) => p.id === id && sample >= p.offset && sample < p.offset + p.length)
-            if (!p) return
-            const index = Math.floor((sample - p.offset) / 960)
-            // Never replay late pictures. Late batches simply leave Pocket in place.
-            // Browser captures can be less than 40 ms apart. Do not insert a
-            // Pocket image between two samples of the same FlashHead picture.
-            if (index <= p.last) return null
-            p.last = index
-            const picture = p.frames.get(index)
-            for (const frame of p.frames.keys()) if (frame <= index) p.frames.delete(frame)
-            return picture
+            if (!p) return send(jpeg, id, sample)
+            // Capture time selects the current 40 ms interval. The phone
+            // displays each generated frame at its actual PCM boundary.
+            const current = Math.floor((sample - p.offset) / samplesPerFrame)
+            for (const index of p.frames.keys()) if (index < current) p.frames.delete(index)
+            // PhonePortrait accepts only increasing offsets. Preload up to
+            // two frames but leave gaps open for Pocket at capture time.
+            for (let index = Math.max(current, p.last + 1); index <= current + 2; index++) {
+              const frame = p.frames.get(index)
+              if (!frame && index > current) break
+              p.last = index
+              p.frames.delete(index)
+              if (frame) send(frame.toString('base64'), id, p.offset + index * samplesPerFrame, 'flash')
+              else send(jpeg, id, sample)
+            }
           },
           close() {
             if (slot.lease !== lease) return

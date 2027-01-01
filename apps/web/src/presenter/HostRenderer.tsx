@@ -24,10 +24,12 @@ declare global {
         actor: Actor
         native: boolean
         photo?: string
+        guestStandby?: boolean
         body?: boolean
         reducedMotion?: boolean
       }) => Promise<void>
       appear: (visible: boolean) => Promise<void>
+      change: (jpeg: string) => Promise<void>
       listen: (pcm: string) => Promise<string>
       speak: (turn: { id: number; text: string; clip?: Clip } & Delivery) => Promise<void>
       stop: (id: number) => void
@@ -122,11 +124,11 @@ if (location.hostname === '127.0.0.1' && typeof window.deliverAudio === 'functio
   let active: { id: number; controller: AbortController } | undefined
   let face: Awaited<ReturnType<typeof makeGaussian | typeof makeMara>>
   window.studio = {
-    async open({ actor: name, native, photo, body, reducedMotion }) {
+    async open({ actor: name, native, photo, guestStandby, body, reducedMotion }) {
       const stage = document.getElementById('stage')!
       const [loaded] = await Promise.all([
         name === 'mara'
-          ? makeMara(stage, native, photo)
+          ? makeMara(stage, native, photo, guestStandby)
           : makeGaussian(stage, name, native, body, reducedMotion),
         ears.loadRecognizer(() => {}),
       ])
@@ -134,6 +136,10 @@ if (location.hostname === '127.0.0.1' && typeof window.deliverAudio === 'functio
     },
     appear(visible) {
       return face.appear(visible)
+    },
+    async change(jpeg) {
+      if (!('change' in face)) throw Error('A photo requires a Pocket renderer')
+      await face.change(jpeg)
     },
     listen(pcm) {
       return ears.transcribe(decode(pcm))

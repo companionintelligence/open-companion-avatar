@@ -1,11 +1,14 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PhoneCall } from './PhoneCall'
 import { callFeatures, forgetProfile, portraitJPEG, saveProfile, savedCast, validName } from './callProfiles'
 import type { CallActor, CallPreferences, State } from './session'
 
 let engine: State['engine']
-const calls: { actor: CallActor; prefs: CallPreferences; close: () => void }[] = []
+let cold = false
+const calls: { actor: CallActor; prefs: CallPreferences; close: () => void; sink: (state: State) => void }[] =
+  []
+const connected: State = { phase: 'Ready', idle: false, video: false, error: '', caption: '' }
 vi.mock('./session', () => ({
   PresenterSession: class {
     close = vi.fn()
@@ -17,8 +20,8 @@ vi.mock('./session', () => ({
       _voiceFirst: boolean,
       prefs: CallPreferences,
     ) {
-      calls.push({ actor, prefs, close: this.close })
-      sink({ phase: 'Ready', idle: true, video: true, error: '', caption: '', engine })
+      calls.push({ actor, prefs, close: this.close, sink })
+      if (!cold) sink({ phase: 'Ready', idle: true, video: true, error: '', caption: '', engine })
     }
   },
 }))
@@ -58,6 +61,8 @@ afterEach(() => {
   features.remove()
   calls.length = 0
   engine = undefined
+  cold = false
+  vi.unstubAllEnvs()
   localStorage.clear()
   history.replaceState(null, '', '/')
   vi.restoreAllMocks()
@@ -221,4 +226,59 @@ it('keeps only the default voice when no voice bank is installed', () => {
   expect(voice.disabled).toBe(true)
   expect(voice.options).toHaveLength(1)
   expect(voice.value).toBe('')
+})
+
+it('keeps the selected face visible while cold without reporting a live picture or a ready call early', () => {
+  cold = true
+  render(<PhoneCall />)
+  const nav = within(screen.getByRole('navigation'))
+  const image = () => document.querySelector('.pc-picture img:not([hidden])')?.getAttribute('src')
+  expect(image()).toContain('orb-jane.webp')
+  const mounted = [...document.querySelectorAll('.pc-picture img')]
+  for (const name of ['Sasha', 'John', 'Jack', 'Jane']) {
+    const previous = calls.at(-1)!
+    const canvas = document.querySelector('canvas')
+    fireEvent.click(nav.getByRole('button', { name }))
+    expect(document.querySelector('canvas')).not.toBe(canvas)
+    expect(image()).toContain('orb-' + name.toLowerCase() + '.webp')
+    expect(mounted.includes(document.querySelector('.pc-picture img:not([hidden])')!)).toBe(true)
+    act(() => previous.sink({ ...connected, idle: true, caption: 'Earlier reply' }))
+    expect(screen.getByRole('status').textContent).toBe('Connecting')
+    expect(screen.queryByText('Earlier reply')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Hands free' }).hasAttribute('disabled')).toBe(true)
+  }
+  const current = calls.at(-1)!
+  act(() => current.sink(connected))
+  expect(screen.getByRole('status').textContent).toBe('Ready')
+  expect(image()).toContain('orb-jane.webp')
+  expect(screen.getByLabelText('Loading portrait')).toBeTruthy()
+  expect(document.querySelector('.pc-picture')?.getAttribute('data-live')).toBe('false')
+  act(() => current.sink({ ...connected, idle: true }))
+  expect(screen.queryByLabelText('Loading portrait')).toBeNull()
+  expect(document.querySelector('.pc-picture')?.getAttribute('data-live')).toBe('true')
+})
+
+it('drops private pixels from a previous Mara session even when returning to the same preset', () => {
+  cold = true
+  vi.stubEnv('VITE_CALL_MARA', '/assets/presenter/mara.jpg')
+  saveProfile({ actor: 'mara', prefs: { displayName: 'Guest', photo: '/9j/2Q==' } })
+  render(<PhoneCall />)
+  const panel = openPicker()
+  fireEvent.click(panel.getByRole('button', { name: 'Guest' }))
+  fireEvent.click(panel.getByRole('button', { name: 'Save and call' }))
+  expect(document.querySelector('.pc-picture img:not([hidden])')?.getAttribute('src')).toBe(
+    'data:image/jpeg;base64,/9j/2Q==',
+  )
+  const privateCall = calls.at(-1)!
+  act(() => privateCall.sink({ ...connected, idle: true }))
+  const privateCanvas = document.querySelector('canvas')
+  fireEvent.click(screen.getByRole('button', { name: 'Mara' }))
+  expect(document.querySelector('canvas')).not.toBe(privateCanvas)
+  expect(document.querySelector('img[src^="data:"]')).toBeNull()
+  expect(document.querySelector('.pc-picture img:not([hidden])')?.getAttribute('src')).toBe(
+    '/assets/presenter/mara.jpg',
+  )
+  act(() => privateCall.sink({ ...connected, idle: true }))
+  expect(screen.getByRole('status').textContent).toBe('Connecting')
+  expect(document.querySelector('.pc-picture')?.getAttribute('data-live')).toBe('false')
 })

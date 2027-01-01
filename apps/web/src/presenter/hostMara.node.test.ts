@@ -19,6 +19,7 @@ async function fixture(externalVoice = true) {
   vi.stubGlobal('window', globalThis)
   const face = {
     appear: vi.fn(),
+    change: vi.fn(),
     follow: vi.fn(),
     followed: vi.fn(),
     stop: vi.fn(),
@@ -149,11 +150,61 @@ test('standby pauses Pocket planning and resumes the same face before a reply', 
   await mara.appear(false)
   await vi.advanceTimersByTimeAsync(10000)
   await mara.appear(true)
-  expect(face.appear.mock.calls).toEqual([[false, 1], [true, 1]])
+  expect(face.appear.mock.calls).toEqual([
+    [false, 1],
+    [true, 1],
+  ])
   expect(face.stop).not.toHaveBeenCalled()
   const playing = mara.speak('Hello.', voice, controller.signal, sentence())
   await vi.advanceTimersByTimeAsync(250)
   await playing
   expect(voice).toHaveBeenCalledOnce()
+  mara.close()
+})
+
+test('only the public Mara JPEG primes local guest fitting, with no persistence key', async () => {
+  vi.stubGlobal('window', globalThis)
+  const face = { appear: vi.fn(), change: vi.fn(), destroy: vi.fn() }
+  createAvatar.mockResolvedValueOnce(face)
+  const jpeg = new Blob(['stock'], { type: 'image/jpeg' })
+  const fetch = vi.fn(async () => new Response(jpeg))
+  vi.stubGlobal('fetch', fetch)
+  const mara = await makeMara({} as HTMLElement, true, undefined, true)
+  expect(fetch).toHaveBeenCalledWith('/pocket/files/people/mara-big.jpg')
+  const initial = createAvatar.mock.calls.at(-1)![1]
+  expect(await initial.photo.text()).toBe('stock')
+  expect(initial.keep).toBeUndefined()
+  await mara.appear(false)
+  await mara.change('/9j/2Q==')
+  expect(face.change).toHaveBeenCalledOnce()
+  mara.close()
+})
+
+test('a guest claims a hidden unused Pocket engine once and only sends pixels to change()', async () => {
+  const { face, mara } = await fixture()
+  await expect(mara.change('/9j/2Q==')).rejects.toThrow()
+  await mara.appear(false)
+  await mara.change('/9j/2Q==')
+  expect(face.change).toHaveBeenCalledOnce()
+  const [{ photo }] = face.change.mock.calls[0]
+  expect(face.change.mock.calls[0][0]).toEqual({ photo })
+  expect(photo.type).toBe('image/jpeg')
+  expect(new Uint8Array(await photo.arrayBuffer())).toEqual(new Uint8Array([255, 216, 255, 217]))
+  await expect(mara.change('/9j/2Q==')).rejects.toThrow()
+  await mara.appear(true)
+  expect(face.appear.mock.calls).toEqual([
+    [false, 1],
+    [true, 1],
+  ])
+  mara.close()
+})
+
+test('an unsuccessful guest change cannot be reused by another caller', async () => {
+  const { face, mara } = await fixture()
+  face.change.mockRejectedValueOnce(Error('No face'))
+  await mara.appear(false)
+  await expect(mara.change('/9j/2Q==')).rejects.toThrow('No face')
+  await expect(mara.change('/9j/2Q==')).rejects.toThrow()
+  expect(face.change).toHaveBeenCalledOnce()
   mara.close()
 })

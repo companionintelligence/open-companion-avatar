@@ -1,4 +1,4 @@
-"""Offline timestamped voices for June and private calls. No Hub calls, PyTorch checkpoint loader or synthetic warm-up."""
+"""Offline timestamped voices for June and private calls. CPU by default."""
 import json
 import os
 import re
@@ -54,16 +54,51 @@ def june_voice(directory, encode):
     return _bank(directory, encode, {"bf_emma": 1.06}, False)
 
 
+# Expand units only after a quantity. Leave paths, identifiers, dates and
+# compound units we don't understand for the existing dictionary.
+_UNITS = {
+    "km/h": "kilometer", "mph": "mile", "km": "kilometer", "cm": "centimeter",
+    "mm": "millimeter", "kg": "kilogram", "mg": "milligram", "ml": "milliliter",
+    "ms": "millisecond", "sec": "second", "secs": "second", "min": "minute",
+    "mins": "minute", "hr": "hour", "hrs": "hour",
+}
+_MEASURE = re.compile(
+    r"(?<![\w./:-])(?:(\d+(?:\.\d+)?)[–-])?(\d+(?:\.\d+)?)\s*("
+    + "|".join(_UNITS) + r"|mL)(?![\w/-])"
+)
+
+
+def _measure(m):
+    first, last, symbol = m.groups()
+    symbol = symbol.lower()
+    amount = first + " to " + last if first else last
+    # "Walk five kilometers" but "a five kilometer walk".
+    adjective = (re.search(r"\ban?\s+$", m.string[:m.start()], re.I)
+                 and re.match(r"\s+[a-z]", m.string[m.end():], re.I))
+    unit = _UNITS[symbol] + ("" if last == "1" or adjective else "s")
+    return amount + " " + unit + (" per hour" if symbol in ("km/h", "mph") else "")
+
+
 def delivery(text, rate):
     """Change the reading only. The phone and dialog history keep the original text."""
     def clock(m):
         hour, minute, suffix = m.groups()
-        # Without a meridiem, require a time cue. Leave ratios and scores alone.
-        if not suffix and not re.search(
-            r"\b(at|by|around|until|before|after|from|it['’]s|it is)\s+$", m.string[:m.start()], re.I
-        ):
-            return m[0]
-        hour = str(int(hour))
+        # Without a meridiem, require a clock cue. Leave ratios, scores and
+        # playback positions alone, even when the minutes look like an hour.
+        prefix = m.string[:m.start()]
+        if not suffix:
+            if not re.search(r"\b(at|by|around|until|before|after|from|it['’]s|it is)\s+$", prefix, re.I):
+                return m[0]
+            if re.search(r"\b(pause|seek|rewind|resume) at\s+$", prefix, re.I):
+                return m[0]
+        hour = int(hour)
+        if hour == 0 or hour > 12:
+            if suffix:
+                return m[0]
+            if hour == 0 and minute == "00":
+                return "midnight"
+            hour, suffix = (12, "AM") if hour == 0 else (hour - 12, "PM")
+        hour = str(hour)
         if minute == "00":
             return hour + (" " + suffix if suffix else " o'clock")
         value = hour + (" oh " + minute[1] if minute.startswith("0") else " " + minute)
@@ -80,23 +115,25 @@ def delivery(text, rate):
         name = m[1].rstrip(".,!?")
         return name.replace(".", " dot ").replace("/", " slash ") + m[1][len(name):]
 
+    text = _MEASURE.sub(_measure, text)
     text = re.sub(r"https?://([\w./-]+)", link, text, flags=re.I)
-    text = re.sub(r"(?<![\w:])(1[0-2]|0?[1-9]):([0-5][0-9])(?:\s*([ap]\.?m))?(?![\w:])",
+    text = re.sub(r"(?<![\w:])(2[0-3]|1\d|0\d|[1-9]):([0-5][0-9])(?:\s*([ap]\.?m))?(?![\w:])",
                   clock, text, flags=re.I)
-    text = re.sub(r"\b(1[0-2]|[1-9])([ap]m)\b", r"\1 \2", text, flags=re.I)
+    text = re.sub(r"(?<![\w:])(1[0-2]|[1-9])([ap]m)\b", r"\1 \2", text, flags=re.I)
     # Misaki can drop the entire number in a signed temperature or read a
     # range as two unrelated numbers. Expand before generating mouth cues.
     text = re.sub(r"(?<=\d)\s*–\s*(?=\d)", " to ", text)
     text = re.sub(r"(?<![\w.])([-−]?)(\d+(?:\.\d+)?)\s*°\s*([CF])\b", temperature, text)
-    text = re.sub(r"\be\.g\.(?=\s)", "for example", text, flags=re.I)
-    text = re.sub(r"\bi\.e\.(?=\s)", "that is", text, flags=re.I)
+    text = re.sub(r"\be\.g\.(?=[\s,])", "for example", text, flags=re.I)
+    text = re.sub(r"\bi\.e\.(?=[\s,])", "that is", text, flags=re.I)
     text = re.sub(r"(?<=\w)\s*[—–]\s*(?=\w)", ", ", text)
     text = re.sub(r"[!?]{2,}", lambda m: "?" if "?" in m[0] else "!", text)
     # Do not make the voice pronounce each dot. Keep an intentional pause
     # at the end of the clip, or let Kokoro shape it inside the phrase.
-    hesitation = text.endswith(("...", "…"))
+    text = re.sub(r"(?:\.{3,}|…)\s*(?=[?!])", "", text)
+    hesitation = text.rstrip("\"'”’").endswith(("...", "…"))
     text = re.sub(r"(?:\.{3,}|…)\s*(?=\w)", ", ", text)
-    text = re.sub(r"(?:\.{3,}|…)$", ".", text)
+    text = re.sub(r"(?:\.{3,}|…)(?=[\"'”’]*$)", ".", text)
     # Guide the model's own durations rather than stretching completed PCM.
     # Short connective clauses take less of a breath than sentence breaks.
     last = text.rstrip("\"'”’").rstrip()[-1:]
@@ -143,17 +180,33 @@ def _bank(directory, encode, rates, calls):
         options.inter_op_num_threads = 1
         if not calls:
             options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-        return ort.InferenceSession(str(root / "onnx/model.onnx"), sess_options=options,
-                                    providers=["CPUExecutionProvider"])
+        session = ort.InferenceSession(str(root / "onnx/model.onnx"), sess_options=options,
+                                       providers=["CPUExecutionProvider"])
+        if len(session.get_outputs()) != 2:
+            raise ValueError("Expected Kokoro with phoneme durations")
 
-    # numpy is already loaded before either thread imports its native extensions.
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        model = executor.submit(load_model)
-        pronouncers = ({british: _english(british) for british in (False, True)}
-                       if calls else {True: _pronouncer()})
-        session = model.result()
-    if len(session.get_outputs()) != 2:
-        raise ValueError("Expected Kokoro with phoneme durations")
+        def predict(ids, style, rate):
+            return session.run(None, {
+                "input_ids": ids, "style": style, "speed": np.array([rate], dtype=np.float32),
+            })
+
+        return predict
+
+    def pronunciations():
+        return ({british: _english(british) for british in (False, True)}
+                if calls else {True: _pronouncer()})
+
+    rocm = calls and os.getenv("CALL_KOKORO_ROCM")
+    if rocm:
+        # Import torch on the main worker thread before spaCy touches it.
+        from call_kokoro_rocm import load
+        predict = load(rocm, vocab)
+        pronouncers = pronunciations()
+    else:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            model = executor.submit(load_model)
+            pronouncers = pronunciations()
+            predict = model.result()
 
     def synthesize(req):
         text = req["text"].strip()
@@ -178,18 +231,15 @@ def _bank(directory, encode, rates, calls):
         units = [c for c in pronounce(text)[0] if c in vocab]
         if not 0 < len(units) <= len(styles):
             raise ValueError("Invalid phoneme count")
-        audio, durations = session.run(None, {
-            "input_ids": np.array([[0, *(vocab[c] for c in units), 0]], dtype=np.int64),
-            "style": styles[len(units) - 1],
-            "speed": np.array([rate], dtype=np.float32),
-        })
+        ids = np.array([[0, *(vocab[c] for c in units), 0]], dtype=np.int64)
+        audio, durations = predict(ids, styles[len(units) - 1], rate)
         # The generator renders a minimum of one 600-sample frame per token.
         frames = np.maximum(1, np.rint(durations.flatten()))
         if not np.isfinite(durations).all():
             raise ValueError("Invalid durations")
         lengths = frames.astype(int).tolist()
         if calls:
-            return encode(audio.flatten(), units, lengths, tail=tail)
+            return encode(audio.flatten(), units, lengths, tail=tail, call=True)
         return encode(audio.flatten(), units, lengths)
 
     return synthesize

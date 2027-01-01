@@ -8,7 +8,10 @@ import { ReplyPlayback } from './interrupt.mjs'
 const actors = new Set(['jane', 'jack', 'john', 'sasha', 'mara'])
 
 async function ollama(action, body, signal) {
-  const result = await fetch('http://127.0.0.1:11434/api/' + action, {
+  const port = process.env.CALL_OLLAMA_PORT ?? '11434'
+  if (!/^[1-9]\d{3,4}$/.test(port) || Number(port) < 1024 || Number(port) > 65535)
+    throw Error('Expected a local call model port')
+  const result = await fetch('http://127.0.0.1:' + port + '/api/' + action, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     redirect: 'error',
@@ -39,6 +42,23 @@ export async function warm(model, signal, keepWarm = false) {
   ).json()
   if (info.model !== model || !info.done || info.done_reason !== 'load')
     throw Error('Local model unavailable')
+  // Loading GGUF weights alone leaves the first decoder kernels cold.
+  // Run one disposable token on the dedicated worker only while idle.
+  if (keepWarm && process.env.CALL_OLLAMA_PORT) {
+    const probe = await ollama(
+      'chat',
+      {
+        model,
+        think: false,
+        stream: false,
+        messages: [{ role: 'user', content: 'Hello.' }],
+        options: { num_predict: 1 },
+        keep_alive: '1h',
+      },
+      signal
+    )
+    await probe.arrayBuffer()
+  }
 }
 
 async function* reply(model, name, history, question, signal, profile) {
@@ -208,7 +228,7 @@ export function serveCall(ws, { createRenderer, model, capabilities }) {
     )
     return job
   }
-  // Prepare only the opening, without touching the face, socket or history.
+  // Prepare only the opening, without publishing frames, audio or history.
   // A legacy phone can still request transcription alone. Each draft owns its
   // model stream, so a resumed utterance can cancel even a pending fetch.
   function startDraft(turn, transcript) {

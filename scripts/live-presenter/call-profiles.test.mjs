@@ -18,7 +18,12 @@ test('restrict profiles and player choices to host capabilities', () => {
     assert.throws(() => callProfile('jane', p, {}))
   const profile = callProfile(
     'jane',
-    { displayName: 'Sam', voice: 'jack', style: 'bright', memory: 'Likes orchids' },
+    {
+      displayName: 'Sam',
+      voice: 'jack',
+      style: 'bright',
+      memory: 'Likes orchids',
+    },
     {}
   )
   assert.match(character('jane', profile), /Sam/)
@@ -41,6 +46,95 @@ function fake() {
   })
 }
 
+function capture(lease, sample, id = 'one') {
+  const sent = []
+  lease.deliver((...packet) => sent.push(packet), 'pocket', id, sample)
+  return sent
+}
+
+test('FlashHead can render privately but only the matching confirmed opening may release images', (t) => {
+  const device = fake()
+  const pool = flashPool([device])
+  t.after(() => pool.close())
+  device.emit('ready', { side: 384 })
+  const lease = pool.take()
+  const dropped = new AbortController()
+  const signal = new AbortController().signal
+  const pcm = Buffer.alloc(48000).toString('base64')
+  const position = { id: 'one', offset: 0 }
+  const first = { pcm }
+  const second = { pcm }
+  const jpeg = Buffer.from('first frame')
+  lease.preview(first, dropped.signal)
+  const [stale] = device.requests
+  device.emit('frame', { id: stale, index: 0, jpeg })
+  assert.deepEqual(capture(lease, 0), [['pocket', 'one', 0]])
+  dropped.abort()
+  assert.equal(device.stopped, stale)
+  lease.preview(second, signal)
+  device.emit('frame', { id: stale, index: 0, jpeg: Buffer.from('discarded') })
+  device.emit('frame', { id: device.requests[1], index: 0, jpeg })
+  assert.deepEqual(capture(lease, 0), [['pocket', 'one', 0]])
+  lease.begin(position, pcm, signal, second)
+  assert.equal(device.requests.length, 2)
+  assert.deepEqual(capture(lease, 0), [[jpeg.toString('base64'), 'one', 0, 'flash']])
+  lease.preview(second, signal)
+  device.emit('frame', { id: device.requests[2], index: 0, jpeg })
+  lease.begin(position, pcm, signal, first)
+  assert.equal(device.requests.length, 4)
+  assert.deepEqual(capture(lease, 0), [['pocket', 'one', 0]])
+})
+
+test('FlashHead sends only two future pictures and uses the exact clock of each phrase', (t) => {
+  const device = fake()
+  const pool = flashPool([device])
+  t.after(() => pool.close())
+  device.emit('ready', { side: 384 })
+  const lease = pool.take()
+  const signal = new AbortController().signal
+  const offset = 3371
+  lease.begin({ id: 'one', offset: 0 }, Buffer.alloc(offset * 2).toString('base64'), signal)
+  lease.begin({ id: 'one', offset }, Buffer.alloc(14400).toString('base64'), signal)
+  const first = device.requests[0]
+  device.emit('frame', { id: first, index: 3, jpeg: Buffer.from('last') })
+  device.emit('frame', { id: first, index: 4, jpeg: Buffer.from('overrun') })
+  device.emit('done', { id: first })
+  const id = device.requests[1]
+  const frames = Array.from({ length: 8 }, (_, i) => Buffer.from('frame ' + i))
+  frames.forEach((jpeg, index) => device.emit('frame', { id, index, jpeg }))
+  const packet = (i) => [frames[i].toString('base64'), 'one', offset + i * 960, 'flash']
+  assert.deepEqual(capture(lease, offset - 1), [
+    [Buffer.from('last').toString('base64'), 'one', 2880, 'flash'],
+  ])
+  assert.deepEqual(capture(lease, offset + 141), [packet(0), packet(1), packet(2)])
+  assert.deepEqual(capture(lease, offset + 877), [])
+  assert.deepEqual(capture(lease, offset + 1100), [packet(3)])
+  assert.deepEqual(capture(lease, offset + 5100), [packet(5), packet(6), packet(7)])
+  assert.deepEqual(capture(lease, offset + 6880), [])
+})
+
+test('an unavailable future frame never crowds out a later Pocket fallback', (t) => {
+  const device = fake()
+  const pool = flashPool([device])
+  t.after(() => pool.close())
+  device.emit('ready', { side: 384 })
+  const lease = pool.take()
+  lease.begin({ id: 'one', offset: 0 }, Buffer.alloc(48000).toString('base64'), new AbortController().signal)
+  const [id] = device.requests
+  const jpeg = Buffer.from('a')
+  device.emit('frame', { id, index: 0, jpeg })
+  device.emit('frame', { id, index: 2, jpeg })
+  assert.deepEqual(capture(lease, 0), [[jpeg.toString('base64'), 'one', 0, 'flash']])
+  assert.deepEqual(capture(lease, 1035), [
+    ['pocket', 'one', 1035],
+    [jpeg.toString('base64'), 'one', 1920, 'flash'],
+  ])
+  device.emit('frame', { id, index: 1, jpeg })
+  assert.deepEqual(capture(lease, 1810), [])
+  assert.deepEqual(capture(lease, 2600), [])
+  assert.deepEqual(capture(lease, 2880), [['pocket', 'one', 2880]])
+})
+
 test('only the current turn on the leased GPU may supply a timed portrait', () => {
   const devices = [fake(), fake()]
   const pool = flashPool(devices)
@@ -55,19 +149,19 @@ test('only the current turn on the leased GPU may supply a timed portrait', () =
   const [id] = devices[0].requests
   const image = Buffer.from('a')
   devices[0].emit('frame', { id, index: 2, jpeg: image })
-  assert.equal(a.picture('one', 0), undefined)
-  assert.equal(a.picture('one', 1950), image)
+  assert.deepEqual(capture(a, 0), [['pocket', 'one', 0]])
+  assert.deepEqual(capture(a, 1950), [[image.toString('base64'), 'one', 1920, 'flash']])
   devices[0].emit('frame', { id, index: 2, jpeg: image })
-  assert.equal(a.picture('one', 2000), null, 'skip a second browser capture within the same FlashHead frame')
-  assert.equal(b.picture('one', 1950), undefined)
+  assert.deepEqual(capture(a, 2000), [], 'skip a second browser capture within the same FlashHead frame')
+  assert.deepEqual(capture(b, 1950), [['pocket', 'one', 1950]])
   controller.abort()
   assert.equal(devices[0].stopped, id)
   a.close()
   const c = pool.take()
   devices[0].emit('frame', { id, index: 2, jpeg: image })
-  assert.equal(c.picture('one', 1950), undefined)
+  assert.deepEqual(capture(c, 1950), [['pocket', 'one', 1950]])
   devices[0].emit('exit')
-  assert.equal(c.picture('one', 1950), undefined)
+  assert.deepEqual(capture(c, 1950), [['pocket', 'one', 1950]])
   c.close()
   b.close()
   pool.close()

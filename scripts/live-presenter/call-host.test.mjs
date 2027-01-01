@@ -67,7 +67,13 @@ test('only the private entry receives a call marker and microphone access', asyn
   const availability = await get('/call?features=1')
   assert.equal(availability.headers['cache-control'], 'no-store')
   assert.equal(availability.headers['content-type'], 'application/json')
-  assert.deepEqual(JSON.parse(availability.body), { flash: [], photos: false, body: false, voices: false, cast: [] })
+  assert.deepEqual(JSON.parse(availability.body), {
+    flash: [],
+    photos: false,
+    body: false,
+    voices: false,
+    cast: [],
+  })
   assert.equal((await get('/call?features=1', { host, origin: 'https://other.ts.net' })).code, 403)
   assert.match(page.body, /avatar-phone-call/)
   assert.equal(page.headers['cache-control'], 'no-store')
@@ -96,37 +102,40 @@ test('upgrades require exact Host, Origin and path and a free slot', async (t) =
   assert.deepEqual(calls, ['fixed', 'fixed'])
 })
 
-function standbyFixture(t, init = () => {}, roomForSpare, names) {
+function standbyFixture(t, init = () => {}, names, options) {
   const launched = []
-  let idle = true
+  let listening = true
   const pool = rendererStandby(
-    (fail) => async (name, send, signal) => {
-      const browser = {
-        name,
-        send,
-        signal,
-        fail,
-        async startCapture(listener) {
-          this.send = listener
-        },
-      }
-      launched.push(browser)
-      await init(browser)
-      return browser
-    },
-    () => idle,
+    (fail) =>
+      async (name, send, signal, profile = {}) => {
+        const browser = {
+          name,
+          profile,
+          send,
+          signal,
+          fail,
+          async startCapture(listener, preferences) {
+            this.send = listener
+            this.preferences = preferences
+          },
+        }
+        launched.push(browser)
+        await init(browser)
+        return browser
+      },
+    () => listening,
     names,
-    roomForSpare
+    options
   )
   t.after(() => pool.close())
   return {
     pool,
     launched,
-    idle: () => {
-      idle = true
+    resume: () => {
+      listening = true
     },
-    busy: () => {
-      idle = false
+    paused: () => {
+      listening = false
     },
   }
 }
@@ -166,12 +175,12 @@ test('Mara takes a single unused browser atomically, even while it is loading', 
   assert.ok(launched[2].signal.aborted)
 })
 
-test('a different portrait releases the spare, and no warmup runs during a call', async (t) => {
-  const { pool, launched, busy } = standbyFixture(t)
+test('a cold portrait never evicts an unused standby', async (t) => {
+  const { pool, launched, paused } = standbyFixture(t)
   pool.warm()
-  busy()
+  paused()
   const jane = await pool.create(assert.fail)('jane', assert.fail, new AbortController().signal)
-  assert.ok(launched[0].signal.aborted)
+  assert.ok(!launched[0].signal.aborted)
   assert.equal(jane.name, 'jane')
   pool.warm()
   assert.equal(launched.length, 2)
@@ -204,14 +213,16 @@ test('disconnecting while claiming a standby never spawns a replacement for that
   assert.ok(launched[0].signal.aborted)
 })
 
-test('standby suspends before capture and uses the same local clip for animation and playback', async (t) => {
+function fakeRenderer(t) {
   const commands = []
   const cdp = Object.assign(new EventEmitter(), {
     send: async (cmd, params) => commands.push(params.state ?? cmd),
   })
   let animated
+  let opened
   const page = Object.assign(new EventEmitter(), {
     goto: async () => {},
+    emulateMedia: async (data) => commands.push(data),
     route: async () => {},
     context: () => ({ newCDPSession: async () => cdp }),
     exposeFunction: async (key, fn) => {
@@ -219,18 +230,56 @@ test('standby suspends before capture and uses the same local clip for animation
     },
     evaluate: async (_fn, data) => {
       if (typeof data === 'boolean') return commands.push(data ? 'show' : 'hide')
+      if (typeof data === 'string') return commands.push({ photo: data })
+      if (data.actor) opened = data
       if (!data.id) return
       animated = data.clip
       await page.deliverAudio(data.id, 200)
     },
   })
   const browser = Object.assign(new EventEmitter(), { newPage: async () => page, close: async () => {} })
-  t.mock.method(chromium, 'launch', async () => browser)
+  const launch = t.mock.method(chromium, 'launch', async () => browser)
   const voice = t.mock.fn(async () => ({ pcm: 'AQI=', timings: { visemes: [] } }))
   const controller = new AbortController()
   t.after(() => controller.abort())
   const { signal } = controller
-  const renderer = await privateRenderer(assets, assert.fail, voice)('mara', undefined, signal)
+  return {
+    commands,
+    launch,
+    cdp,
+    voice,
+    signal,
+    create: privateRenderer(assets, assert.fail, voice),
+    animated: () => animated,
+    opened: () => opened,
+  }
+}
+
+test('only Pocket browsers receive the host GPU choice, and only a guest standby warms photo fitting', async (t) => {
+  const prev = process.env.CALL_MARA_DRI_PRIME
+  const device = 'pci-0000_83_00_0!'
+  process.env.CALL_MARA_DRI_PRIME = device
+  t.after(() => {
+    if (prev === undefined) delete process.env.CALL_MARA_DRI_PRIME
+    else process.env.CALL_MARA_DRI_PRIME = prev
+  })
+  const { signal, create, launch, opened } = fakeRenderer(t)
+  await create('mara', undefined, signal, { guestStandby: true })
+  assert.equal(opened().guestStandby, true)
+  assert.equal(opened().photo, undefined)
+  await create('jane', undefined, signal)
+  assert.equal(opened().guestStandby, undefined)
+  assert.equal(launch.mock.calls[1].arguments[0].env, undefined)
+  await create('mara', assert.fail, signal, { photo: '/9j/2Q==' })
+  assert.equal(opened().guestStandby, undefined)
+  if (process.platform === 'linux') {
+    for (const i of [0, 2]) assert.equal(launch.mock.calls[i].arguments[0].env.DRI_PRIME, device)
+  }
+})
+
+test('standby suspends before capture and uses the same local clip for animation and playback', async (t) => {
+  const { commands, cdp, voice, signal, create, animated } = fakeRenderer(t)
+  const renderer = await create('mara', undefined, signal)
   assert.deepEqual(commands, ['hide'])
   assert.equal(cdp.listenerCount('Page.screencastFrame'), 0)
   await renderer.startCapture(assert.fail)
@@ -242,14 +291,41 @@ test('standby suspends before capture and uses the same local clip for animation
     voice.mock.calls.map((call) => call.arguments),
     [['mara', 'Hi.', signal]]
   )
-  assert.equal(animated, prepared)
+  assert.equal(animated(), prepared)
   assert.deepEqual(sent, [[prepared.pcm, prepared.timings]])
 })
 
-test('opening Jane before selecting Mara keeps the standby if the second slot is free', async (t) => {
-  const { pool, launched, busy } = standbyFixture(t, undefined, () => 1)
+test('warm guest applies reduced motion and the private photo before a single frame is captured', async (t) => {
+  const { commands, signal, create } = fakeRenderer(t)
+  const renderer = await create('mara', undefined, signal)
+  await renderer.startCapture(assert.fail, { photo: '/9j/2Q==', reducedMotion: true })
+  assert.deepEqual(commands, [
+    'hide',
+    { reducedMotion: 'reduce' },
+    { photo: '/9j/2Q==' },
+    'show',
+    'Page.startScreencast',
+  ])
+})
+
+test('warm body uses reduced motion without a photo change', async (t) => {
+  const { commands, signal, create } = fakeRenderer(t)
+  const renderer = await create('jane', undefined, signal, { body: true })
+  await renderer.startCapture(assert.fail, { reducedMotion: true })
+  assert.deepEqual(commands, ['hide', { reducedMotion: 'reduce' }, 'show', 'Page.startScreencast'])
+})
+
+test('fresh guest loads its photo at open and never changes it again', async (t) => {
+  const { commands, signal, create, opened } = fakeRenderer(t)
+  await create('mara', assert.fail, signal, { photo: '/9j/2Q==', reducedMotion: true })
+  assert.equal(opened().photo, '/9j/2Q==')
+  assert.deepEqual(commands, ['Page.startScreencast'])
+})
+
+test('opening Jane before selecting Mara keeps the Mara standby', async (t) => {
+  const { pool, launched, paused } = standbyFixture(t)
   pool.warm()
-  busy()
+  paused()
   const jane = await pool.create(assert.fail)('jane', assert.fail, new AbortController().signal)
   const mara = await pool.create(assert.fail)('mara', assert.fail, new AbortController().signal)
   assert.equal(launched.length, 2)
@@ -265,12 +341,7 @@ test('all five standbys load one by one, sleep until claimed, and never return t
   const wait = new Promise((resolve) => {
     release = resolve
   })
-  const { pool, launched, busy, idle } = standbyFixture(
-    t,
-    () => wait,
-    () => 4,
-    cast
-  )
+  const { pool, launched, paused, resume } = standbyFixture(t, () => wait, cast)
   pool.warm()
   pool.warm()
   assert.equal(launched.length, 1)
@@ -284,15 +355,16 @@ test('all five standbys load one by one, sleep until claimed, and never return t
     launched.map((actor) => actor.name),
     cast
   )
+  await new Promise((resolve) => setImmediate(resolve))
   for (const actor of launched) assert.equal(actor.send, undefined)
-  busy()
+  paused()
   const first = new AbortController()
   const jane = await pool.create(assert.fail)('jane', assert.fail, first.signal)
   assert.equal(jane, launched[1])
   first.abort()
   pool.warm()
   assert.equal(launched.length, 5)
-  idle()
+  resume()
   pool.warm()
   assert.equal(launched[5].name, 'jane')
   assert.ok(jane.signal.aborted)
@@ -304,22 +376,21 @@ test('all five standbys load one by one, sleep until claimed, and never return t
   second.abort()
 })
 
-test('standby failure backs off just that actor and warmup pauses while the host is busy', async (t) => {
+test('standby failure backs off just that actor and respects the host lifecycle', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-  const { pool, launched, busy, idle } = standbyFixture(
+  const { pool, launched, paused, resume } = standbyFixture(
     t,
     (actor) => {
       if (actor.name === 'mara') throw Error('WebGPU unavailable')
     },
-    () => 4,
     cast
   )
   pool.warm()
   await new Promise((resolve) => setImmediate(resolve))
-  busy()
+  paused()
   t.mock.timers.tick(250)
   assert.equal(launched.length, 1)
-  idle()
+  resume()
   pool.schedule()
   for (let i = 1; i < cast.length; i++) {
     t.mock.timers.tick(249)
@@ -340,25 +411,119 @@ test('standby failure backs off just that actor and warmup pauses while the host
   assert.equal(launched.length, 6)
 })
 
-test('two calls for one actor stay isolated and use spare capacity before adding a sixth browser', async (t) => {
-  let free = 5
-  const { pool, launched, busy } = standbyFixture(t, undefined, () => free, cast)
-  for (let i = 0; i < cast.length; i++) {
+async function fill(pool, count) {
+  for (let i = 0; i < count; i++) {
     pool.warm()
     await new Promise((resolve) => setImmediate(resolve))
   }
-  busy()
+}
+
+test('two calls for one actor stay isolated without sacrificing any other preset', async (t) => {
+  const { pool, launched } = standbyFixture(t, undefined, cast)
+  await fill(pool, cast.length)
   const a = new AbortController()
   const b = new AbortController()
-  free = 4
   const first = await pool.create(assert.fail)('jack', assert.fail, a.signal)
-  free = 3
   const second = await pool.create(assert.fail)('jack', assert.fail, b.signal)
   assert.notEqual(first, second)
   assert.equal(first.name, 'jack')
   assert.equal(second.name, 'jack')
-  assert.equal(launched.filter((actor) => !actor.signal.aborted).length, 5)
+  assert.equal(launched.filter((actor) => !actor.signal.aborted).length, 6)
   a.abort()
   assert.ok(!second.signal.aborted)
   b.abort()
+})
+
+test('two complete laps of the picker use ten distinct sleeping browsers, even during a refill', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const { pool, launched } = standbyFixture(t, undefined, cast, { depth: 2 })
+  await fill(pool, 11)
+  assert.deepEqual(
+    launched.map((slot) => slot.name),
+    [...cast, ...cast]
+  )
+  for (const [i, name] of [...cast, ...cast].entries()) {
+    const client = new AbortController()
+    assert.equal(await pool.create(assert.fail)(name, assert.fail, client.signal), launched[i])
+    if (i === 0) {
+      t.mock.timers.tick(250)
+      assert.equal(launched.length, 11)
+      assert.equal(launched[10].name, 'mara')
+      assert.equal(launched[10].send, undefined)
+      assert.ok(!launched[0].signal.aborted)
+    }
+    client.abort()
+  }
+  assert.equal(launched.length, 11)
+  for (const browser of launched.slice(0, 10)) assert.ok(browser.signal.aborted)
+  assert.ok(!launched[10].signal.aborted)
+})
+
+test('body and photo checkouts have dedicated spares and never put caller data into a standby', async (t) => {
+  const { pool, launched } = standbyFixture(t, undefined, cast, { body: true, photos: true })
+  await fill(pool, 11)
+  assert.equal(launched.length, 10)
+  assert.ok(launched.every((slot) => !slot.profile.photo && !slot.send))
+  const client = new AbortController()
+  const reserve = pool.create(assert.fail)
+  for (const name of cast.slice(1)) {
+    const body = await reserve(name, assert.fail, client.signal, { body: true, reducedMotion: true })
+    assert.ok(body.profile.body)
+    assert.equal(body.preferences.reducedMotion, true)
+    assert.equal(body.name, name)
+  }
+  const custom = await reserve('mara', assert.fail, client.signal, { photo: 'first', memory: 'private' })
+  assert.equal(custom.preferences.photo, 'first')
+  assert.equal(custom.profile.guestStandby, true)
+  assert.equal(custom.preferences.memory, undefined)
+  assert.equal(launched.length, 10)
+  client.abort()
+  assert.ok(launched.slice(5).every((slot) => slot.signal.aborted))
+  const next = new AbortController()
+  const another = await reserve('mara', assert.fail, next.signal, { photo: 'second' })
+  assert.equal(another.profile.photo, 'second')
+  assert.notEqual(another, custom)
+  assert.equal(launched.length, 11)
+  for (const [i, name] of cast.entries())
+    assert.equal(await reserve(name, assert.fail, next.signal), launched[i])
+  next.abort()
+})
+
+test('a missing last copy is replenished before a duplicate and a failed resume uses the next fresh copy', async (t) => {
+  const { pool, launched } = standbyFixture(t, undefined, cast, { depth: 2 })
+  await fill(pool, 10)
+  const caller = new AbortController()
+  const reserve = pool.create(assert.fail)
+  await reserve('mara', assert.fail, caller.signal)
+  launched[4].startCapture = async () => {
+    throw Error('lost device')
+  }
+  assert.equal(await reserve('sasha', assert.fail, caller.signal), launched[9])
+  assert.ok(launched[4].signal.aborted)
+  await fill(pool, 1)
+  assert.equal(launched[10].name, 'sasha')
+  caller.abort()
+})
+
+test('a switch during startup cannot starve unseen presets or block the loader with a hung browser', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const { pool, launched } = standbyFixture(
+    t,
+    (slot) => {
+      if (slot.name === 'jane') return new Promise(() => {})
+    },
+    cast
+  )
+  await fill(pool, 1)
+  const first = new AbortController()
+  const actor = await pool.create(assert.fail)('mara', assert.fail, first.signal)
+  t.mock.timers.tick(250)
+  assert.equal(launched[1].name, 'jane')
+  t.mock.timers.tick(25000)
+  await new Promise((resolve) => setImmediate(resolve))
+  t.mock.timers.tick(250)
+  assert.ok(launched[1].signal.aborted)
+  assert.equal(launched[2].name, 'jack')
+  assert.ok(!actor.signal.aborted)
+  first.abort()
 })

@@ -150,12 +150,19 @@ nav .pc-thumb {
   overflow: hidden;
   border-radius: 24px;
 }
+.pc-picture img,
 .pc-picture canvas,
 .pc-picture::after {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+}
+.pc-picture img {
+  object-fit: cover;
+}
+.pc-picture[data-live='false'] canvas {
+  opacity: 0;
 }
 .pc-picture::after {
   content: '';
@@ -267,6 +274,9 @@ nav .pc-thumb {
   color: var(--mint);
 }
 @media (prefers-reduced-motion: no-preference) {
+  .pc-picture[data-live='true'] canvas {
+    transition: opacity 100ms ease-out;
+  }
   .pc-spinner {
     animation: pc-spin 1s linear infinite;
   }

@@ -36,7 +36,8 @@ class JuneTests(unittest.TestCase):
         self.modules = patch.dict("sys.modules", onnxruntime=ort, misaki=misaki)
         self.modules.start()
         self.addCleanup(self.modules.stop)
-        self.directory = patch.dict("os.environ", AVATAR_JUNE_ONNX_DIR=str(root), AVATAR_JUNE_FAST_G2P="0")
+        self.directory = patch.dict("os.environ", AVATAR_JUNE_ONNX_DIR=str(root),
+                                    AVATAR_JUNE_FAST_G2P="0", CALL_KOKORO_ROCM="")
         self.directory.start()
         self.addCleanup(self.directory.stop)
         self.phrase = dict(text="ab", voice="bf_emma")
@@ -108,6 +109,30 @@ class JuneTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             speak({"text": "ab", "voice": "bf_emma", "style": "unlisted"})
 
+    @patch.dict("os.environ", CALL_KOKORO_ROCM="/local/weights")
+    def test_call_gpu_preserves_style_tokens_and_timing_and_is_never_used_by_june(self):
+        predict = Mock(return_value=self.session.run.return_value)
+        with patch("call_kokoro_rocm.load", return_value=predict) as load:
+            speech.synthesizer()(self.phrase)
+            load.assert_not_called()
+            reply = self.call_bank()(self.phrase)
+            load.assert_called_once_with("/local/weights", {"a": 1, "b": 2})
+        tokens, style, rate = predict.call_args.args
+        self.assertEqual(tokens.tolist(), [[0, 1, 2, 0]])
+        self.assertTrue(np.all(style == 3))
+        self.assertEqual(rate, 1.0)
+        self.assertEqual(reply["ipa"], [[.025, "a", .025], [.05, "b", .05]])
+        self.ort.InferenceSession.assert_called_once()
+
+    def test_call_gpu_rejects_wrong_snapshot_before_loading_torch(self):
+        from call_kokoro_rocm import load
+        with self.assertRaisesRegex(ValueError, "absolute"):
+            load("relative", {})
+        root = Path(os.environ["AVATAR_JUNE_ONNX_DIR"])
+        (root / "config.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "config.json"):
+            load(str(root), {})
+
     def call_bank(self):
         from timed_kokoro import call_voices
         root = Path(os.environ["AVATAR_JUNE_ONNX_DIR"])
@@ -154,6 +179,43 @@ class JuneTests(unittest.TestCase):
         ]:
             self.assertEqual(delivery(source, 1.)[0], spoken)
 
+    def test_call_24_hour_times_need_a_clock_cue(self):
+        from timed_kokoro import delivery
+        for source, spoken in [
+            ("Meet at 14:05?", "Meet at 2 oh 5 PM?"),
+            ("By 23:00.", "By 11 PM."),
+            ("It's 00:00.", "It's midnight."),
+            ("After 00:15.", "After 12 15 AM."),
+            ("Score 19:12.", "Score 19:12."),
+            ("At 24:61.", "At 24:61."),
+            ("Skip to 13:25:00.", "Skip to 13:25:00."),
+            ("Pause at 14:05.", "Pause at 14:05."),
+        ]:
+            self.assertEqual(delivery(source, 1.)[0], spoken)
+
+    def test_call_measurements_expand_without_changing_dates_or_identifiers(self):
+        from timed_kokoro import delivery
+        for source, spoken in [
+            ("Add 250ml to 1 kg.", "Add 250 milliliters to 1 kilogram."),
+            ("About 2.5 km in 15–20 min.", "About 2.5 kilometers in 15 to 20 minutes."),
+            ("It takes 300-500 ms.", "It takes 300 to 500 milliseconds."),
+            ("Try a 5 km walk.", "Try a 5 kilometer walk."),
+            ("A 2–3 min break.", "A 2 to 3 minute break."),
+            ("At 60 km/h or 1 mph?", "At 60 kilometers per hour or 1 mile per hour?"),
+            ("It's 5 cm by 1 cm.", "It's 5 centimeters by 1 centimeter."),
+            ("A 10 mg/ml solution.", "A 10 mg/ml solution."),
+            ("Use v1.5kg on 2027-01-02.", "Use v1.5kg on 2027-01-02."),
+            ("Open https://example.org/8km", "Open example dot org slash 8km"),
+        ]:
+            self.assertEqual(delivery(source, 1.)[0], spoken)
+
+    def test_call_questions_and_quoted_hesitations_keep_one_natural_boundary(self):
+        from timed_kokoro import delivery
+        self.assertEqual(delivery("Is that it...?!", 1.), delivery("Is that it?", 1.))
+        self.assertEqual(delivery("When…?", 1.), delivery("When?", 1.))
+        self.assertEqual(delivery("“Well…”", 1.)[1:], delivery("Well…", 1.)[1:])
+        self.assertEqual(delivery("Try it, e.g., today.", 1.)[0], "Try it, for example, today.")
+
     def test_call_ranges_and_negative_temperatures_keep_their_meaning(self):
         from timed_kokoro import delivery
         for source, spoken in [
@@ -199,6 +261,37 @@ class JuneTests(unittest.TestCase):
         self.assertLess(len(joined), len(ended))
         self.assertTrue(np.array_equal(joined.nonzero()[0], ended.nonzero()[0]))
         self.assertGreater(len(joined) - joined.nonzero()[0][-1], 1200)
+
+    def test_call_voice_level_is_independent_of_pauses_and_preserves_dynamics(self):
+        # The same voice followed by two different pauses must have the same
+        # level. Keep the relative strength of vowels inside the line too.
+        wave = np.zeros(9600, dtype=np.float32)
+        wave[600:1200] = .12
+        wave[1200:1800] = -.24
+        wave[1800:2400] = .48
+        wave[2450:2510] = .002  # a quiet release below the trimming threshold
+        self.session.run.return_value = wave, np.array([1, 2, 2, 11])
+        speak = self.call_bank()
+        clips = [speak({"text": "ab" + mark, "voice": "af_bella"}) for mark in (",", ".", "…")]
+        samples = [np.frombuffer(base64.b64decode(row["pcm"]), "<i2") for row in clips]
+        for data in samples:
+            self.assertTrue(np.array_equal(data[:len(samples[0])], samples[0]))
+            self.assertAlmostEqual(float(data[1200]) / data[600], -2, places=3)
+            self.assertAlmostEqual(float(data[1800]) / data[600], 4, places=3)
+            # 480 samples of lead retained before the first voiced sample.
+            self.assertGreater(data[480 + 2450 - 600], 0)
+        self.assertEqual(clips[0]["ipa"], clips[2]["ipa"])
+        self.assertEqual(self.session.run.call_count, 3)
+
+    def test_call_consonant_peaks_keep_pcm_headroom(self):
+        wave = np.full(3000, .05, dtype=np.float32)
+        wave[1400] = -1.5
+        self.session.run.return_value = wave, np.array([1, 1, 2, 1])
+        row = self.call_bank()({"text": "ab", "voice": "am_michael"})
+        samples = np.frombuffer(base64.b64decode(row["pcm"]), "<i2")
+        self.assertAlmostEqual(samples[1400] / 32767, -.96, places=4)
+        self.assertAlmostEqual(samples[0] / 32767, .05 * .96 / 1.5, places=4)
+        self.assertEqual(len(samples), len(wave))
 
     def test_missing_dictionary_or_untimed_model_stops_startup(self):
         self.packaged.return_value = False

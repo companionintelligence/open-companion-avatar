@@ -3,155 +3,247 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
 
-const origin = process.argv[2]
-const url = new URL(origin)
-assert.equal(url.origin, origin)
-assert(
-  (url.protocol === 'https:' && url.hostname.endsWith('.ts.net')) ||
-    (url.protocol === 'http:' && url.hostname === '127.0.0.1')
-)
-const actors = process.argv.includes('--cast') ? ['jane', 'jack', 'john', 'sasha', 'mara'] : ['mara']
-const conversation = process.argv.includes('--conversation')
-const runs = Number(process.argv.slice(3).find((x) => !x.startsWith('--')) ?? (conversation ? 1 : 5))
-assert(Number.isInteger(runs) && runs > 0 && runs <= 30)
-const questions = [
-  ['4e04b031', /designer.*begin/i],
-  ['59679ba3', /sketch.*colors?/i],
-  ['b9408672', /orange sky/i],
-  ['5b163b97', /click/i],
-  ['a3d803f3', /opening night/i],
-].slice(0, conversation ? 5 : 1)
-const results = []
-const clip = questions.map(([id]) =>
-  readFileSync(new URL('../assets/voices/jane/' + id + '.mp3', import.meta.url)).toString('base64')
-)
-const browser = await chromium.launch({
-  args: [
-    '--disable-webgl',
-    '--disable-features=WebGPU',
-    '--autoplay-policy=no-user-gesture-required',
-    '--use-fake-device-for-media-stream',
-  ],
-})
-try {
-  for (let i = 0; i < runs * actors.length; i++) {
-    const actor = actors[i % actors.length]
-    const flash = actor === 'mara' && process.argv.includes('--flash')
-    if (i && i % actors.length === 0) await delay(8000)
-    const page = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-      hasTouch: true,
-      isMobile: true,
-      serviceWorkers: 'block',
-    })
-    await page.addInitScript((clip) => {
-      const now = () => performance.now()
-      const marks = (window.measurements = { previews: 0 })
-      const send = WebSocket.prototype.send
-      WebSocket.prototype.send = function (data) {
-        if (typeof data === 'string') {
-          const { op } = JSON.parse(data)
-          if (op === 'preview') marks.previews++
-          if (op === 'confirm') marks.confirm = now()
-        }
-        return send.call(this, data)
-      }
-      const start = AudioBufferSourceNode.prototype.start
-      AudioBufferSourceNode.prototype.start = function (at, ...args) {
-        const samples = this.buffer?.getChannelData(0)
-        const onset = samples?.findIndex((x) => Math.abs(x) > 160 / 32768)
-        if (this.buffer?.sampleRate === 24000 && onset >= 0 && marks.end) {
-          marks.onset ??= now() + Math.max(0, at - this.context.currentTime) * 1000 + onset / 24
-        }
-        return start.call(this, at, ...args)
-      }
-      navigator.mediaDevices.getUserMedia = async () => {
-        const ctx = new AudioContext({ sampleRate: 48000 })
-        await ctx.resume()
-        const dest = ctx.createMediaStreamDestination()
-        const sounds = await Promise.all(
-          clip.map((c) => ctx.decodeAudioData(Uint8Array.from(atob(c), (x) => x.charCodeAt(0)).buffer))
-        )
-        window.ask = (i) => {
-          const sound = sounds[i]
-          Object.assign(marks, { previews: 0, confirm: null, onset: null })
-          const source = ctx.createBufferSource()
-          source.buffer = sound
-          source.connect(dest)
-          const last = sound.getChannelData(0).findLastIndex((x) => Math.abs(x) > 0.01)
-          marks.end = now() + 200 + last / 48
-          source.start(ctx.currentTime + 0.2)
-        }
-        return dest.stream
-      }
-    }, clip)
-    let heard,
-      sources = 0,
-      frames = 0
-    page.on('websocket', (ws) => {
-      assert.equal(ws.url(), origin.replace(/^http/, 'ws') + '/session')
-      ws.on('framereceived', ({ payload }) => {
-        const p = Buffer.isBuffer(payload)
-          ? { event: 'portrait', ...JSON.parse(payload.subarray(0, payload.indexOf(10))) }
-          : JSON.parse(payload)
-        if (p.event === 'heard') heard = p.text
-        if (p.event === 'portrait' && p.id) {
-          frames++
-          if (p.source === 'flash') sources++
-        }
-      })
-    })
-    const wait = (phase) =>
-      page.locator('.phone-call[data-phase="' + phase + '"]').waitFor({ timeout: 30000 })
-    await page.goto(origin + '/call?presenter=' + actor + (flash ? '&renderer=flash' : ''))
-    await wait('Ready')
-    const ready = Math.round(await page.evaluate(() => performance.now()))
-    await page.getByRole('button', { name: 'Hands free', exact: true }).click()
-    await wait('Listening')
-    for (let idx = 0; idx < clip.length; idx++) {
-      frames = 0
-      sources = 0
-      heard = undefined
-      await page.evaluate((i) => window.ask(i), idx)
-      await wait('Speaking')
-      await page.waitForTimeout(380)
-      const { previews, confirm, end, onset } = await page.evaluate(() => window.measurements)
-      assert.match(heard, questions[idx][1])
-      assert(confirm > end && onset > confirm)
-      await wait('Listening')
-      assert(frames > 2)
-      if (flash) assert(sources > 2, 'FlashHead did not contribute enough frames')
-      results.push(Math.round(onset - end))
-      console.log(
-        JSON.stringify({
-          actor,
-          turn: idx + 1,
-          ready,
-          frames,
-          flash: sources,
-          previews,
-          confirm: Math.round(confirm - end),
-          afterConfirm: Math.round(onset - confirm),
-          total: Math.round(onset - end),
-        })
-      )
-      if (idx + 1 < clip.length) await page.waitForTimeout(330)
+// Record only sample metadata. A rendered frame can precede the audio packet
+// establishing its phrase's 24 kHz origin, so match both streams at turn end.
+export function measurePictures() {
+  const audio = []
+  const pictures = []
+  function receive(p) {
+    if (!p.id) return
+    if (p.event === 'portrait') pictures.push({ id: p.id, sample: p.sample, flash: p.source === 'flash' })
+    if (p.event === 'speech') {
+      assert.equal(p.rate, 24000)
+      audio.push({ id: p.id, seq: p.seq, offset: p.offset, samples: Buffer.byteLength(p.pcm, 'base64') / 2 })
     }
-    await page.getByRole('button', { name: 'End call' }).click()
-    await page.close()
   }
-  results.sort((a, b) => a - b)
-  const n = results.length
-  console.log(
-    JSON.stringify({
-      n,
-      median: (results[Math.floor((n - 1) / 2)] + results[Math.floor(n / 2)]) / 2,
-      p95: results[Math.ceil(0.95 * n) - 1],
-      under800: results.filter((ms) => ms < 800).length,
-    })
+  function report(id, starts, onset) {
+    const frames = pictures.filter((p) => p.id === id)
+    const flash = frames.filter((p) => p.flash).length
+    const phrases = audio
+      .filter((p) => p.id === id)
+      .map(({ seq, offset, samples }) => ({
+        seq,
+        offset,
+        samples,
+        expected: Math.ceil(samples / 960),
+        flash: 0,
+        pocket: 0,
+        exact: 0,
+      }))
+    const grid = {
+      expected: phrases.reduce((n, phrase) => n + phrase.expected, 0),
+      exact: 0,
+      offGrid: 0,
+      outside: 0,
+      maxErrorSamples: 0,
+      steps: 0,
+      steps960: 0,
+      phrases,
+    }
+    let firstFlashSample = null
+    let firstFlashMs = null
+    const previous = new Map()
+    for (const { sample, flash } of frames) {
+      const phrase =
+        Number.isSafeInteger(sample) &&
+        phrases.find((p) => sample >= p.offset && sample < p.offset + p.samples)
+      if (!phrase) {
+        if (flash) grid.outside++
+        continue
+      }
+      if (!flash) {
+        phrase.pocket++
+        continue
+      }
+      phrase.flash++
+      const local = sample - phrase.offset
+      // Only compare against actual positions in this clip. The last 40 ms
+      // block can be partial, and the next clip restarts at local sample 0.
+      const nearest = Math.min(Math.round(local / 960), phrase.expected - 1) * 960
+      const error = Math.abs(local - nearest)
+      if (error) {
+        grid.offGrid++
+        grid.maxErrorSamples = Math.max(grid.maxErrorSamples, error)
+      } else {
+        grid.exact++
+        phrase.exact++
+      }
+      if (previous.has(phrase.seq)) {
+        grid.steps++
+        if (local - previous.get(phrase.seq) === 960) grid.steps960++
+      }
+      previous.set(phrase.seq, local)
+      if (firstFlashSample === null) {
+        firstFlashSample = sample
+        // Signed distance from the first audible output sample on the
+        // scheduled Web Audio timeline, not the JPEG's network arrival.
+        firstFlashMs = Math.round(starts[phrase.seq] + local / 24 - onset)
+      }
+    }
+    return {
+      frames: frames.length,
+      flash,
+      pocket: frames.length - flash,
+      firstFlashSample,
+      firstFlashMs,
+      flashGrid: grid,
+    }
+  }
+  return { receive, report }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) await run()
+
+async function run() {
+  const origin = process.argv[2]
+  const url = new URL(origin)
+  assert.equal(url.origin, origin)
+  assert(
+    (url.protocol === 'https:' && url.hostname.endsWith('.ts.net')) ||
+      (url.protocol === 'http:' && url.hostname === '127.0.0.1')
   )
-} finally {
-  await browser.close()
+  const actors = process.argv.includes('--cast') ? ['jane', 'jack', 'john', 'sasha', 'mara'] : ['mara']
+  const conversation = process.argv.includes('--conversation')
+  const runs = Number(process.argv.slice(3).find((x) => !x.startsWith('--')) ?? (conversation ? 1 : 5))
+  assert(Number.isInteger(runs) && runs > 0 && runs <= 30)
+  const questions = [
+    ['4e04b031', /designer.*begin/i],
+    ['59679ba3', /sketch.*colors?/i],
+    ['b9408672', /orange sky/i],
+    ['5b163b97', /click/i],
+    ['a3d803f3', /opening night/i],
+  ].slice(0, conversation ? 5 : 1)
+  const results = []
+  const clip = questions.map(([id]) =>
+    readFileSync(new URL('../assets/voices/jane/' + id + '.mp3', import.meta.url)).toString('base64')
+  )
+  const browser = await chromium.launch({
+    args: [
+      '--disable-webgl',
+      '--disable-features=WebGPU',
+      '--autoplay-policy=no-user-gesture-required',
+      '--use-fake-device-for-media-stream',
+    ],
+  })
+  try {
+    for (let i = 0; i < runs * actors.length; i++) {
+      const actor = actors[i % actors.length]
+      const flash = actor === 'mara' && process.argv.includes('--flash')
+      if (i && i % actors.length === 0) await delay(8000)
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+        serviceWorkers: 'block',
+      })
+      await page.addInitScript((clip) => {
+        const now = () => performance.now()
+        const marks = (window.measurements = { previews: 0 })
+        const send = WebSocket.prototype.send
+        WebSocket.prototype.send = function (data) {
+          if (typeof data === 'string') {
+            const { op } = JSON.parse(data)
+            if (op === 'preview') marks.previews++
+            if (op === 'confirm') marks.confirm = now()
+          }
+          return send.call(this, data)
+        }
+        const start = AudioBufferSourceNode.prototype.start
+        AudioBufferSourceNode.prototype.start = function (at, ...args) {
+          const samples = this.buffer?.getChannelData(0)
+          const onset = samples?.findIndex((x) => Math.abs(x) > 160 / 32768)
+          if (this.buffer?.sampleRate === 24000 && marks.end) {
+            const scheduled = now() + Math.max(0, at - this.context.currentTime) * 1000
+            marks.starts.push(scheduled)
+            if (onset >= 0) marks.onset ??= scheduled + onset / 24
+          }
+          return start.call(this, at, ...args)
+        }
+        navigator.mediaDevices.getUserMedia = async () => {
+          const ctx = new AudioContext({ sampleRate: 48000 })
+          await ctx.resume()
+          const dest = ctx.createMediaStreamDestination()
+          const sounds = await Promise.all(
+            clip.map((c) => ctx.decodeAudioData(Uint8Array.from(atob(c), (x) => x.charCodeAt(0)).buffer))
+          )
+          window.ask = (i) => {
+            const sound = sounds[i]
+            Object.assign(marks, { previews: 0, confirm: null, onset: null, starts: [] })
+            const source = ctx.createBufferSource()
+            source.buffer = sound
+            source.connect(dest)
+            const last = sound.getChannelData(0).findLastIndex((x) => Math.abs(x) > 0.01)
+            marks.end = now() + 200 + last / 48
+            source.start(ctx.currentTime + 0.2)
+          }
+          return dest.stream
+        }
+      }, clip)
+      let heard, pictures
+      page.on('websocket', (ws) => {
+        assert.equal(ws.url(), origin.replace(/^http/, 'ws') + '/session')
+        ws.on('framereceived', ({ payload }) => {
+          const p = Buffer.isBuffer(payload)
+            ? { event: 'portrait', ...JSON.parse(payload.subarray(0, payload.indexOf(10))) }
+            : JSON.parse(payload)
+          if (p.event === 'heard') heard = p
+          pictures?.receive(p)
+        })
+      })
+      const wait = (phase) =>
+        page.locator('.phone-call[data-phase="' + phase + '"]').waitFor({ timeout: 30000 })
+      await page.goto(origin + '/call?presenter=' + actor + (flash ? '&renderer=flash' : ''))
+      await wait('Ready')
+      const ready = Math.round(await page.evaluate(() => performance.now()))
+      await page.getByRole('button', { name: 'Hands free', exact: true }).click()
+      await wait('Listening')
+      for (let idx = 0; idx < clip.length; idx++) {
+        pictures = measurePictures()
+        heard = undefined
+        await page.evaluate((i) => window.ask(i), idx)
+        await wait('Speaking')
+        await page.waitForTimeout(380)
+        await wait('Listening')
+        const { previews, confirm, end, onset, starts } = await page.evaluate(() => window.measurements)
+        assert.match(heard?.text, questions[idx][1])
+        assert(confirm > end && onset > confirm)
+        const { frames, flash: sources, ...timing } = pictures.report(heard.id, starts, onset)
+        assert(frames > 2)
+        if (flash) assert(sources > 2, 'FlashHead did not contribute enough frames')
+        results.push(Math.round(onset - end))
+        console.log(
+          JSON.stringify({
+            actor,
+            turn: idx + 1,
+            ready,
+            frames,
+            flash: sources,
+            ...(flash && timing),
+            previews,
+            confirm: Math.round(confirm - end),
+            afterConfirm: Math.round(onset - confirm),
+            total: Math.round(onset - end),
+          })
+        )
+        if (idx + 1 < clip.length) await page.waitForTimeout(330)
+      }
+      await page.getByRole('button', { name: 'End call' }).click()
+      await page.close()
+    }
+    results.sort((a, b) => a - b)
+    const n = results.length
+    console.log(
+      JSON.stringify({
+        n,
+        median: (results[Math.floor((n - 1) / 2)] + results[Math.floor(n / 2)]) / 2,
+        p95: results[Math.ceil(0.95 * n) - 1],
+        under800: results.filter((ms) => ms < 800).length,
+      })
+    )
+  } finally {
+    await browser.close()
+  }
 }

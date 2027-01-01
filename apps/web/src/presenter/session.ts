@@ -577,14 +577,31 @@ export class PresenterSession<A extends CallActor = ActorName> {
       this.tick()
     }, 20)
   }
+  // Number of source samples played by this point on the device clock.
+  // Pauses between separately scheduled phrases consume no source samples.
+  private heardSamples(now: number) {
+    for (let i = this.line.length - 1; i >= 0; i--) {
+      const line = this.line[i]
+      if (now < line.start) continue
+      const seconds = line.offset + Math.min(now - line.start, line.duration)
+      return Math.min(this.samples, Math.round(seconds * 24000))
+    }
+    return 0
+  }
   private tick = () => {
     clearTimeout(this.backup)
     if (this.disposed) return
     const now = this.playbackTime()
     const c = this.cue(now)
+    if (this.live) {
+      // Allow a late closing pose during a gap, but never borrow the next
+      // phrase's opening. Age pictures by real playback time, including gaps.
+      const heard = this.heardSamples(now)
+      const end = c ? Math.round((c.offset + c.duration) * 24000) : heard
+      this.live.paint(Math.min(heard, end - 1), this.heardSamples(now - 0.12))
+    }
     if (c) {
       const elapsed = 1000 * (c.offset + now - c.start)
-      this.live?.paint(Math.round(elapsed * 24))
       const i = Math.floor(elapsed / 40)
       // Release images older than the two-frame correction window even if
       // some decodes are still pending. A late decoder closes its own bitmap.
@@ -633,14 +650,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     this.stopAudio()
     this.pending = undefined
     if (!this.sent) return
-    const now = this.playbackTime()
-    const heardSamples = Math.min(
-      this.samples,
-      Math.round(
-        this.line.reduce((total, line) => total + Math.max(0, Math.min(now - line.start, line.duration)), 0) *
-          24000,
-      ),
-    )
+    const heardSamples = this.heardSamples(this.playbackTime())
     const id = this.id
     const ack = this.interruptible
     if (ack || !this.complete || !this.rendered)
