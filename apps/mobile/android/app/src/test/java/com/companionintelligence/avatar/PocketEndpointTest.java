@@ -244,4 +244,66 @@ public class PocketEndpointTest implements PocketEndpoint.Sink {
     public void refusesPartialFrames() throws Exception {
         frame(new byte[PocketEndpoint.BYTES - 1]);
     }
+
+    // A low-pass noise bed starts before the first question and continues
+    // through replies. There is never a silent frame to close the gate.
+    private final Random fan = new Random(725903);
+    private double level;
+    private void steadyFan(int n, int voice) throws Exception {
+        for (int j = 0; j < n; ++j) {
+            byte[] block = tone(voice);
+            for (int i = 0; i < block.length / 2; ++i) {
+                level = .6 * level + 320 * fan.nextGaussian();
+                int value = (block[2*i] & 255) | (block[2*i+1] << 8);
+                sample(block, i, value + (int) level);
+            }
+            frame(block);
+        }
+    }
+
+    @Test public void runningFanDoesNotHoldTheMicrophoneOpen() throws Exception {
+        steadyFan(70, 0);
+        assertFalse(events.contains("confirmed"));
+        assertFalse(events.contains("decode"));
+        assertTrue(endpoint.canPrepare(1_000_000_000L));
+        events.clear();
+        steadyFan(22, 4200);
+        steadyFan(40, 0);
+        steadyFan(20, 3400);
+        steadyFan(40, 0);
+        assertEquals(Arrays.asList("start", "confirmed", "decode", "start", "confirmed", "decode"), events);
+        assertTrue(endpoint.canPrepare(1_000_000_000L));
+    }
+
+    @Test public void fanSpinningUpDuringSpeechStillLetsTheAnswerStart() throws Exception {
+        send(16, 1800);
+        steadyFan(50, 0);
+        assertEquals(Arrays.asList("start", "confirmed", "decode"), events);
+        assertTrue(endpoint.canPrepare(1_000_000_000L));
+    }
+
+    @Test public void mainsHumDoesNotInterruptOrMaskTheNextWord() throws Exception {
+        for (int hz : new int[]{50, 60}) {
+            for (int j = 0; j < 60; ++j) {
+                byte[] block = new byte[PocketEndpoint.BYTES];
+                for (int i = 0; i < block.length / 2; ++i) {
+                    sample(block, i, (int) (940 * Math.sin((j*320+i)*hz*2*Math.PI/16000)));
+                }
+                frame(block);
+            }
+        }
+        assertTrue(events.isEmpty());
+        send(18, 480);
+        send(14, 0);
+        assertEquals(Arrays.asList("start", "confirmed", "decode"), events);
+    }
+
+    @Test public void fanStopsAndQuietSpeechReturns() throws Exception {
+        steadyFan(60, 0);
+        send(50, 0);
+        events.clear();
+        send(16, 200);
+        send(14, 0);
+        assertEquals(Arrays.asList("start", "confirmed", "decode"), events);
+    }
 }
