@@ -95,17 +95,20 @@ The [direct worker test](speechPool.test.mjs) checks that startup skips the pool
 
 ### Optional single worker for a fresh session
 
-For a session that starts a new speech process, set `AVATAR_MUSEUM_SPEECH_MODE` in the speech process shell **before** launching the pool. Both single-worker modes require the absolute `AVATAR_JUNE_ONNX_DIR` above. Use a fresh private socket directory for each launch.
+For a session that starts a new speech process, set `AVATAR_MUSEUM_SPEECH_MODE` in the speech process shell **before** launching the pool. All single-worker modes require the absolute `AVATAR_JUNE_ONNX_DIR` above. Use a fresh private socket directory for each launch.
 
 | Mode | Workers | Pronunciation |
 | --- | --- | --- |
 | `paired` or unset | Two | Wait for the full dictionary. A second worker can handle a slow or invalid reply. |
 | `single` | One | Wait for the full dictionary. Load only one copy of the model. |
 | `progressive` | One | Use British eSpeak for early phrases while Misaki loads the full English dictionary. |
+| `progressive-cold` | One | Use British eSpeak for the first phrase and start loading Misaki only after that clip is encoded. |
 
-For example, run `export AVATAR_MUSEUM_SPEECH_MODE=progressive` after configuring the ONNX environment. To restore the default pair, unset this variable and restart the pool. The [pool tests](speechPool.test.mjs) check worker counts, startup validation, environment isolation and the socket contract. In both single-worker modes, a failed worker ends the service. A supervisor must restart it.
+For example, run `export AVATAR_MUSEUM_SPEECH_MODE=progressive` after configuring the ONNX environment. To restore the default pair, unset this variable and restart the pool. The [pool tests](speechPool.test.mjs) check worker counts, startup validation, environment isolation and the socket contract. In each single-worker mode, a failed worker ends the service. A supervisor must restart it.
 
-Progressive mode always uses the same Kokoro voice and timed waveform. Pronunciation of names or abbreviations may change between phrases. A missing dictionary package prevents startup. A dictionary load error after startup fails subsequent synthesis requests. Verify a spoken phrase as well as health when testing deployment. See the [timed worker tests](../live-stories/test_timed_kokoro.py).
+For a private guide that loads recognition, voice and language models together, try `AVATAR_MUSEUM_SPEECH_MODE=progressive-cold`. This option lets ONNX Runtime workers poll for tasks during synthesis and asks them to stop polling between runs. It can increase CPU use during synthesis. Compare the same voice on the target host before enabling it. The [worker tests](../live-stories/test_timed_kokoro.py) verify dictionary timing and [pool tests](speechPool.test.mjs) verify that only this mode sets the cold-start option. A socket pool's initial test line counts as its first clip. To measure a genuinely fresh voice, use a direct worker with both socket variables unset.
+
+Each progressive mode uses the same Kokoro voice and timed waveform. Pronunciation of names or abbreviations may change between phrases. A missing dictionary package prevents startup. A dictionary load error after startup fails subsequent synthesis requests. Verify a spoken phrase as well as health when testing deployment. See the [timed worker tests](../live-stories/test_timed_kokoro.py).
 
 To benchmark startup during a visitor question, start the pool as the recorded question begins. Wait for the ready signal before connecting the guide. Include any remaining launch delay in the measured gap from the visitor’s last audible sample to June’s first. Record process launch, socket readiness, first response audio and model residency separately. This distinguishes a fresh speech worker from a full inference restart.
 

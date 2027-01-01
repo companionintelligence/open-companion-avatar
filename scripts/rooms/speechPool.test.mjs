@@ -266,12 +266,14 @@ unix('a valid spare wins over malformed IPA, and worker environments contain no 
 test('the unconfigured pool keeps both workers and ignores inherited private options', async () => {
   vi.stubEnv('AVATAR_MUSEUM_SPEECH_MODE', undefined)
   vi.stubEnv('AVATAR_JUNE_FAST_G2P', '1')
+  vi.stubEnv('AVATAR_JUNE_COLD_START', '1')
   const start = vi.fn(() => ({ ready: Promise.resolve(), call: async () => clip }))
   await configuredSpeech(start).ready
   expect(start).toHaveBeenCalledTimes(2)
   for (const [, , env, guarded] of start.mock.calls) {
     expect(guarded).toBe(true)
     expect(env).not.toHaveProperty('AVATAR_JUNE_FAST_G2P')
+    expect(env).not.toHaveProperty('AVATAR_JUNE_COLD_START')
   }
 })
 
@@ -296,12 +298,13 @@ test('direct progressive startup spends the first synthesis on the visitor and c
   await expect(client.call(phrase, timed())).rejects.toThrow()
 })
 
-unix.each(['single', 'progressive'])(
+unix.each(['single', 'progressive', 'progressive-cold'])(
   '%s starts one guarded worker and keeps the socket contract',
   async (mode) => {
     vi.stubEnv('AVATAR_MUSEUM_SPEECH_MODE', mode)
     vi.stubEnv('AVATAR_JUNE_ONNX_DIR', dir)
     vi.stubEnv('AVATAR_JUNE_FAST_G2P', 'fixture-secret')
+    vi.stubEnv('AVATAR_JUNE_COLD_START', 'fixture-secret')
     vi.stubEnv('AVATAR_HUB_INFERENCE_KEY', 'fixture-secret')
     vi.stubEnv('HF_TOKEN', 'fixture-secret')
     const call = vi.fn(async () => clip)
@@ -313,7 +316,8 @@ unix.each(['single', 'progressive'])(
     expect(guarded).toBe(true)
     expect(env.HF_HUB_OFFLINE).toBe('1')
     expect(env.AVATAR_JUNE_ONNX_DIR).toBe(dir)
-    expect(env.AVATAR_JUNE_FAST_G2P).toBe(mode === 'progressive' ? '1' : undefined)
+    expect(env.AVATAR_JUNE_FAST_G2P).toBe(mode === 'single' ? undefined : '1')
+    expect(env.AVATAR_JUNE_COLD_START).toBe(mode === 'progressive-cold' ? '1' : undefined)
     expect(env).not.toHaveProperty('AVATAR_MUSEUM_SPEECH_MODE')
     expect(Object.values(env)).not.toContain('fixture-secret')
     const client = museumSpeech(path)
@@ -332,7 +336,8 @@ test('unsupported modes and missing single-worker model paths fail before starti
   for (const [mode, directory] of [
     ['unsupported', dir],
     ['single', undefined],
-    ['progressive', 'relative/path']
+    ['progressive', 'relative/path'],
+    ['progressive-cold', undefined]
   ]) {
     vi.stubEnv('AVATAR_MUSEUM_SPEECH_MODE', mode)
     vi.stubEnv('AVATAR_JUNE_ONNX_DIR', directory)
