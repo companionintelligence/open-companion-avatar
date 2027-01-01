@@ -15,7 +15,9 @@ An unused recognizer expires after 30 seconds. Leaving the page, pausing the app
 
 ## Recognition timing
 
-The detector still sees every 20 ms frame. The worker groups up to four frames per Vosk call and flushes the final partial packet immediately, without padding. A cancelled or rejected turn discards remaining samples. Once the worker posts final text, it opens the next empty decoder on the same queue while the audio thread keeps reading. The next question can use that decoder without waiting for initialization at speech onset. A failed preparation retries on demand.
+The detector sees every 20 ms frame. The decoder normally receives four frames (80 ms) per Vosk call. When a new packet begins, the worker checks how many frames already wait behind the current one. Seven waiting frames allow an eight-frame packet (160 ms) and eleven allow a twelve-frame packet (240 ms). The worker never waits for future input to enlarge a packet. It flushes the final partial packet immediately without padding and clears remaining samples on cancellation. [Packet and endpoint tests](../../../apps/mobile/android/app/src/test/java/com/companionintelligence/avatar/PocketEndpointTest.java) check frame order, packet sizes and the return to normal latency after a backlog.
+
+The session gives the current answer a head start before it prepares the next empty decoder. [PocketMic](../../../apps/mobile/android/app/src/main/java/com/companionintelligence/avatar/PocketMic.java) waits for a quiet frame captured at least 500 ms after finalization, an empty input queue and no tentative or active turn. New speech can start immediately. If it arrives before preparation, or preparation fails, the worker opens the decoder on demand and accounts for the delay in `decoderOnsetMs`. The capture thread keeps buffering during setup.
 
 Only successful `end` events include these timing fields. All are elapsed integer milliseconds. No timestamps or raw microphone samples cross the bridge. The intervals overlap, so do not add the columns together.
 

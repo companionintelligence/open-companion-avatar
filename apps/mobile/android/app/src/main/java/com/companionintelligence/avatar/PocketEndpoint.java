@@ -14,13 +14,23 @@ final class PocketEndpoint {
     private double floor = 45;
     private long lastVoiced;
 
-    // Keep detection at 20 ms. Amortize JNI calls over 80 ms without waiting for
-    // another frame at the endpoint. The decoder consumes each returned packet synchronously.
+    // The visitor may start speaking before the first reply. Never warm up at
+    // an onset or during a pause inside a turn, even when the timer has elapsed.
+    boolean canPrepare(long elapsedNs) {
+        return total == 0 && onset == 0 && elapsedNs >= 500_000_000L;
+    }
+
+    // Keep detection at 20 ms. A larger packet is allowed only when the
+    // remaining frames are already buffered. Vosk consumes each packet synchronously.
     static final class Packets {
-        private final byte[] data = new byte[4 * BYTES];
+        private final byte[] normal = new byte[4 * BYTES];
+        private final byte[] medium = new byte[8 * BYTES];
+        private final byte[] large = new byte[12 * BYTES];
+        private byte[] data;
         private int used;
 
-        byte[] append(byte[] frame) {
+        byte[] append(byte[] frame, int waiting) {
+            if (used == 0) data = waiting >= 11 ? large : waiting >= 7 ? medium : normal;
             System.arraycopy(frame, 0, data, used, BYTES);
             used += BYTES;
             if (used < data.length) return null;
@@ -37,7 +47,9 @@ final class PocketEndpoint {
 
         void clear() {
             used = 0;
-            Arrays.fill(data, (byte) 0);
+            Arrays.fill(normal, (byte) 0);
+            Arrays.fill(medium, (byte) 0);
+            Arrays.fill(large, (byte) 0);
         }
     }
 

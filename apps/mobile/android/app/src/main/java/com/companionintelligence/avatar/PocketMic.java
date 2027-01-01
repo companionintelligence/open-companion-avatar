@@ -238,7 +238,8 @@ public final class PocketMic extends Plugin {
         volatile PocketCapture source;
         volatile int turn;
         OfflineEar ear;
-        boolean primed;
+        boolean primed, prepareNext;
+        long finishedAt;
         final PocketEndpoint.Packets packets = new PocketEndpoint.Packets();
         long queued, peakQueue, decodeTime, decodeCpu, decoderStart, onsetWait;
         // Up to three seconds of jitter while the first decoder starts. Never drop a word
@@ -301,6 +302,14 @@ public final class PocketMic extends Plugin {
                         queued = System.nanoTime() - frame.received;
                         peakQueue = Math.max(peakQueue, queued);
                         endpoint.frame(frame.pcm, frame.received);
+                        // Let the current answer use the CPU first. Frames that
+                        // accumulated before finalization cannot count as idle time.
+                        if (prepareNext && !cancelled && endpoint.canPrepare(frame.received - finishedAt)
+                                && audio.isEmpty()) {
+                            prepareNext = false;
+                            try { prime(); }
+                            catch (Exception unavailable) { ear.cancel(); } // Retry at the next onset.
+                        }
                     }
                 } finally {
                     cancelled = true;
@@ -345,6 +354,7 @@ public final class PocketMic extends Plugin {
         }
 
         @Override public void begin() throws Exception {
+            prepareNext = false;
             turn++;
             peakQueue = queued;
             decodeTime = decodeCpu = 0;
@@ -367,7 +377,7 @@ public final class PocketMic extends Plugin {
             decodeCpu = cpuBefore < 0 || cpuAfter < cpuBefore ? -1 : decodeCpu + (cpuAfter - cpuBefore);
         }
 
-        @Override public void feed(byte[] pcm) throws Exception { decode(packets.append(pcm)); }
+        @Override public void feed(byte[] pcm) throws Exception { decode(packets.append(pcm, audio.size())); }
         @Override public void confirmed() { dispatch(event("confirmed", null), 0); }
 
         @Override public void finish(boolean valid, int quietMs, long lastVoicedNs) throws Exception {
@@ -392,12 +402,8 @@ public final class PocketMic extends Plugin {
                 dispatch(data, lastVoicedNs);
             }
 
-            // Post the result first. Prepare a new empty decoder on this same worker
-            // while the reader continues buffering, before the next speech onset.
-            if (!cancelled && !text.isEmpty()) {
-                try { prime(); }
-                catch (Exception unavailable) { ear.cancel(); } // Retry once at the next onset.
-            }
+            prepareNext = !text.isEmpty();
+            finishedAt = finalized;
         }
     }
 }

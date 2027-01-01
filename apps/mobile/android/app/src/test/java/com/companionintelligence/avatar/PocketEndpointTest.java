@@ -143,7 +143,7 @@ public class PocketEndpointTest implements PocketEndpoint.Sink {
         byte[] out = null;
         for (int i = 1; i <= 4; i++) {
             assertNull(out);
-            out = packets.append(tone(100 * i));
+            out = packets.append(tone(100 * i), 0);
         }
         assertEquals(4 * PocketEndpoint.BYTES, out.length);
         for (int i = 0; i < 4; i++) {
@@ -151,19 +151,87 @@ public class PocketEndpointTest implements PocketEndpoint.Sink {
                 i * PocketEndpoint.BYTES, (i + 1) * PocketEndpoint.BYTES));
         }
         assertNull(packets.tail());
-        assertNull(packets.append(tone(500)));
+        assertNull(packets.append(tone(500), 0));
         assertArrayEquals(tone(500), packets.tail());
         assertNull(packets.tail());
     }
 
     @Test public void discardedSpeechCannotEnterAnotherPacket() {
         PocketEndpoint.Packets packets = new PocketEndpoint.Packets();
-        packets.append(tone(900));
-        packets.append(tone(1200));
+        packets.append(tone(900), 0);
+        packets.append(tone(1200), 0);
         packets.clear();
         assertNull(packets.tail());
-        packets.append(tone(0));
+        packets.append(tone(0), 0);
         assertArrayEquals(tone(0), packets.tail());
+    }
+
+    @Test public void packetsExpandOnlyWhenEnoughFramesAlreadyExist() {
+        for (int waiting : new int[] {0, 3, 6, 7, 10, 11, 149}) {
+            PocketEndpoint.Packets packets = new PocketEndpoint.Packets();
+            int frames = waiting >= 11 ? 12 : waiting >= 7 ? 8 : 4;
+            for (int i = 0; i < frames; ++i) {
+                byte[] packet = packets.append(tone(200 + i), i == 0 ? waiting : 149);
+                if (i + 1 < frames) assertNull(packet);
+                else {
+                    assertEquals(frames * PocketEndpoint.BYTES, packet.length);
+                    for (int j = 0; j < frames; ++j)
+                        assertArrayEquals(tone(200 + j), Arrays.copyOfRange(packet,
+                            j * PocketEndpoint.BYTES, (j + 1) * PocketEndpoint.BYTES));
+                }
+            }
+            assertNull(packets.tail());
+            // The queue has drained. Resume low-latency four-frame packets.
+            for (int i = 0; i < 3; ++i) assertNull(packets.append(tone(400), 0));
+            assertEquals(4 * PocketEndpoint.BYTES, packets.append(tone(400), 0).length);
+        }
+    }
+
+    @Test public void varyingBacklogPreservesExactAudioAcrossPacketSizes() {
+        PocketEndpoint.Packets packets = new PocketEndpoint.Packets();
+        Random random = new Random(819);
+        byte[] source = new byte[197 * PocketEndpoint.BYTES];
+        random.nextBytes(source);
+        byte[] output = new byte[source.length];
+        int written = 0;
+        for (int pos = 0; pos < source.length; pos += PocketEndpoint.BYTES) {
+            byte[] frame = Arrays.copyOfRange(source, pos, pos + PocketEndpoint.BYTES);
+            byte[] packet = packets.append(frame, random.nextInt(16));
+            if (packet != null) {
+                System.arraycopy(packet, 0, output, written, packet.length);
+                written += packet.length;
+            }
+        }
+        byte[] tail = packets.tail();
+        assertNotNull(tail);
+        assertEquals(source.length, written + tail.length);
+        System.arraycopy(tail, 0, output, written, tail.length);
+        assertArrayEquals(source, output);
+    }
+
+    @Test public void largePacketFlushDoesNotConsumeNextTurnOrLeakCancelledAudio() {
+        PocketEndpoint.Packets packets = new PocketEndpoint.Packets();
+        for (int i = 0; i < 7; ++i) assertNull(packets.append(tone(400), 11));
+        assertEquals(7 * PocketEndpoint.BYTES, packets.tail().length);
+        assertNull(packets.tail());
+        assertNull(packets.append(tone(400), 11));
+        packets.clear();
+        assertNull(packets.append(tone(0), 7));
+        assertArrayEquals(tone(0), packets.tail());
+    }
+
+    @Test public void decoderPreparationWaitsForIdleAndAvoidsNewSpeech() throws Exception {
+        assertFalse(endpoint.canPrepare(-1));
+        assertFalse(endpoint.canPrepare(499_999_999L));
+        assertTrue(endpoint.canPrepare(500_000_000L));
+        send(1, 2400);
+        assertFalse(endpoint.canPrepare(800_000_000L));
+        send(19, 2400);
+        send(13, 0);
+        assertFalse(endpoint.canPrepare(950_000_000L));
+        send(1, 0);
+        assertFalse(endpoint.canPrepare(0));
+        assertTrue(endpoint.canPrepare(500_000_000L));
     }
 
     @Test public void continuousInputStaysBelowTheRecognizerLimit() throws Exception {
