@@ -47,7 +47,7 @@ public class BackButtonTest {
         app.onActivity((activity) -> activity.getOnBackPressedDispatcher().onBackPressed());
     }
 
-    private static void waitFor(ActivityScenario<MainActivity> app, String condition, int seconds) {
+    static void waitFor(ActivityScenario<MainActivity> app, String condition, int seconds) {
         for (int i = 0; i < seconds; i++) {
             if ("true".equals(ask(app, condition))) return;
             SystemClock.sleep(1000);
@@ -55,7 +55,7 @@ public class BackButtonTest {
         throw new AssertionError(condition + " is not true. The page says: " + ask(app, "document.body.innerText"));
     }
 
-    private static String ask(ActivityScenario<MainActivity> app, String script) {
+    static String ask(ActivityScenario<MainActivity> app, String script) {
         AtomicReference<String> answer = new AtomicReference<>();
         app.onActivity((activity) -> activity.getBridge().getWebView().evaluateJavascript(script, answer::set));
         for (int i = 0; i < 100 && answer.get() == null; i++) SystemClock.sleep(50);

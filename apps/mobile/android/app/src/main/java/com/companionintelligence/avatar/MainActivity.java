@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(BackButtonPlugin.class);
         super.onCreate(savedInstanceState);
+        if (bridge != null) bridge.getWebView().setWebChromeClient(new OneQuestionChromeClient(bridge));
     }
 
     // SystemBars applies its own icon colour from a task it posts to the main thread, so ours
