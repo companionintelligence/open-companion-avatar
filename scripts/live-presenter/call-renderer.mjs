@@ -43,6 +43,9 @@ export function privateRenderer(assets, onFailure, synthesize, motion) {
   return async (name, sendPortrait, signal) => {
     signal.throwIfAborted()
     const browser = await chromium.launch({
+      // A persistent standby must not intercept the service manager's
+      // termination signal and leave a gateway listening during a restart.
+      handleSIGTERM: false,
       args: [
         '--disable-background-networking',
         '--enable-unsafe-webgpu',
@@ -109,24 +112,34 @@ export function privateRenderer(assets, onFailure, synthesize, motion) {
       const cdp = await page.context().newCDPSession(page)
       // Capture the compositor, including the GPU worker's offscreen canvas
       // and visible attribution. A slow phone never queues old frames here.
-      cdp.on('Page.screencastFrame', ({ sessionId, data, metadata }) => {
-        void cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {})
-        if (disposed) return
-        const stamp = clock.frame(metadata.timestamp === undefined ? Date.now() : metadata.timestamp * 1000)
-        if (stamp) sendPortrait(data, stamp.id, stamp.sample)
-      })
-      await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 84, everyNthFrame: 1 })
+      async function startCapture(send) {
+        if (!sendPortrait) await page.evaluate((show) => window.studio.appear(show), true)
+        signal.throwIfAborted()
+        cdp.on('Page.screencastFrame', ({ sessionId, data, metadata }) => {
+          void cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {})
+          if (disposed) return
+          const stamp = clock.frame(metadata.timestamp === undefined ? Date.now() : metadata.timestamp * 1000)
+          if (stamp) send(data, stamp.id, stamp.sample)
+        })
+        await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 84, everyNthFrame: 1 })
+      }
+      // Use Pocket's own sleep path. Chromium's page lifecycle alone
+      // leaves the idle motion planner and offscreen canvas running.
+      if (sendPortrait) await startCapture(sendPortrait)
+      else await page.evaluate((show) => window.studio.appear(show), false)
       return {
         close,
+        startCapture,
+        prepare: synthesize && ((text, turn) => synthesize(name, text, turn)),
         async transcribe(pcm, turn) {
           turn.throwIfAborted()
           const text = await page.evaluate((data) => window.studio.listen(data), pcm.toString('base64'))
           turn.throwIfAborted()
           return text
         },
-        async speak(text, sendAudio, turn, position) {
+        async speak(text, sendAudio, turn, position, prepared) {
           turn.throwIfAborted()
-          const clip = await synthesize?.(name, text, turn)
+          const clip = prepared ?? (await synthesize?.(name, text, turn))
           turn.throwIfAborted()
           const id = ++seq
           current = { id, sendAudio, signal: turn, clip, position }

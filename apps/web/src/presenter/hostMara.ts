@@ -1,3 +1,4 @@
+import type { LineTimings } from '@ci-avatar/core/components/duet'
 import { enableMotion, type MotionRuntime } from './maraMotion'
 import { cueSpeech } from './hostPlayback'
 import { pocketSDK, type Face } from '../neural/pocket'
@@ -6,6 +7,7 @@ import { pocketSDK, type Face } from '../neural/pocket'
 // timeline. The host never needs to play sound or intercept browser audio.
 interface Follower extends Face {
   live?: MotionRuntime
+  appear(visible: boolean, ms: number): Promise<void>
   follow(pcm: Float32Array, at: number): void
   followed(): void
   stats?: { cost: number; steps?: Record<string, number> }
@@ -77,7 +79,7 @@ export async function makeMara(element: HTMLElement, externalVoice = false) {
     throw error
   })
 
-  await enableMotion(face.live, window.predictMotion)
+  const mark = await enableMotion(face.live, window.predictMotion)
   const lifetime = new AbortController()
   let job = 0
   let busy = false
@@ -93,11 +95,15 @@ export async function makeMara(element: HTMLElement, externalVoice = false) {
   }
   return {
     reset,
+    // Pocket suspends the planner and paint worker when hidden. Showing it
+    // advances the same clock by the time asleep before speech is queued.
+    appear: (visible: boolean) => face.appear(visible, 1),
     async speak(
       text: string,
       onAudio: (buffer: AudioBuffer, at: number) => void,
       turn: AbortSignal,
-      provided?: AudioBuffer
+      provided?: AudioBuffer,
+      timings?: LineTimings
     ) {
       const signal = AbortSignal.any([turn, lifetime.signal, AbortSignal.timeout(30000)])
       signal.throwIfAborted()
@@ -117,22 +123,28 @@ export async function makeMara(element: HTMLElement, externalVoice = false) {
         const now = performance.now()
         // Follow() snaps the first audio sample to the nearest 40 ms
         // motion frame. Put the sender on that same grid, once per burst.
+        // A quiet native planner can cover the first two frames itself.
+        // Keep its measured compute budget plus at least 20 ms for polling.
+        const early = until <= now && mark?.early() ? 80 : 0
         const epoch = face.live?.zero
         const planned =
           epoch && Number.isFinite(epoch)
             ? epoch +
-              Math.ceil((performance.timeOrigin + now + lead - 20 - epoch) / 40) * 40 -
+              Math.ceil((performance.timeOrigin + now + lead - early - 20 - epoch) / 40) * 40 -
               performance.timeOrigin
             : now + lead
         const start = Math.max(planned, until)
         const contiguous = start === until
         clearTimeout(finish)
         face.follow(buffer.getChannelData(0), performance.timeOrigin + start)
+        mark?.(buffer.length, timings)
         until = start + buffer.duration * 1000
         // Appending the next waveform before this deadline keeps Pocket on
         // one timeline. If none arrives, release the final three motion
         // frames early enough for the planner to return to idle smoothly.
-        finish = window.setTimeout(() => face.followed(), Math.max(0, until - now - lead))
+        // Allow the withheld 120 ms and one frame for the planner's
+        // polling and rounding, in addition to its prediction budget.
+        finish = window.setTimeout(() => face.followed(), Math.max(0, until - now - lead - 160))
         await cueSpeech(start, contiguous, signal, (at) => onAudio(buffer, at))
       } catch (error) {
         reset()

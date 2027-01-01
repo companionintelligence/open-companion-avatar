@@ -72,3 +72,91 @@ test('resampling preserves both fractional phases and the late onset of overlapp
   }
   expect(wave).toEqual(expected)
 })
+
+test('Mara closes brief bilabials and rounds vowels at their actual sample offsets across phrases', async () => {
+  const { live, native } = fixture()
+  const mark = await enableMotion(live, native)
+  const speech = { sound: new Float32Array(50000), n: 12960, at: 30 }
+  live.talks.push(speech)
+  // The second clip begins 13.5 frames into the first, between two pictures.
+  speech.n += 24000
+  mark!(24000, {
+    words: [],
+    wtimes: [],
+    wdurations: [],
+    visemes: ['PP', 'aa', 'U'],
+    vtimes: [8, 33, 180],
+    vdurations: [25, 147, 80],
+  })
+  const ask = async (frame: number) => {
+    const raw = new Float32Array(660).fill(0.022)
+    native.mockResolvedValueOnce({
+      lips: btoa(String.fromCharCode(...new Uint8Array(raw.buffer))),
+      motion: btoa('\0'.repeat(21200 * 4)),
+    })
+    const result = await live.mouth.ask(live.wave(frame - 25, 110), 25, 50, {
+      cond: new Float32Array(6320),
+      kp: new Float32Array(265),
+    })
+    return result.lips
+  }
+  const lips = await ask(30)
+  expect(lips[14 * 6]).toBeLessThanOrEqual(0.0041)
+  expect(lips[15 * 6]).toBeCloseTo(0.022)
+  expect(lips[19 * 6 + 5]).toBeGreaterThan(0.17)
+  expect(lips[19 * 6 + 1]).toBeCloseTo(0.022)
+  expect((await ask(40))[4 * 6]).toBe(lips[14 * 6])
+  // No stale mouth cues follow an interruption or a new timeline.
+  live.talks.length = 0
+  expect((await ask(30))[14 * 6]).toBeCloseTo(0.022)
+})
+
+test('a held final vowel eases to a closed mouth during the actual trailing silence', async () => {
+  const { live, native } = fixture()
+  const mark = await enableMotion(live, native)
+  const speech = { sound: new Float32Array(24000), n: 24000, at: 15, done: true }
+  live.talks.push(speech)
+  mark!(24000, {
+    words: [],
+    wtimes: [],
+    wdurations: [],
+    visemes: ['aa', 'sil'],
+    vtimes: [0, 840],
+    vdurations: [840, 160],
+  })
+  const raw = new Float32Array(660).fill(0.031)
+  native.mockResolvedValueOnce({
+    lips: btoa(String.fromCharCode(...new Uint8Array(raw.buffer))),
+    motion: btoa('\0'.repeat(21200 * 4)),
+  })
+  const { lips } = await live.mouth.ask(live.wave(-10, 110), 25, 30, {
+    cond: new Float32Array(6320),
+    kp: new Float32Array(265),
+  })
+  expect(lips[21 * 6]).toBeCloseTo(0.031)
+  expect(lips[22 * 6]).toBeLessThan(lips[21 * 6])
+  expect(lips[22 * 6]).toBeGreaterThan(lips[23 * 6])
+  expect(lips[23 * 6]).toBeLessThanOrEqual(0.0041)
+  expect(lips[24 * 6]).toBeLessThanOrEqual(0.0041)
+  // Pocket blends back to rest over seven frames after the last PCM.
+  expect(lips[26 * 6]).toBeLessThanOrEqual(0.0041)
+})
+
+test('budget one native opening from the actual speech frame without shifting later or busy windows', async () => {
+  const { live, native } = fixture()
+  const plan = vi.fn(async (_start: number, _end: number) => {})
+  live.window = plan
+  const mark = await enableMotion(live, native)
+  expect(mark?.early()).toBe(true)
+  const speech = { sound: new Float32Array(50000), n: 50000, at: 38 }
+  live.talks.push(speech)
+  mark!(speech.n)
+  const first = live.window(40, 120)
+  expect(mark?.early()).toBe(false)
+  await first
+  expect(plan).toHaveBeenCalledWith(38, 118)
+  await live.window(40, 120)
+  expect(plan).toHaveBeenLastCalledWith(40, 120)
+  live.cost = 230
+  expect(mark?.early()).toBe(false)
+})

@@ -25,7 +25,7 @@ function studio(voiceFirst = false, actor: 'john' | 'mara' = 'john') {
     static current: Socket
     onopen!: () => void
     onclose!: () => void
-    onmessage!: (event: { data: string }) => void
+    onmessage!: (event: { data: string | ArrayBuffer }) => void
     send = vi.fn<(payload: string | Int16Array) => void>()
     close = vi.fn()
     constructor(url: string) {
@@ -1065,11 +1065,11 @@ function callHost() {
   return marker
 }
 
-function call(pauseRecognition = false) {
+function call(pauseRecognition = false, localDraft = false) {
   const marker = callHost()
   try {
     const s = studio(false, 'mara')
-    s.socket.receive({ event: 'intro', via: 'dedicated', canInterrupt: true, pauseRecognition })
+    s.socket.receive({ event: 'intro', via: 'dedicated', canInterrupt: true, pauseRecognition, localDraft })
     s.socket.receive({ event: 'ready', id: 'one', renderer: 'gaussian' })
     expect(s.state()?.phase).toBe('Ready')
     return s
@@ -1430,5 +1430,45 @@ test('a valid slightly future device timestamp can be interpolated back to what 
   expect(s.draws()).toEqual([])
   await vi.advanceTimersByTimeAsync(20)
   expect(s.draws()).toEqual([301])
+  s.session.close()
+})
+
+test('negotiated local drafts are revoked immediately on resumed speech', async () => {
+  const s = call(true, true)
+  await s.session.listen(true)
+  const port = s.inputs[0].port
+  const preview = new Int16Array(16000).fill(15)
+  expect(port.postMessage).toHaveBeenCalledWith('draft')
+  port.onmessage({ data: { preview } })
+  expect(s.controls().at(-1)).toEqual({ op: 'preview', id: 'one', seq: 1, draft: true })
+  port.onmessage({ data: 'resume' })
+  expect(s.controls().at(-1)).toEqual({ op: 'forget', id: 'one', seq: 1 })
+  expect(s.state()?.phase).toBe('Listening')
+  port.onmessage({ data: preview.slice() })
+  expect(s.packets()).toHaveLength(2)
+  s.session.close()
+})
+
+test('a binary portrait keeps its own playback position, skips corrupt and retired pictures', async () => {
+  const s = timedPhone()
+  expect(s.controls()[0]).toMatchObject({ binaryPortraits: true })
+  const raw = (meta: string, width: number) => {
+    const bytes = new Uint8Array(meta.length + width)
+    bytes.set(new TextEncoder().encode(meta))
+    s.socket.onmessage({ data: bytes.buffer })
+  }
+  raw('{}\n', 301)
+  await vi.advanceTimersByTimeAsync(20)
+  expect(s.draws()).toEqual([301])
+  s.session.ask('Hello')
+  raw('invalid\n', 302)
+  raw('{"id":"old","sample":0}\n', 303)
+  raw('{"id":"one","sample":720}\n', 304)
+  s.socket.receive(phrase)
+  await vi.advanceTimersByTimeAsync(52)
+  expect(s.draws()).toEqual([301])
+  await vi.advanceTimersByTimeAsync(22)
+  expect(s.draws()).toEqual([301, 304])
+  expect(s.decode).toHaveBeenCalledTimes(2)
   s.session.close()
 })

@@ -69,7 +69,7 @@ test('playback gate rejects a burst, strong broadband interference and low resid
       Float32Array.from({ length: 128 }, () => {
         seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
         return (seed / 2 ** 32 - 0.5) * 0.5
-      }),
+      })
     )
   }
   g.feed(0, 80)
@@ -98,4 +98,26 @@ test('an opted-in pause snapshot matches the final samples unless speech resumes
   expect(snapshots).toHaveLength(2)
   expect(snapshots[0].length).toBeLessThan(snapshots[1].length)
   expect(events[1]).toEqual(snapshots[1])
+})
+
+test('the host can prepare speech at the end of the retained tail and revoke on the first resumed sound', () => {
+  const events: (Int16Array | string)[] = []
+  const gate = new VoiceGate(
+    (value) => events.push(value),
+    () => events.push('draft'),
+    () => events.push('resume')
+  )
+  const feed = (s: number, n: number) => {
+    for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(s))
+  }
+  feed(0.14, 60)
+  feed(0, 9)
+  expect(events).toEqual(['onset'])
+  feed(0, 1)
+  expect(events).toEqual(['onset', 'draft'])
+  feed(0.11, 50)
+  feed(0, 54)
+  expect(events).toEqual(['onset', 'draft', 'resume', 'draft'])
+  feed(0, 1)
+  expect(events[4]).toBeInstanceOf(Int16Array)
 })

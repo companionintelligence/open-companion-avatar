@@ -9,6 +9,8 @@ export class VoiceGate {
   private active = false
   private snapshot = false
   private readonly preview?: (clip: Int16Array) => void
+  private readonly resume?: () => void
+  private attempts = 0
   private voiced = 0
   private quiet = 0
   private near = 0
@@ -17,7 +19,12 @@ export class VoiceGate {
   private playing = false
   private readonly emit: (data: 'onset' | 'limit' | Int16Array) => void
 
-  constructor(emit: (data: 'onset' | 'limit' | Int16Array) => void, preview?: (clip: Int16Array) => void) {
+  constructor(
+    emit: (data: 'onset' | 'limit' | Int16Array) => void,
+    preview?: (clip: Int16Array) => void,
+    resume?: () => void
+  ) {
+    this.resume = resume
     this.preview = preview
     this.emit = emit
   }
@@ -30,6 +37,7 @@ export class VoiceGate {
     this.samples.fill(0, 0, this.offset)
     this.near = this.voiced = this.quiet = this.offset = 0
     this.active = false
+    this.attempts = 0
     this.snapshot = false
   }
   private clip() {
@@ -87,6 +95,7 @@ export class VoiceGate {
     for (const f of chunk)
       this.samples[this.offset++] = Math.max(-32768, Math.min(32767, Math.round(f * 32767)))
     if (speech) {
+      if (this.snapshot) this.resume?.()
       this.snapshot = false
       this.quiet = 0
       this.voiced += chunk.length
@@ -95,11 +104,17 @@ export class VoiceGate {
       if (this.quiet > 960) this.voiced = 0
     }
     if (this.active) {
+      // Eighty milliseconds is the complete tail retained by clip().
+      // Reserve the last preview for a sustained pause on hesitant turns.
+      const pause = this.resume && this.attempts < 2 ? 80 : 216
       if (this.quiet >= 16 * ENDPOINT_MS) this.finish()
-      else if (this.preview && !this.snapshot && this.quiet >= 16 * 216 && this.offset <= 16000 * 10) {
+      else if (this.preview && !this.snapshot && this.quiet >= 16 * pause && this.offset <= 16000 * 10) {
         this.snapshot = true
         const clip = this.clip()
-        if (clip.length >= 4000) this.preview(clip)
+        if (clip.length >= 4000) {
+          this.attempts++
+          this.preview(clip)
+        }
       }
       return
     }

@@ -36,6 +36,7 @@ type Packet = Speech & {
   id: string
   canInterrupt?: boolean
   pauseRecognition?: boolean
+  localDraft?: boolean
   renderer?: string
   via?: string
   jpeg: string
@@ -124,6 +125,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
   private enhancer?: ReturnType<typeof createJohnEnhancer>
   private interruptible = false
   private pauseRecognition = false
+  private localDraft = false
   private previews = 0
   private preview?: Int16Array
   private interrupted?: { id: string; frames: number; ack: boolean; spoken: boolean; ended: boolean }
@@ -161,7 +163,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     this.portrait = portrait
     if (this.phone) {
       this.live = new PhonePortrait(
-        (jpeg) => createImageBitmap(new Blob([bytes(jpeg)], { type: 'image/jpeg' })),
+        (jpeg) => createImageBitmap(new Blob([typeof jpeg === 'string' ? bytes(jpeg) : jpeg], { type: 'image/jpeg' })),
         (bitmap) => {
           const ctx = image.getContext('2d')
           if (!ctx) return
@@ -184,10 +186,12 @@ export class PresenterSession<A extends CallActor = ActorName> {
       void this.context.close()
       throw error
     }
+    if (this.live) this.socket.binaryType = 'arraybuffer'
     this.socket.onopen = () =>
       this.socket.send(
         JSON.stringify({
           op: 'boot',
+          binaryPortraits: this.phone || undefined,
           name: actor,
           run: 'private-' + crypto.randomUUID(),
           flash: true,
@@ -196,6 +200,11 @@ export class PresenterSession<A extends CallActor = ActorName> {
       )
     this.socket.onmessage = (e) => {
       try {
+        if (this.live && e.data instanceof ArrayBuffer) {
+          if (!this.disposed)
+            this.live.binary(e.data, this.sent ? this.id : undefined, this.context.currentTime - this.playbackTime())
+          return
+        }
         this.receive(JSON.parse(e.data))
       } catch {
         this.fail()
@@ -298,6 +307,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
       if (this.primed || p.via !== this.route) throw Error()
       this.interruptible = p.canInterrupt === true
       this.pauseRecognition = this.phone && p.pauseRecognition === true
+      this.localDraft = this.pauseRecognition && p.localDraft === true
       this.primed = true
       this.ready()
       return
@@ -701,9 +711,17 @@ export class PresenterSession<A extends CallActor = ActorName> {
       }
       node.onprocessorerror = stop
       for (const t of stream.getTracks()) t.addEventListener?.('ended', stop, { once: true })
-      if (handsFree && this.pauseRecognition) node.port.postMessage('preview')
+      if (handsFree && this.pauseRecognition) node.port.postMessage(this.localDraft ? 'draft' : 'preview')
       node.port.onmessage = ({ data }) => {
         if (this.disposed || this.node !== node) return
+        if (handsFree && data === 'resume') {
+          try {
+            this.forgetPreview()
+          } catch {
+            this.fail()
+          }
+          return
+        }
         if (data?.preview instanceof Int16Array) {
           const clip = data.preview
           if (
@@ -721,7 +739,14 @@ export class PresenterSession<A extends CallActor = ActorName> {
           try {
             this.forgetPreview()
             this.preview = clip
-            this.socket.send(JSON.stringify({ op: 'preview', id: this.id, seq: ++this.previews }))
+            this.socket.send(
+              JSON.stringify({
+                op: 'preview',
+                id: this.id,
+                seq: ++this.previews,
+                draft: this.localDraft || undefined,
+              })
+            )
             this.socket.send(clip)
           } catch {
             this.fail()

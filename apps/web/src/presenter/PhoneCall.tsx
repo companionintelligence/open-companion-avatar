@@ -175,7 +175,7 @@ export function PhoneCall() {
         </form>
       )}
       <footer>
-        Hands free sends speech to your private host during pauses. Only finished questions get replies. Calls
+        Hands free lets your private host draft replies during pauses. Speak again to discard a draft. Calls
         end after 3 minutes of inactivity.
         {actor === 'mara' && (
           <>

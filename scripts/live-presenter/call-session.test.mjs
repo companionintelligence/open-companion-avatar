@@ -18,7 +18,7 @@ function call(t, opts = {}) {
   const ws = Object.assign(new EventEmitter(), {
     readyState: 1,
     bufferedAmount: 0,
-    send: (value) => sent.push(JSON.parse(value)),
+    send: (value) => sent.push(Buffer.isBuffer(value) ? value : JSON.parse(value)),
     close() {
       this.readyState = 3
       this.emit('close')
@@ -419,4 +419,149 @@ test('the full question waits for unfinished pause recognition and supersedes it
   await tick()
   assert.deepEqual(calls, [1, 2])
   assert.equal(c.chats()[0].at(-1).content, 'Complete.')
+})
+
+test('the fast path prepares just one local opening and waits for explicit confirmation before playback', async (t) => {
+  const prepared = [],
+    spoken = []
+  const c = call(t, {
+    renderer: {
+      async prepare(text, signal) {
+        prepared.push({ text, signal })
+        return { pcm }
+      },
+      async speak(text, send, signal, position, clip) {
+        spoken.push({ text, clip })
+        send(pcm)
+      },
+    },
+  })
+  await tick()
+  assert.equal(c.sent[0].localDraft, true)
+  const id = c.sent[1].id
+  c.send({ op: 'preview', id, seq: 1, draft: true })
+  c.send(Buffer.alloc(16000, 22))
+  await tick()
+  assert.equal(prepared.length, 1)
+  assert.equal(c.chats().length, 1)
+  assert.deepEqual(c.events(), ['intro', 'ready'])
+  assert.equal(spoken.length, 0)
+  c.send({ op: 'confirm', id, seq: 1 })
+  await tick()
+  assert.equal(c.chats().length, 1)
+  assert.deepEqual(spoken, [
+    { text: 'Two plus two is four.', clip: { pcm } },
+    { text: 'Try another one!', clip: undefined },
+  ])
+  assert.deepEqual(c.events(), ['intro', 'ready', 'heard', 'speech', 'speech', 'spoken'])
+})
+
+test('a resumed question aborts the private draft and cannot leak it into audio, captions or history', async (t) => {
+  let discarded, finish
+  const c = call(t, {
+    renderer: {
+      async transcribe(data) {
+        return data[0] === 1 ? 'Partial' : 'Full'
+      },
+      async prepare(_, signal) {
+        discarded = signal
+        return new Promise((resolve) => {
+          finish = resolve
+        })
+      },
+    },
+  })
+  await tick()
+  const id = c.sent[1].id
+  c.send({ op: 'preview', id, seq: 1, draft: true })
+  c.send(Buffer.alloc(16000, 1))
+  await tick()
+  c.send({ op: 'forget', id, seq: 1 })
+  assert.equal(discarded.aborted, true)
+  c.send(Buffer.alloc(32000, 2))
+  finish({ pcm })
+  await tick()
+  assert.deepEqual(c.chats().at(-1).slice(1), [{ role: 'user', content: 'Full' }])
+  assert.deepEqual(c.events(), ['intro', 'ready', 'heard', 'speech', 'speech', 'spoken'])
+  assert.equal(c.sent[2].text, 'Full')
+})
+
+test('a short opening before a conjunction keeps its continuation tone out of captions', async (t) => {
+  const spoken = []
+  const c = call(t, {
+    chat: () => new Response(row('Give them space because it ') + row('helps them think.', true)),
+    renderer: {
+      async speak(text, send) {
+        spoken.push(text)
+        send(pcm)
+      },
+    },
+  })
+  await tick()
+  c.send({ op: 'ask', text: 'What helps?' })
+  await tick()
+  assert.deepEqual(spoken, ['Give them space,', 'because it helps them think.'])
+  assert.equal(c.sent[3].text, 'Give them space')
+})
+
+test('a phone may negotiate raw JPEGs with the same turn and sample clock', async (t) => {
+  const c = call(t, { boot: { binaryPortraits: true } })
+  await tick()
+  const id = c.sent[1].id
+  const image = Buffer.alloc(20000, 254)
+  c.portrait(image.toString('base64'))
+  c.portrait(image.toString('base64'), id, 640)
+  for (const [i, frame] of c.sent.slice(2).entries()) {
+    assert(Buffer.isBuffer(frame))
+    assert(frame.length < image.length + 100)
+    const end = frame.indexOf(10)
+    assert.deepEqual(JSON.parse(frame.subarray(0, end)), i ? { id, sample: 640 } : {})
+    assert.deepEqual(frame.subarray(end + 1), image)
+  }
+})
+
+test('drafts verify local weights even before confirmation and reject a remote substitution', async (t) => {
+  let details = show
+  const c = call(t, { show: () => details, renderer: { prepare: assert.fail } })
+  await tick()
+  details = { ...show, remote_model: 'remote' }
+  const id = c.sent[1].id
+  c.send({ op: 'preview', id, seq: 1, draft: true })
+  c.send(Buffer.alloc(16000, 2))
+  await tick()
+  assert.equal(c.chats().length, 0)
+  assert.deepEqual(c.events(), ['intro', 'ready'])
+  c.send({ op: 'confirm', id, seq: 1 })
+  await tick()
+  assert.equal(c.chats().length, 0)
+  assert.deepEqual(c.sent.at(-1), { event: 'failure', code: 'model' })
+})
+
+test('expire an abandoned draft, then accept the confirmed recording without reviving stale audio', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let signal
+  const c = call(t, {
+    renderer: {
+      async prepare(_text, job) {
+        signal = job
+        return { pcm: 'expired' }
+      },
+      async speak(_text, send, _job, _position, clip) {
+        assert.equal(clip, undefined)
+        send(pcm)
+      },
+    },
+  })
+  await tick()
+  const id = c.sent[1].id
+  c.send({ op: 'preview', id, seq: 1, draft: true })
+  c.send(Buffer.alloc(16000, 2))
+  await tick()
+  t.mock.timers.tick(3000)
+  assert(signal.aborted)
+  assert.deepEqual(c.events(), ['intro', 'ready'])
+  c.send({ op: 'confirm', id, seq: 1 })
+  await tick()
+  assert.deepEqual(c.events(), ['intro', 'ready', 'heard', 'speech', 'speech', 'spoken'])
+  assert.equal(c.chats().length, 2)
 })

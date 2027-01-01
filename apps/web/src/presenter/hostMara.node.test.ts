@@ -18,6 +18,7 @@ async function fixture(externalVoice = true) {
   vi.useFakeTimers()
   vi.stubGlobal('window', globalThis)
   const face = {
+    appear: vi.fn(),
     follow: vi.fn(),
     followed: vi.fn(),
     stop: vi.fn(),
@@ -128,5 +129,31 @@ test('the local warm-up stays private and trimming preserves quiet trailing cons
   await b
   expect(voice.mock.calls[1][0].length).toBe(12000)
   expect(voiceJobs).toEqual([0, 1, 2])
+  mara.close()
+})
+
+test('Mara gives Pocket enough notice to animate the final three withheld frames', async () => {
+  const { face, mara, voice, controller } = await fixture()
+  const playing = mara.speak('Five.', voice, controller.signal, sentence())
+  await vi.advanceTimersByTimeAsync(250)
+  await playing
+  // With a 100 ms plan, Pocket can schedule from ~200 ms ahead, rounded
+  // up by up to 40 ms. The unsent tail starts 120 ms before the end.
+  await vi.advanceTimersByTimeAsync(615)
+  expect(face.followed).toHaveBeenCalledOnce()
+  mara.close()
+})
+
+test('standby pauses Pocket planning and resumes the same face before a reply', async () => {
+  const { face, mara, voice, controller } = await fixture()
+  await mara.appear(false)
+  await vi.advanceTimersByTimeAsync(10000)
+  await mara.appear(true)
+  expect(face.appear.mock.calls).toEqual([[false, 1], [true, 1]])
+  expect(face.stop).not.toHaveBeenCalled()
+  const playing = mara.speak('Hello.', voice, controller.signal, sentence())
+  await vi.advanceTimersByTimeAsync(250)
+  await playing
+  expect(voice).toHaveBeenCalledOnce()
   mara.close()
 })

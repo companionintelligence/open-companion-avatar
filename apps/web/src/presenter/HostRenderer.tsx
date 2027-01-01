@@ -18,6 +18,7 @@ declare global {
     rendererFailed: () => void
     studio: {
       open: (options: { actor: Actor; native: boolean }) => Promise<void>
+      appear: (visible: boolean) => Promise<void>
       listen: (pcm: string) => Promise<string>
       speak: (turn: { id: number; text: string; clip?: Clip }) => Promise<void>
       stop: (id: number) => void
@@ -100,6 +101,10 @@ if (location.hostname === '127.0.0.1' && typeof window.deliverAudio === 'functio
         ears.loadRecognizer(() => {}),
       ])
       face = loaded
+    },
+    appear(visible) {
+      if (!('appear' in face)) throw Error('Only Mara supports standby')
+      return face.appear(visible)
     },
     listen(pcm) {
       return ears.transcribe(decode(pcm))

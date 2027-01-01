@@ -8,6 +8,14 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
+function unpackPortrait(payload) {
+  const end = payload.indexOf(10)
+  assert(end > 0 && end < 128)
+  const image = payload.subarray(end + 1)
+  assert.equal(image.readUInt16BE(), 0xffd8)
+  return { event: 'portrait', ...JSON.parse(payload.subarray(0, end)), jpeg: image.toString('base64') }
+}
+
 function checkMouth({ visemes, vtimes, vdurations }, durationMs) {
   assert(
     visemes.some((shape) => shape !== 'sil'),
@@ -96,7 +104,7 @@ try {
       if (!packet || packet.op === 'ask' || packet.op === 'confirm') sent = Date.now()
     })
     ws.on('framereceived', ({ payload }) => {
-      const p = JSON.parse(payload)
+      const p = Buffer.isBuffer(payload) ? unpackPortrait(payload) : JSON.parse(payload)
       if (p.event === 'ready') {
         turn = p.id
         end = 0

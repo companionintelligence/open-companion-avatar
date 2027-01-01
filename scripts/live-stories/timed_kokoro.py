@@ -57,10 +57,23 @@ def june_voice(directory, encode):
 def delivery(text, rate):
     """Change the reading only. The phone and dialog history keep the original text."""
     def clock(m):
-        hour, minute = m.groups()
+        hour, minute, suffix = m.groups()
+        # Without a meridiem, require a time cue. Leave ratios and scores alone.
+        if not suffix and not re.search(
+            r"\b(at|by|around|until|before|after|from|it['’]s|it is)\s+$", m.string[:m.start()], re.I
+        ):
+            return m[0]
+        hour = str(int(hour))
         if minute == "00":
-            return hour
-        return hour + (" oh " + minute[1] if minute.startswith("0") else " " + minute)
+            return hour + (" " + suffix if suffix else " o'clock")
+        value = hour + (" oh " + minute[1] if minute.startswith("0") else " " + minute)
+        return value + (" " + suffix if suffix else "")
+
+    def temperature(m):
+        sign, number, unit = m.groups()
+        scale = "Celsius" if unit == "C" else "Fahrenheit"
+        return (("minus " if sign else "") + number +
+                (" degree " if number == "1" else " degrees ") + scale)
 
     def link(m):
         # Read the address out loud locally. Never resolve it.
@@ -68,15 +81,31 @@ def delivery(text, rate):
         return name.replace(".", " dot ").replace("/", " slash ") + m[1][len(name):]
 
     text = re.sub(r"https?://([\w./-]+)", link, text, flags=re.I)
-    text = re.sub(r"\b(1[0-2]|[1-9]):([0-5][0-9])(?=\s+[ap]\.?m\b)", clock, text, flags=re.I)
+    text = re.sub(r"(?<![\w:])(1[0-2]|0?[1-9]):([0-5][0-9])(?:\s*([ap]\.?m))?(?![\w:])",
+                  clock, text, flags=re.I)
+    text = re.sub(r"\b(1[0-2]|[1-9])([ap]m)\b", r"\1 \2", text, flags=re.I)
+    # Misaki can drop the entire number in a signed temperature or read a
+    # range as two unrelated numbers. Expand before generating mouth cues.
+    text = re.sub(r"(?<=\d)\s*–\s*(?=\d)", " to ", text)
+    text = re.sub(r"(?<![\w.])([-−]?)(\d+(?:\.\d+)?)\s*°\s*([CF])\b", temperature, text)
     text = re.sub(r"\be\.g\.(?=\s)", "for example", text, flags=re.I)
     text = re.sub(r"\bi\.e\.(?=\s)", "that is", text, flags=re.I)
-    text = re.sub(r"\s+[—–]\s+", ", ", text)
+    text = re.sub(r"(?<=\w)\s*[—–]\s*(?=\w)", ", ", text)
+    text = re.sub(r"[!?]{2,}", lambda m: "?" if "?" in m[0] else "!", text)
+    # Do not make the voice pronounce each dot. Keep an intentional pause
+    # at the end of the clip, or let Kokoro shape it inside the phrase.
+    hesitation = text.endswith(("...", "…"))
+    text = re.sub(r"(?:\.{3,}|…)\s*(?=\w)", ", ", text)
+    text = re.sub(r"(?:\.{3,}|…)$", ".", text)
     # Guide the model's own durations rather than stretching completed PCM.
     # Short connective clauses take less of a breath than sentence breaks.
     last = text.rstrip("\"'”’").rstrip()[-1:]
-    if last in (",", ":", ";"):
-        return text, rate * 1.015, 2040
+    if hesitation:
+        return text, rate * .96, 5760
+    if last == ",":
+        return text, rate * 1.015, 1440
+    if last in (":", ";"):
+        return text, rate, 2760
     if last == "?":
         return text, rate * .975, 4080
     if last == "!":

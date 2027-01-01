@@ -1,6 +1,6 @@
 # Private phone calls
 
-Open **/call** on the private host. Choose Jane, Jack, John, Sasha or Mara. Tap **Hands free** to let your host start transcribing during pauses. It waits for you to finish before replying. Speak over a reply to interrupt. **Ask once** records just one turn and waits for **Send**. Typing works without microphone permission. Use **End call** before putting the phone away. Hiding the page also disconnects it. See the [mobile acceptance test](../check-host-call.mjs) and [session tests](../../apps/web/src/presenter/session.dom.test.ts).
+Open **/call** on the private host. Choose Jane, Jack, John, Sasha or Mara. Tap **Hands free** to let your host start recognizing speech and preparing a reply during pauses. It waits for you to finish before playing the reply. Speak over a reply to interrupt. **Ask once** records just one turn and waits for **Send**. Typing works without microphone permission. Use **End call** before putting the phone away. Hiding the page also disconnects it. See the [mobile acceptance test](../check-host-call.mjs) and [session tests](../../apps/web/src/presenter/session.dom.test.ts).
 
 ## Install on the host
 
@@ -55,7 +55,7 @@ export AVATAR_TTS_THREADS=6 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 
 The [gateway](call-voice.mjs) warms the local CPU worker before listening. A failed warm-up stops startup. To use the original host-browser voices, unset `CALL_KOKORO` and restart the gateway. An interruption releases the caller while the [worker finishes and discards its cancelled job](../live-stories/voiceFailover.test.mjs).
 
-The [voice tests](../live-stories/test_timed_kokoro.py) cover how the host reads times, abbreviations and links and adjusts pacing and pauses for questions and clauses.
+The [voice tests](../live-stories/test_timed_kokoro.py) cover how the host reads times, ranges, temperatures, abbreviations and links and adjusts pacing and pauses for questions and clauses.
 
 The [Gaussian faces](../../apps/web/src/presenter/measureLips.node.test.ts) use timed speech sounds and measured audio energy. With Phonon, they estimate English mouth shapes against the waveform. [Mara](../../apps/web/src/presenter/hostMara.node.test.ts) plans motion directly from the audio and needs extra time on the first phrase. In a continuous reply, the next packet can travel up to 200 ms early. [Picture timing tests](../../apps/web/src/presenter/session.dom.test.ts) cover device output delay, dropped frames and interruption. Headset delay depends on what the browser reports.
 
@@ -71,9 +71,15 @@ export CALL_MARA_MODELS="$PWD/apps/web/dist/pocket/files/photo/m"
 
 The [host adapter](../../apps/web/src/presenter/maraMotion.node.test.ts) uses the 1.5.1 quick planner. It times a local probe before switching and keeps the host browser worker available if the native worker returns an invalid window. Native startup requires all three pinned files. To revert to browser motion, unset `CALL_MARA_MODELS` and restart. Retain the [Pocket Avatar and Callable credits](../../apps/web/public/credits/pocket-notices.txt).
 
+With native motion enabled, the [gateway](call-host.test.mjs) prepares one unused Mara browser when it has no callers. The [standby](call-standby.mjs) suspends portrait animation using [Pocket’s sleep control](../../apps/web/src/presenter/hostMara.node.test.ts) and holds model memory. It can stay available while the first caller uses Jane. The second call takes priority over the spare. Each browser serves at most one caller. A second Mara, an immediate reconnect or the first visit during startup can still have a cold start. Set `CALL_MARA_STANDBY=0` and restart to disable this memory tradeoff.
+
+[Mara’s motion tests](../../apps/web/src/presenter/maraMotion.node.test.ts) cover the native opening window, brief closures on P, B and M, rounded vowels and a return to rest during measured silence. They use the timing of the same speech sent to the phone. A slow or busy planner retains the longer lead. The [phone](../../apps/web/src/presenter/session.dom.test.ts) can request [binary portraits](call-session.test.mjs) with a short JSON header and the original JPEG bytes. Older clients keep their JSON packets.
+
 ### What happens during a pause
 
-With Hands free enabled, the [speech gate](../../apps/web/src/presenter/voiceGate.node.test.ts) can send a snapshot of the current utterance after 216 ms of quiet. It waits for 440 ms before confirming. If you continue, the [phone](../../apps/web/src/presenter/session.dom.test.ts) rejects the old transcript and confirms only a byte-identical recording. Up to three pauses per turn qualify, within the first ten seconds. When these limits are reached or the gateway lacks support, the phone can still send the full question. [Gateway tests](call-session.test.mjs) check that provisional recognition alone never starts a chat request, adds to history or sends a transcript to the phone. Use **Ask once** to keep your recording on the phone until you tap **Send**.
+With **Hands free** and Kokoro, the [speech gate](../../apps/web/src/presenter/voiceGate.node.test.ts) can send the current utterance after 80 ms of quiet. It keeps the third attempt for a longer pause of 216 ms and still requires 440 ms to confirm. The [host](call-session.test.mjs) may pass a provisional transcript to local Ollama and synthesize the opening phrase. The [phone](../../apps/web/src/presenter/session.dom.test.ts) revokes that work if speech resumes. Only a sample-for-sample match can release a draft. Unconfirmed drafts expire after 2.5 seconds. A discarded draft cannot reach the screen, speakers or conversation history. Keep model request logging off on the host.
+
+The [gateway](call-session.test.mjs) limits previews to three within the first ten seconds. A client without draft support can still request recognition alone. If a preview cannot be sent or no longer matches, the phone sends the full recording when you finish. Use **Ask once** to keep speech on the phone until you tap **Send**.
 
 ## Verify the conversation
 
@@ -81,9 +87,12 @@ With Hands free enabled, the [speech gate](../../apps/web/src/presenter/voiceGat
 pnpm test:presenter
 pnpm exec vitest run apps/web/src/presenter apps/web/src/neural
 node scripts/check-host-call.mjs https://your-host.your-tailnet.ts.net:15847
+node scripts/measure-host-call.mjs https://your-host.your-tailnet.ts.net:15847 5
 ```
 
 The [acceptance script](../check-host-call.mjs) needs ffmpeg. It uses bundled speech on a simulated phone, blocks model files and outside requests, checks moving pictures and non-silent speech, follows up, interrupts, reconnects and checks microphone release. It checks that talking pictures use increasing sample offsets within the queued audio. The first packet delay starts at the final submission or pause confirmation. It excludes recognition already completed during the pause. The onset estimate adds the time until the first absolute signed PCM value above 160. A negative packet gap means audio arrived early. These measurements exclude silence detection, audio scheduling, speaker latency and any extra network time on a physical phone.
+
+The [Mara benchmark](../measure-host-call.mjs) opens fresh mobile Chromium sessions and injects a bundled question using Web Audio. Allow eight seconds between sessions for standby. `ready` measures navigation to the ready UI. `total` measures from the last input sample above 0.01 to the first scheduled 24 kHz response sample above 160/32768, including pause detection. `confirm` and `afterConfirm` give the two portions of that interval when the phone confirms a draft. All times are milliseconds. A run on the host through the private HTTPS address excludes the physical handset, its speakers and the cellular leg.
 
 ## Data flow and limits
 

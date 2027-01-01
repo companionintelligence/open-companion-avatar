@@ -12,7 +12,8 @@ export function audibleTime(context: AudioContext) {
   return Math.max(0, now - Math.min(0.5, Math.max(0, latency)))
 }
 
-type Frame = { sample: number; jpeg?: string; image?: ImageBitmap }
+type Jpeg = string | Uint8Array<ArrayBuffer>
+type Frame = { sample: number; jpeg?: Jpeg; image?: ImageBitmap }
 
 // The live host uses the same 24 kHz sample offsets for picture and sound.
 // Decode ahead, but present only when the audio device reaches that sample.
@@ -20,19 +21,36 @@ type Frame = { sample: number; jpeg?: string; image?: ImageBitmap }
 export class PhonePortrait {
   private frames: Frame[] = []
   private last = -1
-  private idle?: string
+  private idle?: Jpeg
   private decoding = false
 
-  private readonly decode: (jpeg: string) => Promise<ImageBitmap>
+  private readonly decode: (jpeg: Jpeg) => Promise<ImageBitmap>
   private readonly draw: (image: ImageBitmap) => void
 
-  constructor(decode: (jpeg: string) => Promise<ImageBitmap>, draw: (image: ImageBitmap) => void) {
+  constructor(decode: (jpeg: Jpeg) => Promise<ImageBitmap>, draw: (image: ImageBitmap) => void) {
     this.decode = decode
     this.draw = draw
   }
 
-  push(jpeg: string, sample?: number, outputDelay = 0) {
-    if (typeof jpeg !== 'string' || !jpeg || jpeg.length > 3000000) return
+  binary(buffer: ArrayBuffer, turn: string | undefined, outputDelay: number) {
+    if (!buffer.byteLength || buffer.byteLength > 2250128) return
+    const bytes = new Uint8Array(buffer)
+    const end = bytes.subarray(0, 128).indexOf(10)
+    if (end < 2 || bytes.length <= end + 1) return
+    try {
+      const meta = JSON.parse(new TextDecoder().decode(bytes.subarray(0, end)))
+      if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return
+      if (meta.id === undefined && meta.sample === undefined) this.push(bytes.subarray(end + 1))
+      else if (turn && meta.id === turn && Number.isSafeInteger(meta.sample))
+        this.push(bytes.subarray(end + 1), meta.sample, outputDelay)
+    } catch {
+      // Losing one damaged picture must not interrupt sound.
+    }
+  }
+
+  push(jpeg: Jpeg, sample?: number, outputDelay = 0) {
+    if (!(typeof jpeg === 'string' || jpeg instanceof Uint8Array) || !jpeg.length || jpeg.length > 3000000)
+      return
     if (sample === undefined) this.idle = jpeg
     else {
       if (!Number.isSafeInteger(sample) || sample <= this.last || sample >= 60 * 24000) return
