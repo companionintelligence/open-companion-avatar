@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from 'react'
 
 import { LLMSettingsState } from '../../config/settingsStore'
+import { LocusLive } from './locusChat'
 import { TalkStore } from '../talk/talkService'
 
 const subscribe = (listener: () => void) => {
   const settings = LLMSettingsState.subscribe(listener)
   const talk = TalkStore.subscribe(listener)
+  const visit = LocusLive.subscribe(listener)
   return () => {
+    visit()
     settings()
     talk()
   }
@@ -14,7 +17,7 @@ const subscribe = (listener: () => void) => {
 
 const snapshot = () => {
   const talk = TalkStore.get().state
-  return LLMSettingsState.get().llm_provider !== 'script' || talk === 'connecting' || talk === 'live'
+  return !!LocusLive.get().session || LLMSettingsState.get().llm_provider !== 'script' || talk === 'connecting' || talk === 'live'
 }
 
 /**

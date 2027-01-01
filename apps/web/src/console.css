@@ -311,3 +311,55 @@
 .museum-console .june-hair .bay-framing {
   max-width: none;
 }
+
+.bay-switches .locus-talk {
+  box-sizing: border-box;
+  width: min(26rem, 92vw);
+  max-height: 88dvh;
+  margin: auto;
+  border: 1px solid #bce9e955;
+  border-radius: var(--radius-lg);
+  padding: 1.25rem;
+  background: #0b202b;
+  color: var(--bay-face);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.locus-talk::backdrop { background: #03141db3; }
+.locus-heading, .locus-talk label, .locus-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.locus-heading h2 { flex: 1; font-size: 1.25rem; margin: 0; }
+.locus-talk .locus-heading button { flex: none; width: 44px; }
+.locus-talk p { font-size: 0.95rem; margin: 0.9rem 0; }
+.locus-talk label {
+  padding: 0.85rem;
+  background: #143544;
+  border-radius: var(--radius-sm);
+  align-items: flex-start;
+  cursor: pointer;
+}
+.locus-talk small { display: block; color: #cee3e8; margin-top: 0.25rem; }
+.locus-talk input { accent-color: var(--bay-lamp); width: 1.25rem; height: 1.25rem; flex: none; }
+.locus-talk summary { cursor: pointer; color: var(--bay-lamp); padding: 0.7rem 0; }
+.locus-actions { margin-top: 1rem; flex-direction: column; gap: 0.4rem; }
+.locus-talk .locus-actions button { width: 100%; font-size: 0.95rem; flex: none; }
+.locus-actions button:first-child { background: var(--bay-lamp); color: #05141c; }
+@media (max-width: 480px), (max-height: 500px) and (orientation: landscape) {
+  .bay-switches[data-guide] > button svg { display: none; }
+}
+@media (max-width: 560px) {
+  .bay-console:has([data-guide]) .bay-label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .bay-console:has([data-guide]) .bay-framing {
+    max-width: 5.9rem;
+    font-size: 0.85rem;
+    padding-right: 1.15rem;
+  }
+  .bay-console:has([data-guide]) .bay-label strong { overflow-wrap: anywhere; }
+}

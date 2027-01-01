@@ -50,6 +50,8 @@ import {
   type SceneSpec,
   type TourPlayback
 } from '@ci-avatar/core'
+import type { Guide } from './useLocusConversation'
+import { LocusConversation } from './LocusConversation'
 import './console.css'
 
 type Framing = NonNullable<SceneConfig['bayFraming']>
@@ -84,6 +86,7 @@ const openReplay = () => {
 /** The panel of a scene with a host: the camera, the transport of the scripted tour, two questions and the room's sound. */
 export function SceneConsole({
   scene,
+  guide,
   host,
   framing,
   onFramingChange,
@@ -94,6 +97,7 @@ export function SceneConsole({
   ask
 }: {
   scene: SceneSpec
+  guide?: Guide
   /** The avatar's name. */
   host: string
   framing: Framing
@@ -163,7 +167,7 @@ export function SceneConsole({
             <strong>{scene.title ?? scene.label}</strong>
           )}
           <span>
-            {host} · {scripted ? 'Scripted tour' : 'Model chat'}
+            {host} · {guide?.session ? 'Live AI' : scripted ? 'Scripted tour' : 'Model chat'}
           </span>
         </div>
         {exhibit ? (
@@ -239,7 +243,8 @@ export function SceneConsole({
           {hair.unavailable && <span role="status">Style unavailable. Showing original.</span>}
         </div>
       )}
-      <div className="bay-switches">
+      <div className="bay-switches" data-guide={guide ? '' : undefined}>
+        {guide && <LocusConversation key={guide.key} guide={guide} title={scene.title ?? scene.label} host={host} />}
         {signal ? (
           <button
             type="button"

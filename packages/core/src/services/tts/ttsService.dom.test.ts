@@ -944,6 +944,7 @@ describe('the voice each engine is asked for', () => {
     voice?: SpeechSynthesisVoice
     lang?: string
     rate?: number
+    pitch?: number
     onend?: (event: unknown) => void
   }
 
@@ -963,6 +964,39 @@ describe('the voice each engine is asked for', () => {
     })
     return said
   }
+
+  it('plays all eight Locus guides with distinct pacing and pitch on a single-voice browser', async () => {
+    const { sceneVoice } = await import('../characters')
+    const { defaultTTSConfig } = await import('./ttsConfig')
+    const { LOCUS_SCENES } = await import('../../components/gallery/locusScenes')
+    const { suggestedGuide } = await import('../../components/scene/environment/locus/personas')
+    const speaker = { name: 'System', lang: 'en-US', localService: true }
+    const said = deviceWith([speaker])
+    const settings: TTSConfig = { ...defaultTTSConfig, voice: '', mode: 'browser', speed: 1, pitch: 1 }
+    // Reuse a single queue, as a visitor switching companions does.
+    const { result, rerender } = renderHook((config: TTSConfig) => useTTSService({ config }), { initialProps: settings })
+    const audition = async (config: TTSConfig) => {
+      rerender(config)
+      await act(async () => {
+        await new Promise<void>((resolve) => {
+          void result.current.actions.speak('Listen to the waves.', (started) => {
+            if (!started) resolve()
+          })
+        })
+      })
+    }
+    for (const { id } of LOCUS_SCENES.slice(0, 8)) {
+      const config = sceneVoice(settings, suggestedGuide(id), undefined, false, id)
+      await audition(config)
+      expect(said.at(-1)).toMatchObject({ rate: config.speed, pitch: config.profile?.pitch })
+    }
+    expect(said).toHaveLength(8)
+    expect(new Set(said.map(line => line.rate)).size).toBe(8)
+    expect(new Set(said.map(line => line.pitch)).size).toBe(8)
+    const own = { ...settings, speed: 1.16, pitch: 0.92, voice: 'System' }
+    await audition(sceneVoice(own, suggestedGuide('reef'), undefined, false, 'reef'))
+    expect(said.at(-1)).toMatchObject({ rate: 1.16, pitch: 0.92, voice: speaker })
+  })
 
   it('uses the exact device voice selected in Settings', async () => {
     const voice = { name: 'Samantha', lang: 'en-US', voiceURI: 'com.apple.voice.samantha' }

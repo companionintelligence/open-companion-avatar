@@ -346,3 +346,7 @@ export {
   type LatencyStage,
   type LatencyTrace
 } from './services/telemetry/latency'
+
+export { LocusLive, LocusChat, guideKey, savedVisit } from './services/llm/locusChat'
+export { knownGuide } from './components/scene/environment/locus/dialogue'
+export { conversationOwner, useConversationOwner } from './services/account/useConversationOwner'

@@ -59,8 +59,8 @@ describe('isAndroidShell and isMacShell', () => {
     ['Safari on a Mac', {}, mac, false, false],
     ['the macOS app', { __TAURI_INTERNALS__: {} }, mac, false, true],
     ['the Windows app', { __TAURI_INTERNALS__: {} }, windows, false, false],
-    ['a web-only bridge', { Capacitor: { getPlatform: () => 'android', isNativePlatform: () => false } }, mac, false, false],
-    ['a platform name alone', { Capacitor: { getPlatform: () => 'android' } }, mac, false, false],
+    ['a web-only bridge', { Capacitor: { getPlatform: (): string => 'android', isNativePlatform: () => false } }, mac, false, false],
+    ['a platform name alone', { Capacitor: { getPlatform: (): string => 'android' } }, mac, false, false],
     ['the Android app', phone('android'), 'Mozilla/5.0 (Linux; Android 16)', true, false],
     ['the iPad app, which calls itself a Mac', phone('ios'), mac, false, false]
   ])('%s', (_where, window, userAgent, android, macOS) => {
