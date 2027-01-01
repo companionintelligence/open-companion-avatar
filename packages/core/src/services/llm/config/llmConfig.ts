@@ -54,6 +54,8 @@ export interface LLMConfig {
     // (Ollama / OpenAI-compatible / CI-Server) so the browser never needs CORS/tunnels.
     proxy_url?: string
     proxy_model?: string
+    /** Server explicitly supports a load-only Qwen4 request on the first spoken turn. */
+    speech_load?: boolean
   }
 
 

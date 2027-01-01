@@ -33,13 +33,19 @@ export async function* streamChatCompletions(
   try {
     res = await fetch(`${endpoint.baseUrl}/chat/completions`, {
       method: 'POST',
+      ...((req.voice || req.speechSession) && { redirect: 'error' as const }),
       headers: {
+        ...((req.voice || req.speechSession) && { 'X-Hub-Pool-Session': req.voice?.session ?? req.speechSession! }),
         'content-type': 'application/json',
         authorization: `Bearer ${endpoint.bearerToken}`
       },
       body: JSON.stringify({
         model: req.model || endpoint.defaultModel,
         messages: req.messages,
+        ...(req.voice && {
+          temperature: 0, max_tokens: 100, stream_options: { include_usage: true },
+          ci_voice: { action: 'commit', ticket: req.voice.ticket }
+        }),
         stream: true
       }),
       signal

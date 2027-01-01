@@ -573,6 +573,7 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
         } else if (config.llm_provider === 'proxy') {
           const result = await llmProxy({
             ...baseParams,
+            speechTurn: request.speechTurn,
             llmUrl: config.proxy_url || '/api/chat',
             llmModel: config.proxy_model,
             sessionId: (conversationIdRef.current ||= newConversationId())

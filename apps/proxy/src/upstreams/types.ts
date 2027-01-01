@@ -1,9 +1,13 @@
+import type { VoiceCommit } from './speech.js'
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant'
   content: string
 }
 
 export interface ChatRequest {
+  voice?: VoiceCommit
+  speechSession?: string
   messages: ChatMessage[]
   model?: string
   stream?: boolean

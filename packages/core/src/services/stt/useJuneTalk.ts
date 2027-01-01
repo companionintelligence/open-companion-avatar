@@ -6,6 +6,7 @@ import { characterName } from '../characters'
 import { askConsent, consentApplies, useVoiceBlocked, voiceDestination } from '../consent/remoteConsent'
 import { getAudioGraph } from '../tts/audioGraph'
 import { beginTurn } from '../telemetry/latency'
+import type { SpeechTurn } from '../llm/models/speechTurn'
 import type { AgentService } from '../useAgent'
 import { transcribeRemote } from './remoteStt'
 import { loadMicrophone, RATE, voicePCM } from './localPcm'
@@ -73,6 +74,7 @@ export function useJuneTalk(enabled: boolean, agent: AgentService, pcm16 = false
     const request: PendingTalk = { controller: new AbortController() }
     active.current = request
     const { signal } = request.controller
+    let speech: SpeechTurn | undefined
     setError(undefined)
     setStage('opening')
     try {
@@ -96,7 +98,26 @@ export function useJuneTalk(enabled: boolean, agent: AgentService, pcm16 = false
       const mic = context.createMediaStreamSource(stream)
       const input = new AudioWorkletNode(context, 'june-microphone')
       const frames: Float32Array[] = []
-      input.port.onmessage = ({ data }) => frames.push(data)
+      // Two consecutive 10 ms frames above -45 dBFS. Worklet messages can
+      // straddle a frame. No model request for opening or holding a silent mic.
+      const size = Math.max(1, Math.round(context.sampleRate / 100))
+      let energy = 0, samples = 0, voiced = 0, triggered = false
+      input.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
+        if (signal.aborted) return
+        frames.push(data)
+        if (triggered || !agent.actions.prepareVoice) return
+        for (const sample of data) {
+          energy += sample * sample
+          if (++samples < size) continue
+          voiced = energy / size > 10 ** -4.5 ? voiced + 1 : 0
+          samples = energy = 0
+          if (voiced === 2) {
+            triggered = true
+            speech = agent.actions.prepareVoice()
+            break
+          }
+        }
+      }
       for (const track of stream.getTracks()) track.addEventListener('ended', cancel, { signal })
       mic.connect(input).connect(context.destination)
       // The capture finalizer owns the stream from here, including cancellation.
@@ -128,10 +149,14 @@ export function useJuneTalk(enabled: boolean, agent: AgentService, pcm16 = false
       if (signal.aborted) return
       if (!result.ok) throw new Error('Transcription failed. Check the connection.')
       if (!result.text) throw new Error('No speech heard. Please try again.')
-      agent.actions.submitMessage(result.text, 'voice')
+      if (speech) {
+        agent.actions.submitMessage(result.text, 'voice', undefined, speech)
+        speech = undefined // the submitted turn now owns the reservation
+      } else agent.actions.submitMessage(result.text, 'voice')
     } catch (reason) {
       if (!signal.aborted) setError(reason instanceof Error ? reason.message : 'Microphone unavailable')
     } finally {
+      void speech?.cancel()
       if (active.current === request) cancel()
     }
   }
