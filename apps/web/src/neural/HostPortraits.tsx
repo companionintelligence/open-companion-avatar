@@ -35,6 +35,12 @@ export function HostPortraits({ advice, connect, choose }: HostPortraitsProps) {
   return (
     <>
       <p>Render host · Graphics chip on this computer or your own server</p>
+      {ready.length > 0 && (
+        <small>
+          Selecting a hosted portrait shares its synthesized voice with your render host. FlashHead starts
+          with the matching Gaussian face and switches automatically when video is in sync.
+        </small>
+      )}
       {ready.map(({ portrait, fit }) => (
         <div key={portrait.id} className="nw-option">
           <button disabled={fit.verdict === 'no'} onClick={() => choose(portrait)}>

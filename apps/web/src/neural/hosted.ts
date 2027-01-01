@@ -1,5 +1,6 @@
 import { apiUrl } from '@ci-avatar/core/apiBase'
 import { CATALOG, findBuild, type HostHardware } from '@ci-avatar/neural'
+import { measureLips } from '../presenter/measureLips'
 import { voice } from '../ensemble/voices'
 import { CapabilityError, type Face } from './pocket'
 import { voicesByHead, type Speech } from './voice'
@@ -10,7 +11,11 @@ const LOCAL = 'http://127.0.0.1:18970/neural/'
 let base = LOCAL
 const RATE = 24_000
 const PICTURE_MS = 40
-/** After this the voice starts anyway, and the head in the page does the talking. */
+/** FlashHead produces pictures in blocks. Give it the next part of a line while the Gaussian
+ * head speaks the opening. Keep offsets on the same 25 Hz grid as the returned pictures. */
+const LEAD_MS = 1200
+const SAMPLES_PER_FRAME = (RATE * PICTURE_MS) / 1000
+/** A non-progressive renderer (Ditto) may still ask for a buffered start. */
 const WAIT_MS = 3000
 /** Later than this, a picture shows a mouth shape that has already passed. */
 const STALE_MS = 85
@@ -63,9 +68,22 @@ export function enough(have: number, total: number, sinceAskedMs: number) {
 
 /** The picture for this moment of the voice, or none if the right one never came. */
 export function pictureFor(pictures: ReadonlyMap<number, unknown>, elapsedMs: number): number | undefined {
-  for (let index = Math.floor(elapsedMs / PICTURE_MS); index >= 0 && elapsedMs - index * PICTURE_MS <= STALE_MS; index--)
+  for (
+    let index = Math.floor(elapsedMs / PICTURE_MS);
+    index >= 0 && elapsedMs - index * PICTURE_MS <= STALE_MS;
+    index--
+  )
     if (pictures.has(index)) return index
   return undefined
+}
+
+/** Drop the past on the way out, too. A worker which becomes ready mid-line must not
+ * spend the whole turn drawing words the visitor has already heard. */
+export function flashStart(elapsedMs: number, length: number, leadMs: number): number | undefined {
+  const offset = Math.ceil((elapsedMs + leadMs) / PICTURE_MS)
+  // Don't flash a new face for only a fraction of a word, or exceed the host's 30s limit.
+  const remaining = length - offset * SAMPLES_PER_FRAME
+  return remaining >= 6 * SAMPLES_PER_FRAME && remaining <= RATE * 30 ? offset : undefined
 }
 
 function pcm16(samples: Float32Array) {
@@ -83,11 +101,15 @@ interface Header {
 
 interface Turn {
   id: string
+  offset: number
   pictures: Map<number, ImageBitmap>
   changed(): void
 }
 
+export type Renderer = 'Gaussian · connecting' | 'Gaussian · FlashHead ready' | 'Gaussian · offline' | 'FlashHead'
+
 export interface HostedOptions {
+  renderer?(state: Renderer): void
   build: string
   head: Head
   status(text: string): void
@@ -105,10 +127,13 @@ class HostedFace implements Face {
   private turn?: Turn
   private job?: AbortController
   private online = true
+  private leadMs = LEAD_MS
+  readonly automatic: boolean
   readonly loaded: Promise<void>
 
   constructor(element: HTMLElement, options: HostedOptions, signal: AbortSignal) {
     this.options = options
+    this.automatic = findBuild(CATALOG, options.build)?.plugin.id === 'flashhead'
     this.canvas.hidden = true
     element.append(this.canvas)
     this.socket = new WebSocket(base.replace(/^http/, 'ws') + 'live?build=' + encodeURIComponent(options.build))
@@ -122,9 +147,11 @@ class HostedFace implements Face {
         window.clearTimeout(timer)
         fail('The render host couldn’t start this portrait. Its terminal says why.')
         // From here on the head in the page carries the conversation alone.
+        if (!this.online) return
         this.online = false
+        this.clearTurn()
         this.show(undefined)
-        this.turn?.changed()
+        if (this.automatic) options.renderer?.('Gaussian · offline')
       }
       this.socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
         if (typeof data === 'string') {
@@ -139,9 +166,11 @@ class HostedFace implements Face {
           void decode(data).then(
             (still) => {
               window.clearTimeout(timer)
+              if (!this.online || signal.aborted) return still.close()
               this.canvas.width = this.canvas.height = side ?? still.width
               this.still = still
-              this.show(still)
+              if (this.automatic) options.renderer?.('Gaussian · FlashHead ready')
+              else this.show(still)
               resolve()
             },
             () => fail('The render host sent a portrait this browser can’t read.')
@@ -151,6 +180,8 @@ class HostedFace implements Face {
   }
 
   private show(image: ImageBitmap | undefined) {
+    if (this.automatic && this.online && this.canvas.hidden === !!image)
+      this.options.renderer?.(image ? 'FlashHead' : 'Gaussian · FlashHead ready')
     this.canvas.hidden = !image
     if (image) this.canvas.getContext('2d')?.drawImage(image, 0, 0, this.canvas.width, this.canvas.height)
   }
@@ -162,8 +193,42 @@ class HostedFace implements Face {
     if (!picture) return
     // The line can end or be stopped while a picture decodes.
     if (this.turn !== turn) return picture.close()
+    index += turn.offset
+    turn.pictures.get(index)?.close()
     turn.pictures.set(index, picture)
     turn.changed()
+  }
+
+  private clearTurn() {
+    const turn = this.turn
+    if (!turn) return
+    this.turn = undefined
+    for (const picture of turn.pictures.values()) picture.close()
+    turn.changed()
+  }
+
+  private flash(id: string, buffer: AudioBuffer, elapsedMs: number) {
+    if (!this.online || !this.still || this.turn || this.socket.readyState !== WebSocket.OPEN) return
+    const offset = flashStart(elapsedMs, buffer.length, this.leadMs)
+    if (offset === undefined) return
+    const samples = pcm16(buffer.getChannelData(0).subarray(offset * SAMPLES_PER_FRAME))
+    const asked = performance.now()
+    const pictures = new Map<number, ImageBitmap>()
+    // The renderer may be faster on later lines. Adapt once per turn, with two frames of slack.
+    let measured = false
+    const changed = () => {
+      if (measured || !pictures.size) return
+      measured = true
+      this.leadMs = Math.min(2400, Math.max(240, performance.now() - asked + 2 * PICTURE_MS))
+    }
+    this.turn = { id, offset, pictures, changed }
+    try {
+      this.socket.send(JSON.stringify({ op: 'speech', id, samples: samples.length }))
+      this.socket.send(samples)
+    } catch {
+      // The local source is already playing. Never restart it on a lost connection.
+      this.socket.close()
+    }
   }
 
   /** Waits for a safe lead, the deadline, or the host going away. The voice plays in every case. */
@@ -186,7 +251,7 @@ class HostedFace implements Face {
         },
         { once: true }
       )
-      this.turn = { id, pictures, changed }
+      this.turn = { id, offset: 0, pictures, changed }
       this.socket.send(JSON.stringify({ op: 'speech', id, samples: samples.length }))
       this.socket.send(samples)
     })
@@ -205,7 +270,9 @@ class HostedFace implements Face {
       const audio = await voice({ people: [{ voice: voicesByHead[head] }] }, 0, text, signal)
       const buffer = await context.decodeAudioData(audio)
       signal.throwIfAborted()
-      if (this.online) await this.lead(id, pcm16(buffer.getChannelData(0)), signal)
+      if (!this.automatic && this.online) await this.lead(id, pcm16(buffer.getChannelData(0)), signal)
+      signal.throwIfAborted()
+      const lips = this.automatic ? measureLips(text, buffer) : undefined
       const source = context.createBufferSource()
       source.buffer = buffer
       source.connect(context.destination)
@@ -215,15 +282,21 @@ class HostedFace implements Face {
       })
       const begun = context.currentTime
       source.start(begun)
-      animate({ text, start: performance.now(), duration: buffer.duration })
+      animate({ text, start: performance.now(), duration: buffer.duration, lips })
       const draw = () => {
         frame = requestAnimationFrame(draw)
-        const pictures = this.turn?.pictures ?? new Map<number, ImageBitmap>()
-        const index = pictureFor(pictures, (context.currentTime - begun) * 1000)
-        this.show(index === undefined ? undefined : pictures.get(index))
-        if (index === undefined) return
+        const elapsed = (context.currentTime - begun) * 1000
+        if (this.automatic) this.flash(id, buffer, elapsed)
+        const pictures = this.turn?.pictures
+        if (!pictures) return
+        const index = pictureFor(pictures, elapsed)
+        // One isolated frame shouldn't cause a visible switch. Require a short run to enter
+        // or re-enter FlashHead. The running stream keeps the normal 85 ms expiry.
+        const waiting = this.automatic && this.canvas.hidden
+        const ready = index !== undefined && (!waiting || (pictures.has(index + 1) && pictures.has(index + 2)))
+        this.show(ready ? pictures.get(index) : undefined)
         for (const [old, picture] of pictures)
-          if (old < index) {
+          if (old * PICTURE_MS < elapsed - STALE_MS || (index !== undefined && old < index)) {
             picture.close()
             pictures.delete(old)
           }
@@ -243,12 +316,12 @@ class HostedFace implements Face {
   private rest() {
     this.job = undefined
     if (this.turn) {
-      if (this.online) this.socket.send(JSON.stringify({ op: 'stop', id: this.turn.id }))
-      for (const picture of this.turn.pictures.values()) picture.close()
-      this.turn = undefined
+      if (this.online && this.socket.readyState === WebSocket.OPEN)
+        this.socket.send(JSON.stringify({ op: 'stop', id: this.turn.id }))
+      this.clearTurn()
     }
     this.options.animate(null)
-    this.show(this.online ? this.still : undefined)
+    this.show(this.online && !this.automatic ? this.still : undefined)
   }
 
   stop() {
@@ -259,6 +332,10 @@ class HostedFace implements Face {
 
   /** Resolves once the host knows, because it serves one portrait at a time. */
   readonly gone: Promise<void>
+
+  disconnect() {
+    this.socket.close()
+  }
 
   destroy() {
     this.stop()
@@ -279,6 +356,12 @@ export async function openHosted(element: HTMLElement, options: HostedOptions, s
   await current?.gone
   signal.throwIfAborted()
   const face = (current = new HostedFace(element, options, signal))
+  if (face.automatic) {
+    // The matching local head is usable even if the host is still warming up or busy.
+    options.renderer?.('Gaussian · connecting')
+    void face.loaded.catch(() => face.disconnect())
+    return face
+  }
   try {
     await face.loaded
   } catch (error) {
