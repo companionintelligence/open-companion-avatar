@@ -83,16 +83,22 @@ export function start(render) {
     byId('notice').textContent = text
     byId('notice').hidden = false
   }
+  function expire() {
+    close(port && !opened
+      ? 'Memory didn’t respond within 30 seconds. Switch to the Memory tab and open this item again.'
+      : ended)
+  }
   function limit(ms) {
     clearTimeout(timer)
     wall = Date.now() + ms
     elapsed = performance.now() + ms
-    timer = setTimeout(() => close(), ms)
+    timer = setTimeout(expire, ms)
   }
   function current() {
     if (events.signal.aborted) return false
     if (document.hidden || Date.now() >= wall || performance.now() >= elapsed) {
-      close()
+      if (document.hidden) close()
+      else expire()
       return false
     }
     return true
@@ -117,9 +123,10 @@ export function start(render) {
     const { port1, port2 } = new MessageChannel()
     port = port1
     byId('approval').hidden = true
-    byId('notice').textContent = 'Checking your selection with Memory…'
+    byId('notice').textContent = 'Checking your selection with Memory. Stay on this tab for up to 30 seconds.'
     byId('notice').hidden = false
-    limit(15000)
+    // No data is visible while Memory checks the app, account and selection.
+    limit(30000)
     port.onmessageerror = () => close()
     port.onmessage = ({ data, ports }) => {
       if (!current() || ports.length) return close()
@@ -138,7 +145,7 @@ export function start(render) {
       for (const intent of ['packed', 'done', 'compass']) {
         const button = byId(intent)
         if (button && !button.hidden) button.addEventListener('click', () => {
-          if (current()) close('Return to Memory to confirm. No changes have been made here.', intent)
+          if (current()) close('Switch to the Memory tab to confirm. Keep this tab open until you confirm. No changes have been made here.', intent)
         }, options)
       }
       try {

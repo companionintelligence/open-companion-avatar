@@ -76,13 +76,14 @@ test('private popup uses only local assets, closes on expiry, revocation, hiding
   await owner.evaluate(url => {
     document.querySelector('button').onclick = () => {
       window.received = []
+      window.port = null
       window.peer = window.open(url)
     }
     window.addEventListener('message', e => {
       if (e.source !== window.peer || e.data !== 'companion.activity.ready.v1' || e.ports.length !== 1) return
       const port = window.port = e.ports[0]
       port.onmessage = ({ data }) => window.received.push(data)
-      port.postMessage(window.payload)
+      if (window.payload !== null) port.postMessage(window.payload)
     })
   }, url)
   const received = () => owner.evaluate(() => window.received)
@@ -112,7 +113,7 @@ test('private popup uses only local assets, closes on expiry, revocation, hiding
   assert.deepEqual(await received(), [])
   await view.click('#compass')
   await expect.poll(received).toEqual(['companion.activity.compass.v1'])
-  await expect(view.locator('#notice')).toContainText('Return to Memory')
+  await expect(view.locator('#notice')).toContainText('Switch to the Memory tab to confirm')
   await expect(view.locator('body')).not.toContainText(task.title)
   await view.close()
 
@@ -139,6 +140,9 @@ test('private popup uses only local assets, closes on expiry, revocation, hiding
     await expect(page.locator('#title')).toHaveText(task.title)
     await page.click('#' + action)
     await expect.poll(received).toEqual(['companion.activity.' + action + '.v1'])
+    await expect(page.locator('#notice')).toContainText('Switch to the Memory tab to confirm')
+    await expect(page.locator('#notice')).toContainText('Keep this tab open')
+    await expect(page).toHaveURL(app + '/activity.html')
     await expect(page.locator('body')).not.toContainText(task.title)
     await page.close()
   }
@@ -166,5 +170,30 @@ test('private popup uses only local assets, closes on expiry, revocation, hiding
     await expect(page.locator('body')).not.toContainText(task.title)
     await page.close()
   }
+  // No data while waiting. The shorter lease starts with the first payload.
+  await context.clock.install()
+  const slow = await launch(null)
+  await owner.waitForFunction(() => !!window.port)
+  await context.clock.fastForward(20000)
+  await expect(slow.locator('#notice')).toContainText('Stay on this tab')
+  await expect(slow.locator('#view')).toBeHidden()
+  await owner.evaluate(payload => window.port.postMessage(payload), open)
+  await expect(slow.locator('#title')).toHaveText(task.title)
+  await context.clock.fastForward(11000)
+  await expect(slow.locator('#title')).toBeVisible()
+  await context.clock.fastForward(4000)
+  await expect(slow.locator('#notice')).toContainText('closed')
+  await expect.poll(received).toEqual(['companion.activity.close.v1'])
+  await slow.close()
+
+  const stalled = await launch(null)
+  await owner.waitForFunction(() => !!window.port)
+  await context.clock.fastForward(30000)
+  await expect(stalled.locator('#notice')).toContainText('Switch to the Memory tab and open this item again')
+  await expect.poll(received).toEqual(['companion.activity.close.v1'])
+  await owner.evaluate(payload => window.port.postMessage(payload), open)
+  await expect(stalled.locator('#view')).toBeHidden()
+  await expect(stalled).toHaveURL(app + '/activity.html')
+  await stalled.close()
   assert.deepEqual(unexpected, [])
 })
