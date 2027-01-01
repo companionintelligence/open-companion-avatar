@@ -54,7 +54,7 @@ describe('selective speech broker', () => {
     expect(bodies[1]).toMatchObject({ model, messages: [system, user], ci_voice: { action: 'commit', ticket }, stream: true, max_tokens: 128 })
   })
 
-  it.each([['192', 192], ['999', 128]])('binds %s to a supported response budget', async (limit, expected) => {
+  it.each([['192', 192], ['256', 256], ['257', 128]])('binds %s to a supported response budget', async (limit, expected) => {
     vi.stubEnv('APP_SELECTIVE_MAX_TOKENS', limit)
     upstream.mockResolvedValueOnce(Response.json({ model, ci_voice: { status: 'listening', ticket } }))
     await (await post(start, [system])).json()

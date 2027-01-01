@@ -36,9 +36,11 @@ export async function loadOnly(cfg: ResolvedConfig, session: string, signal: Abo
 }
 
 export const selectiveModel = 'ci-avatar-selective-35b-a3b'
-// Only updated workers accept 192. Reserve and commit the same budget.
+// Only updated workers accept extended replies. Reserve and commit the same budget.
 export function selectiveResponseLimit() {
-  return process.env.APP_SELECTIVE_MAX_TOKENS === '192' ? 192 : 128
+  const configured = process.env.APP_SELECTIVE_MAX_TOKENS
+  if (configured === '256') return 256
+  return configured === '192' ? 192 : 128
 }
 const validTicket = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
 export type VoiceCommit = { session: string; action: 'commit'; ticket: string }

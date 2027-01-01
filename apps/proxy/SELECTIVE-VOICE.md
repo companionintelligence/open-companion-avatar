@@ -4,7 +4,7 @@ Use the selective worker with a compatible private Hub. Keep the credential on t
 
 ## Reply length
 
-The broker uses a 128-token reply budget. Set `APP_SELECTIVE_MAX_TOKENS=192` on the proxy only when the worker supports extended replies. A speech reservation and its commit use the same limit. Follow-ups carry prior messages without a voice ticket. A length stop is an incomplete answer. The proxy does not retry after streaming partial output. See [speech broker tests](test/speech.test.ts).
+The broker uses a 128-token reply budget. Set `APP_SELECTIVE_MAX_TOKENS` to `192` or `256` on the proxy only when the selected worker supports that reply length. A speech reservation and its commit use the same limit. Follow-ups carry prior messages without a voice ticket. A length stop is an incomplete answer. The proxy does not retry after streaming partial output. See [speech broker tests](test/speech.test.ts).
 
 ## What gets sent
 
