@@ -341,3 +341,6 @@ export {
   type LatencyStage,
   type LatencyTrace
 } from './services/telemetry/latency'
+
+export { portraitServer, portraitSafety, PortraitChat } from './services/llm/models/portraitChat'
+export { proxyOpeningEnd } from './services/llm/models/proxyOpening'

@@ -397,3 +397,9 @@
   color: var(--muted);
   padding: 4px;
 }
+
+.nw-switch:has(button:nth-child(3)) {
+  gap: 4px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
