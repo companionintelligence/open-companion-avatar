@@ -92,7 +92,7 @@ public final class PocketMic extends Plugin {
         void open(PluginCall call) {
             if (!discarded) {
                 try {
-                    engine = new OfflineEar(getContext());
+                    engine = new OfflineEar(getContext(), BuildConfig.POCKET_QA_FAST_SEARCH);
                     engine.start();
                 } catch (Exception | LinkageError unavailable) {
                     close();
@@ -297,7 +297,7 @@ public final class PocketMic extends Plugin {
             // A stop can race a queued start. Close even a never-used reserved decoder.
             OfflineEar prior = prepared == null ? null : prepared.engine;
             if (cancelled && prior == null) return;
-            try (OfflineEar engine = prior != null ? prior : new OfflineEar(getContext())) {
+            try (OfflineEar engine = prior != null ? prior : new OfflineEar(getContext(), BuildConfig.POCKET_QA_FAST_SEARCH)) {
                 ear = engine;
                 if (prior == null) prime();
                 else primed = true;

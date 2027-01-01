@@ -61,7 +61,7 @@ public final class PocketEars extends Plugin {
         String session = call.getString("session", "");
         int number = call.getInt("turn", -1);
         if (session.isEmpty() || session.length() > 64) throw new IllegalArgumentException();
-        if (ear == null) ear = new OfflineEar(getContext());
+        if (ear == null) ear = new OfflineEar(getContext(), BuildConfig.POCKET_QA_FAST_SEARCH);
         JSObject response = new JSObject();
         if (op.equals("warm")) {
             primed = false;

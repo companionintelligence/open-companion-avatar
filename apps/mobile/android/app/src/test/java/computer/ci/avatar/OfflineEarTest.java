@@ -7,6 +7,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 
 public final class OfflineEarTest {
+    @Test public void profilesUseSeparateFoldersAndPreserveOtherRecognizerSettings() {
+        String source = "--min-active=200 --max-active=3000 --beam=10.0 --lattice-beam=2.0 --other=17";
+        assertEquals("--min-active=80 --max-active=1100 --beam=8.0 --lattice-beam=1.5 --other=17",
+                OfflineEar.tune(source, false));
+        assertEquals("--min-active=40 --max-active=400 --beam=6.5 --lattice-beam=1.0 --other=17",
+                OfflineEar.tune(source, true));
+        assertTrue(OfflineEar.folder(false).startsWith("ears-v2-"));
+        assertNotEquals(OfflineEar.folder(false), OfflineEar.folder(true));
+    }
+
     @Test(timeout=5000) public void duplicateStartAndSingleOwner() throws Exception {
         OfflineEar.Handoff handoff = new OfflineEar.Handoff();
         AtomicInteger opened = new AtomicInteger(), dropped = new AtomicInteger();

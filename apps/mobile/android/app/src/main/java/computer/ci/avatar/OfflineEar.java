@@ -24,10 +24,15 @@ public final class OfflineEar implements AutoCloseable {
     private static final String SHA = "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498";
     private static final String STORED_SHA = "35c29bcfce4b66d47bd5bc5cb065ab7bc0cf6130dfc68c0910a4d599165e4a37";
     private final Context app;
+    private final boolean fastSearch;
     private long model, decoder;
     private int size;
 
-    public OfflineEar(Context context) { app = context.getApplicationContext(); }
+    public OfflineEar(Context context) { this(context, false); }
+    public OfflineEar(Context context, boolean fastSearch) {
+        app = context.getApplicationContext();
+        this.fastSearch = fastSearch;
+    }
     private static native long loadModel(String folder);
     private static native void dropModel(long handle);
     private static native long startDecoder(long handle);
@@ -41,9 +46,22 @@ public final class OfflineEar implements AutoCloseable {
         path.delete();
     }
 
-    private static synchronized File unpack(Context context) throws Exception {
+    // Each Vosk model reads its search settings once from its directory.
+    // Keep the experimental copy separate even across debug reinstalls.
+    static String folder(boolean fastSearch) {
+        return (fastSearch ? "ears-qa-fast-v1-" : "ears-v2-") + SHA;
+    }
+
+    static String tune(String original, boolean fastSearch) {
+        return original.replace("--min-active=200", fastSearch ? "--min-active=40" : "--min-active=80")
+                .replace("--max-active=3000", fastSearch ? "--max-active=400" : "--max-active=1100")
+                .replace("--beam=10.0", fastSearch ? "--beam=6.5" : "--beam=8.0")
+                .replace("--lattice-beam=2.0", fastSearch ? "--lattice-beam=1.0" : "--lattice-beam=1.5");
+    }
+
+    private static synchronized File unpack(Context context, boolean fastSearch) throws Exception {
         File dir = context.getNoBackupFilesDir();
-        File ready = new File(dir, "ears-v2-" + SHA);
+        File ready = new File(dir, folder(fastSearch));
         if (ready.isDirectory()) return ready;
         File tmp = File.createTempFile("ears", ".part", dir);
         if (!tmp.delete() || !tmp.mkdir()) throw new IOException();
@@ -92,10 +110,7 @@ public final class OfflineEar implements AutoCloseable {
             // the renderer and LLM. Leave model weights and dictionary intact.
             File config = new File(tmp, "conf/model.conf");
             String original = new String(Files.readAllBytes(config.toPath()), StandardCharsets.UTF_8);
-            String tuned = original.replace("--min-active=200", "--min-active=80")
-                    .replace("--max-active=3000", "--max-active=1100")
-                    .replace("--beam=10.0", "--beam=8.0")
-                    .replace("--lattice-beam=2.0", "--lattice-beam=1.5");
+            String tuned = tune(original, fastSearch);
             Files.write(config.toPath(), tuned.getBytes(StandardCharsets.UTF_8));
             if (!tmp.renameTo(ready)) throw new IOException();
             return ready;
@@ -184,16 +199,21 @@ public final class OfflineEar implements AutoCloseable {
     }
 
     private static long openModel(Context app) throws Exception {
+        return openModel(app, false);
+    }
+
+    private static long openModel(Context app, boolean fastSearch) throws Exception {
         System.loadLibrary("pocket_ears");
-        long opened = loadModel(unpack(app).getAbsolutePath());
+        long opened = loadModel(unpack(app, fastSearch).getAbsolutePath());
         if (opened == 0) throw new IOException();
         return opened;
     }
 
     public void warm() throws Exception {
         if (model != 0) return;
-        model = pending.take();
-        if (model == 0) model = openModel(app);
+        // The shared Unity preload always uses the production search profile.
+        if (!fastSearch) model = pending.take();
+        if (model == 0) model = openModel(app, fastSearch);
     }
     public void start() throws Exception {
         warm();

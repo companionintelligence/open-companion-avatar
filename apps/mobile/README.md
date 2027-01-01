@@ -134,6 +134,16 @@ The default is two turns per trial. Use a separate invocation for each intended 
 
 Every turn must be **strictly under 2,000 ms** from the last voiced input sample to the first scheduled non-silent sample of the matching answer. This interval includes recognition, generation, synthesis and playback scheduling. The initial disclosure, app launch and microphone preparation happen separately. Scheduled Web Audio playback estimates onset. To establish acoustic latency on a headset, measure its speaker output. Record whether each run used a fresh installation, a fresh process or warmed models. See [Android recognition timing](../../packages/pocket-native/ears/README.md#recognition-timing) for the individual counters.
 
+#### Comparing recognizer search settings
+
+Set `POCKET_QA_FAST_SEARCH=1` only for an opt-in `POCKET_PRIVATE_QA=1` debug
+build with the native pack. This selects the 40/400 candidate bounds and
+6.5/1.0 beams on both Android voice entry points. Production keeps the
+80/1100 bounds and 8.0/1.5 beams. The test profile extracts its own copy
+of the verified speech pack and cannot claim the ordinary Unity preload.
+Check transcript accuracy on varied speakers and questions alongside
+time to the first voiced sample. A smaller beam can lose words.
+
 #### Private Android timing trace
 
 To separate native work from emulator scheduling, build the debug Pocket

@@ -42,6 +42,7 @@ android {
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         buildConfigField 'boolean', 'POCKET_QA_DECODE_HINTS', 'false'
+        buildConfigField 'boolean', 'POCKET_QA_FAST_SEARCH', 'false'
         buildConfigField 'boolean', 'POCKET_QA_TURN_TRACE', 'false'
         buildConfigField 'boolean', 'POCKET_NATIVE', pocketDir ? 'true' : 'false'
         if (pocketDir) {
@@ -80,6 +81,9 @@ android {
     buildTypes {
         debug {
             if (pocketDir && System.getenv('POCKET_PRIVATE_QA') == '1') {
+                if (System.getenv('POCKET_QA_FAST_SEARCH') == '1') {
+                    buildConfigField 'boolean', 'POCKET_QA_FAST_SEARCH', 'true'
+                }
                 if (System.getenv('POCKET_QA_TURN_TRACE') == '1') {
                     buildConfigField 'boolean', 'POCKET_QA_TURN_TRACE', 'true'
                 }
