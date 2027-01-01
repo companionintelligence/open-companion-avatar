@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { checkReplay } from '../scripts/check-android-replay.mjs'
@@ -130,4 +130,53 @@ test('CLI uses an error exit without leaking paths, recorded strings, hosts or J
   for (const result of [passing, failed]) {
     assert.equal((result.stdout + result.stderr).includes(privateValue), false)
   }
+})
+
+const load = (ready = 1000000, end = 1010000) =>
+  `ready 5087 ${ready}\nelapsedMs=${end - ready} cpuMs=${2 * (end - ready)} equivalentCores=2.000 endMs=${end}\n`
+const stress = (file, log) => writeFileSync(join(dirname(file), 'stress.log'), log)
+
+test('load is opt-in and must span every input through its scheduled answer', t => {
+  const save = sandbox(t)
+  const file = save(replay())
+  const check = (cores = '2', path = file) =>
+    checkReplay(['--trials', '1', '--turns', '2', '--min-load-cores', cores, path], () => {})
+  assert.equal(checkReplay(['--trials', '1', file], () => {}), true)
+  assert.equal(check(), false)
+  stress(file, load(1001000, 1009150).replaceAll('\n', '\r\n'))
+  assert.equal(check(), true)
+  for (const minimum of ['2.001', '0', '-1', 'NaN', '', '3.1', '1e-3']) assert.equal(check(minimum), false)
+  stress(file, load(1001001))
+  assert.equal(check(), false)
+  stress(file, load(1000000, 1009149))
+  assert.equal(check(), false)
+  stress(file, load())
+  assert.equal(check('1', save(replay(1000000, [2000, 900]))), false)
+  assert.equal(checkReplay(['--trials', '2', '--min-load-cores', '1.5', file, save(replay(1000010))], () => {}), false)
+  const next = sandbox(t)(replay(2000000))
+  stress(next, load(2000000, 2010000))
+  assert.equal(checkReplay(['--trials', '2', '--min-load-cores', '1.5', file, next], () => {}), true)
+})
+
+test('rejects incomplete, inconsistent and mixed load logs without revealing their contents', t => {
+  const file = sandbox(t)(replay())
+  const log = load()
+  const messages = []
+  const check = () => checkReplay(['--trials', '1', '--min-load-cores', '1', file], s => messages.push(s))
+  for (const malformed of [
+    '', '1'.repeat(300), log.split('\n')[0], log.split('\n')[1], log.slice(0, -1), log.slice(0, -6), log + log, log + privateValue,
+    log.replace('5087', '0'), log.replace('10000 ', '0 '), log.replace('20000', '0'),
+    log.replace('2.000', '2.010'), log.replace('2.000', 'NaN'), log.replace('1010000', '1011000'),
+    log.replace('20000', '30010').replace('2.000', '3.001'), log.replace('1010000', '9007199254740992')
+  ]) {
+    stress(file, malformed)
+    assert.equal(check(), false)
+  }
+  // Fractional occupancy from a complete run, with synthetic guest clock bounds.
+  stress(file, 'ready 5087 1000000\nelapsedMs=65695 cpuMs=87823 equivalentCores=1.337 endMs=1065696\n')
+  assert.equal(check(), true)
+  stress(file, log.replace('20000', '19999'))
+  assert.equal(check(), true)
+  assert.match(messages.at(-1), /PASS.*load 2\.000 cores/)
+  assert.equal(messages.some(s => s.includes(privateValue)), false)
 })

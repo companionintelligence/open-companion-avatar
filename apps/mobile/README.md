@@ -134,6 +134,28 @@ The default is two turns per trial. Use a separate invocation for each intended 
 
 Every turn must be **strictly under 2,000 ms** from the last voiced input sample to the first scheduled non-silent sample of the matching answer. This interval includes recognition, generation, synthesis and playback scheduling. The initial disclosure, app launch and microphone preparation happen separately. Scheduled Web Audio playback estimates onset. To establish acoustic latency on a headset, measure its speaker output. Record whether each run used a fresh installation, a fresh process or warmed models. See [Android recognition timing](../../packages/pocket-native/ears/README.md#recognition-timing) for the individual counters.
 
+#### Optional CPU load on a disposable Android emulator
+
+Build the [standalone load fixture](tests/android-voice-load.c) outside the APK. Set `ANDROID_NDK_HOME` to the NDK directory and `QA` to a private output directory. This example targets an ARM64 emulator at API 26 or later.
+
+```sh
+"$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android26-clang \
+  -std=c11 -O2 -Wall -Wextra -Werror apps/mobile/tests/android-voice-load.c -o "$QA/voice-load"
+```
+
+1. Verify the serial and AVD name of a disposable, offline emulator. Copy the executable to its temporary directory. The fixture requires a QEMU guest property.
+2. For each attempt, start `/data/local/tmp/voice-load /data/local/tmp/voice19.run-01` in the guest. Use a new, absent stop file each time. Its suffix accepts letters, digits and hyphens. Redirect the command's stdout to `stress.log` beside that attempt's `stream.json`.
+3. Wait for the `ready` line before launching the app. When replay finishes or fails, create the stop file in the guest and wait for the helper to exit. Preserve both lines, including the final newline. The helper stops itself after about 130 seconds.
+
+Choose the minimum **before** running a series. This example requires at least one CPU core on average per attempt.
+
+```sh
+node apps/mobile/scripts/check-android-replay.mjs --trials 2 --turns 2 --min-load-cores 1 \
+  "$QA/run-01/stream.json" "$QA/run-02/stream.json"
+```
+
+Three workers each aim to occupy 32 ms of every 40 ms. The guest measures their combined CPU time divided by elapsed time. That average can vary with scheduling and cannot prove constant load during each turn. The [checker tests](tests/android-replay.test.mjs) cover missing, partial and reused logs, inconsistent clock and CPU measurements, and coverage from input start through scheduled answer onset. Omit `--min-load-cores` for ordinary replays.
+
 ### Play signing and distribution
 
 The private US English draft reserves `com.companionintelligence.avatar` for the phone and Android XR routes. Coordinate distinct version codes and signing across phone and Aura uploads. Verify the upload certificate against Play Console after enrollment. The public app-signing certificate can differ from the upload certificate. Keep the upload key, Keychain password, backups and all unpublished binaries out of Git. Use a separate upgrade plan for direct APKs.

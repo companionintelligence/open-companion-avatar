@@ -1,5 +1,6 @@
 // Validate private Pocket QA replay results. Never print paths, exception messages or captured strings.
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -107,22 +108,55 @@ function validateTrial(trial, turns, seen) {
   return times
 }
 
+// The standalone emulator helper reports guest epoch bounds and aggregate worker
+// CPU. A partial log or a nominal duty cycle cannot establish observed load.
+function validateLoad(file, turns, seen, minimum) {
+  let log
+  try {
+    const path = join(dirname(file), 'stress.log')
+    const stat = statSync(path)
+    if (stat.isFile() && stat.size <= 256) log = readFileSync(path, 'utf8')
+  } catch {
+    throw new Invalid('missing or unreadable load evidence')
+  }
+  const match = log && /^ready ([1-9]\d*) ([1-9]\d*)\r?\nelapsedMs=([1-9]\d*) cpuMs=([1-9]\d*) equivalentCores=([0-3]\.\d{3}) endMs=([1-9]\d*)\r?\n$/.exec(log)
+  requireCheck(match, 'incomplete or malformed load evidence')
+  const [pid, ready, elapsed, cpu, cores, end] = match.slice(1).map(Number)
+  requireCheck([pid, ready, elapsed, cpu, end].every(integer) && end > ready &&
+    elapsed <= 131000 && Math.abs(end - ready - elapsed) <= 250, 'inconsistent load clocks')
+  // The helper truncates both millisecond counters and rounds the ratio to 3 decimals.
+  requireCheck(cores > 0 && cores <= 3 && cpu / (elapsed + 1) <= cores + 0.0005 &&
+    (cpu + 1) / elapsed >= cores - 0.0005, 'inconsistent load CPU evidence')
+  requireCheck(!seen.has(ready), 'repeated load evidence')
+  seen.add(ready)
+  requireCheck(turns.every(({ input, played }) => ready <= input.startMs && played.epoch <= end),
+    'load does not cover every turn')
+  requireCheck(cores >= minimum, `load below minimum (${cores.toFixed(3)} cores)`)
+  return `  load ${cores.toFixed(3)} cores`
+}
+
 export function checkReplay(args, report = console.log) {
   const [flag, count, ...files] = args
   const turns = files[0] === '--turns' ? files.splice(0, 2)[1] : '2'
+  const loaded = files[0] === '--min-load-cores'
+  const minimum = loaded ? files.splice(0, 2)[1] : null
   if (flag !== '--trials' || ![count, turns].every(s => /^[1-9]\d*$/.test(s) && integer(Number(s))) ||
+      (loaded && (!/^[0-3](?:\.\d{1,3})?$/.test(minimum) || !(minimum > 0 && minimum <= 3))) ||
       files.length !== Number(count)) {
-    report('Expected --trials T [--turns N] and exactly T stream.json files')
+    report('Expected --trials T [--turns N] [--min-load-cores C] and exactly T stream.json files')
     return false
   }
   const seen = new Set()
+  const loads = new Set()
   let pass = true
   for (const [i, file] of files.entries()) {
     try {
-      const times = validateTrial(JSON.parse(readFileSync(file, 'utf8')), Number(turns), seen)
+      const trial = JSON.parse(readFileSync(file, 'utf8'))
+      const times = validateTrial(trial, Number(turns), seen)
+      const load = loaded ? validateLoad(file, trial.turns, loads, Number(minimum)) : ''
       const failed = times.some(ms => ms >= limit)
       if (failed) pass = false
-      report(`Trial ${i + 1} ${failed ? 'FAIL' : 'PASS'}  ${times.map(ms => Math.floor(ms * 1000) / 1000).join(' / ')} ms`)
+      report(`Trial ${i + 1} ${failed ? 'FAIL' : 'PASS'}  ${times.map(ms => Math.floor(ms * 1000) / 1000).join(' / ')} ms${load}`)
     } catch (error) {
       pass = false
       report(`Trial ${i + 1} FAIL  ${error instanceof Invalid ? error.message : 'unreadable or malformed evidence'}`)
