@@ -488,6 +488,12 @@ export class Onlooker {
     const at = view
       ? { x: avatar.x + view.at.x, y: returning ? view.at.y : y, z: avatar.z + view.at.z }
       : { x: target.x, y, z: target.z }
+    // A first order can start in the wide cast shot. Its sideways offset
+    // puts the lead outside a portrait frame when the camera follows them in.
+    if (building && wide < half && !this.tracking && !this.taken) {
+      at.x = avatar.x
+      at.z = avatar.z
+    }
     if (building && blend) {
       at.x += (building.x - at.x) * blend * .8
       at.y += (building.y - at.y) * blend * .83

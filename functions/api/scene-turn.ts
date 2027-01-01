@@ -125,7 +125,7 @@ export function unpack(data: Packet) {
 
 // Best-effort limits at each edge. Cache only short-lived request counts.
 // Never cache a conversation, the raw visitor address, or an inference response.
-async function allow(request: Request) {
+export async function allow(request: Request) {
   const cache = (caches as CacheStorage & { default: Cache }).default
   const ip = request.headers.get('CF-Connecting-IP') || 'loopback'
   const minute = Math.floor(Date.now() / 60000)

@@ -1,20 +1,10 @@
 import type { Vec3 } from '@ci-avatar/engine/walk'
 import { LOCUS_SCENES, type LocusId } from '../../../gallery/locusScenes'
-import { AvatarOptions } from '../../avatar/AvatarOptions'
 import type { SceneSpec } from '../scenes/sceneSpec'
 import { layouts } from './layouts'
 import { stories } from './stories'
 
-// The existing studio supplies one selectable character. No machine-room cast,
-// recorded tour or journey state should be attached to a remote composition.
-const guides = [
-  'Rocketbox Male 05', 'Rocketbox Female 01', 'Rocketbox Female 02', 'Rocketbox Male 01',
-  'Rocketbox Female 09', 'Rocketbox Male 04', 'Rocketbox Female 04', 'Rocketbox Male 09'
-] as const
-
-export function suggestedGuide(id: LocusId) {
-  return AvatarOptions[guides[LOCUS_SCENES.findIndex(item => item.id === id) % guides.length]]
-}
+export { suggestedGuide } from './personas'
 
 const visits = new Map<LocusId, SceneSpec>()
 

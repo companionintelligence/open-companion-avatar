@@ -2,7 +2,7 @@ import { PATH_MAP } from '@diffusionstudio/vits-web'
 import { describe, expect, it } from 'vitest'
 
 import { defaultTTSConfig, type TTSMode } from '../tts/ttsConfig'
-import { CAST, castVoice, characterFor, greg, sceneVoice } from '.'
+import { CAST, castVoice, characterById, characterFor, greg, sceneVoice } from '.'
 
 const [june] = CAST
 const settings = (mode: TTSMode, change = {}) => ({ ...defaultTTSConfig, mode, voice: '', ...change })
@@ -97,5 +97,55 @@ describe('the voice of a character', () => {
       const theirs = settings(mode)
       expect(castVoice(theirs, undefined, true)).toBe(theirs)
     }
+  })
+})
+
+describe('Locus voices', () => {
+  it('distinguishes each guide on one device and uses voices the configured engines support', async () => {
+    const { LOCUS_SCENES } = await import('../../components/gallery/locusScenes')
+    const { suggestedGuide } = await import('../../components/scene/environment/locus/personas')
+    const { kokoroVoices, pocketVoices } = await import('../tts/voiceNames')
+    const browser = new Map<string, string>()
+    const local = new Set<string>()
+    const head = new Set<string>()
+    const pocket = new Set<string>()
+    for (const { id } of LOCUS_SCENES) {
+      const model = suggestedGuide(id)
+      const voice = (mode: TTSMode) => sceneVoice(settings(mode, { pitch: 1, speed: 1 }), model, undefined, false, id)
+      const device = voice('browser')
+      const identity = [device.speed, device.profile?.pitch].join('/')
+      if (browser.has(model)) expect(identity).toBe(browser.get(model))
+      browser.set(model, identity)
+      expect(device.recordings).toBeUndefined()
+      expect(device.profile?.sample).toBeTruthy()
+      const piper = voice('local').voice
+      expect(Object.hasOwn(PATH_MAP, piper), piper).toBe(true)
+      local.add(piper)
+      const kokoro = voice('headtts').kokoro!
+      expect(kokoroVoices.map(v => v.value)).toContain(kokoro)
+      head.add(kokoro)
+      const speech = voice('pocket')
+      const speaker = speech.pocketTts?.voice
+      expect(pocketVoices.map(v => v.value)).toContain(speaker)
+      pocket.add(speaker + '/' + speech.speed)
+    }
+    for (const choices of [new Set(browser.values()), local, head, pocket]) expect(choices.size).toBe(8)
+  })
+
+  it('keeps speech choices across avatar changes, including custom tempo and pitch', () => {
+    const theo = characterById('theo')!
+    for (const mode of ['local', 'browser', 'headtts', 'remote', 'synthetic'] as const) {
+      const voice = settings(mode, { voice: 'My speaker', speed: 0.92, pitch: 1.12 })
+      expect(sceneVoice(voice, theo.source, undefined, false, 'orbit')).toBe(voice)
+    }
+    const pocket = settings('pocket', { pocketTts: { voice: 'marius', serverUrl: 'https://example.org' } })
+    expect(sceneVoice(pocket, theo.source, undefined, false, 'orbit')).toBe(pocket)
+    for (const mode of ['remote', 'synthetic'] as const) {
+      const voice = settings(mode)
+      expect(sceneVoice(voice, theo.source, undefined, false, 'orbit')).toBe(voice)
+    }
+    const browser = settings('browser', { speed: 1.22, pitch: 1.3, volume: 0.3 })
+    expect(sceneVoice(browser, theo.source, undefined, true, 'orbit')).toMatchObject({ speed: 1.22, pitch: 1.3, volume: 0.3 })
+    expect(sceneVoice(browser, greg.source, undefined, true, 'reef').recordings).toBeUndefined()
   })
 })
