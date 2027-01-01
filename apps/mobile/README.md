@@ -134,6 +134,28 @@ The default is two turns per trial. Use a separate invocation for each intended 
 
 Every turn must be **strictly under 2,000 ms** from the last voiced input sample to the first scheduled non-silent sample of the matching answer. This interval includes recognition, generation, synthesis and playback scheduling. The initial disclosure, app launch and microphone preparation happen separately. Scheduled Web Audio playback estimates onset. To establish acoustic latency on a headset, measure its speaker output. Record whether each run used a fresh installation, a fresh process or warmed models. See [Android recognition timing](../../packages/pocket-native/ears/README.md#recognition-timing) for the individual counters.
 
+#### Private Android timing trace
+
+To separate native work from emulator scheduling, build the debug Pocket
+variant with the verified native pack, `POCKET_PRIVATE_QA=1` and
+`POCKET_QA_TURN_TRACE=1`. Release builds and ordinary debug builds leave this
+off. The private harness can copy the following integer durations from
+successful `begin`, `next` and `speech` replies. These fields contain only
+elapsed microseconds. There is no extra log or network request.
+
+| Field | Interval |
+| --- | --- |
+| `qaQueueUs` | Main-thread dispatch to the worker starting the request |
+| `qaWorkUs` | Worker elapsed time including pauses and native work |
+| `qaCpuUs` | CPU time on that worker only, when available |
+| `qaReturnUs` | Worker completion to the activity resolving the request |
+
+CPU time overlaps worker elapsed time. Do not add it to the other numbers.
+The caller's round trip also includes the Capacitor bridge, JavaScript and
+scheduling outside the measured interval. Only the original audio clock
+determines whether a reply beats the deadline. Run the same prerecorded
+questions with and without capture, reporting the observed load separately.
+
 #### Optional CPU load on a disposable Android emulator
 
 Build the [standalone load fixture](tests/android-voice-load.c) outside the APK. Set `ANDROID_NDK_HOME` to the NDK directory and `QA` to a private output directory. This example targets an ARM64 emulator at API 26 or later.

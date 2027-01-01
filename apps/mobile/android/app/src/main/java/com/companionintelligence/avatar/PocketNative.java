@@ -144,12 +144,18 @@ public final class PocketNative extends Plugin {
         }
         String op = call.getString("op", "");
         ExecutorService queue = "speech".equals(op) ? voices : worker;
+        PocketTurnTrace trace = PocketTurnTrace.start(BuildConfig.POCKET_QA_TURN_TRACE, op);
         queue.execute(() -> {
             if (worker.isShutdown()) return;
             try {
+                if (trace != null) trace.enter(System.nanoTime(), android.os.Debug.threadCpuTimeNanos());
                 JSObject reply = PocketReplyWork.SHARED.run(op, () -> run(call));
+                if (trace != null) trace.leave(System.nanoTime(), android.os.Debug.threadCpuTimeNanos());
                 getBridge().executeOnMainThread(() -> {
-                    if (activePage()) call.resolve(reply);
+                    if (activePage()) {
+                        if (trace != null) trace.report(System.nanoTime(), (k, v) -> reply.put(k, v));
+                        call.resolve(reply);
+                    }
                 });
             } catch (Exception | LinkageError error) {
                 getBridge().executeOnMainThread(() -> {
