@@ -333,6 +333,9 @@ export const App = () => {
     // A movement audition may point at an exhibit. Its narration must stay out of chat.
     onStageLine: line => studio || !!company || story.narrate(line),
     onConversationOwnerChange: () => {
+      company?.close()
+      setCompany(undefined)
+      setPerformance(undefined)
       AppConfigState.set((prev) => ({ ...prev, microphone: false }))
       setVoiceCaption('')
     },
@@ -401,13 +404,13 @@ export const App = () => {
   }, [agent.actions])
 
   const engine = llmSettings.llm_provider === 'mlc' ? agent.services.llm.state.engine : null
-  const startCast = (watching: boolean | 'handoff', arrival?: {source: VisitId; step:number}) => {
+  const startCast = (watching: boolean | 'handoff', arrival?: {source: VisitId; step:number}, remember = false) => {
     if (!scene || !hasJourney(scene) || !cast || (watching !== 'handoff' && !source(engine)) || !stage.ready || company) return
     stopAvatar()
     openControls(false)
     openMoves(false)
     if (world) story.explore()
-    const active = new Ensemble(scene, cast, agent, engine, setPerformance, watching === 'handoff')
+    const active = new Ensemble(scene, cast, agent, engine, setPerformance, watching === 'handoff', remember)
     setCompany(active)
     active.start(watching === true, arrival)
   }

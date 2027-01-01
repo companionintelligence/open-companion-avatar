@@ -38,7 +38,6 @@ import {
   consequences,
   journeyLength,
   type Past,
-  validProgress,
   chapter,
   fieldScene,
   guestFor,
@@ -66,6 +65,7 @@ import { outcomes, saveDecision, onOutcomes, clearDecisions } from './outcomes'
 import { voice, warmVoices } from './voices'
 import { generate, hosted, type Engine } from './inference'
 import { delay, perform } from './speech'
+import { castScope, clearContinuity, openContinuity, readContinuity, saveContinuity, tabProgress, type Continuity } from './continuity'
 
 type Errand = { owner: Resident; partner?: Resident; target: string; period: number }
 export type Display = {
@@ -88,9 +88,25 @@ export type Display = {
   action: string
   guestNote?: string
   remembered: boolean
+  rememberAcrossVisits: boolean
+  memoryError: boolean
+  otherSave: boolean
   automatic: boolean
   watching: boolean
   inspection?: { label: string; text?: string }
+}
+
+// Only a clear selection at a real fork should commit a branch. A mention
+// inside a question or a refusal ("don't call the market") is not a vote.
+function spokenChoice(text: string, labels: string[]) {
+  const clean = (s: string) => s.toLowerCase().trim().replace(/[.!?]+$/, '')
+  const choice = clean(text)
+    .replace(/^(?:please |let['’]s |i(?:['’]d like to|['’]ll)? )/, '')
+    .replace(/^(?:go with|choose|pick|try|take) (?:the )?/, '')
+    .replace(/,? please$/, '')
+  if (/^(?:first(?: one| option)?|option (?:one|1))$/.test(choice)) return 0
+  if (/^(?:second(?: one| option)?|option (?:two|2))$/.test(choice)) return 1
+  return labels.findIndex(label => clean(label) === choice)
 }
 
 export class Ensemble {
@@ -100,6 +116,7 @@ export class Ensemble {
   releaseTouch?: () => void
   private state: Display
   private take: { location: string; step: number; actor: string; text: string }[] = []
+  private saved?: Continuity
   private memory: ReturnType<typeof recall>
   private guestMemory: ReturnType<typeof recall>
   private stageEvent = ''
@@ -116,6 +133,7 @@ export class Ensemble {
   private home: JourneyScene
   private scene: JourneyScene
   private journal: string
+  private scope: string
   private cast: Cast
   private agent: AgentService
   private engine: Engine
@@ -127,35 +145,26 @@ export class Ensemble {
     agent: AgentService,
     engine: Engine,
     publish: (state: Display) => void,
-    preview = false
+    preview = false,
+    remember = false
   ) {
     this.preview = preview
     this.home = scene
-    this.journal = 'ci.scene.journey.1.' + scene.id
-    let progress = beginning()
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(this.journal) ?? 'null')
-      if (validProgress(saved))
-        progress = {
-          step: saved.step,
-          choice: saved.choice,
-          resolution: saved.resolution,
-          plan: saved.plan,
-          guest: saved.guest,
-          away: saved.away
-        }
-    } catch {
-      /* storage is optional */
-    }
-    // A standalone scene starts in the field without moving the visitor's saved journey.
-    if (preview) progress = { ...beginning(), away: true }
+    this.scope = castScope(scene.id)
+    this.journal = 'ci.scene.journey.1.' + this.scope
+    this.saved = preview ? undefined : openContinuity(scene.id, remember)
+    const progress = preview ? { ...beginning(), away: true } : this.saved?.progress ?? tabProgress(scene.id)
     this.scene = progress.away ? fieldScene(scene.id) : scene
     this.cast = cast
     this.agent = agent
     this.engine = engine
     this.publish = publish
-    this.memory = recall(scene.id)
-    this.guestMemory = recall(scene.id + '.guest')
+    this.memory = recall(this.scope)
+    this.guestMemory = recall(this.scope + '.guest')
+    if (this.saved) {
+      this.memory.notes = this.saved.notes
+      this.guestMemory.notes = this.saved.guestNotes
+    }
     this.show = { partner: cast.people[1].model, since: 0 }
     const past = outcomes(scene.id)
     const life = readLife(scene.id, past)
@@ -173,7 +182,10 @@ export class Ensemble {
       phase: 'Thinking',
       action: '',
       captionsOnly: false,
-      remembered: !!(this.memory.turns.length || this.guestMemory.turns.length || progress.guest !== undefined),
+      rememberAcrossVisits: !!this.saved,
+      memoryError: remember && !this.saved,
+      otherSave: !preview && !this.saved && !!readContinuity(scene.id),
+      remembered: !!(this.saved || this.memory.turns.length || this.guestMemory.turns.length || progress.guest !== undefined),
       automatic: !preview && !matchMedia('(prefers-reduced-motion: reduce)').matches
     }
     this.unsubscribePast = onOutcomes(scene.id, () => {
@@ -388,6 +400,7 @@ export class Ensemble {
   // Local time only. Sleeping tabs do not run timers, move characters or contact AI.
   refreshLife() {
     if (this.preview || this.ended || this.state.errand || this.pending || document.hidden) return
+    this.checkSave()
     const past = outcomes(this.home.id)
     const life = readLife(this.home.id, past)
     const visits = invitations(this.home.id, life)
@@ -986,6 +999,7 @@ export class Ensemble {
       /* still playable without storage */
     }
     this.update({ progress })
+    if (this.saved) this.rememberAcrossVisits(true)
   }
 
   travel(away: boolean) {
@@ -1089,7 +1103,40 @@ export class Ensemble {
     this.ended = true
   }
 
+  // Revoke a loaded copy on expiry, deletion or another tab’s replacement.
+  // The current visit stays playable without sending the old notes again.
+  private checkSave() {
+    if (!this.saved) return true
+    const current = readContinuity(this.home.id)
+    if (this.saved.revision === current?.revision) return true
+    this.saved = undefined
+    openContinuity(this.home.id, false)
+    this.memory = { turns: [], notes: ['', ''] }
+    this.guestMemory = { turns: [], notes: ['', ''] }
+    this.take = []
+    this.update({rememberAcrossVisits: false, otherSave: !!current, notes: this.memory.notes, guestNote: '', lines: []})
+    return false
+  }
+
+  rememberAcrossVisits(enabled: boolean) {
+    if (this.preview || this.ended || this.scope !== castScope(this.home.id) || !this.checkSave()) return
+    if (!enabled) {
+      if (!this.saved) return
+      const ok = clearContinuity(this.home.id)
+      this.saved = undefined
+      this.update({ rememberAcrossVisits: false, memoryError: !ok })
+      return
+    }
+    this.saved = saveContinuity(this.home.id, this.saved, {
+      progress: this.state.progress,
+      notes: this.memory.notes,
+      guestNotes: this.guestMemory.notes
+    })
+    this.update({ rememberAcrossVisits: !!this.saved, memoryError: !this.saved })
+  }
+
   forget() {
+    this.rememberAcrossVisits(false)
     this.leaveGathering()
     clearVisits(this.home.id)
     this.discovery = ''
@@ -1097,8 +1144,8 @@ export class Ensemble {
     this.stopInspection()
     this.take = []
     clearDecisions(this.home.id)
-    keepTurns(this.scene.id)
-    keepTurns(this.scene.id + '.guest')
+    keepTurns(this.scope)
+    keepTurns(this.scope + '.guest')
     this.guestMemory = { turns: [], notes: ['', ''] }
     this.scene = this.home
     this.record(beginning())
@@ -1220,8 +1267,7 @@ export class Ensemble {
     ) {
       this.help(this.invitation, /team|together/i.test(text))
     } else if (!order && this.storyChoices && !this.story.travel) {
-      const labels = this.storyChoices
-      const option = labels.findIndex((label) => text.toLowerCase().includes(label.toLowerCase()))
+      const option = spokenChoice(text, this.storyChoices)
       if (option === 0 || option === 1) this.pursue(option)
       else void this.act('visitor', text)
     } else void this.act('visitor', text, !!order)
@@ -1229,7 +1275,8 @@ export class Ensemble {
   }
 
   async act(reason: Reason, text = '', commanded = false) {
-    if (this.ended || this.preview) return
+    if (this.ended || this.preview || this.scope !== castScope(this.home.id)) return
+    this.checkSave()
     this.releaseTouch?.()
     this.interrupt(commanded)
     if (reason !== 'continue' && this.state.watching) this.update({ watching: false })
@@ -1343,6 +1390,10 @@ export class Ensemble {
         )
       }
       signal.throwIfAborted()
+      if (!this.checkSave()) {
+        this.pause()
+        return
+      }
       if (text) this.note('You', text.slice(0, 440))
       for (const [who, words] of parts) this.note(cast.people[who].name, words)
       const saved = remember(memory, { ...turn, action }, cast)
@@ -1350,7 +1401,8 @@ export class Ensemble {
       else {
         if (withGuest) this.guestMemory = saved
         else this.memory = saved
-        keepTurns(this.scene.id + (withGuest ? '.guest' : ''), saved)
+        keepTurns(this.scope + (withGuest ? '.guest' : ''), saved)
+        if (this.saved) this.rememberAcrossVisits(true)
       }
       this.update({
         phase: 'Listening',

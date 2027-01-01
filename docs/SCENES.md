@@ -63,18 +63,26 @@ exercise the names in the table, including portable objects, both switches and t
 [Stage tests](../packages/core/src/components/scene/environment/dioramas/stage.node.test.ts)
 check the rendered prop, the effect clock and the searchlight on replay.
 
+### Returning to a story
+
+| Collection | How to resume on this browser | What carries over | How to clear it |
+| --- | --- | --- | --- |
+| [17 Locus visits](../packages/core/src/services/llm/locusChat.dom.test.ts) | Select **Live AI → Remember our conversation** each time with the same guide | Six recent exchanges, up to 24 short notes from your own words and milestones for reaching the view and lighting the signal | **Live AI** or **AI on → Forget conversation** |
+| [21 original scenes](../apps/web/src/ensemble/ensemble.node.test.ts) | Select **Live cast → Remember this scene** when joining | Chapter, route and the latest note per speaker for 30 days from the last change. Transcripts stay in the tab. | **Review saved story → Forget saved story** before joining, or **Forget this scene** during a visit |
+
+In Ocean Line try “Next time let’s light the signal.” Come back, opt in and ask “Where did we leave off?” Answer “Yes please” to accept the fresh offer, or “Not now” to stay put. [Action tests](../packages/core/src/services/useAgent.stage.dom.test.tsx) cover accepting, declining and talking about a plan. [Hosted dialogue tests](../apps/web/src/ensemble/locus.node.test.ts) cover the current lamp state, scene facts and the limit of four notes per request. Shared browser users can read local data. No cross-device sync is involved.
+
 ### Live cast
 
 Open a scene and choose **Live cast**. **Watch them improvise** lets the companions talk first.
 Use **Join conversation** to interrupt or choose **Join live scene** for a greeting. Try “Nell, remember
-that I collect postcards” in Maya’s kitchen, then ask “Nell, what do I collect?” Open **Cast memory**
+that I collect postcards” in Maya’s kitchen, then ask “Nell, what do I collect?” Open **Memory**
 to check the note, switch automatic exchanges on or off, or **Forget this scene**.
 The [phone scenario](../tests/scenarios/live-cast.spec.ts) covers joining, clearing and leaving.
 
 The [cast tests](../packages/core/src/components/scene/environment/live/sceneCast.node.test.ts)
-check the two roles in each scene, their voices, accessible floor and available actions. They also name the
-four scenes without a live cast: the old gate, the frozen lake, the star deck and Simon’s stage.
-The director handles movement and props. The model chooses from the current scene’s actions.
+check the two roles in each scene, their voices, accessible floor and available actions. All 21 scenes have a pair and an outing.
+The director handles movement and props. At a fork, you can say “Choose the second option” to follow that branch. Ask “Let’s pick up where we left off” to continue an available task.
 Each scene keeps up to six completed exchanges and one note per speaker in this tab.
 [Session tests](../apps/web/src/ensemble/ensemble.node.test.ts) cover interruption, incomplete turns,
 separate notes, stale actions and local inference. Microphone input still uses the speech recognition
