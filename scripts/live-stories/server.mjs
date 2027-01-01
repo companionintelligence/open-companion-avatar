@@ -1,5 +1,5 @@
 /** Single-user, loopback-only Companion Avatar server. No browser access to the account key. */
-import { nativeRoom, room, primeRoom } from './room.mjs'
+import { loadRoom, nativeRoom, room, primeRoom } from './room.mjs'
 import { createServer } from 'node:http'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +15,7 @@ const root = resolve(fileURLToPath(new URL('../../apps/web/dist', import.meta.ur
 const port = Number(process.env.AVATAR_PORT || 5179),
   origin = 'http://127.0.0.1:' + port
 const roomEnabled = process.env.AVATAR_ROOM === '1'
+const speechStart = roomEnabled && process.env.AVATAR_ROOM_SPEECH_START === '1'
 const roomSecret =
   roomEnabled && process.env.AVATAR_ROOM_TOKEN_FILE
     ? readFileSync(process.env.AVATAR_ROOM_TOKEN_FILE, 'utf8').trim()
@@ -47,7 +48,8 @@ if (
   throw Error('Check room configuration')
 const asr = speechWorkers('asr'),
   tts = walkOnly ? undefined : speechWorkers('tts')
-const warmRoom = roomEnabled ? primeRoom(() => prepare(room, expected, AbortSignal.timeout(30_000))) : undefined
+const warmRoom =
+  roomEnabled && !speechStart ? primeRoom(() => prepare(room, expected, AbortSignal.timeout(30_000))) : undefined
 const active = new Map()
 let state = 'warming'
 const fresh = () => ({ session: randomUUID(), history: [], busy: false })
@@ -79,6 +81,13 @@ async function chat(input, res, signal) {
     if (input.prepare === true) {
       error = 'Waiting for the requested Hub route.'
       if (turn.history.length) throw Error('Cannot prepare a conversation in progress')
+      if (speechStart) {
+        if (turn.allowSpeechStart !== undefined) throw Error('Room already prepared')
+        await asr.call({ prepare: true }, signal)
+        turn.allowSpeechStart = true
+        emit({ ready: true, speechStart: true })
+        return
+      }
       const [session] = await Promise.all([
         warmRoom?.take() ?? prepare(story, expected, signal),
         asr.call({ prepare: true }, signal)
@@ -87,6 +96,7 @@ async function chat(input, res, signal) {
       emit({ ready: true })
       return
     }
+    turn.allowSpeechStart = false
     const rawQuery = input.pcm
       ? (await asr.call({ pcm: input.pcm, vocabulary: speechVocabulary(story, turn.history) }, signal)).text
       : input.text
@@ -174,6 +184,16 @@ const server = createServer(async (req, res) => {
         if (raw.length > 870000) return deny(413)
       }
       const input = JSON.parse(raw)
+      if (Object.hasOwn(input, 'speechStart')) {
+        if (!native || !speechStart) return deny(400)
+        const signal = AbortSignal.any([ctrl.signal, AbortSignal.timeout(15_000)])
+        const loaded = await loadRoom(active.get(room.id + input.session), input, signal, expected)
+        if (!ctrl.signal.aborted) {
+          res.writeHead(200, { 'Content-Type': 'application/x-ndjson' })
+          res.end(JSON.stringify({ loaded }) + '\n')
+        }
+        return
+      }
       if (native) {
         if (input.walk || input.id || (input.prepare && (input.pcm || input.text))) return deny(400)
         input.id = 'room'
@@ -226,10 +246,11 @@ async function primeStories() {
 }
 // The static probe, local model loads and first classifier compilation are
 // independent. A walk-only launch never contacts a Hub or starts a voice.
-const probe = roomEnabled ? warmRoom.pending : !walkOnly && primeStories()
+const probe = roomEnabled ? warmRoom?.pending : !walkOnly && primeStories()
 urgentReply('Which exhibit comes next?')
 const [, , verified] = await Promise.all([asr.ready, tts?.ready, probe])
-if (roomEnabled) console.log(verified ? 'Room route verified' : 'Checking placement on connect')
+if (speechStart) console.log('Room model loading starts on speech')
+else if (roomEnabled) console.log(verified ? 'Room route verified' : 'Checking placement on connect')
 state = 'ready'
 console.log(
   'Speech ready',

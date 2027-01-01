@@ -1,11 +1,17 @@
 export const ENDPOINT_MS = 440
+const DRAFT_PAUSES_MS = [80, 96, 128]
 
-// Gate microphone samples inside the 16 kHz worklet. Only completed phrases
-// leave the processor. Use sample counts so stalled animation cannot extend a turn.
+// Use 16 kHz sample counts so delayed UI work cannot extend a recording.
+// An optional snapshot can start local recognition during a pause. Only
+// finish() confirms a turn, after the full silence interval.
 export class VoiceGate {
   private samples = new Int16Array(19 * 16000)
   private offset = 0
   private active = false
+  private snapshot = false
+  private readonly preview?: (clip: Int16Array) => void
+  private readonly resume?: () => void
+  private attempts = 0
   private voiced = 0
   private quiet = 0
   private near = 0
@@ -14,7 +20,13 @@ export class VoiceGate {
   private playing = false
   private readonly emit: (data: 'onset' | 'limit' | Int16Array) => void
 
-  constructor(emit: (data: 'onset' | 'limit' | Int16Array) => void) {
+  constructor(
+    emit: (data: 'onset' | 'limit' | Int16Array) => void,
+    preview?: (clip: Int16Array) => void,
+    resume?: () => void
+  ) {
+    this.resume = resume
+    this.preview = preview
     this.emit = emit
   }
   mode(mode: 'playing' | 'waiting' | 'listening' | 'clear') {
@@ -26,10 +38,15 @@ export class VoiceGate {
     this.samples.fill(0, 0, this.offset)
     this.near = this.voiced = this.quiet = this.offset = 0
     this.active = false
+    this.attempts = 0
+    this.snapshot = false
+  }
+  private clip() {
+    const end = Math.min(this.offset, this.offset - this.quiet + 1280)
+    return this.samples.slice(0, end)
   }
   private finish() {
-    const end = Math.min(this.offset, this.offset - this.quiet + 1280)
-    const result = this.samples.slice(0, end)
+    const result = this.clip()
     this.reset()
     this.paused = true
     this.emit(result.length >= 4000 ? result : 'limit')
@@ -79,6 +96,8 @@ export class VoiceGate {
     for (const f of chunk)
       this.samples[this.offset++] = Math.max(-32768, Math.min(32767, Math.round(f * 32767)))
     if (speech) {
+      if (this.snapshot) this.resume?.()
+      this.snapshot = false
       this.quiet = 0
       this.voiced += chunk.length
     } else {
@@ -86,7 +105,25 @@ export class VoiceGate {
       if (this.quiet > 960) this.voiced = 0
     }
     if (this.active) {
+      // Eighty milliseconds is the complete tail retained by clip().
+      // Once a pause has proved too short, allow two more worklet blocks
+      // for a quiet consonant, then four more. Stay ahead of the endpoint.
+      const pause = this.resume ? DRAFT_PAUSES_MS[this.attempts] : 216
       if (this.quiet >= 16 * ENDPOINT_MS) this.finish()
+      else if (
+        this.preview &&
+        this.attempts < DRAFT_PAUSES_MS.length &&
+        !this.snapshot &&
+        this.quiet >= 16 * pause &&
+        this.offset <= 16000 * 10
+      ) {
+        this.snapshot = true
+        const clip = this.clip()
+        if (clip.length >= 4000) {
+          this.attempts++
+          this.preview(clip)
+        }
+      }
       return
     }
     this.near = this.playing && rms > Math.max(0.06, this.floor * 6) ? this.near + chunk.length : 0

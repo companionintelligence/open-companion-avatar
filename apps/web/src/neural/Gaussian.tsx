@@ -2,11 +2,12 @@ import { AvatarBoundary, COMPANION_PALETTE, createOrbUniforms, NeuralHead } from
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo } from 'react'
 import { MathUtils } from 'three'
+import type { measureLips } from '../presenter/measureLips'
 
 interface GaussianProps {
   name: 'jane' | 'jack' | 'john' | 'sasha'
   /** Start on the performance clock in ms, duration in seconds. */
-  speech: { text: string; start: number; duration: number } | null
+  speech: { text: string; start: number; duration: number; lips?: ReturnType<typeof measureLips> } | null
   thinking: boolean
   onError: () => void
   onReady?: () => void
@@ -41,15 +42,16 @@ function Bust({ name, speech, thinking, onReady }: GaussianProps) {
   // tab must seek to the current word instead of starting from the first one.
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1)
-    const elapsed = speech ? (performance.now() - speech.start) / 1000 : 0
+    // Lead the jaw by one render step to compensate for the rig's damping.
+    const elapsed = speech ? (performance.now() - speech.start) / 1000 + (speech.lips ? 1 / 60 : 0) : 0
     const active = speech && elapsed >= 0 && elapsed < speech.duration
     uniforms.uOpacity.value = 1
     uniforms.uSpeak.value = MathUtils.damp(uniforms.uSpeak.value, active ? 1 : 0, 14, dt)
     uniforms.uThink.value = MathUtils.damp(uniforms.uThink.value, thinking ? 1 : 0, 8, dt)
     if (!motion.matches) uniforms.uFlow.value += dt * (thinking ? 1.6 : active ? 1.1 : 0.65)
     uniforms.portrait.value = {
-      audio: null,
-      timings: null,
+      audio: speech?.lips?.sample(elapsed) ?? null,
+      timings: speech?.lips?.timings ?? null,
       text: speech?.text ?? '',
       startTime: speech?.start ?? -1,
       duration: speech?.duration ?? 0,

@@ -101,7 +101,8 @@ export function localApp(hub, key, model, port) {
       llm: {
         llm_provider: 'proxy',
         proxy_url: '/api/chat',
-        proxy_model: model
+        proxy_model: model,
+        ...(process.env.APP_SPEECH_LOAD === '1' && model === 'qwen4:35b-a3b' && { speech_load: true })
       }
     })
   })

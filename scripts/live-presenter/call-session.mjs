@@ -41,14 +41,16 @@ async function warm(model, signal) {
 async function* reply(model, name, history, question, signal) {
   await checkModel(model, signal)
   const system =
-    'You are ' +
+    'You are a conversational AI on a private voice call. Answer the person directly in natural spoken English. ' +
+    'Start with a specific answer in three or four words. Add one short sentence if it helps. ' +
+    'Use everyday words and contractions. Stay under thirty words. ' +
+    'Avoid filler, jargon, markdown, labels and stage directions. Ask if unclear. ' +
+    'You cannot see the caller or perform actions outside this conversation.' +
+    care +
+    ' Mention your name only if asked. Your name is ' +
     name[0].toUpperCase() +
     name.slice(1) +
-    ', a conversational AI on a private voice call. Answer the person directly in natural spoken English. ' +
-    'Start with one short sentence and keep your whole answer under thirty words. ' +
-    'No markdown, speaker labels or stage directions. Clarify unclear words. ' +
-    'You cannot see the caller or perform actions outside this conversation.' +
-    care
+    '.'
   const result = await ollama(
     'chat',
     {
@@ -71,9 +73,11 @@ async function* reply(model, name, history, question, signal) {
       (row.done_reason && row.done_reason !== 'stop')
     )
       throw Error('Bad reply')
-    const { phrases, rest } = partition(buffer + row.message.content, row.done, !count)
+    const { phrases, rest } = partition(buffer + row.message.content, row.done, !count, true)
     for (const phrase of phrases) {
-      yield phrase
+      // A split at a conjunction needs a continuing pitch, not a full stop.
+      const continued = !count && rest && /[\p{L}\p{N}]$/u.test(phrase)
+      yield { line: phrase, voice: continued ? phrase + ',' : phrase }
       if (++count >= 6) return
     }
     if (row.done && count) return
@@ -97,6 +101,7 @@ export function serveCall(ws, { createRenderer, model }) {
   const history = []
   let renderer, actor, current, deadline
   let phase
+  let binaryPortraits = false
   let fault = 'protocol'
 
   function stop() {
@@ -127,9 +132,15 @@ export function serveCall(ws, { createRenderer, model }) {
   function send(packet) {
     if (!signal.aborted && ws.readyState === 1) ws.send(JSON.stringify(packet))
   }
-  function portrait(jpeg) {
+  function portrait(jpeg, id, sample) {
+    if (id !== undefined && (id !== current?.id || current.controller.signal.aborted)) return
     // Never queue a long tail of video behind the actual voice.
-    if (ws.bufferedAmount < 128 * 1024) send({ event: 'portrait', jpeg })
+    if (signal.aborted || ws.readyState !== 1 || ws.bufferedAmount >= 128 * 1024) return
+    if (!binaryPortraits) return send({ event: 'portrait', jpeg, id, sample })
+    // One atomic frame. The phone reads only the short JSON line and can
+    // give the remaining bytes directly to its JPEG decoder.
+    const header = Buffer.from(JSON.stringify({ id, sample }) + '\n')
+    ws.send(Buffer.concat([header, Buffer.from(jpeg, 'base64')]))
   }
   function ready() {
     // Audio may still have been playing on the phone when the host finished.
@@ -142,7 +153,13 @@ export function serveCall(ws, { createRenderer, model }) {
       if (history.length > 8) history.splice(0, 2)
     }
     const id = randomUUID()
-    current = { id, controller: new AbortController(), playback: new ReplyPlayback(id), answer: '' }
+    current = {
+      id,
+      controller: new AbortController(),
+      playback: new ReplyPlayback(id),
+      answer: '',
+      previews: 0,
+    }
     enter('ready')
     send({ event: 'ready', renderer: 'gaussian', id })
   }
@@ -158,18 +175,86 @@ export function serveCall(ws, { createRenderer, model }) {
       warm(model, signal).catch(() => fail('model')),
     ])
     if (signal.aborted) return
-    send({ event: 'intro', via: 'dedicated', canInterrupt: true })
+    send({
+      event: 'intro',
+      via: 'dedicated',
+      canInterrupt: true,
+      pauseRecognition: true,
+      localDraft: !!renderer.prepare,
+    })
     ready()
   }
-  async function answer(turn, input) {
+  // TinyASR has one decoder per browser. Serialize provisional jobs with
+  // the final question even if the caller has already resumed speaking.
+  function recognize(turn, pcm) {
+    const signal = turn.controller.signal
+    const job = (turn.recognizer ?? Promise.resolve()).then(() => {
+      signal.throwIfAborted()
+      return pcm.some(Boolean) ? renderer.transcribe(pcm, signal) : ''
+    })
+    // A discarded provisional rejection must not surface on a later turn.
+    turn.recognizer = job.then(
+      () => {},
+      () => {}
+    )
+    return job
+  }
+  // Prepare only the opening, without touching the face, socket or history.
+  // A legacy phone can still request transcription alone. Each draft owns its
+  // model stream, so a resumed utterance can cancel even a pending fetch.
+  function startDraft(turn, transcript) {
+    const controller = new AbortController()
+    const signal = AbortSignal.any([turn.controller.signal, controller.signal])
+    const expires = setTimeout(() => controller.abort(), 2500)
+    let lines
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(expires)
+        void lines?.return().catch(() => {})
+      },
+      { once: true }
+    )
+    const opening = transcript
+      .then(async (text) => {
+        const question = text.trim()
+        if (signal.aborted || question.length > 500 || !/[\p{L}\p{N}]/u.test(question)) return
+        lines = reply(model, actor, history, question, signal)
+        const { value } = await lines.next()
+        signal.throwIfAborted()
+        const clip = await renderer.prepare(value.voice, signal)
+        signal.throwIfAborted()
+        return { ...value, clip }
+      })
+      .catch(() => {
+        // The confirmed path can retry from the transcript if preparation fails.
+        controller.abort()
+      })
+    return {
+      controller,
+      confirm() {
+        clearTimeout(expires)
+        return opening.then((first) => (first && !signal.aborted ? { first, lines } : undefined))
+      },
+    }
+  }
+  async function* phrases(question, signal, draft) {
+    const prepared = await draft
+    signal.throwIfAborted()
+    if (prepared) {
+      yield prepared.first
+      yield* prepared.lines
+    } else yield* reply(model, actor, history, question, signal)
+  }
+  async function answer(turn, input, draft) {
     const {
       id,
       controller: { signal },
     } = turn
     fault = 'audio'
     enter('answering')
-    const text =
-      typeof input === 'string' ? input : input.some(Boolean) ? await renderer.transcribe(input, signal) : ''
+    if (typeof input === 'string') await turn.recognizer
+    const text = await (Buffer.isBuffer(input) ? recognize(turn, input) : input)
     if (signal.aborted) return
     const question = text.trim()
     if (!/[\p{L}\p{N}]/u.test(question)) {
@@ -183,13 +268,13 @@ export function serveCall(ws, { createRenderer, model }) {
     let seq = 0,
       offset = 0
     fault = 'model'
-    for await (const line of reply(model, actor, history, question, signal)) {
+    for await (const { line, voice, clip } of phrases(question, signal, draft)) {
       if (signal.aborted) return
       fault = 'audio'
       let emitted = false
       await renderer.speak(
-        line,
-        (pcm) => {
+        voice,
+        (pcm, timings = { visemes: [] }) => {
           if (signal.aborted || emitted) return
           const bytes = Buffer.byteLength(pcm, 'base64')
           if (!bytes || bytes % 2 || offset + bytes / 2 > 24000 * 60 || ws.bufferedAmount > 3000000)
@@ -203,13 +288,15 @@ export function serveCall(ws, { createRenderer, model }) {
             rate: 24000,
             pcm,
             offset,
-            timings: { visemes: [] },
+            timings,
           })
           offset += bytes / 2
           emitted = true
           enter('answering')
         },
-        signal
+        signal,
+        { id, offset },
+        clip
       )
       if (signal.aborted) return
       if (!emitted) throw Error('No voice')
@@ -238,8 +325,35 @@ export function serveCall(ws, { createRenderer, model }) {
       if (binary && (data.length < 8000 || data.length > 640000 || data.length % 2)) return fail('protocol')
       if (!binary && data.length > 4096) return fail('protocol')
       const p = binary ? null : JSON.parse(data.toString())
-      if (phase === 'boot' && p?.op === 'boot' && actors.has(p.name))
+      if (phase === 'boot' && p?.op === 'boot' && actors.has(p.name)) {
+        binaryPortraits = p.binaryPortraits === true
         return void boot(p.name).catch(() => fail('renderer'))
+      }
+      if (phase === 'ready' && current.expecting) {
+        if (!binary || data.length > 320000) return fail('protocol')
+        const draft = current.expecting === 'draft'
+        current.expecting = false
+        current.preview = recognize(current, data)
+        if (draft) current.draft = startDraft(current, current.preview)
+        return
+      }
+      if (phase === 'ready' && p?.op === 'preview') {
+        if (current.preview || p.id !== current.id || current.previews >= 3 || p.seq !== current.previews + 1)
+          return fail('protocol')
+        current.previews++
+        current.expecting = p.draft === true && renderer.prepare ? 'draft' : 'recognize'
+        return
+      }
+      const confirming = p?.op === 'confirm'
+      if (phase === 'ready' && (confirming || p?.op === 'forget')) {
+        if (!current.preview || p.id !== current.id || p.seq !== current.previews) return fail('protocol')
+        if (!confirming) {
+          current.draft?.controller.abort()
+          current.draft = undefined
+          current.preview = undefined
+          return
+        }
+      }
       if (p?.op === 'next' && (phase === 'finished' || phase === 'interrupted')) {
         if (!current.pending) return ready()
         // Acknowledge a barge-in straight away. Reuse the recognizer only
@@ -253,10 +367,20 @@ export function serveCall(ws, { createRenderer, model }) {
       if (p?.op === 'interrupt' && (phase === 'answering' || phase === 'finished')) return interrupt(p)
       if (
         phase === 'ready' &&
-        (binary || (p?.op === 'ask' && typeof p.text === 'string' && p.text.length <= 500 && p.text.trim()))
+        (confirming ||
+          (binary && !current.preview) ||
+          (!current.preview &&
+            p?.op === 'ask' &&
+            typeof p.text === 'string' &&
+            p.text.length <= 500 &&
+            p.text.trim()))
       ) {
         const turn = current
-        turn.pending = answer(turn, binary ? data : p.text)
+        const input = confirming ? turn.preview : binary ? data : p.text
+        turn.preview = undefined
+        const draft = turn.draft?.confirm()
+        turn.draft = undefined
+        turn.pending = answer(turn, input, draft)
           .catch(() => {
             if (!turn.controller.signal.aborted) fail(fault)
           })

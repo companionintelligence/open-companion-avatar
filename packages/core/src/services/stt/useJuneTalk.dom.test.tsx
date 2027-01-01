@@ -60,7 +60,7 @@ afterEach(() => {
 })
 
 const setup = () => {
-  const actions = { submitMessage: vi.fn(), stopSpeaking: vi.fn() }
+  const actions = { submitMessage: vi.fn(), stopSpeaking: vi.fn(), prepareVoice: vi.fn() }
   const conversation = { actions: { getMessagebyId: (id: string) => ({ id, isUser: id.startsWith('visitor') }) } }
   const initialProps: { enabled: boolean; messages?: string[] } = { enabled: true }
   const view = renderHook(
@@ -78,6 +78,30 @@ const setup = () => {
 }
 
 describe('tap-to-talk guide', () => {
+  it('starts once on speech across worklet packets and transfers the reservation at Send', async () => {
+    const { tap, record, actions } = setup()
+    const speech = { cancel: vi.fn() }
+    actions.prepareVoice.mockReturnValue(speech)
+    await record()
+    expect(actions.prepareVoice).not.toHaveBeenCalled()
+    for (let i = 0; i < 24; ++i) mock.port.onmessage({ data: new Float32Array(128).fill(0.02) })
+    expect(actions.prepareVoice).toHaveBeenCalledTimes(1)
+    tap()
+    await waitFor(() => expect(actions.submitMessage).toHaveBeenCalledWith('What is the Hub?', 'voice', undefined, speech))
+    expect(speech.cancel).not.toHaveBeenCalled()
+  })
+
+  it('abandons an unsent recording without delivering its words', async () => {
+    const { record, actions, unmount } = setup()
+    const speech = { cancel: vi.fn() }
+    actions.prepareVoice.mockReturnValue(speech)
+    await record()
+    mock.port.onmessage({ data: new Float32Array(2048).fill(0.1) })
+    unmount()
+    await waitFor(() => expect(speech.cancel).toHaveBeenCalledTimes(1))
+    expect(actions.submitMessage).not.toHaveBeenCalled()
+  })
+
   it('opens only after consent, releases on send and submits one 16kHz turn', async () => {
     const { tap, record, actions } = setup()
     expect(mock.getUserMedia).not.toHaveBeenCalled()

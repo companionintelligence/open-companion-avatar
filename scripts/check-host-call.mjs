@@ -8,6 +8,29 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
+function unpackPortrait(payload) {
+  const end = payload.indexOf(10)
+  assert(end > 0 && end < 128)
+  const image = payload.subarray(end + 1)
+  assert.equal(image.readUInt16BE(), 0xffd8)
+  return { event: 'portrait', ...JSON.parse(payload.subarray(0, end)), jpeg: image.toString('base64') }
+}
+
+function checkMouth({ visemes, vtimes, vdurations }, durationMs) {
+  assert(
+    visemes.some((shape) => shape !== 'sil'),
+    'No spoken mouth shapes'
+  )
+  assert.equal(vtimes.length, visemes.length)
+  assert.equal(vdurations.length, visemes.length)
+  for (const [i, shape] of visemes.entries()) {
+    assert.match(shape, /^(sil|PP|FF|TH|DD|kk|CH|SS|nn|RR|aa|E|I|O|U)$/)
+    assert(Number.isFinite(vtimes[i]) && vtimes[i] >= 0)
+    if (i) assert(vtimes[i] >= vtimes[i - 1] + vdurations[i - 1] - 0.001)
+    assert(vdurations[i] > 0 && vtimes[i] + vdurations[i] <= durationMs + 1)
+  }
+}
+
 const url = new URL(process.argv[2])
 assert.equal(url.origin, process.argv[2])
 assert(
@@ -68,21 +91,56 @@ try {
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text().slice(0, 120))
   })
-  let sent, first, heard, pictures, until
+  let sent, first, onset, heard, pictures, tagged, confirmed, previews
   const pauses = []
   page.on('websocket', (ws) => {
     assert.equal(ws.url(), url.origin.replace(/^http/, 'ws') + '/session')
+    let actor, turn, end, previous, until
     ws.on('framesent', ({ payload }) => {
-      if (typeof payload !== 'string' || JSON.parse(payload).op === 'ask') sent = Date.now()
+      const packet = typeof payload === 'string' ? JSON.parse(payload) : null
+      if (packet?.op === 'boot') actor = packet.name
+      if (packet?.op === 'preview') previews++
+      if (packet?.op === 'confirm') confirmed = true
+      if (!packet || packet.op === 'ask' || packet.op === 'confirm') sent = Date.now()
     })
     ws.on('framereceived', ({ payload }) => {
-      const p = JSON.parse(payload)
-      if (p.event === 'portrait') pictures.add(p.jpeg.slice(-1024))
+      const p = Buffer.isBuffer(payload) ? unpackPortrait(payload) : JSON.parse(payload)
+      if (p.event === 'ready') {
+        turn = p.id
+        end = 0
+        previous = -1
+        until = undefined
+      }
+      if (p.event === 'portrait') {
+        pictures.add(p.jpeg.slice(-1024))
+        if (p.id !== undefined || p.sample !== undefined) {
+          assert.equal(p.id, turn)
+          assert(Number.isSafeInteger(p.sample) && p.sample > previous, 'Portrait clock moved backwards')
+          assert(p.sample >= 0 && p.sample < end, 'Portrait outside the queued speech')
+          previous = p.sample
+          tagged++
+        }
+      }
       if (p.event === 'heard') heard = p.text
       if (p.event === 'speech') {
-        if (!first) first = Date.now() - sent
-        if (until && p.seq > 0) pauses.push(Math.round(Date.now() - until))
-        until = Date.now() + Buffer.byteLength(p.pcm, 'base64') / 48
+        const received = Date.now()
+        if (first === undefined) {
+          first = received - sent
+          const audio = Buffer.from(p.pcm, 'base64')
+          let i = 0
+          while (i < audio.length && Math.abs(audio.readInt16LE(i)) <= 160) i += 2
+          assert(i < audio.length, 'First phrase was silent')
+          onset = first + Math.round(i / 48)
+        }
+        if (until && p.seq > 0) pauses.push(Math.round(received - until))
+        assert.equal(p.id, turn)
+        assert.equal(p.rate, 24000)
+        assert.equal(p.offset, end)
+        const start = p.offset
+        end += Buffer.byteLength(p.pcm, 'base64') / 2
+        const duration = ((end - start) * 1000) / p.rate
+        if (actor !== 'mara' || p.timings?.visemes?.length) checkMouth(p.timings, duration)
+        until = Math.max(received, until ?? 0) + duration
       }
       if (p.event === 'failure') console.error(p.code)
     })
@@ -117,7 +175,10 @@ try {
   }
   for (const actor of ['jane', 'mara', 'john', 'sasha', 'jack']) {
     pictures = new Set()
-    first = heard = sent = undefined
+    confirmed = false
+    previews = 0
+    tagged = 0
+    first = onset = heard = sent = undefined
     const began = Date.now()
     await page.goto(url.origin + '/call?presenter=' + actor)
     await wait('Ready')
@@ -129,7 +190,11 @@ try {
       await button('Send message').click()
     }
     await wait('Speaking')
-    if (actor === 'jane') assert.match(heard, /designer/i)
+    if (actor === 'jane') {
+      assert.match(heard, /designer/i)
+      assert.match(heard, /begin/i)
+      assert(confirmed && previews > 0 && previews <= 3, 'Expected recognition during hands-free pause')
+    }
     await page.waitForTimeout(580)
     assert(
       await page.evaluate(
@@ -145,10 +210,17 @@ try {
     if (process.env.CALL_PROOF)
       await page.screenshot({ path: join(process.env.CALL_PROOF, actor + '-call.png') })
     assert(pictures.size > 2)
-    console.log(actor, { ready, firstSpeechPacketMs: first, distinctPictures: pictures.size })
+    assert(tagged > 2, actor + ' did not stream enough timed portraits')
+    console.log(actor, {
+      ready,
+      firstSpeechPacketMs: first,
+      estimatedSpeechOnsetMs: onset,
+      distinctPictures: pictures.size,
+      tagged,
+    })
     if (actor === 'jane') {
       await wait('Listening')
-      console.log('Reply packet gap after each phrase (ms)', pauses)
+      console.log('Reply packet arrival relative to previous end (ms)', pauses)
       await button('Stop hands free').click()
       await wait('Ready')
       await page.getByRole('textbox').fill('What was I asking about?')

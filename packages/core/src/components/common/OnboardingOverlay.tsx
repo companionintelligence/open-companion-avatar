@@ -1,4 +1,5 @@
 import { useRef, type CSSProperties } from 'react'
+import { ArrowRight, ChevronDown, MessageSquareText, MicOff, Monitor, Server } from 'lucide-react'
 import { useXRLayout } from '../../utils/useXRLayout'
 import type { ActivationState, LLMProvider } from '../../services/llm/config/llmConfig'
 import type { ConnectionTarget } from '../../services/connection/connectionHealth'
@@ -31,6 +32,7 @@ export const OnboardingOverlay = ({
 
   if (!isOpen) return null
 
+  const scripted = llmProvider === 'script'
   const textStyle: CSSProperties = { margin: '0 0 0.75rem' }
   return (
     <div style={sheetOverlayStyle(1200)}>
@@ -42,7 +44,19 @@ export const OnboardingOverlay = ({
         tabIndex={-1}
         style={{ ...sheetCardStyle, width: isXR ? '28rem' : '24rem' }}
       >
-        <h2 id="onboarding-title" style={{ fontSize: isXR ? '1.4rem' : '1.1rem', margin: '0 0 0.75rem' }}>
+        {scripted && (
+          <div className="onboarding-mode">
+            <Monitor aria-hidden="true" size={16} />
+            On this device
+          </div>
+        )}
+        <h2
+          id="onboarding-title"
+          style={{
+            fontSize: isXR ? '1.4rem' : '1.25rem',
+            margin: '0 0 0.75rem'
+          }}
+        >
           Start your companion
         </h2>
         {/* Scrolls on its own, so the button below stays on screen. Focusable, to scroll it from a keyboard. */}
@@ -58,25 +72,36 @@ export const OnboardingOverlay = ({
             lineHeight: 1.5
           }}
         >
-          {llmProvider === 'script' ? (
-            // No server means nothing to check. Saying what the replies are matters more: they are scripted.
-            <>
-              <p style={textStyle}>
-                The avatar answers with a few scripted lines on this device: there is no AI model and no
-                server behind them.
-              </p>
-              <p style={textStyle}>
-                To talk with a real model, add your own server: open Controls, then Settings.
-              </p>
-            </>
-          ) : (
-            <p style={textStyle}>Check the connection before your first answer.</p>
-          )}
           <p style={textStyle}>
-            Type a message, or turn on the microphone whenever you want to talk. Ask “What can I say?” to hear
-            what the avatar can do.
+            {scripted
+              ? 'The avatar answers with a few scripted lines. No AI model or server is connected.'
+              : 'Check the connection before your first answer.'}
           </p>
-          {llmProvider !== 'script' && (
+          <div className="onboarding-tips">
+            <p>
+              <MessageSquareText aria-hidden="true" size={18} />
+              <span>
+                Try typing <strong>“What can I say?”</strong>
+              </span>
+            </p>
+            <p>
+              <MicOff aria-hidden="true" size={18} />
+              Your microphone stays off until you turn it on.
+            </p>
+          </div>
+          {scripted ? (
+            <details className="onboarding-server">
+              <summary>
+                <Server aria-hidden="true" size={16} />
+                Use your own model
+                <ChevronDown aria-hidden="true" size={16} />
+              </summary>
+              <p style={textStyle}>
+                After you continue, open <strong>Controls</strong>, then <strong>Settings</strong> to add your
+                server and choose a model.
+              </p>
+            </details>
+          ) : (
             <ConnectionStatusPanel
               activationState={activationState}
               provider={llmProvider}
@@ -87,11 +112,15 @@ export const OnboardingOverlay = ({
         </div>
 
         {/* One neutral button, and no permission request behind it (App Review guideline 5.1.1(iv)). */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.75rem' }}>
-          <button type="button" onClick={onContinue} style={sheetPrimaryButtonStyle}>
-            Continue
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onContinue}
+          className="onboarding-continue"
+          style={sheetPrimaryButtonStyle}
+        >
+          Continue
+          <ArrowRight aria-hidden="true" size={18} />
+        </button>
       </div>
     </div>
   )

@@ -25,7 +25,7 @@ function studio(voiceFirst = false, actor: 'john' | 'mara' = 'john') {
     static current: Socket
     onopen!: () => void
     onclose!: () => void
-    onmessage!: (event: { data: string }) => void
+    onmessage!: (event: { data: string | ArrayBuffer }) => void
     send = vi.fn<(payload: string | Int16Array) => void>()
     close = vi.fn()
     constructor(url: string) {
@@ -1065,11 +1065,11 @@ function callHost() {
   return marker
 }
 
-function call() {
+function call(pauseRecognition = false, localDraft = false) {
   const marker = callHost()
   try {
     const s = studio(false, 'mara')
-    s.socket.receive({ event: 'intro', via: 'dedicated', canInterrupt: true })
+    s.socket.receive({ event: 'intro', via: 'dedicated', canInterrupt: true, pauseRecognition, localDraft })
     s.socket.receive({ event: 'ready', id: 'one', renderer: 'gaussian' })
     expect(s.state()?.phase).toBe('Ready')
     return s
@@ -1212,4 +1212,263 @@ test('a hands-free phone call can pause between questions without a premature mi
   s.socket.receive({ event: 'failure', code: 'idle' })
   expect(s.state()).toMatchObject({ phase: 'Offline', handsFree: false })
   expect(s.stream.track.stop).toHaveBeenCalled()
+})
+
+function timedPhone() {
+  const s = call()
+  const draw = vi.fn()
+  Object.defineProperty(s.canvas, 'getContext', { value: () => ({ drawImage: draw }) })
+  const close = vi.fn()
+  const decode = vi.fn(async (blob: Blob) => ({ width: blob.size, height: 384, close }))
+  vi.stubGlobal('createImageBitmap', decode)
+  const frame = (width: number, sample?: number, id = 'one') =>
+    s.socket.receive({
+      event: 'portrait',
+      jpeg: btoa('a'.repeat(width)),
+      ...(sample === undefined ? {} : { sample, id }),
+    })
+  const draws = () => draw.mock.calls.map(([image]) => image.width)
+  return { ...s, frame, decode, draws, close }
+}
+
+test('phone pictures follow audible samples through an output delay and a late second phrase', async () => {
+  const s = timedPhone()
+  Object.assign(s.contexts[0], { baseLatency: 0.005, outputLatency: 0.04 })
+  s.session.ask('Hello')
+  s.frame(301, 0)
+  s.frame(302, 1200)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(s.draws()).toEqual([])
+  s.socket.receive(phrase)
+  expect(s.starts).toEqual([0.125])
+  await vi.advanceTimersByTimeAsync(66)
+  expect(s.draws()).toEqual([])
+  await vi.advanceTimersByTimeAsync(12)
+  expect(s.draws()).toEqual([301])
+  await vi.advanceTimersByTimeAsync(60)
+  expect(s.draws()).toEqual([301, 302])
+  // The second phrase starts after a network gap. Its picture must not be
+  // exposed in the gap, even though its sample index is already known.
+  s.frame(303, 2400)
+  await vi.advanceTimersByTimeAsync(230)
+  expect(s.draws()).toEqual([301, 302])
+  s.socket.receive({ ...phrase, offset: 2400, seq: 1 })
+  s.socket.receive({ event: 'spoken' })
+  s.frame(304)
+  await vi.advanceTimersByTimeAsync(54)
+  expect(s.draws()).toEqual([301, 302])
+  await vi.advanceTimersByTimeAsync(90)
+  expect(s.draws()).toEqual([301, 302, 303])
+  expect(s.state()?.phase).toBe('Speaking')
+  await vi.advanceTimersByTimeAsync(30)
+  expect(s.draws()).toEqual([301, 302, 303, 304])
+  expect(s.state()?.phase).toBe('Ready')
+  s.session.close()
+  expect(s.close).toHaveBeenCalledTimes(s.decode.mock.calls.length)
+})
+
+test('phone playout skips stale, invalid and reordered timestamps and seeks to the newest due image', async () => {
+  const s = timedPhone()
+  s.session.ask('Hello')
+  s.socket.receive({ ...phrase, pcm: btoa('\0'.repeat(48000)) })
+  s.frame(300, -1)
+  s.frame(301, 0, 'other')
+  s.frame(302, 1.2)
+  s.frame(303, 60 * 24000)
+  await vi.advanceTimersByTimeAsync(450)
+  s.frame(304, 0)
+  s.frame(305, 9100)
+  s.frame(306, 9800)
+  s.frame(307, 9700)
+  s.frame(308, 9800)
+  await vi.advanceTimersByTimeAsync(12)
+  expect(s.draws()).toEqual([306])
+  s.frame(309, 12000)
+  await vi.advanceTimersByTimeAsync(70)
+  expect(s.draws()).toEqual([306, 309])
+  s.session.close()
+  expect(s.close).toHaveBeenCalledTimes(s.decode.mock.calls.length)
+})
+
+test('phone barge-in cancels queued frames and rejects late decodes from the old turn', async () => {
+  const s = timedPhone()
+  await s.session.listen(true)
+  const port = s.inputs[0].port
+  port.onmessage({ data: new Int16Array(16000) })
+  s.socket.receive(phrase)
+  s.frame(331, 0)
+  s.frame(332, 2000)
+  await vi.advanceTimersByTimeAsync(40)
+  expect(s.draws()).toEqual([331])
+  let resolve!: () => void
+  s.decode.mockImplementationOnce(async (blob) => {
+    await new Promise<void>((done) => (resolve = done))
+    return { width: blob.size, height: 384, close: s.close }
+  })
+  s.frame(333, 2200)
+  port.onmessage({ data: 'onset' })
+  expect(s.state()?.phase).toBe('Listening')
+  s.socket.receive({ event: 'interrupted', id: 'one' })
+  s.socket.receive({ event: 'ready', id: 'two', renderer: 'gaussian' })
+  port.onmessage({ data: new Int16Array(16000) })
+  s.socket.receive({ ...phrase, id: 'two' })
+  s.frame(334, 0, 'one')
+  s.frame(335, 0, 'two')
+  resolve()
+  await vi.advanceTimersByTimeAsync(60)
+  expect(s.draws()).toEqual([331, 335])
+  s.session.close()
+  expect(s.close).toHaveBeenCalledTimes(s.decode.mock.calls.length)
+})
+
+test('phone output timestamps govern both the lips and how much of an interrupted answer was heard', async () => {
+  const s = timedPhone()
+  Object.assign(s.contexts[0], {
+    outputLatency: 0.01,
+    getOutputTimestamp: () => ({
+      contextTime: Date.now() / 1000 - 0.12,
+      performanceTime: performance.now() - 10,
+    }),
+  })
+  await vi.advanceTimersByTimeAsync(600)
+  s.session.ask('Hello')
+  s.socket.receive(phrase)
+  s.frame(310, 0)
+  s.frame(311, 960)
+  await vi.advanceTimersByTimeAsync(130)
+  expect(s.draws()).toEqual([])
+  await vi.advanceTimersByTimeAsync(20)
+  expect(s.draws()).toEqual([310])
+  s.session.interrupt()
+  expect(s.controls().at(-1)).toEqual({ op: 'interrupt', id: 'one', heardSamples: 360 })
+  s.session.close()
+})
+
+test('a damaged timed picture never blocks a later mouth pose or the voice', async () => {
+  const s = timedPhone()
+  s.session.ask('Hello')
+  s.socket.receive(phrase)
+  s.decode.mockRejectedValueOnce(new Error('broken'))
+  s.frame(400, 0)
+  s.frame(401, 600)
+  await vi.advanceTimersByTimeAsync(65)
+  expect(s.draws()).toEqual([401])
+  expect(s.state()?.phase).toBe('Speaking')
+  s.session.close()
+})
+
+test('the phone bounds pending images even when playback has not started', async () => {
+  const s = timedPhone()
+  s.session.ask('Hello')
+  for (let i = 0; i < 32; i++) {
+    s.frame(300 + i, i * 800)
+    await vi.advanceTimersByTimeAsync(1)
+  }
+  expect(s.draws()).toEqual([])
+  expect(s.decode).toHaveBeenCalledTimes(32)
+  expect(s.close).toHaveBeenCalledTimes(20)
+  s.session.close()
+  expect(s.close).toHaveBeenCalledTimes(32)
+})
+
+test('only a negotiated phone call confirms an identical snapshot without uploading twice', async () => {
+  const s = call(true)
+  await s.session.listen(true)
+  const port = s.inputs[0].port
+  const preview = new Int16Array(16000).fill(123)
+  port.onmessage({ data: { preview } })
+  expect(s.state()?.phase).toBe('Listening')
+  expect(s.controls().at(-1)).toEqual({ op: 'preview', id: 'one', seq: 1 })
+  port.onmessage({ data: preview.slice() })
+  expect(s.state()?.phase).toBe('Thinking')
+  expect(s.controls().at(-1)).toEqual({ op: 'confirm', id: 'one', seq: 1 })
+  expect(s.packets()).toHaveLength(1)
+  s.session.close()
+})
+
+test('stop hands free forgets the preview and older hosts still get only the final clip', async () => {
+  for (const canPreview of [false, true]) {
+    const s = call(canPreview)
+    await s.session.listen(true)
+    const port = s.inputs[0].port
+    port.onmessage({ data: { preview: new Int16Array(12000) } })
+    expect(s.packets()).toHaveLength(canPreview ? 1 : 0)
+    s.session.discard()
+    expect(s.controls().at(-1)?.op).toEqual(canPreview ? 'forget' : 'boot')
+    s.session.close()
+  }
+})
+
+test('the phone retains the opening mouth pose on high latency output', async () => {
+  const s = timedPhone()
+  Object.assign(s.contexts[0], { outputLatency: 0.48 })
+  s.session.ask('Hi')
+  s.socket.receive({ ...phrase, pcm: btoa('\0'.repeat(48000)) })
+  for (let i = 0; i < 16; i++) {
+    s.frame(300 + i, i * 800)
+    await vi.advanceTimersByTimeAsync(32)
+  }
+  expect(s.draws()).toEqual([300])
+  s.session.close()
+  expect(s.close).toHaveBeenCalledTimes(16)
+})
+
+test('a valid slightly future device timestamp can be interpolated back to what is playing', async () => {
+  const s = timedPhone()
+  Object.assign(s.contexts[0], {
+    outputLatency: 0.01,
+    getOutputTimestamp: () => ({
+      contextTime: Date.now() / 1000 - 0.1,
+      performanceTime: performance.now() + 20,
+    }),
+  })
+  await vi.advanceTimersByTimeAsync(500)
+  s.session.ask('Hi')
+  s.socket.receive(phrase)
+  s.frame(301, 0)
+  await vi.advanceTimersByTimeAsync(140)
+  expect(s.draws()).toEqual([])
+  await vi.advanceTimersByTimeAsync(20)
+  expect(s.draws()).toEqual([301])
+  s.session.close()
+})
+
+test('negotiated local drafts are revoked immediately on resumed speech', async () => {
+  const s = call(true, true)
+  await s.session.listen(true)
+  const port = s.inputs[0].port
+  const preview = new Int16Array(16000).fill(15)
+  expect(port.postMessage).toHaveBeenCalledWith('draft')
+  port.onmessage({ data: { preview } })
+  expect(s.controls().at(-1)).toEqual({ op: 'preview', id: 'one', seq: 1, draft: true })
+  port.onmessage({ data: 'resume' })
+  expect(s.controls().at(-1)).toEqual({ op: 'forget', id: 'one', seq: 1 })
+  expect(s.state()?.phase).toBe('Listening')
+  port.onmessage({ data: preview.slice() })
+  expect(s.packets()).toHaveLength(2)
+  s.session.close()
+})
+
+test('a binary portrait keeps its own playback position, skips corrupt and retired pictures', async () => {
+  const s = timedPhone()
+  expect(s.controls()[0]).toMatchObject({ binaryPortraits: true })
+  const raw = (meta: string, width: number) => {
+    const bytes = new Uint8Array(meta.length + width)
+    bytes.set(new TextEncoder().encode(meta))
+    s.socket.onmessage({ data: bytes.buffer })
+  }
+  raw('{}\n', 301)
+  await vi.advanceTimersByTimeAsync(20)
+  expect(s.draws()).toEqual([301])
+  s.session.ask('Hello')
+  raw('invalid\n', 302)
+  raw('{"id":"old","sample":0}\n', 303)
+  raw('{"id":"one","sample":720}\n', 304)
+  s.socket.receive(phrase)
+  await vi.advanceTimersByTimeAsync(52)
+  expect(s.draws()).toEqual([301])
+  await vi.advanceTimersByTimeAsync(22)
+  expect(s.draws()).toEqual([301, 304])
+  expect(s.decode).toHaveBeenCalledTimes(2)
+  s.session.close()
 })

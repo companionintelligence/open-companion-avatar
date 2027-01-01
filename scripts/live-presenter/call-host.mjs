@@ -3,12 +3,25 @@ import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
+import { maraStandby } from './call-standby.mjs'
 import { privateRenderer } from './call-renderer.mjs'
+import { loadCallVoice, loadCallMotion } from './call-voice.mjs'
+import { loadCallAsr } from './call-asr.mjs'
 import { serveCall } from './call-session.mjs'
 
 // Only a fixed tailnet HTTPS origin or the local development origin. The
 // reverse proxy must preserve Host and Origin. Never derive either from X-*.
-export function callHost({ origin, assets, html, model, connect = serveCall }) {
+export function callHost({
+  origin,
+  assets,
+  html,
+  model,
+  synthesize,
+  recognize,
+  motion,
+  standby = Boolean(motion),
+  connect = serveCall,
+}) {
   const url = new URL(origin)
   if (
     url.origin !== origin ||
@@ -52,10 +65,23 @@ export function callHost({ origin, assets, html, model, connect = serveCall }) {
       .end(content)
   })
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 640000 })
+  const renderer = (fail) => privateRenderer(assets, fail, synthesize, motion, recognize)
+  const pool =
+    standby &&
+    maraStandby(
+      renderer,
+      () => server.listening && !wss.clients.size,
+      () => wss.clients.size < 2
+    )
+  if (pool) server.once('listening', pool.warm)
   server.on('upgrade', (req, socket, head) => {
     if (!allowed(req, true) || req.url !== '/session') return socket.destroy()
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.on('error', () => ws.terminate())
+      if (pool)
+        ws.once('close', () => {
+          if (!wss.clients.size) pool.schedule()
+        })
       if (wss.clients.size > 2) {
         ws.send(JSON.stringify({ event: 'failure', code: 'busy' }))
         ws.close(1013)
@@ -71,11 +97,14 @@ export function callHost({ origin, assets, html, model, connect = serveCall }) {
         alive = true
       })
       ws.once('close', () => clearInterval(timer))
-      const createRenderer = privateRenderer(assets, () => ws.terminate())
+      const createRenderer = (pool ? pool.create : renderer)(() => ws.terminate())
       connect(ws, { createRenderer, model })
     })
   })
-  server.on('close', () => wss.close())
+  server.on('close', () => {
+    if (pool) pool.close()
+    wss.close()
+  })
   return server
 }
 
@@ -87,9 +116,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     CALL_HTML || new URL('../../apps/web/dist/presenter.html', import.meta.url),
     'utf8'
   )
-  callHost({ origin: CALL_ORIGIN || assets, assets, html, model: CALL_MODEL || 'gemma4:e4b' }).listen(
-    port,
-    '127.0.0.1',
-    () => console.log('Private call gateway listening on loopback', port)
-  )
+  const [synthesize, motion, recognize] = await Promise.all([loadCallVoice(), loadCallMotion(), loadCallAsr()])
+  callHost({
+    origin: CALL_ORIGIN || assets,
+    assets,
+    html,
+    synthesize,
+    recognize,
+    motion,
+    standby: Boolean(motion) && process.env.CALL_MARA_STANDBY !== '0',
+    model: CALL_MODEL || 'gemma4:e4b',
+  }).listen(port, '127.0.0.1', () => console.log('Private call gateway listening on loopback', port))
 }
