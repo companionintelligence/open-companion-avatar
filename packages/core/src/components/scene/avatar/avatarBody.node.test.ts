@@ -19,7 +19,7 @@ import { MANNERS, PERSONALITY_OPTIONS, mannerOf } from '../../../services/animat
 import { sight } from '../../../services/stage'
 import { avatarName } from '../environment/scenes'
 import { AvatarBody, type Moment } from './avatarBody'
-import { isFeminineAvatar } from './AvatarOptions'
+import { isFeminineAvatar, isVrmSource } from './AvatarOptions'
 import { takeFor } from './motionLibrary'
 
 vi.mock('./motionLibrary', async (original) => ({
@@ -434,4 +434,19 @@ describe('isFeminineAvatar', () => {
     ['/assets/avatars/vrm/kenji.vrm', false],
     ['/assets/avatars/ci-companion-teal-01.glb', false]
   ])('%s: %s', (source, feminine) => expect(isFeminineAvatar(source)).toBe(feminine))
+})
+
+describe('isVrmSource', () => {
+  it.each([
+    ['/assets/avatars/vrm/kenji.vrm', true],
+    ['https://example.com/Me.VRM', true],
+    // Settings takes these addresses too: a link to a raw file, a signed link, and a place in the file.
+    ['https://example.com/me.vrm?raw=true', true],
+    ['https://storage.example.com/me.vrm?X-Signature=a.b&expires=60', true],
+    ['https://example.com/me.vrm#head', true],
+    ['/assets/avatars/rocketbox/Male_Adult_05.hd.glb', false],
+    ['https://example.com/me.glb?was=me.vrm', false],
+    // A model from Avatar Studio.
+    ['blob:https://example.com/5f0c#guide.glb', false]
+  ])('%s: %s', (source, vrm) => expect(isVrmSource(source)).toBe(vrm))
 })

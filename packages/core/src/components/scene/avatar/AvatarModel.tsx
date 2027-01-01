@@ -21,7 +21,7 @@ import { isAnimalAvatar } from './animalCatalog'
 import { StudioPortrait, type PortraitBinding } from '../../../services/studio/portrait'
 import { StudioRig } from '../../../services/studio/session'
 import { characterFor } from '../../../services/characters/characters'
-import { AvatarOptions, isFeminineAvatar, isRocketboxAvatar, JUNE } from './AvatarOptions'
+import { AvatarOptions, isFeminineAvatar, isRocketboxAvatar, isVrmSource, JUNE } from './AvatarOptions'
 import { AvatarState, useNobodyHere, useSelectedModel } from './avatarState'
 import { useJuneHair } from './hair/useJuneHair'
 import { AvatarBoundary } from './AvatarBoundary'
@@ -191,8 +191,6 @@ const setUpNodeLoader = (loader: GLTFLoader) => {
   loader.setMeshoptDecoder(MeshoptDecoder)
   loader.register(readVRMForNodes)
 }
-
-const isVrmSource = (model: string): boolean => model.toLowerCase().endsWith('.vrm')
 
 const catalogOf = (model: string): Record<string, AnimationClip> =>
   getAvatarCatalog(isVrmSource(model), usesFemaleClips(model), isRocketboxAvatar(model))

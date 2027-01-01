@@ -42,7 +42,9 @@ import {
   StageState,
   MuseumView,
   exhibitNames,
+  isNativeShell,
   nobodyHere,
+  useBack,
   type JuneTalk,
   type SceneConfig,
   type SceneSpec,
@@ -71,6 +73,12 @@ const icons = {
   screen: Monitor,
   telescope: Telescope,
   wrench: Wrench
+}
+
+/** In a tab of its own, or in place of the scene in the apps, which open no second window. Its Exit leads back. */
+const openReplay = () => {
+  if (isNativeShell()) location.assign('?roomReplay=1')
+  else window.open('?roomReplay=1', '_blank', 'noopener,noreferrer')
 }
 
 /** The panel of a scene with a host: the camera, the transport of the scripted tour, two questions and the room's sound. */
@@ -107,6 +115,7 @@ export function SceneConsole({
   const exhibit = cases[index]
   const inspect = (i: number) =>
     MuseumView.set({ room: scene.id, exhibit: cases[(i + cases.length) % cases.length].id })
+  useBack(!!exhibit, () => MuseumView.set({}))
   const action = exhibit?.use && (using.includes(exhibit.id) ? exhibit.use.off : exhibit.use.on)
   const control = playback && transport[playback.action]
   const [avatar] = useSimpleStore(AvatarState)
@@ -241,7 +250,7 @@ export function SceneConsole({
             <LampDesk aria-hidden /> Signal
           </button>
         ) : (
-          <button onClick={() => window.open('?roomReplay=1', '_blank', 'noopener,noreferrer')}>
+          <button onClick={openReplay}>
             <ScanSearch /> Room replay
           </button>
         )}

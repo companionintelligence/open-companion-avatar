@@ -59,8 +59,8 @@ Capacitor's runtime and the Maven libraries Gradle resolves for the release buil
 sync first.
 
 The release build is not debuggable and does not allow Android backup (`allowBackup="false"`: the
-WebView's storage holds the user's settings and chosen server). On Android 12 and later a
-device-to-device transfer can still copy the app's data; `dataExtractionRules` would stop that too.
+WebView's storage holds the user's settings and chosen server). On Android 12 and later,
+`res/xml/data_extraction_rules.xml` also keeps the app's data out of a transfer to a new phone.
 
 ### Signing
 
@@ -98,7 +98,7 @@ The GitHub workflow supports these signing choices.
 - `keystore`: the release key, from the repository secrets `AVATAR_KEYSTORE_BASE64` (the keystore,
   base64), `AVATAR_KEYSTORE_PASSWORD`, `AVATAR_KEY_ALIAS` and `AVATAR_KEY_PASSWORD`. The job decodes the
   keystore into the runner's temp folder and passes the four values to Gradle as the variables above.
-- `throwaway` (default) makes a temporary key for a dry run.
+- `throwaway` (default) makes a temporary key for a dry run. A run that publishes refuses it.
 - `auto` (optional): `keystore` when all four secrets are set, else `throwaway`.
 - `skip`: no APK.
 
@@ -108,7 +108,23 @@ build signed with a different key needs the installed app uninstalled first, and
 The release notes give the signing certificate's SHA-256.
 
 People install the APK by sideloading: open it on the phone and allow the browser or file manager to
-install unknown apps. Android 7.0 (API 24) or later.
+install unknown apps. Android 7.0 (API 24) or later, with Android System WebView 93 or later. With an older one the
+app says what to update ([test](../web/src/oldBrowser.dom.test.tsx)).
+
+Back closes what is open on the page, and leaves the app when nothing is ([test](../web/src/androidBack.dom.test.tsx)).
+[A second test](android/app/src/androidTest/java/com/companionintelligence/avatar/BackButtonTest.java) starts the real app:
+start an emulator, disconnect every other device, and run `./gradlew :app:connectedDebugAndroidTest` in `apps/mobile/android`.
+It removes the app from the emulator afterwards.
+
+Turning the microphone on asks Android for it twice at once, for speech recognition and for the speech detector.
+[OneQuestionChromeClient](android/app/src/main/java/com/companionintelligence/avatar/OneQuestionChromeClient.java)
+shares one Android permission prompt between active requests from the bundled page. It only allows audio and
+discards requests on cancellation or navigation. [Unit coverage](android/app/src/test/java/com/companionintelligence/avatar/MicrophoneRequestsTest.java)
+includes simultaneous requests, origins, navigation, and mixed resources.
+[MicrophoneQuestionTest](android/app/src/androidTest/java/com/companionintelligence/avatar/MicrophoneQuestionTest.java)
+answers Android's own question with no and with yes. The command above runs it too. The app must not be installed before.
+
+[CI](../../.github/workflows/native-build.yml) builds the device tests, runs the unit tests for both build types and runs Android lint.
 
 ### Servers
 

@@ -22,8 +22,9 @@ interface VoicePickerProps {
   onChange: (patch: TTSConfigOverrides) => void
   /** Who is on screen, if they are one of the cast. "Automatic" is then their voice. */
   character: Character | undefined
-  /** What this device has, and what it can download. Both lists are empty until they are known. */
-  deviceVoices: readonly SpeechSynthesisVoice[]
+  /** The voices of this device, or nothing where the app cannot use them (`hasDeviceVoices`). */
+  deviceVoices?: readonly SpeechSynthesisVoice[]
+  /** What can be downloaded. Both lists are empty until they are known. */
   piperVoices: readonly string[]
   /** Speaks a sentence with the settings as they are. False when there was nothing to hear. */
   hear: () => Promise<boolean>
@@ -32,8 +33,15 @@ interface VoicePickerProps {
 
 type Kind = Exclude<TTSMode, 'synthetic'>
 
+interface KindOfVoice {
+  label: string
+  needs: string
+  usual: string
+  silent: string
+}
+
 /** What each kind of voice is called, what it needs, whose voice is automatic, and why nothing may be heard. */
-const kinds: Record<Kind, { label: string; needs: string; usual: string; silent: string }> = {
+const kinds: Record<Kind, KindOfVoice> = {
   browser: {
     label: 'Voices of this device',
     needs: 'They came with the device or its browser, so there is nothing to set up.',
@@ -64,6 +72,14 @@ const kinds: Record<Kind, { label: string; needs: string; usual: string; silent:
     usual: 'the usual voice',
     silent: 'The Pocket TTS server did not answer.'
   }
+}
+/** What is left of the first kind where the app cannot use the voices of the device, as on Android. */
+const recordedOnly: KindOfVoice = {
+  label: 'Recorded lines only',
+  needs:
+    'This app can’t use the voices of this device. Scripted lines are heard where they were recorded, and everything else is text only. To hear every reply, choose another kind of voice.',
+  usual: 'none',
+  silent: 'Nothing was heard, because this app can’t use the voices of this device.'
 }
 // A store build has no voices to download: they come with code that a store does not let in later.
 const offered = (Object.keys(kinds) as Kind[]).filter((kind) => kind !== 'local' || !MOBILE_STORE_BUILD)
@@ -100,7 +116,8 @@ export function VoicePicker({
   // Only the last sentence asked for has anything to say about how it went.
   const tries = useRef(0)
   const kind = offered.find((each) => each === settings.mode) ?? 'browser'
-  const { needs, usual, silent } = kinds[kind]
+  const about = deviceVoices ? kinds : { ...kinds, browser: recordedOnly }
+  const { needs, usual, silent } = about[kind]
   const percent = Math.round(settings.speed * 100)
   const voice = (kind === 'pocket' ? settings.pocketTts?.voice : settings.voice) ?? ''
   const automatic = `Automatic: ${character && kind !== 'remote' ? `${character.name}’s voice` : usual}`
@@ -123,7 +140,7 @@ export function VoicePicker({
   }
 
   const voices = {
-    browser: deviceVoices.map(deviceVoiceChoice),
+    browser: (deviceVoices ?? []).map(deviceVoiceChoice),
     local: piperVoices.map(piperVoice),
     headtts: kokoroVoices,
     pocket: pocketVoices,
@@ -142,7 +159,7 @@ export function VoicePicker({
       >
         {offered.map((each) => (
           <option key={each} value={each}>
-            {kinds[each].label}
+            {about[each].label}
           </option>
         ))}
       </select>
@@ -150,7 +167,7 @@ export function VoicePicker({
         {needs}
         {kind === 'pocket' && ` This app looks for it at ${settings.pocketTts?.serverUrl}.`}
         {kind === 'browser' &&
-          deviceVoices.some(({ localService }) => !localService) &&
+          deviceVoices?.some(({ localService }) => !localService) &&
           ' Those marked “online” send the words to a server.'}
       </p>
 
@@ -186,8 +203,8 @@ export function VoicePicker({
           <Options voices={voices} />
         </select>
       )}
-      {kind === 'browser' && !deviceVoices.length && <p>This browser lists no voices of the device.</p>}
-      {kind === 'browser' && deviceVoices.length > 0 && unlisted && (
+      {kind === 'browser' && deviceVoices?.length === 0 && <p>This browser lists no voices of the device.</p>}
+      {kind === 'browser' && deviceVoices && deviceVoices.length > 0 && unlisted && (
         <p>This device does not have that voice, so another one speaks.</p>
       )}
       {kind === 'local' && !piperVoices.length && <p>The list of voices has not loaded.</p>}

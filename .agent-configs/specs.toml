@@ -35,6 +35,7 @@ artefacts = [
   "packages/core/src/components/common/SafetySheet.stories.tsx",
   "packages/core/src/components/common/ToggleButton.stories.tsx",
   "packages/core/src/components/common/Tooltip.stories.tsx",
+  "packages/core/src/components/common/VoiceNotice.stories.tsx",
   "packages/core/src/components/control/AvatarPicker.stories.tsx",
   "packages/core/src/components/control/ControlPanel.stories.tsx",
   "packages/core/src/components/control/MovePanel.stories.tsx",

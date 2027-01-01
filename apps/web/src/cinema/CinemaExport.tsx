@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, Film, X } from 'lucide-react'
+import { dropsDownloads } from '../lib/saveFile'
 import { recordScene, resumeForCapture, videoFormat, type Recording } from './record'
 import './cinema.css'
 
@@ -90,6 +91,13 @@ export function CinemaExport({ canvas, mix, playing, onPlay, onStop }: CinemaPro
     }
   }
 
+  if (dropsDownloads()) {
+    return (
+      <p className="cinema-note">
+        This app can’t save a video of the scene. Open Companion Avatar in a web browser to do that.
+      </p>
+    )
+  }
   if (!format || (canvas && typeof canvas.captureStream !== 'function')) {
     return <p className="cinema-note">Video export needs a browser that can record a canvas with audio.</p>
   }

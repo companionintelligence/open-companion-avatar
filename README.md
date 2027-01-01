@@ -474,6 +474,7 @@ gh workflow run native-release.yml --repo companionintelligence/Companion-Avatar
 
 Without `publish=true` the run is a dry run that only attaches the files to it. `android_signing` is `throwaway` (the
 default), `auto` (the release keystore when its secrets are set, else a throwaway key), `keystore` or `skip`.
+A run that publishes refuses a throwaway key, because no later version could update that app.
 The keystore secrets are `AVATAR_KEYSTORE_BASE64`, `AVATAR_KEYSTORE_PASSWORD`, `AVATAR_KEY_ALIAS` and
 `AVATAR_KEY_PASSWORD`. `macos_signing=developer-id` and `windows_signing=azure` sign the desktop installers. The tag
 must be unused and match the [candidate](release/candidate.json). Confirm the selected ref includes the candidate.

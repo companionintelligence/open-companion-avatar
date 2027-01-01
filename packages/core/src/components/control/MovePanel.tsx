@@ -4,6 +4,7 @@ import { Footprints, Square, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type WheelEvent } from 'react'
 
 import { StageState, commandsFor, direct, type StageStatus } from '../../services/stage'
+import { useBack } from '../../utils/useBack'
 import { useHeightVariable } from '../common/useHeightVariable'
 import { AvatarState } from '../scene/avatar/avatarState'
 import { floatsWithoutBody } from '../scene/avatar/orb/orbCatalog'
@@ -60,6 +61,7 @@ export function MovePanel({ name, stage, open, onOpenChange }: MovePanelProps) {
     window.addEventListener('keydown', down)
     return () => window.removeEventListener('keydown', down)
   }, [open, onOpenChange])
+  useBack(open && status.ready, () => onOpenChange(false))
   // The message box stands on the strip, and some moves have more rows of buttons than others.
   useHeightVariable('--strip-height', strip, open && status.ready)
   if (!status.ready) return null

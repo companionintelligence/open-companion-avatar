@@ -49,7 +49,8 @@ export function localInputAssets(doc: Document): Pick<XRStoreOptions, 'baseAsset
 export function createHeadsetStore(emulate: boolean): XRStore {
   const options: XRStoreOptions = {
     ...localInputAssets(document),
-    ...(emulate ? {} : { emulate: false }),
+    // The library starts its emulated headset at localhost, and at Alt+Meta+E on any address. A build does neither.
+    ...(emulate && import.meta.env.DEV ? {} : { emulate: false }),
     enterGrantedSession: false,
     frameRate: false,
     customSessionInit: augmented(),

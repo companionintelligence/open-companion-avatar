@@ -19,6 +19,7 @@ export function isIOSShell(): boolean {
   return (window as Window & ShellGlobals).Capacitor?.getPlatform?.() === 'ios'
 }
 
+/** True inside the Android app only, with a native Capacitor bridge. */
 export function isAndroidShell(): boolean {
   if (typeof window === 'undefined') return false
   const bridge = (window as Window & ShellGlobals).Capacitor
@@ -29,4 +30,9 @@ export function isAndroidShell(): boolean {
 export function isDesktopShell(): boolean {
   if (typeof window === 'undefined') return false
   return Boolean((window as Window & ShellGlobals).__TAURI_INTERNALS__)
+}
+
+/** True inside the desktop app on a Mac, whose web view is Safari's. */
+export function isMacShell(): boolean {
+  return isDesktopShell() && navigator.userAgent.includes('Macintosh')
 }

@@ -26,7 +26,8 @@ export function tourPlayback(
     return { action: 'Stop', run: actions.stopSpeaking }
   }
   if (!last) return { action: 'Intro', run: () => actions.submitMessage(`Who is ${speaker.name}?`) }
-  if (last.isUser || last.reported || last.notice) return
+  // An answer from the bundled room guide is a notice too, and one with an entry of its own (roomFacts.ts).
+  if (last.isUser || last.reported || (last.notice && !last.roomFactId)) return
 
   // The voice player resolves one exact sentence at a time. Never fall back to speaking
   // arbitrary transcript text or skip an unknown suffix left by an interrupted turn.

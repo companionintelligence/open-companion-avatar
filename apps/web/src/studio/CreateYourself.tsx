@@ -10,8 +10,10 @@ import {
   ScanFace,
   UserRound
 } from 'lucide-react'
+import { isAndroidShell, isMacShell } from '@ci-avatar/core'
 import { TURNTABLE_RIG } from '@ci-avatar/core/services/studio'
-import { downloadFile } from './guides'
+import { CANNOT_SAVE } from '../lib/saveFile'
+import { canExportStudioFile, downloadFile } from './guides'
 import { FaceRegistration } from './FaceRegistration'
 import { extension, type Capture, type Registration } from './turntable'
 import type { Recipe } from '@ci-avatar/creator/recipes'
@@ -250,7 +252,13 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
       if (ticket === seq.current) wait(false)
     }
   }
-  const canRecord = typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia
+  // The Android and macOS apps have no permission for the camera.
+  const canExport = canExportStudioFile()
+  const canRecord =
+    typeof MediaRecorder !== 'undefined' &&
+    !!navigator.mediaDevices?.getUserMedia &&
+    !isAndroidShell() &&
+    !isMacShell()
   return (
     <div className="tt-workflow">
       <div ref={steps} className="tt-progress">
@@ -273,6 +281,7 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
             Record two slow 360° turns, about 12 seconds each. Start and finish facing the camera. Use soft
             light and a plain background.
           </p>
+          {!canExport && <p>{CANNOT_SAVE}</p>}
           <label className="as-option">
             <input
               type="checkbox"
@@ -474,9 +483,10 @@ export function CreateYourself({ audition }: { audition: (url: string, notice: s
             Save both clips and your settings. Original files may include audio and location metadata. Keep
             the archive private.
           </p>
+          {!canExport && <p>{CANNOT_SAVE}</p>}
           <button
             className="as-primary"
-            disabled={busy || !(+height >= 120 && +height <= 230)}
+            disabled={!canExport || busy || !(+height >= 120 && +height <= 230)}
             onClick={save}
           >
             <Download size={17} />

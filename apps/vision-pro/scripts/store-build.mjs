@@ -57,8 +57,9 @@ export function verifyIdentity(info, expected) {
   }
 }
 
-// The pinned WebSpatial template omits a microphone usage message and permits
-// arbitrary HTTP loads. Override just the application target during archiving.
+// The pinned WebSpatial template omits the usage messages for the microphone and
+// for speech recognition, which WebKit refuses without one, and permits arbitrary
+// HTTP loads. Override just the application target during archiving.
 export function writeVisionConfig(temp, expected) {
   const config = join(temp, 'Version.xcconfig')
   const plist = join(temp, 'Avatar.plist')
@@ -70,8 +71,9 @@ export function writeVisionConfig(temp, expected) {
 }
 
 export function verifyPrivacy(info) {
-  if (!info.NSMicrophoneUsageDescription?.trim() || Object.keys(info.NSAppTransportSecurity ?? {}).length) {
-    throw new Error('Missing visionOS microphone purpose or unexpected network exceptions')
+  if (!info.NSMicrophoneUsageDescription?.trim() || !info.NSSpeechRecognitionUsageDescription?.trim() ||
+    Object.keys(info.NSAppTransportSecurity ?? {}).length) {
+    throw new Error('Missing visionOS microphone or speech recognition purpose, or unexpected network exceptions')
   }
 }
 

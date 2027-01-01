@@ -3,7 +3,8 @@ import { animalId, type AnimalId, detectFacialTier } from '@ci-avatar/core'
 import { headRequests, importHeads, localHeads } from '@ci-avatar/core/services/studio'
 import { Download, FileScan, Import } from 'lucide-react'
 import type { Job } from './prepare'
-import { download, downloadFile } from './guides'
+import { CANNOT_SAVE } from '../lib/saveFile'
+import { canExportStudioFile, download, downloadFile } from './guides'
 import { inspect, issues, pawCount } from './inspect'
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'Cannot read these files.')
@@ -143,6 +144,7 @@ export function Workshop({ onSelect }: { onSelect: (s: string) => void }) {
   const [result, show] = useState('')
   const [error, fail] = useState(false)
   const [building, wait] = useState(false)
+  const canExport = canExportStudioFile()
   const active = useRef<Worker | null>(null)
   useEffect(
     () => () => {
@@ -216,6 +218,7 @@ export function Workshop({ onSelect }: { onSelect: (s: string) => void }) {
   return (
     <>
       <h2>Build a portrait</h2>
+      {!canExport && <p>{CANNOT_SAVE}</p>}
       <div className="as-actions">
         {(['photo', 'scan', 'lam'] as const).map((s, i) => (
           <button
@@ -254,12 +257,12 @@ export function Workshop({ onSelect }: { onSelect: (s: string) => void }) {
         <input type="checkbox" checked={consent} onChange={(e) => allow(e.target.checked)} />I have permission
         to process this likeness and source.
       </label>
-      <label className="as-upload" aria-disabled={!consent || building}>
+      <label className="as-upload" aria-disabled={!canExport || !consent || building}>
         <Download size={17} />
         Choose source &amp; save job ZIP
         <input
           type="file"
-          disabled={!consent || building}
+          disabled={!canExport || !consent || building}
           accept={source === 'photo' ? '.jpg,.jpeg,.png' : source === 'scan' ? '.ply' : '.zip'}
           onChange={(e) => {
             const f = e.target.files?.[0]
@@ -272,7 +275,7 @@ export function Workshop({ onSelect }: { onSelect: (s: string) => void }) {
         The ZIP includes your original file and its metadata. Keep it private. Open the folder locally to run
         the worker.
       </p>
-      <button className="as-next" disabled={!consent || building} onClick={settings}>
+      <button className="as-next" disabled={!canExport || !consent || building} onClick={settings}>
         <Download size={17} />
         Download worker settings
       </button>
