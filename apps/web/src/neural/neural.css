@@ -124,6 +124,22 @@
   width: min(100cqw, 100cqh);
   aspect-ratio: 1;
 }
+/* A hosted picture covers the head in the page, which shows through when none arrives. */
+.nw-stage > * {
+  grid-area: 1 / 1;
+}
+.nw-pocket {
+  position: relative;
+  z-index: 1;
+}
+.nw-face canvas {
+  width: 100%;
+  height: 100%;
+}
+.nw-option {
+  display: grid;
+  gap: 4px;
+}
 .nw:has(.nw-pocket:not([hidden])) .nw-stage {
   background: #071820;
 }

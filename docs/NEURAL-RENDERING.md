@@ -1,6 +1,6 @@
 # Neural portraits and scenes
 
-See [Neural window](NEURAL-WINDOW.md) for the Hub launcher, camera, local dictation and Pocket Avatar integration. [Browser checks](../scripts/check-neural-window.mjs) cover both portrait renderers.
+[Neural avatar plugins](NEURAL-PLUGINS.md) lists every model with the hardware it needs. See [Neural window](NEURAL-WINDOW.md) for the Hub launcher, camera, local dictation and Pocket Avatar integration. [Browser checks](../scripts/check-neural-window.mjs) cover both portrait renderers.
 
 ## Try the presenters
 

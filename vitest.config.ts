@@ -50,6 +50,14 @@ export default defineConfig({
         }
       },
       {
+        // The neural avatar catalog and what to suggest for given hardware (packages/neural).
+        test: {
+          name: 'neural-node',
+          environment: 'node',
+          include: ['packages/neural/src/**/*.node.test.ts']
+        }
+      },
+      {
         test: {
           name: 'harbour-node',
           environment: 'node',

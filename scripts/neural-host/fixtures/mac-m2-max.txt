@@ -1,0 +1,45 @@
+
+@@system
+Darwin arm64
+
+@@disk
+19761020
+
+@@cpu
+Apple M2 Max
+
+@@cores
+12
+
+@@memory
+103079215104
+
+@@vmstat
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                  1451469.
+Pages active:                                1783510.
+Pages inactive:                              1728007.
+Pages speculative:                             72047.
+Pages throttled:                                   0.
+Pages wired down:                             409214.
+Pages purgeable:                              106511.
+"Translation faults":                     1610731308.
+Pages copy-on-write:                        46133005.
+Pages zero filled:                         965474626.
+Pages reactivated:                          15833070.
+Pages purged:                                3514149.
+File-backed pages:                           1206229.
+Anonymous pages:                             2377335.
+Pages stored in compressor:                  1326853.
+Pages occupied by compressor:                 771348.
+Decompressions:                              4504458.
+Compressions:                               10491349.
+Pageins:                                    50842367.
+Pageouts:                                       2505.
+Swapins:                                        1444.
+Swapouts:                                      66020.
+
+@@macos
+27.3.1
+
+@@end
