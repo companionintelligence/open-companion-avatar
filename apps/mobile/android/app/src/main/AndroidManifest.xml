@@ -1,11 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Allow WebView to route audio when a visitor chooses voice input. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- Text chat works without a microphone, so the device filter should not exclude others. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
     <!-- No Android backup: the WebView's storage holds the chat settings and the endpoint the user
          picked, and nothing in the app restores from a backup. From Android 12 on, a transfer to a new
          phone asks only the rules in data_extraction_rules.xml. -->
     <application
         android:allowBackup="false"
+        android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -38,14 +47,4 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
     </application>
-
-    <!-- Permissions -->
-
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Allow WebView to route audio when a visitor chooses voice input. -->
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-
-    <!-- Text chat works without a microphone, so the device filter should not exclude others. -->
-    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 </manifest>

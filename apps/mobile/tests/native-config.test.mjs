@@ -115,6 +115,7 @@ test('Android does not back up the app data to Google, or copy it to a new phone
   // The WebView's storage holds the chat settings and the endpoint the user picked.
   const application = manifest.match(/<application\b[^>]*>/s)?.[0] ?? '';
   assert.match(application, /android:allowBackup="false"/);
+  assert.match(application, /android:fullBackupContent="false"/);
   // From Android 12 on a transfer from phone to phone does not ask allowBackup, only these rules. A place
   // that they do not name is copied.
   assert.match(application, /android:dataExtractionRules="@xml\/data_extraction_rules"/);
