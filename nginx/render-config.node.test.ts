@@ -48,6 +48,16 @@ function render(env: Record<string, string> = {}): RenderedConfig {
 }
 
 describe('40-render-config.sh', () => {
+  it('only enables history prefill for an opted-in selective deployment', () => {
+    const env = { APP_LLM_MODEL: 'ci-avatar-selective-35b-a3b', APP_SELECTIVE_HISTORY: 'true' }
+    expect(render(env).llm).toHaveProperty('speech_history', true)
+    expect(buildConfig(env).llm).toHaveProperty('speech_history', true)
+    for (const off of [{ ...env, APP_SELECTIVE_HISTORY: 'false' }, { ...env, APP_LLM_MODEL: 'qwen4:35b-a3b' }]) {
+      expect(render(off).llm).not.toHaveProperty('speech_history')
+      expect(buildConfig(off).llm).not.toHaveProperty('speech_history')
+    }
+  })
+
   it('emits the documented defaults when nothing is set', () => {
     expect(render()).toEqual({
       llm: {

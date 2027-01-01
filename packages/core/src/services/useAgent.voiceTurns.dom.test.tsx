@@ -1724,6 +1724,22 @@ describe('selective Hub speech onset', () => {
     expect(calls[2].messages.map(m => m.role)).toEqual(['system', 'user', 'assistant', 'user'])
   })
 
+  it('can reserve complete history for a follow-up with a new one-use session', async () => {
+    const calls = trace()
+    await mountAgent(remoteConfig({ llm: { ...llm, speech_history: true } }))
+    await utter()
+    await transcriptions[0].respond('how long is a day')
+    await chats[0].breath('Twenty four hours')
+    await chats[0].done()
+    await utter()
+    expect(calls[2].voice?.action).toBe('start')
+    expect(calls[2].voice?.session).not.toBe(calls[0].voice?.session)
+    expect(calls[2].messages).toEqual([...calls[1].messages, { role: 'assistant', content: 'Twenty four hours.' }])
+    await transcriptions[1].respond('and a week')
+    expect(calls[3].messages).toEqual([...calls[2].messages, { role: 'user', content: 'and a week' }])
+    expect(calls[3].voice).toEqual({ action: 'commit', session: calls[2].voice?.session, ticket })
+  })
+
   it.each(['noise', 'stop', 'empty', 'unmount', 'movement'])('releases the slot on %s without sending words', async (reason) => {
     const calls = trace()
     const mounted = await mountAgent(remoteConfig({ llm }))

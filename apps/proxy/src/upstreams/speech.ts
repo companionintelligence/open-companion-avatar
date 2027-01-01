@@ -60,8 +60,11 @@ export function parseVoice(cfg: ResolvedConfig, requested: unknown, value: unkno
   if (action === 'cancel' && validTicket(ticket) && messages.length === 0) return { action, session, ticket }
   if (messages[0]?.role !== 'system' || !messages.every(m => m && typeof m.content === 'string' &&
       m.content.trim() && Buffer.byteLength(m.content) <= 8192 && Object.keys(m).length === 2)) return
-  if (action === 'start' && messages.length === 1 && ticket === undefined) return { action, session }
-  if (action === 'commit' && validTicket(ticket) && messages.length === 2 && messages[1].role === 'user') {
+  const history = /^(1|true|on|yes)$/i.test(process.env.APP_SELECTIVE_HISTORY?.trim() ?? '')
+  if (messages.length > (history ? 18 : 2) || !messages.every((m, i) =>
+    i === 0 || m.role === (i % 2 ? 'user' : 'assistant'))) return
+  if (action === 'start' && messages.length % 2 === 1 && ticket === undefined) return { action, session }
+  if (action === 'commit' && validTicket(ticket) && messages.length % 2 === 0) {
     return { action, session, ticket }
   }
 }

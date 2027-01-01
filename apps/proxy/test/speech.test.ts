@@ -24,6 +24,7 @@ describe('selective speech broker', () => {
     vi.stubEnv('APP_OPENAI_API_KEY', 'server-only')
     vi.stubEnv('APP_OPENAI_MODEL', model)
     vi.stubEnv('APP_SELECTIVE_MAX_TOKENS', undefined)
+    vi.stubEnv('APP_SELECTIVE_HISTORY', undefined)
     vi.stubGlobal('fetch', upstream)
   })
   afterEach(() => {
@@ -101,6 +102,28 @@ describe('selective speech broker', () => {
     const answer = await (await post(commit, [system, user])).text()
     expect(answer).toContain('"type":"error"')
     expect(answer).not.toContain('"type":"done"')
+  })
+
+  it('requires explicit support for complete alternating follow-ups and rejects larger windows', async () => {
+    const pair = [user, { role: 'assistant', content: 'About five metres.' }]
+    const prior = [system, ...Array(8).fill(pair).flat()]
+    expect((await post(start, prior)).status).toBe(400)
+    expect((await post(commit, [...prior, user])).status).toBe(400)
+    vi.stubEnv('APP_SELECTIVE_HISTORY', 'true')
+    for (const rows of [[...prior, ...pair], [system, user, user], [system, ...pair.slice().reverse()], [system, user, null]]) {
+      expect((await post(start, rows)).status).toBe(400)
+      expect((await post(commit, [...rows, user])).status).toBe(400)
+    }
+    expect(upstream).not.toHaveBeenCalled()
+    upstream.mockResolvedValueOnce(Response.json({ model, ci_voice: { status: 'listening', ticket } }))
+    expect(await (await post(start, prior)).json()).toEqual({ ticket })
+    upstream.mockResolvedValueOnce(new Response('data: [DONE]\n\n'))
+    await (await post(commit, [...prior, user])).text()
+    for (const [i, rows] of [prior, [...prior, user]].entries()) {
+      const init = upstream.mock.calls[i][1]
+      expect(new Headers(init?.headers).get('X-Hub-Pool-Session')).toBe(session)
+      expect(JSON.parse(String(init?.body))).toMatchObject({ messages: rows, ci_voice: { action: i ? 'commit' : 'start' } })
+    }
   })
 
   it('allows an empty cancel only with a valid capability', async () => {

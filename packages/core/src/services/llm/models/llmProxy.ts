@@ -135,7 +135,7 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
     }
 
     const voice = !hosted && params.speechTurn
-      ? await params.speechTurn.claim(llmUrl, llmModel, messages, requestSignal)
+      ? await params.speechTurn.claim(llmUrl, llmModel, allMessages.slice(0, -1), requestSignal)
       : undefined
     if (requestSignal.aborted || latest() > interrupt) return { success: false, error: new Error('interrupted') }
     const response = await fetch(llmUrl, {
