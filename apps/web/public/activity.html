@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Private activity · Companion Avatar</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./activity.css">
+  <script type="module" src="./activity.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand"><svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="9" r="4"/><path d="M4 22v-2a8 6 0 0116 0v2"/></svg>Companion Avatar</span>
+      <button type="button" id="end" class="link" hidden>End session</button>
+    </header>
+    <noscript>This private view needs JavaScript. Return to Memory to continue.</noscript>
+    <section id="approval" class="panel" hidden>
+      <h1>Ask June about this task</h1>
+      <p>Check that this is your Memory before sharing the selected task and any linked sighting.</p>
+      <strong id="source" dir="ltr"></strong>
+      <p>June answers on this device. Nothing is sent to a chat service. Your microphone and camera stay off.</p>
+      <div class="actions"><button class="primary" id="continue" type="button">Continue with this Memory</button></div>
+    </section>
+    <p id="notice" class="panel" role="status" hidden></p>
+    <article id="view" class="panel" hidden>
+      <div class="row"><span id="status"></span><span id="due"></span></div>
+      <h1 tabindex="-1" id="title" dir="auto"></h1>
+      <div class="guide">
+        <div class="portrait" aria-hidden="true"></div>
+        <div><h2>June</h2><p>On-device guide</p></div>
+      </div>
+      <p role="status" id="answer"></p>
+      <button type="button" hidden id="speak" class="link">Read aloud</button>
+      <form id="ask-form" autocomplete="off">
+        <input id="question" type="text" maxlength="300" placeholder="Where did I last see it?" required
+          aria-label="Ask June about the selected task" autocomplete="off" spellcheck="false" autocorrect="off">
+        <button id="ask" class="primary" type="submit">Ask June</button>
+      </form>
+      <p class="small">Questions stay here. Microphone and camera off.</p>
+      <details><summary>Show source</summary><p id="evidence"></p></details>
+      <div class="actions">
+        <button id="compass" class="primary" type="button">Show in Compass</button>
+        <button id="packed" type="button">Packed</button>
+        <button id="done" type="button">Done</button>
+      </div>
+      <p id="confirm-note" class="small">Confirm changes in Memory. Packing keeps the reminder open.</p>
+    </article>
+    <footer>Private activity · Leaving this view clears it.</footer>
+  </main>
+</body>
+</html>

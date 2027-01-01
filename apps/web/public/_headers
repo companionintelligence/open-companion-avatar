@@ -35,3 +35,11 @@
 # instead; the *.pages.dev host shows this value (docs/DEPLOYMENT.md, "After a deploy").
 /sw.js
   Cache-Control: no-cache
+
+# Public protocol version only. No grants, account or installation identifiers.
+/companion-activities.json
+  Access-Control-Allow-Origin: *
+  Cache-Control: no-store
+
+/activity*
+  Cache-Control: no-store
