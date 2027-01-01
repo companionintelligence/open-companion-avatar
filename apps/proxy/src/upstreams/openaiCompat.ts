@@ -1,3 +1,4 @@
+import { selectiveModel, selectiveResponseLimit } from './speech.js'
 import type { ResolvedConfig } from '../config.js'
 import { type ChatEvent, type ChatRequest, type UpstreamAdapter, readLines } from './types.js'
 
@@ -29,17 +30,26 @@ export async function* streamChatCompletions(
   req: ChatRequest,
   signal: AbortSignal
 ): AsyncGenerator<ChatEvent> {
+  const model = req.model || endpoint.defaultModel
+  const selective = endpoint.name === 'openai' && endpoint.defaultModel === selectiveModel && model === selectiveModel
   let res: Response
   try {
     res = await fetch(`${endpoint.baseUrl}/chat/completions`, {
       method: 'POST',
+      ...((req.voice || req.speechSession) && { redirect: 'error' as const }),
       headers: {
+        ...((req.voice || req.speechSession) && { 'X-Hub-Pool-Session': req.voice?.session ?? req.speechSession! }),
         'content-type': 'application/json',
         authorization: `Bearer ${endpoint.bearerToken}`
       },
       body: JSON.stringify({
-        model: req.model || endpoint.defaultModel,
+        model,
         messages: req.messages,
+        ...((req.voice || selective) && { max_tokens: selectiveResponseLimit() }),
+        ...(req.voice && {
+          temperature: 0, stream_options: { include_usage: true },
+          ci_voice: { action: 'commit', ticket: req.voice.ticket }
+        }),
         stream: true
       }),
       signal

@@ -1,7 +1,8 @@
 import type { Face } from './pocket'
+import type { measureLips } from '../presenter/measureLips'
 import { voice } from '../ensemble/voices'
 
-export type Speech = { text: string; start: number; duration: number }
+export type Speech = { text: string; start: number; duration: number; lips?: ReturnType<typeof measureLips> }
 
 // Avoid the platform default. It can route text to a network TTS service.
 export function localVoices() {
@@ -29,7 +30,7 @@ export function playLine(
   if (face) {
     void face.speak(text).then(
       () => finish(),
-      () => finish('Pocket voice unavailable. Try playing the line again.')
+      () => finish('Voice unavailable. Try playing the line again.')
     )
     return () => {
       if (!done) {

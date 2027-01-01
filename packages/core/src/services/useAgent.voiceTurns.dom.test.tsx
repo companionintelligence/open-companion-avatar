@@ -1889,3 +1889,149 @@ describe('where to find help, when the person says that they may hurt themselves
     expect(helpShown()).toBe(false)
   })
 })
+
+describe('selective Hub speech onset', () => {
+  const llm = { ...config().llm, llm_provider: 'proxy' as const, activation_state: 'chat-only' as const, proxy_model: 'ci-avatar-selective-35b-a3b' }
+  const ticket = 'b'.repeat(64)
+  function trace() {
+    const calls: Array<{ messages: { role: string; content: string }[]; voice?: { action: string; session: string; ticket?: string } }> = []
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      if (url === '/api/chat') {
+        const body = JSON.parse(String(init.body))
+        calls.push(body)
+        if (body.voice?.action === 'start') return Promise.resolve(Response.json({ ticket }))
+        if (body.voice?.action === 'cancel') return Promise.resolve(Response.json({ cancelled: true }))
+      }
+      return fakeFetch(url, init)
+    })
+    return calls
+  }
+
+  it('releases a prepared Hub turn on transcription failure and accepts the next question', async () => {
+    const calls = trace()
+    const onTranscriptionFailed = vi.fn()
+    await mountAgent(remoteConfig({ llm }), { onTranscriptionFailed })
+    await utter()
+    await transcriptions[0].fail(502)
+    await flush()
+    expect(calls.map(c => c.voice?.action)).toEqual(['start', 'cancel'])
+    expect(calls[1].voice).toEqual({ action: 'cancel', session: calls[0].voice?.session, ticket })
+    expect(onTranscriptionFailed).toHaveBeenCalledTimes(1)
+    expect(chats).toHaveLength(0)
+    await utter()
+    await transcriptions[1].respond('what day is it')
+    expect(calls.map(c => c.voice?.action)).toEqual(['start', 'cancel', 'start', 'commit'])
+    expect(calls[3].messages.at(-1)?.content).toBe('what day is it')
+    await chats[0].done()
+  })
+
+  it('prepares before STT and commits only the accepted first utterance without dropping later history', async () => {
+    const calls = trace()
+    await mountAgent(remoteConfig({ llm }))
+    await utter()
+    expect(calls).toHaveLength(1)
+    expect(mic().options.redemptionMs).toBe(448)
+    expect(calls[0].voice?.action).toEqual('start')
+    expect(calls[0].messages.map(m => m.role)).toEqual(['system'])
+    await transcriptions[0].respond('how long is a day')
+    expect(calls[1].voice).toEqual({ action: 'commit', session: calls[0].voice?.session, ticket })
+    expect(calls[1].messages.at(-1)?.content).toEqual('how long is a day')
+    await chats[0].breath('It takes about twenty four hours.')
+    await chats[0].done()
+    await utter()
+    await transcriptions[1].respond('and a week')
+    expect(calls).toHaveLength(3)
+    expect(calls[2].voice).toBeUndefined()
+    expect(calls[2].messages.map(m => m.role)).toEqual(['system', 'user', 'assistant', 'user'])
+  })
+
+  it('can reserve complete history for a follow-up with a new one-use session', async () => {
+    const calls = trace()
+    await mountAgent(remoteConfig({ llm: { ...llm, speech_history: true } }))
+    await utter()
+    await transcriptions[0].respond('how long is a day')
+    await chats[0].breath('Twenty four hours')
+    await chats[0].done()
+    await utter()
+    expect(calls[2].voice?.action).toBe('start')
+    expect(calls[2].voice?.session).not.toBe(calls[0].voice?.session)
+    expect(calls[2].messages).toEqual([...calls[1].messages, { role: 'assistant', content: 'Twenty four hours.' }])
+    await transcriptions[1].respond('and a week')
+    expect(calls[3].messages).toEqual([...calls[2].messages, { role: 'user', content: 'and a week' }])
+    expect(calls[3].voice).toEqual({ action: 'commit', session: calls[2].voice?.session, ticket })
+  })
+
+  it.each(['noise', 'stop', 'empty', 'unmount', 'movement'])('releases the slot on %s without sending words', async (reason) => {
+    const calls = trace()
+    const mounted = await mountAgent(remoteConfig({ llm }))
+    if (reason === 'movement') (await import('./stage/stageService')).awaitAvatar(true)
+    if (reason === 'noise') {
+      await act(async () => {
+        mic().options.onSpeechStart()
+        mic().options.onVADMisfire()
+      })
+    } else {
+      await utter()
+      if (reason === 'unmount') mounted.unmount()
+      else if (reason === 'stop') await act(async () => { mounted.agent().actions.stopSpeaking() })
+      else await transcriptions[0].respond(reason === 'movement' ? 'stop' : '')
+    }
+    await flush()
+    expect(calls.map(c => c.voice?.action)).toEqual(['start', 'cancel'])
+    expect(calls[1].messages).toEqual([])
+    expect(calls[1].voice?.ticket).toBe(ticket)
+  })
+
+  it('keeps an unverified connection and manual dictation quiet', async () => {
+    const calls = trace()
+    const hook = await mountAgent(remoteConfig({ llm: { ...llm, activation_state: 'unverified' } }))
+    await utter()
+    hook.rerender(remoteConfig({ llm, autoSubmitEnabled: false }))
+    await utter()
+    expect(calls).toEqual([])
+  })
+})
+
+describe('speech-triggered Qwen4 loading', () => {
+  const llm = {
+    ...config().llm,
+    llm_provider: 'proxy' as const,
+    activation_state: 'chat-only' as const,
+    proxy_model: 'qwen4:35b-a3b',
+    speech_load: true
+  }
+
+  it('begins an empty load during browser recognition without holding back the real answer', async () => {
+    const bodies: Array<{ messages: unknown[]; voice?: { action: string; session: string }; speechSession?: string }> = []
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      if (url === '/api/chat') {
+        const body = JSON.parse(String(init.body))
+        bodies.push(body)
+        if (body.voice?.action === 'load') return new Promise(() => {})
+      }
+      return fakeFetch(url, init)
+    })
+    await mountAgent(config({ llm }))
+    await say('how long is a day')
+    expect(bodies).toHaveLength(2)
+    expect(bodies[0].voice?.action).toEqual('load')
+    expect(bodies[0].messages).toEqual([])
+    expect(bodies[1].voice).toBeUndefined()
+    expect(bodies[1].speechSession).toBe(bodies[0].voice?.session)
+    expect(bodies[1].messages.at(-1)).toEqual({ role: 'user', content: 'how long is a day' })
+  })
+
+  it('does not preflight a remote service without chat consent', async () => {
+    const consent = await import('./consent/remoteConsent')
+    const { speechOnset } = await import('./llm/models/speechOnset')
+    const { defaultLLMConfig } = await import('./llm/config/llmConfig')
+    consent.requireConsent()
+    try {
+      const settings = { ...defaultLLMConfig, ...llm, proxy_url: 'https://other.example/api/chat' }
+      expect(speechOnset(settings, [{ role: 'system', content: 'hello' }])).toBeUndefined()
+      expect(consent.ConsentStore.get().question).toBeNull()
+    } finally {
+      consent.__resetConsentForTests()
+    }
+  })
+})

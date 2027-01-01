@@ -2,6 +2,7 @@
 // on init, and it initialises nothing at all unless a DSN is configured.
 import { captureException, installCrashHandlers, isTelemetryEnabled, telemetry } from './instrument.js'
 
+import type { Server } from 'node:http'
 import { pathToFileURL } from 'node:url'
 
 import { Hono } from 'hono'
@@ -11,6 +12,7 @@ import { resolveAllowedOrigin, resolveConfig, resolveTalkConfig } from './config
 import { chatRoutes } from './routes/chat.js'
 import { configRoutes } from './routes/config.js'
 import { healthRoutes } from './routes/health.js'
+import { neuralRoutes, tunnelNeural } from './routes/neural.js'
 import { reportRoutes } from './routes/report.js'
 import { sttRoutes } from './routes/stt.js'
 import { talkRoutes } from './routes/talk.js'
@@ -74,6 +76,7 @@ export function createApp(): Hono {
   app.route('/api', sttRoutes)
   app.route('/api', talkRoutes)
   app.route('/api', reportRoutes)
+  app.route('/api', neuralRoutes)
 
   // Report unexpected route failures. The two branches below are a line-for-line
   // copy of Hono's own default error handler (`hono/dist/hono-base.js`), down to
@@ -109,10 +112,11 @@ if (isMain) {
   resolveTalkConfig()
   const app = createApp()
   const { serve } = await import('@hono/node-server')
-  serve({ fetch: app.fetch, port: cfg.port }, () => {
+  const server = serve({ fetch: app.fetch, port: cfg.port }, () => {
     void warmTimedSpeech(cfg)
     void warmLocalAsr(cfg)
   })
+  tunnelNeural(server as Server)
   console.log(`[proxy] listening on :${cfg.port} → upstream=${cfg.upstream}`)
   // Said at startup, so a deployment that meant to have a memory can see that it has none.
   const memoryUrl = cfg.ciServerUrl.replace(/\/\/[^/@]*@/, '//') // without a password the URL might carry

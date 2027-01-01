@@ -17,35 +17,30 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { characterFor } from '@ci-avatar/core'
 import { CameraPanel } from './CameraPanel'
 import { Gaussian } from './Gaussian'
-import { picture, visionFrame } from './camera'
+import { visionFrame } from './camera'
+import { advise, frontEnd, GAUSSIAN, MARA, PHOTO, type Advice, type Portrait } from './frontEnds'
+import { HostPortraits } from './HostPortraits'
+import { findHost, type Renderer } from './hosted'
 import { CapabilityError, LocalChat, pocketSDK, type Face } from './pocket'
 import { localVoices, playLine, type Speech } from './voice'
 import './neural.css'
 
-const portraits = {
-  jane: 'Jane',
-  jack: 'Jack',
-  john: 'John',
-  sasha: 'Sasha',
-  mara: 'Mara',
-  photo: 'My portrait'
-}
-const heads = ['jane', 'jack', 'john', 'sasha'] as const
-type Portrait = keyof typeof portraits
 type Panel = 'Portraits' | 'Camera' | 'Local chat' | 'About' | null
-const greeting = (name: Portrait) =>
-  name === 'photo'
+const greeting = (portrait: Portrait) =>
+  portrait === PHOTO
     ? 'Your portrait is ready. Give me a line to say.'
-    : 'Hi, I’m ' + portraits[name] + '. Give me a line to say, or show me something.'
+    : 'Hi, I’m ' + portrait.name + '. Give me a line to say, or show me something.'
 const percent = (n: number) => Math.min(100, Math.round(n * 100)) + '%'
 
 export function NeuralWindow() {
-  const [name, setName] = useState<Portrait>('jane')
+  const [portrait, setPortrait] = useState(GAUSSIAN[0])
+  const [renderer, setRenderer] = useState<Renderer>()
+  const [advice, setAdvice] = useState<Advice>()
   const [panel, setPanel] = useState<Panel>(null)
   const [chat, setChat] = useState(false)
   const [neuralVoice, setNeuralVoice] = useState(false)
   const [draft, setDraft] = useState('')
-  const [line, setLine] = useState(greeting('jane'))
+  const [line, setLine] = useState(greeting(GAUSSIAN[0]))
   const [speech, setSpeech] = useState<Speech | null>(null)
   const [playing, setPlaying] = useState(false)
   const [busy, setBusy] = useState('')
@@ -57,7 +52,8 @@ export function NeuralWindow() {
   const brain = useRef<LocalChat | undefined>(undefined)
   const job = useRef<AbortController | undefined>(undefined)
   const silence = useRef<(() => void) | undefined>(undefined)
-  const pocket = name === 'mara' || name === 'photo'
+  const { id, name, head } = portrait
+  const source = frontEnd(portrait.build)
   const failed = useCallback(() => setVisualError(true), [])
 
   const stop = useCallback(() => {
@@ -86,9 +82,10 @@ export function NeuralWindow() {
     const leave = () => {
       forget()
       setPanel(null)
-      setName('jane')
+      setPortrait(GAUSSIAN[0])
+      setRenderer(undefined)
       setChat(false)
-      setLine(greeting('jane'))
+      setLine(greeting(GAUSSIAN[0]))
       setDraft('')
       setNotice('')
     }
@@ -109,7 +106,7 @@ export function NeuralWindow() {
     stop()
     setNotice('')
     setPlaying(true)
-    silence.current = playLine(face.current, text, name, useVoice, setSpeech, (problem) => {
+    silence.current = playLine(face.current, text, head ?? id, useVoice, setSpeech, (problem) => {
       setPlaying(false)
       if (problem) setNotice(problem)
     })
@@ -143,7 +140,8 @@ export function NeuralWindow() {
 
   function choose(next: Portrait, photo?: HTMLCanvasElement) {
     function select() {
-      setName(next)
+      setPortrait(next)
+      if (!next.build.startsWith('flashhead-')) setRenderer(undefined)
       setVisualError(false)
       setLine(greeting(next))
       setChat(false)
@@ -151,40 +149,37 @@ export function NeuralWindow() {
       setNotice('')
       setPanel(null)
     }
-    if (next !== 'mara' && next !== 'photo') {
+    const { open, problem } = frontEnd(next.build)
+    if (!open) {
       forget()
       select()
       return
     }
     // Load into a detached host. Failed and superseded replacements must not
     // take the current presenter or its conversation away.
-    void perform(
-      async (signal, status) => {
-        const sdk = await pocketSDK()
-        signal.throwIfAborted()
-        const file = photo && (await picture(photo))
-        signal.throwIfAborted()
-        const target = document.createElement('div')
-        target.className = 'nw-face'
-        status('Loading Pocket Avatar…')
-        const avatar = await sdk.createAvatar(target, {
-          ...(file ? { photo: file } : { character: 'mara' }),
-          thrifty: true,
-          voice: 'af_heart',
-          progress: (what, fraction) => status('Loading ' + what + ' · ' + percent(fraction))
-        })
-        if (signal.aborted) return avatar.destroy()
-        face.current?.destroy()
-        brain.current?.end()
-        brain.current = undefined
-        face.current = avatar
-        host.current!.replaceChildren(target)
-        select()
-      },
-      photo
-        ? 'Couldn’t animate this photo. Try a single face in brighter light.'
-        : 'Mara couldn’t load. Check the installed Pocket files and try again.'
-    )
+    void perform(async (signal, status) => {
+      const target = document.createElement('div')
+      target.className = 'nw-face'
+      const avatar = await open(target, {
+        portrait: next, photo, signal, status, animate: setSpeech, renderer: setRenderer
+      })
+      if (signal.aborted) return avatar.destroy()
+      face.current?.destroy()
+      brain.current?.end()
+      brain.current = undefined
+      face.current = avatar
+      host.current!.replaceChildren(target)
+      select()
+    }, problem ?? 'This portrait couldn’t load. Try another one.')
+  }
+
+  function showPortraits() {
+    open('Portraits')
+    if (!advice) void advise().then(setAdvice)
+  }
+
+  async function connect(signal: AbortSignal) {
+    setAdvice(await advise(await findHost(signal)))
   }
 
   function ask(question?: string, photo?: HTMLCanvasElement) {
@@ -192,8 +187,8 @@ export function NeuralWindow() {
       if (!brain.current) {
         const sdk = await pocketSDK()
         signal.throwIfAborted()
-        const about = characterFor('orb:' + name)?.about
-        const client = new LocalChat(sdk, portraits[name], about && 'You are ' + portraits[name] + ', ' + about + '.')
+        const about = characterFor('orb:' + (head ?? id))?.about
+        const client = new LocalChat(sdk, name, about && 'You are ' + name + ', ' + about + '.')
         status('Starting local chat…')
         // End the shared worker synchronously on cancel. A late rejection from
         // this load must never terminate the next portrait's worker.
@@ -235,22 +230,22 @@ export function NeuralWindow() {
         <h1>Companion</h1>
         <span>
           <ShieldCheck />
-          On device
+          {renderer === 'Gaussian · offline' ? 'On device' : source.where}
         </span>
         <button aria-label="About this window" onClick={() => open('About')}>
           <CircleHelp />
         </button>
       </header>
-      <section className="nw-stage" aria-label={name === 'photo' ? 'My portrait' : portraits[name] + ' portrait'}>
-        {!pocket && !visualError && <Gaussian name={name} speech={speech} thinking={!!busy} onError={failed} />}
+      <section className="nw-stage" aria-label={portrait === PHOTO ? name : name + ' portrait'}>
+        {head && !visualError && <Gaussian name={head} speech={speech} thinking={!!busy} onError={failed} />}
         {visualError && <p role="alert">This portrait needs WebGL 2. Try another portrait or reload.</p>}
-        <div ref={host} hidden={!pocket} className="nw-pocket" />
+        <div ref={host} hidden={!source.open} className="nw-pocket" />
       </section>
       <div className="nw-controls">
-        <button onClick={() => open('Portraits')} aria-haspopup="dialog">
+        <button onClick={showPortraits} aria-haspopup="dialog">
           <span>
-            <strong>{portraits[name]}</strong>
-            <small>{pocket ? 'Pocket Avatar' : 'Gaussian'}</small>
+            <strong>{name}</strong>
+            <small>{renderer ?? source.label}</small>
           </span>
           <ChevronDown />
         </button>
@@ -275,7 +270,7 @@ export function NeuralWindow() {
             </button>
           )}
         </div>
-        {!pocket && !neuralVoice && notice.startsWith('Caption only') && (
+        {!source.open && !neuralVoice && notice.startsWith('Caption only') && (
           <button
             className="nw-voice"
             onClick={() => {
@@ -355,10 +350,10 @@ export function NeuralWindow() {
           <>
             <p>Gaussian · WebGL 2</p>
             <div className="nw-heads">
-              {heads.map((id) => (
-                <button key={id} aria-pressed={id === name} onClick={() => choose(id)}>
-                  {id === name && <Check />}
-                  {portraits[id]}
+              {GAUSSIAN.map((next) => (
+                <button key={next.id} aria-pressed={next === portrait} onClick={() => choose(next)}>
+                  {next === portrait && <Check />}
+                  {next.name}
                 </button>
               ))}
             </div>
@@ -368,23 +363,29 @@ export function NeuralWindow() {
             </label>
             <hr />
             <p>Pocket Avatar · WebGPU</p>
-            <button onClick={() => choose('mara')}>
+            <button disabled={advice?.pocket?.verdict === 'no'} onClick={() => choose(MARA)}>
               <ScanFace />
               Load Mara
             </button>
-            <small>About 100 MB for the face and 33 MB for speech.</small>
+            <small>
+              {advice?.pocket?.verdict === 'no'
+                ? advice.pocket.notes.join(' ')
+                : 'About 100 MB for the face and 33 MB for speech.'}
+            </small>
             <button onClick={() => open('Camera')}>
               <Camera />
               Make a portrait
             </button>
             <small>Switching portraits clears this chat.</small>
+            <hr />
+            <HostPortraits advice={advice} connect={connect} choose={choose} />
           </>
         )}
         {panel === 'Camera' && (
           <CameraPanel
             canChat={!!brain.current}
             finish={(mode, photo, question) => {
-              if (mode === 'portrait') choose('photo', photo)
+              if (mode === 'portrait') choose(PHOTO, photo)
               else ask(question, photo)
             }}
           />
@@ -392,7 +393,7 @@ export function NeuralWindow() {
         {panel === 'Local chat' && (
           <>
             <p>
-              Ask {portraits[name]} a question on this device. The last four text exchanges stay in this window until
+              Ask {name} a question on this device. The last four text exchanges stay in this window until
               you change portraits or leave.
             </p>
             <p>
@@ -433,7 +434,7 @@ export function NeuralWindow() {
                   brain.current?.end()
                   brain.current = undefined
                   setChat(false)
-                  setLine(greeting(name))
+                  setLine(greeting(portrait))
                   setDraft('')
                   setNotice('')
                   setPanel(null)

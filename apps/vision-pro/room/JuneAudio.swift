@@ -161,12 +161,21 @@ private final class JuneCapture: @unchecked Sendable {
     private let lock = NSLock()
     private let input: AVAudioPCMBuffer
 
-    init(rate: Double) throws {
+    // Two consecutive 20 ms windows above the energy floor. A hint never
+    // changes which samples are recorded or when the user chooses to send.
+    private let window: Int
+    private var count = 0
+    private var energy: Float = 0
+    private var activeWindows = 0
+    var heardSpeech: Bool { lock.withLock { activeWindows == 2 } }
+
+    init(rate: Double, detectSpeech: Bool = false) throws {
         guard rate.isFinite, (8_000...192_000).contains(rate),
             let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
             let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * 15))
         else { throw JuneAudioError.noInput }
         input = buffer
+        window = detectSpeech ? Int(rate / 50) : 0
     }
 
     var tap: AVAudioNodeTapBlock {
@@ -177,6 +186,17 @@ private final class JuneCapture: @unchecked Sendable {
             guard n > 0, let dst = input.floatChannelData?[0] else { return }
             (dst + Int(input.frameLength)).update(from: src, count: Int(n))
             input.frameLength += n
+            guard window > 0, activeWindows < 2 else { return }
+            for i in 0..<Int(n) {
+                energy += src[i] * src[i]
+                count += 1
+                if count == window {
+                    activeWindows = energy >= Float(window) * 0.012 * 0.012 ? activeWindows + 1 : 0
+                    count = 0
+                    energy = 0
+                    if activeWindows == 2 { break }
+                }
+            }
         }
     }
 
@@ -275,7 +295,9 @@ private final class JuneCapture: @unchecked Sendable {
         capture = nil
     }
 
-    func beginMic() async throws {
+    var heardSpeech: Bool { capture?.heardSpeech == true }
+
+    func beginMic(detectSpeech: Bool = false) async throws {
         interrupt()
         // Releasing push-to-talk during the system prompt cancels this request.
         let request = UUID()
@@ -296,7 +318,7 @@ private final class JuneCapture: @unchecked Sendable {
         let format = node.outputFormat(forBus: 0)
         guard format.channelCount > 0, !format.isInterleaved, format.commonFormat == .pcmFormatFloat32
         else { throw JuneAudioError.noInput }
-        let recorder = try JuneCapture(rate: format.sampleRate)
+        let recorder = try JuneCapture(rate: format.sampleRate, detectSpeech: detectSpeech)
         node.installTap(onBus: 0, bufferSize: 1024, format: format, block: recorder.tap)
         do { try input.start() } catch {
             node.removeTap(onBus: 0)

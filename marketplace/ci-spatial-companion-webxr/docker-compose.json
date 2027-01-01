@@ -43,6 +43,12 @@
       "image": "ghcr.io/companionintelligence/ci-spatial-companion-proxy:latest",
       "internalPort": 8787,
       "addToMainNetwork": true,
+      "volumes": [
+        {
+          "hostPath": "${APP_DATA_DIR}/data/neural",
+          "containerPath": "/run/neural"
+        }
+      ],
       "extraHosts": [
         "host.docker.internal:host-gateway"
       ],
@@ -78,6 +84,10 @@
         {
           "key": "APP_STT_URL",
           "value": "http://whisper:8081"
+        },
+        {
+          "key": "APP_NEURAL_SOCKET",
+          "value": "/run/neural/host.sock"
         }
       ]
     },

@@ -16,6 +16,9 @@ import type { LLMMessage, LLMParams, LLMResult } from '../llmTypes'
 import { hostedJune } from '../../../config/runtimeConfig'
 import { createBreathSplitter, hostedBreaths } from './breathSplit'
 import { createProxyAnswer } from './proxyAnswer'
+import { selectiveHistory, SelectiveInputError } from './selectiveHistory'
+import { speechModel } from './speechTurn'
+import { spokenOpening } from './spokenOpening'
 import { proxyOpeningEnd } from './proxyOpening'
 
 // Match the gateway's history window before serializing. Bound escaped UTF-8
@@ -68,7 +71,8 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
   let fullResponse = ''
   const answer = createProxyAnswer()
   const splitter = createBreathSplitter()
-  const hosted = hostedJune() === 'live' && llmUrl === '/api/chat' ? hostedBreaths() : null
+  const hosted = hostedJune() === 'live' && llmUrl === '/api/chat'
+  const spoken = hosted ? hostedBreaths() : params.speechTurn ? spokenOpening() : null
 
   const emitBreath = (breath: string) => {
     responseCallback?.({
@@ -88,8 +92,8 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
       return
     }
 
-    if (hosted) {
-      for (const breath of hosted(fragment ?? '', finished)) emitBreath(breath)
+    if (spoken) {
+      for (const breath of spoken(fragment ?? '', finished)) emitBreath(breath)
     } else if (fragment && fragmentCounter === 0) {
       // Never pass an undecided opening to the normal splitter. It could
       // mistake punctuation inside a decimal or a title for a boundary.
@@ -105,7 +109,7 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
 
     if (finished) {
       // The buffered tail is the reply's last breath, so it is spoken before the final chunk.
-      const leftover = !hosted && fragmentCounter === 0 ? fullResponse : splitter.finish()
+      const leftover = !spoken && fragmentCounter === 0 ? fullResponse : splitter.finish()
       if (leftover?.trim()) emitBreath(leftover)
 
       if (fullResponse.length && responseCallback) {
@@ -121,19 +125,32 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
   }
 
   try {
-    const allMessages = [...messages, { role: 'user' as const, content: userMessage }]
+    const allMessages = !hosted && llmModel === speechModel
+      ? selectiveHistory(messages, userMessage)
+      : [...messages, { role: 'user' as const, content: userMessage }]
+    if (allMessages instanceof SelectiveInputError) {
+      void params.speechTurn?.cancel()
+      setThinking?.(false)
+      return { success: false, error: allMessages }
+    }
 
+    const voice = !hosted && params.speechTurn
+      ? await params.speechTurn.claim(llmUrl, llmModel, allMessages.slice(0, -1), requestSignal)
+      : undefined
+    if (requestSignal.aborted || latest() > interrupt) return { success: false, error: new Error('interrupted') }
     const response = await fetch(llmUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         messages: (hosted ? hostedHistory(allMessages) : allMessages).map((m) => ({ role: m.role, content: m.content })),
         model: llmModel || undefined,
-        sessionId
+        sessionId,
+        ...(llmModel === 'qwen4:35b-a3b' && params.speechTurn?.loadSession && { speechSession: params.speechTurn.loadSession }),
+        voice
       }),
       signal: requestSignal,
       // A redirect would pass the conversation on to a host the person was not asked about.
-      ...(consentApplies() && { redirect: 'error' as const })
+      ...((voice || params.speechTurn || consentApplies()) && { redirect: 'error' as const })
     })
 
     if (!response.ok || !response.body) {

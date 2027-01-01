@@ -1,0 +1,30 @@
+
+@@system
+Linux x86_64
+
+@@disk
+1298456408
+
+@@cpu
+AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
+
+@@cores
+32
+
+@@meminfo
+MemTotal:       127102632 kB
+MemAvailable:   57366480 kB
+
+@@amd
+2147483648 2116943872 117519155200 47959347200
+
+@@gfx
+110501
+
+@@rocm
+kfd
+lib
+
+@@nvidia
+
+@@end

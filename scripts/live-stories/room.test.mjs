@@ -1,7 +1,7 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { messages, stories, clauses, model } from './turn.mjs'
-import { nativeRoom, room, primeRoom } from './room.mjs'
+import { loadRoom, nativeRoom, room, primeRoom } from './room.mjs'
 const headers = { 'x-companion-room': '1' }
 test('Reject browser, missing and forwarded room requests on the loopback voice gateway', () => {
   assert.equal(nativeRoom(headers, null), true)
@@ -63,4 +63,68 @@ test('A failed room preparation forces a fresh placement check', async () => {
   })
   assert.equal(await gateway.pending, false)
   assert.equal(gateway.take(), undefined)
+})
+
+const onset = { session: 'visitor', speechStart: true }
+const fresh = () => ({
+  session: 'pool-session',
+  allowSpeechStart: true,
+  busy: false,
+  expires: Date.now() + 60_000,
+  history: [['sensitive', 'private']]
+})
+const loadMeta = {
+  served: 'beta-max',
+  backend: 'ollama',
+  id: 'test',
+  reported: model,
+  status: 200
+}
+const loaded = { model, done: true, done_reason: 'load' }
+
+test('The first onset loads only the model in the same pool session and never blocks a real turn', async () => {
+  const turn = fresh()
+  const ctrl = new AbortController()
+  const calls = []
+  async function* request(input, signal) {
+    assert.equal(signal, ctrl.signal)
+    calls.push(input)
+    yield { meta: loadMeta }
+    yield loaded
+  }
+  const hint = loadRoom(turn, onset, ctrl.signal, 'beta-max', request)
+  assert.equal(turn.busy, false)
+  await assert.rejects(loadRoom(turn, onset, ctrl.signal, 'beta-max', request), /Invalid room start/)
+  assert.equal(await hint, true)
+  assert.deepEqual(calls, [{ session: turn.session, messages: [] }])
+  assert.deepEqual(turn.history, fresh().history)
+})
+
+test('Refuse disabled, busy, expired, malformed or mixed speech starts without contacting Hub', async () => {
+  let calls = 0
+  const check = (turn, input) => loadRoom(turn, input, new AbortController().signal, 'beta-max', () => calls++)
+  for (const turn of [undefined, { allowSpeechStart: false }, { busy: true }, { expires: 0 }]) {
+    await assert.rejects(check(turn && { ...fresh(), ...turn }, onset), /Invalid room start/)
+  }
+  for (const extra of [{ pcm: 'no' }, { text: '' }, { speechStart: false }, { prepare: true }]) {
+    await assert.rejects(check(fresh(), { ...onset, ...extra }), /Invalid room start/)
+  }
+  assert.equal(calls, 0)
+})
+
+test('An aborted, misrouted, missing, or generated load response cannot claim readiness', async () => {
+  const ctrl = new AbortController()
+  for (const rows of [
+    [loaded],
+    [{ meta: loadMeta }],
+    [{ meta: { ...loadMeta, served: 'elsewhere' } }, loaded],
+    [{ meta: loadMeta }, { ...loaded, message: { content: 'text' } }],
+    [{ meta: loadMeta }, { ...loaded, done_reason: 'stop' }]
+  ]) {
+    assert.equal(await loadRoom(fresh(), onset, ctrl.signal, 'beta-max', () => rows), false)
+  }
+  ctrl.abort()
+  let calls = 0
+  assert.equal(await loadRoom(fresh(), onset, ctrl.signal, 'beta-max', () => calls++), false)
+  assert.equal(calls, 0)
 })

@@ -4,6 +4,8 @@ Open **Gallery → People → Neural window** in the web app. In Companion Hub, 
 
 [Gallery story](../packages/core/src/components/gallery/Gallery.stories.tsx) · [Hub action tests](https://github.com/companionintelligence/Companion-Hub/blob/dev/packages/frontend/src/modules/app/containers/app-actions/app-actions.test.tsx) · [Browser acceptance test](../scripts/check-neural-window.mjs)
 
+To use a stronger graphics chip, choose **Portraits → Find a render host** and select a FlashHead portrait. The Gaussian face speaks while the host gets ready. FlashHead takes over automatically when its pictures match the sound. Your host receives the synthesized voice. [Setup and timing](NEURAL-PLUGINS.md#how-a-line-plays) · [Switching tests](../apps/web/src/neural/hosted.dom.test.ts)
+
 To keep inference and rendering on a separate private machine, use [Private phone calls](../scripts/live-presenter/CALLS.md). The [phone test](../scripts/check-host-call.mjs) runs with model downloads blocked.
 
 ## Try a conversation
@@ -73,7 +75,7 @@ pnpm check:stories
 node scripts/check-neural-window.mjs http://127.0.0.1:5173
 ```
 
-The browser check needs ffmpeg, Chromium and a WebGPU-capable adapter. Pass `--executable-path /path/to/chromium` for another local Chromium installation. The test rejects non-loopback targets, uses Mara as the camera and Jane’s bundled recording as the microphone, and rejects API calls and third-party requests.
+The browser check needs ffmpeg, Chromium and a WebGPU-capable adapter. Pass `--executable-path /path/to/chromium` for another local Chromium installation. If it says that Pocket Avatar needs 16-bit support, use a newer Chromium. Version 161 works on an M2 Max where the bundled 145 doesn’t. The test rejects non-loopback targets, uses Mara as the camera and Jane’s bundled recording as the microphone, and rejects API calls and third-party requests.
 
 ### Credits and deployment
 

@@ -101,7 +101,9 @@ Recognition runs wherever the ASR worker is configured, including a remote worke
 
 ### Cold starts in the private room
 
-In room mode the server starts a placement probe while recognition and synthesis load. The first prepare request can claim that verified session once, within 15 seconds of probe completion. An expired, failed or already claimed probe requires new placement. Each generated reply still has to pass its own host and model checks. See [readiness tests](room.test.mjs) and [streaming route tests](turn.test.mjs).
+By default the room server starts a placement probe while recognition and synthesis load. The first prepare request can claim that verified session once, within 15 seconds of probe completion. An expired, failed or already claimed probe requires new placement. Each generated reply still has to pass its own host and model checks. See [readiness tests](room.test.mjs) and [streaming route tests](turn.test.mjs).
+
+For a cold Qwen4 trial, add `AVATAR_ROOM_SPEECH_START=1` to the room command. This skips the model probe at process launch and connection. Speech workers still start as usual. The [native client](../../apps/vision-pro/room/JuneVoice.swift) waits for sustained input during the first recording, then sends a single session hint. The gateway requests an empty message list on the same Hub session. Sending the recording never waits for this optional request. Use a broker that forwards empty lists to Ollama or connect directly through the authenticated Hub. An ignored hint falls back to the ordinary turn. Simulator replays measure the visitor’s playing audio. See [input tests](../../apps/vision-pro/tests/JuneAudioTests.swift) and [load and isolation tests](room.test.mjs).
 
 The default room worker loads only June’s US English voice. For a CPU host with the Companion timestamped Kokoro service already installed, the TTS worker can instead set these environment variables.
 

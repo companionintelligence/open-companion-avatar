@@ -8,6 +8,8 @@ import { useConversationService } from './conversation/useConversationService'
 import type { ConversationId, ConversationMessage } from './conversation/conversationType'
 import type { EmotionType } from './emote/emoteTypes'
 import { useEmoteService } from './emote/useEmoteService'
+import { speechOnset, usesSpeechLoad } from './llm/models/speechOnset'
+import type { SpeechTurn } from './llm/models/speechTurn'
 import { useLLMService } from './llm/llmService'
 import type { LLMPerformRequest, LLMResponse, LLMStatusUpdate } from './llm/llmTypes'
 import { createReactionFromMessage } from '../integration/reactionIntegration'
@@ -204,7 +206,8 @@ export interface AgentService {
     getMessagebyId: (id: ConversationId) => ConversationMessage
 
     // Convenience actions  
-    submitMessage: (message: string, source?: 'voice', roomFactId?: string) => void
+    prepareVoice?: () => SpeechTurn | undefined
+    submitMessage: (message: string, source?: 'voice', roomFactId?: string, speechTurn?: SpeechTurn) => void
     toggleMicrophone: (isRecording: boolean) => void
     triggerBargein: () => void
   }
@@ -379,6 +382,11 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   const refusalRef = useRef({ trouble: '', at: 0 })
   // The utterances not yet sent or dropped, in the order they were spoken, one request each to the server's
   // transcription, and when the last of them has been dealt with.
+  const onsetRef = useRef<SpeechTurn | undefined>(undefined)
+  const discardOnset = () => {
+    void onsetRef.current?.cancel()
+    onsetRef.current = undefined
+  }
   const transcribingRef = useRef(new Set<PendingTranscript>())
   const transcriptsDealtRef = useRef<Promise<void>>(Promise.resolve())
   // With barge-in off: whether the utterance now being heard began while the avatar was speaking.
@@ -637,6 +645,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
    * and Stop and turning the mic off drop them too.
    */
   const dropTranscripts = () => {
+    discardOnset()
     for (const { controller } of transcribingRef.current) controller.abort()
     transcribingRef.current.clear()
   }
@@ -646,7 +655,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
    * transcription leaves the others pending: they were spoken after it. It has also been looked at already, when it
    * came in (transcribeUtterance).
    */
-  const startTurn = (text: string, transcript = false, roomFactId?: string) => {
+  const startTurn = (text: string, transcript = false, roomFactId?: string, speechTurn?: SpeechTurn) => {
     if (!transcript) {
       dropTranscripts()
       offerCrisisHelp(text)
@@ -671,7 +680,8 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       setTimeout(() => turnsRef.current.assent(), FIRST_STEP_MS)
       return
     }
-    llmService.actions.processUserInput({
+    return llmService.actions.processUserInput({
+      ...(speechTurn && { speechTurn }),
       text: (!danger && heard?.question) || text,
       ...(guided && { roomFactId }),
       human: true,
@@ -682,12 +692,12 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   }
 
   /** What the user has said: the next turn, or with Auto-submit off, words for the message box. A stop never waits. */
-  const takeSpoken = (text: string, transcript = false) => {
+  const takeSpoken = (text: string, transcript = false, speechTurn?: SpeechTurn) => {
     // Now, because words for the message box may never be sent.
     if (!transcript) offerCrisisHelp(text)
     if (!appConfig.autoSubmitEnabled && !asksToStop(text, characterName(avatar))) return setDictated({ text })
     markLatency('stt-final')
-    startTurn(text, transcript)
+    return startTurn(text, transcript, undefined, speechTurn)
   }
 
   /** Drops what the user has said that is not a turn yet, so that Stop or mic off is not followed by its reply. */
@@ -699,9 +709,11 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
 
   // The handlers of this render. A transcript comes back after later renders, and the actions handed to
   // the app may be kept, so both reach the handlers through this ref rather than close over them.
-  const turns = { startTurn, takeSpoken, cancelTurn, discardVoiceInput, dropTranscripts, sayLine, assent, speakingNow, look }
+  const startLoading = () => llmService.state.ready ? speechOnset(llmConfig, llmService.state.messages) : undefined
+  const turns = { startLoading, startTurn, takeSpoken, cancelTurn, discardVoiceInput, dropTranscripts, sayLine, assent, speakingNow, look }
   const turnsRef = useRef(turns)
   turnsRef.current = turns
+  const prepareVoice = useCallback(() => turnsRef.current.startLoading(), [])
 
   // What the avatar has to say about its own movements, whoever gave the order.
   useEffect(
@@ -762,11 +774,14 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
    * the long one ahead of it.
    */
   const transcribeUtterance = (audio: ArrayBuffer) => {
+    const speechTurn = onsetRef.current
+    onsetRef.current = undefined
     // With barge-in off the browser's recognizer is off while the avatar speaks; this is the same here.
-    if (!appConfig.bargeInEnabled && (heardOverReplyRef.current || speakingNow())) return
+    if (!appConfig.bargeInEnabled && (heardOverReplyRef.current || speakingNow())) return void speechTurn?.cancel()
 
     const utterance: PendingTranscript = { controller: new AbortController(), answered: false }
     const { signal } = utterance.controller
+    if (speechTurn) signal.addEventListener('abort', () => void speechTurn.cancel(), { once: true })
     transcribingRef.current.add(utterance)
     const request = transcribeRemote(audio, VAD_SAMPLE_RATE, {
       language: sttConfig.language.split('-')[0],
@@ -784,8 +799,18 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
         if (appConfig.autoSubmitEnabled) turnsRef.current.cancelTurn()
         limitTheWaitFor(utterance)
         await earlier
-        if (!signal.aborted) turnsRef.current.takeSpoken(result.text, true)
-      } else if (!result.ok && !result.refused && !signal.aborted) callbacks.onTranscriptionFailed?.()
+        if (!signal.aborted) {
+          // Preserve recognition order without serializing the next utterance behind model generation.
+          const work = turnsRef.current.takeSpoken(result.text, true, speechTurn)
+          if (speechTurn && work) {
+            void work.then(speechTurn.cancel, speechTurn.cancel)
+            return
+          }
+        }
+      }
+      void speechTurn?.cancel()
+      if (!result.ok && !result.refused && !signal.aborted) callbacks.onTranscriptionFailed?.()
+    }).finally(() => {
       transcribingRef.current.delete(utterance)
     })
     transcriptsDealtRef.current = Promise.allSettled([earlier, dealt]).then(() => {})
@@ -798,6 +823,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   // Initialize VAD service. It calls the handlers of the current render (see useVADService).
   const vad = useVADService({
     config: { ...vadConfig, microphoneEnabled: vadConfig.microphoneEnabled && !pageHidden },
+    shortTurns: sttConfig.remote && appConfig.autoSubmitEnabled && usesSpeechLoad(llmConfig),
     onVADResult: (result) => {
       callbacks.onVADResult?.(result)
     },
@@ -805,8 +831,13 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       // Browser recognition can finalize before the detector closes the utterance.
       if (!sttConfig.remote) beginTurn()
       heardOverReplyRef.current = sttConfig.remote && !appConfig.bargeInEnabled && speakingNow()
+      discardOnset()
+      if (appConfig.autoSubmitEnabled && (appConfig.bargeInEnabled || !speakingNow())) {
+        onsetRef.current = prepareVoice()
+      }
       callbacks.onSpeechStart?.()
     },
+    onMisfire: discardOnset,
     onConfirmedSpeech: () => {
       callbacks.onNextInput?.()
       // A brief noise must not silence the guide. Interrupt the active answer
@@ -824,7 +855,10 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       callbacks.onSpeechEnd?.(audio)
       if (sttConfig.remote) transcribeUtterance(audio)
     },
-    onUnavailable: (error: unknown) => callbacks.onMicUnavailable?.(error)
+    onUnavailable: (error: unknown) => {
+      discardOnset()
+      callbacks.onMicUnavailable?.(error)
+    }
   })
 
   // Initialize STT service: the browser's recognizer, which it never starts when `remote` is on. A stop
@@ -836,23 +870,31 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
         setCurrentInterimTranscript(result.text)
       } else if (result.text.trim()) {
         setCurrentInterimTranscript('')
-        takeSpoken(result.text)
+        const speechTurn = onsetRef.current
+        onsetRef.current = undefined
+        const work = takeSpoken(result.text, false, speechTurn)
+        if (speechTurn) void Promise.resolve(work).then(speechTurn.cancel, speechTurn.cancel)
+      } else {
+        discardOnset()
       }
 
-      console.log('STT: result:', result)
       callbacks.onSTTResult?.(result)
     },
     onInterimTranscript: (text) => {
       setCurrentInterimTranscript(text)
       callbacks.onInterimTranscript?.(text)
     },
-    onDenied: (problem) => callbacks.onSpeechRecognitionDenied?.(problem)
+    onDenied: (problem) => {
+      discardOnset()
+      callbacks.onSpeechRecognitionDenied?.(problem)
+    }
   })
 
   // Transcriptions still pending when the app goes away are not turns.
   useEffect(() => {
     const transcribing = transcribingRef.current
     return () => {
+      void onsetRef.current?.cancel()
       for (const { controller } of transcribing) controller.abort()
     }
   }, [])
@@ -887,15 +929,16 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   // Recorded lines use Web Audio even in browser speech mode. On iOS
   // the tap may have expired by the time the model and audio fetch complete.
   const playsBuffer = ttsConfig.mode !== 'browser' || Boolean(ttsConfig.recordings)
-  const submitMessage = useCallback((message: string, source?: 'voice', roomFactId?: string) => {
-    if (!message.trim()) return
+  const submitMessage = useCallback((message: string, source?: 'voice', roomFactId?: string, speechTurn?: SpeechTurn) => {
+    if (!message.trim()) return void speechTurn?.cancel()
     // Synchronous with the button or key event. Never block the text reply
     // waiting for an unavailable output device, and never start a microphone.
     if (playsBuffer && source !== 'voice') void resumeAudioGraph().catch(() => {})
     // Tap-to-talk starts the clock when the user releases the microphone.
     if (source === 'voice') markLatency('stt-final')
     else beginTurn()
-    turnsRef.current.startTurn(message.trim(), false, roomFactId)
+    const work = turnsRef.current.startTurn(message.trim(), false, roomFactId, speechTurn)
+    if (speechTurn) void Promise.resolve(work).then(speechTurn.cancel, speechTurn.cancel)
   }, [playsBuffer])
 
   const processUserInput = useCallback(
@@ -1006,6 +1049,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       clearAllMessages: conversation.actions.clearAllMessages,
       getMessagebyId: conversation.actions.getMessagebyId,
       // Convenience actions
+      prepareVoice,
       submitMessage,
       toggleMicrophone,
       triggerBargein
@@ -1028,6 +1072,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       conversation.actions.streamMessage,
       conversation.actions.clearAllMessages,
       conversation.actions.getMessagebyId,
+      prepareVoice,
       submitMessage,
       toggleMicrophone,
       triggerBargein
