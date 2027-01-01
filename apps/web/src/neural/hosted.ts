@@ -129,6 +129,7 @@ class HostedFace implements Face {
   private job?: AbortController
   private online = true
   private leadMs = LEAD_MS
+  readonly usesPhonon = true
   readonly automatic: boolean
   readonly loaded: Promise<void>
 
@@ -221,7 +222,9 @@ class HostedFace implements Face {
     const changed = () => {
       if (measured || !pictures.size) return
       measured = true
-      this.leadMs = Math.min(2400, Math.max(640, performance.now() - asked + 5 * PICTURE_MS))
+      // The four-step 24-frame ROCm worker needs one block of lead, even after a fast first batch.
+      const floor = this.options.build === 'flashhead-rocm-384' ? 25 * PICTURE_MS : 640
+      this.leadMs = Math.min(2400, Math.max(floor, performance.now() - asked + 5 * PICTURE_MS))
     }
     this.turn = { id, offset, pictures, changed }
     try {
@@ -259,7 +262,7 @@ class HostedFace implements Face {
     })
   }
 
-  async speak(text: string) {
+  async speak(text: string, prepared?: ArrayBuffer, opening = false) {
     this.stop()
     const controller = (this.job = new AbortController())
     const { signal } = controller
@@ -269,7 +272,7 @@ class HostedFace implements Face {
     let frame = 0
     try {
       await context.resume()
-      const audio = await voice({ people: [{ voice: voicesByHead[head] }] }, 0, text, signal)
+      const audio = prepared ?? await voice({ people: [{ voice: voicesByHead[head] }] }, 0, text, signal)
       const buffer = await context.decodeAudioData(audio)
       signal.throwIfAborted()
       if (!this.automatic && this.online) await this.lead(id, pcm16(buffer.getChannelData(0)), signal)
@@ -288,7 +291,9 @@ class HostedFace implements Face {
       const draw = () => {
         frame = requestAnimationFrame(draw)
         const elapsed = (context.currentTime - begun) * 1000
-        if (this.automatic) this.flash(id, buffer, elapsed)
+        // If the continuation is already queued, leave the opening to the
+        // local face. Avoid a brief video switch before starting the next WAV.
+        if (this.automatic && !(opening && buffer.duration < 4)) this.flash(id, buffer, elapsed)
         const pictures = this.turn?.pictures
         if (!pictures) return
         const index = pictureFor(pictures, elapsed)

@@ -65,7 +65,7 @@ export function pairedSpeech(start = startWorker) {
 
 export function configuredSpeech(start = startWorker) {
   const mode = process.env.AVATAR_MUSEUM_SPEECH_MODE ?? 'paired'
-  check(['paired', 'single', 'progressive'].includes(mode))
+  check(['paired', 'single', 'progressive', 'progressive-cold'].includes(mode))
   return poolWorkers(mode, start)
 }
 
@@ -93,7 +93,8 @@ function poolWorkers(mode, start) {
   // Single-worker startup is specific to the timed June model. Never inherit
   // an arbitrary phonemizer setting or pass the operator's environment through.
   if (mode !== 'paired') check(isAbsolute(env.AVATAR_JUNE_ONNX_DIR || ''))
-  if (mode === 'progressive') env.AVATAR_JUNE_FAST_G2P = '1'
+  if (mode === 'progressive' || mode === 'progressive-cold') env.AVATAR_JUNE_FAST_G2P = '1'
+  if (mode === 'progressive-cold') env.AVATAR_JUNE_COLD_START = '1'
   // Give the timed ONNX worker one short phrase before duplicating CPU work.
   // A refusal or invalid clock still releases the spare immediately.
   const hedgeMs = env.AVATAR_JUNE_ONNX_DIR ? 340 : 75

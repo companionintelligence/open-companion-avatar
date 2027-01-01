@@ -36,7 +36,8 @@ class JuneTests(unittest.TestCase):
         self.modules = patch.dict("sys.modules", onnxruntime=ort, misaki=misaki)
         self.modules.start()
         self.addCleanup(self.modules.stop)
-        self.directory = patch.dict("os.environ", AVATAR_JUNE_ONNX_DIR=str(root), AVATAR_JUNE_FAST_G2P="0")
+        self.directory = patch.dict("os.environ", AVATAR_JUNE_ONNX_DIR=str(root), AVATAR_JUNE_FAST_G2P="0",
+                                    AVATAR_JUNE_COLD_START="0")
         self.directory.start()
         self.addCleanup(self.directory.stop)
         self.phrase = dict(text="ab", voice="bf_emma")
@@ -84,6 +85,48 @@ class JuneTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "dictionary load failed"):
                 speech.synthesizer()(self.phrase)
         self.session.run.assert_not_called()
+
+    @patch.dict("os.environ", AVATAR_JUNE_FAST_G2P="1", AVATAR_JUNE_COLD_START="1")
+    @patch("importlib.metadata.version", return_value="3.8")
+    def test_dictionary_waits_for_a_complete_real_clip(self, version):
+        loading = Future()
+        with patch("timed_kokoro._background_english", return_value=loading) as load:
+            synth = speech.synthesizer()
+            version.assert_called_once_with("en_core_web_sm")
+            options = self.ort.SessionOptions.return_value.add_session_config_entry
+            options.assert_any_call("session.intra_op.allow_spinning", "1")
+            options.assert_any_call("session.force_spinning_stop", "1")
+            load.assert_not_called()
+            with self.assertRaises(ValueError):
+                synth({**self.phrase, "text": ""})
+            self.session.run.assert_not_called()
+            load.assert_not_called()
+            first = synth(self.phrase)
+            self.assertEqual(first["ipa"], [[.025, "b", .025], [.05, "a", .05]])
+            load.assert_called_once_with()
+            self.assertEqual(synth(self.phrase)["ipa"], first["ipa"])
+            loading.set_result(lambda text: (text, []))
+            self.assertEqual(synth(self.phrase)["ipa"], [[.025, "a", .025], [.05, "b", .05]])
+            load.assert_called_once_with()
+
+    @patch.dict("os.environ", AVATAR_JUNE_FAST_G2P="1", AVATAR_JUNE_COLD_START="1")
+    @patch("importlib.metadata.version", return_value="3.8")
+    def test_deferred_dictionary_failure_stops_the_next_clip(self, version):
+        loading = Future()
+        with patch("timed_kokoro._background_english", return_value=loading):
+            synth = speech.synthesizer()
+            synth(self.phrase)
+            loading.set_exception(RuntimeError("dictionary load failed"))
+            with self.assertRaisesRegex(RuntimeError, "dictionary load failed"):
+                synth(self.phrase)
+            self.session.run.assert_called_once()
+
+    @patch.dict("os.environ", AVATAR_JUNE_COLD_START="1")
+    def test_cold_option_requires_progressive_mode(self):
+        speech.synthesizer()
+        self.early.assert_not_called()
+        options = self.ort.SessionOptions.return_value.add_session_config_entry
+        options.assert_called_once_with("session.intra_op.allow_spinning", "0")
 
     def test_no_voice_switch_or_incomplete_clip(self):
         synth = speech.synthesizer()

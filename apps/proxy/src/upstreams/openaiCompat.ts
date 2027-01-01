@@ -36,7 +36,8 @@ export async function* streamChatCompletions(
   try {
     res = await fetch(`${endpoint.baseUrl}/chat/completions`, {
       method: 'POST',
-      ...((req.voice || req.speechSession) && { redirect: 'error' as const }),
+      // A 307 or 308 would forward the transcript to a different destination.
+      redirect: 'error',
       headers: {
         ...((req.voice || req.speechSession) && { 'X-Hub-Pool-Session': req.voice?.session ?? req.speechSession! }),
         'content-type': 'application/json',

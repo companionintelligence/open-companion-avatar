@@ -14,6 +14,7 @@ export function createOllamaAdapter(cfg: ResolvedConfig): UpstreamAdapter {
       try {
         res = await fetch(`${cfg.ollamaUrl}/api/chat`, {
           method: 'POST',
+          redirect: 'error',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             model: req.model || cfg.ollamaModel,
