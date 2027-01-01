@@ -135,6 +135,7 @@ origin is moved until it is.
 | --- | --- |
 | Entering never turns on the microphone | [`ControlOverlay.dom.test.tsx`](../packages/core/src/components/control/ControlOverlay.dom.test.tsx) |
 | Only a press turns it on in a headset, and leaving turns it off again | [`useVoice.dom.test.ts`](../packages/core/src/components/scene/xr/useVoice.dom.test.ts) |
+| Somebody who leaves can come back, in VR and in AR, as often as they like | [`Headset.dom.test.tsx`](../packages/core/src/components/scene/xr/Headset.dom.test.tsx) |
 | Every button on the panel is at least 22 mm high and wide, and the panel never hangs in front of the avatar's face or in a wall | [`panel.node.test.ts`](../packages/core/src/components/scene/xr/panel.node.test.ts) |
 | A finger presses a button each time it lands on it, and only once | [`panelHands.node.test.ts`](../packages/core/src/components/scene/xr/panelHands.node.test.ts) |
 | What is seen over a desk can be pointed at, and the desk itself below its top | [`touchable.node.test.ts`](../packages/core/src/components/scene/stage/touchable.node.test.ts) |

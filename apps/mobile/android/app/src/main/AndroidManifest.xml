@@ -2,9 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- No Android backup: the WebView's storage holds the chat settings and the endpoint the user
-         picked, and nothing in the app restores from a backup. -->
+         picked, and nothing in the app restores from a backup. From Android 12 on, a transfer to a new
+         phone asks only the rules in data_extraction_rules.xml. -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -41,8 +43,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Capacitor's WebView permission handler asks for this together with RECORD_AUDIO, and
-         denies the whole getUserMedia request when it is not declared. -->
+    <!-- Allow WebView to route audio when a visitor chooses voice input. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- Text chat works without a microphone, so the device filter should not exclude others. -->

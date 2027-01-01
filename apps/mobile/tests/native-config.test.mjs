@@ -18,7 +18,7 @@ test('the phone apps are named Companion Avatar on the home screen and in their 
     assert.match(strings, new RegExp(`<string name="${name}">Companion Avatar</string>`));
   }
   const reasons = [...infoPlist.matchAll(/<key>NS\w+UsageDescription<\/key>\s*<string>([^<]*)<\/string>/g)];
-  assert.equal(reasons.length, 3);
+  assert.equal(reasons.length, 4);
   for (const [, reason] of reasons) assert.match(reason, /^Companion Avatar /);
 });
 
@@ -28,6 +28,13 @@ test('iOS says why it uses the microphone and speech recognition', () => {
     const reason = infoPlist.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`))?.[1];
     assert.ok(reason && reason.trim().length > 0, `Info.plist has no ${key}`);
   }
+});
+
+test('the optional Pocket camera preview has a usage description', async () => {
+  const camera = await readFile(path.join(here, '../../web/src/pocket/camera.ts'), 'utf8');
+  assert.match(camera, /getUserMedia/);
+  const reason = infoPlist.match(/<key>NSCameraUsageDescription<\/key>\s*<string>([^<]*)<\/string>/)?.[1];
+  assert.ok(reason && reason.trim().length > 0, 'Info.plist has no NSCameraUsageDescription');
 });
 
 test('iOS says why it reaches a server on the local network', () => {
@@ -71,6 +78,26 @@ test('Companion Avatar mobile config embeds the app and does not load the hosted
   assert.doesNotMatch(config, /server:\s*\{[^}]*url:/s);
 });
 
+test('Capacitor is new enough to keep a page in a frame away from the native functions', async () => {
+  // GHSA-7h4g-wwcm-g79w, fixed in 8.7.0.
+  const versions = ['@capacitor/android', '@capacitor/core', '@capacitor/ios'].map((name) => pkg.dependencies[name]);
+  assert.deepEqual(new Set([...versions, pkg.devDependencies['@capacitor/cli']]), new Set([versions[0]]));
+  const [major, minor] = versions[0].split('.').map(Number);
+  assert.ok(major > 8 || (major === 8 && minor >= 7), `Capacitor ${versions[0]} is older than 8.7`);
+  // The web app inside brings the other half of it, from packages/core.
+  const lock = await readFile(path.join(here, '../../../pnpm-lock.yaml'), 'utf8');
+  assert.deepEqual([...new Set(lock.match(/@capacitor\/core@[\d.]+/g))], [`@capacitor/core@${versions[0]}`]);
+  // Xcode takes the framework from these two files, and Gradle from the third.
+  const swift = await readFile(path.join(here, '../ios/App/CapApp-SPM/Package.swift'), 'utf8');
+  assert.equal(swift.match(/capacitor-swift-pm\.git", exact: "([^"]+)"/)?.[1], versions[0]);
+  const resolved = JSON.parse(
+    await readFile(path.join(here, '../ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'), 'utf8')
+  );
+  assert.equal(resolved.pins.find((pin) => pin.identity === 'capacitor-swift-pm').state.version, versions[0]);
+  const settings = await readFile(path.join(here, '../android/capacitor.settings.gradle'), 'utf8');
+  assert.ok(settings.includes(`@capacitor+android@${versions[0]}_`), 'capacitor.settings.gradle names another version');
+});
+
 test('the device test is built outside the folder that a sync copies into the apps', async () => {
   const bench = await readFile(path.join(here, '../../web/vite.bench.config.ts'), 'utf8');
   const outDir = bench.match(/outDir:\s*'([^']+)'/)?.[1];
@@ -84,10 +111,21 @@ test('Android versionName is the app version and versionCode is a whole number',
   assert.match(gradle, /versionCode\s+[1-9]\d*\s*\n/);
 });
 
-test('Android does not back up the app data to Google', () => {
+test('Android does not back up the app data to Google, or copy it to a new phone', async () => {
   // The WebView's storage holds the chat settings and the endpoint the user picked.
   const application = manifest.match(/<application\b[^>]*>/s)?.[0] ?? '';
   assert.match(application, /android:allowBackup="false"/);
+  // From Android 12 on a transfer from phone to phone does not ask allowBackup, only these rules. A place
+  // that they do not name is copied.
+  assert.match(application, /android:dataExtractionRules="@xml\/data_extraction_rules"/);
+  const rules = await readFile(path.join(here, '../android/app/src/main/res/xml/data_extraction_rules.xml'), 'utf8');
+  assert.doesNotMatch(rules, /<include\b/);
+  for (const way of ['cloud-backup', 'device-transfer']) {
+    const left = rules.match(new RegExp(`<${way}>([^]*?)</${way}>`))?.[1] ?? '';
+    const places = [...left.matchAll(/<exclude domain="(\w+)" path="\." \/>/g)].map((match) => match[1]);
+    const own = ['root', 'file', 'database', 'sharedpref'];
+    assert.deepEqual(places.sort(), [...own, 'external', ...own.map((place) => `device_${place}`)].sort(), way);
+  }
 });
 
 test('the Android app carries the third-party notices', () => {

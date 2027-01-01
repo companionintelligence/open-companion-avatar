@@ -22,6 +22,8 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Companion Avatar uses the camera when you choose a live preview or share a picture with your avatar.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Companion Avatar uses the microphone when you talk to your companion.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

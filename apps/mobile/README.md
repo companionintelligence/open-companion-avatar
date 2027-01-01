@@ -27,8 +27,8 @@ Capacitor's runtime and the Maven libraries Gradle resolves for the release buil
 sync first.
 
 The release build is not debuggable and does not allow Android backup (`allowBackup="false"`: the
-WebView's storage holds the user's settings and chosen server). On Android 12 and later a
-device-to-device transfer can still copy the app's data; `dataExtractionRules` would stop that too.
+WebView's storage holds the user's settings and chosen server). On Android 12 and later,
+`res/xml/data_extraction_rules.xml` also keeps the app's data out of a transfer to a new phone.
 
 ### Signing
 
@@ -66,7 +66,7 @@ The GitHub workflow supports these signing choices.
 - `keystore`: the release key, from the repository secrets `AVATAR_KEYSTORE_BASE64` (the keystore,
   base64), `AVATAR_KEYSTORE_PASSWORD`, `AVATAR_KEY_ALIAS` and `AVATAR_KEY_PASSWORD`. The job decodes the
   keystore into the runner's temp folder and passes the four values to Gradle as the variables above.
-- `throwaway` (default) makes a temporary key for a dry run.
+- `throwaway` (default) makes a temporary key for a dry run. A run that publishes refuses it.
 - `auto` (optional): `keystore` when all four secrets are set, else `throwaway`.
 - `skip`: no APK.
 

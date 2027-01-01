@@ -15,6 +15,7 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(PocketMic.class);
         }
         super.onCreate(state);
+        if (bridge != null) bridge.getWebView().setWebChromeClient(new OneQuestionChromeClient(bridge));
     }
 
     // SystemBars applies its own icon colour from a task it posts to the main thread, so ours
