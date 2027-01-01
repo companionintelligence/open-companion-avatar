@@ -432,6 +432,44 @@ test('the full question waits for unfinished pause recognition and supersedes it
   assert.equal(c.chats()[0].at(-1).content, 'Complete.')
 })
 
+for (const draft of [false, true]) {
+  test(`a withdrawn queued preview yields to the confirmed one (draft=${draft})`, async (t) => {
+    let finish, active
+    const calls = []
+    const c = call(t, {
+      renderer: {
+        prepare: async () => ({ pcm }),
+        async transcribe(audio, signal) {
+          calls.push(audio[0])
+          if (audio[0] !== 1) return audio[0] === 3 ? 'Complete.' : 'Partial.'
+          active = signal
+          return new Promise((resolve) => {
+            finish = resolve
+          })
+        },
+      },
+    })
+    await tick()
+    const id = c.sent[1].id
+    for (const seq of [1, 2, 3]) {
+      c.send({ op: 'preview', id, seq, draft })
+      c.send(Buffer.alloc(16000, seq))
+      await tick()
+      c.send({ op: seq === 3 ? 'confirm' : 'forget', id, seq })
+    }
+    await tick()
+    assert.deepEqual(calls, [1])
+    assert.equal(active.aborted, false)
+    assert.deepEqual(c.chats(), [])
+    finish('Stale.')
+    await tick()
+    assert.deepEqual(calls, [1, 3])
+    assert.deepEqual(c.chats().map((messages) => messages.at(-1).content), ['Complete.'])
+    assert.equal(c.sent[2].text, 'Complete.')
+    assert.equal(c.events().at(-1), 'spoken')
+  })
+}
+
 test('the fast path prepares just one local opening and waits for explicit confirmation before playback', async (t) => {
   const prepared = [],
     spoken = []

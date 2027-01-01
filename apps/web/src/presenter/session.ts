@@ -8,6 +8,7 @@ import { MAX_WAIT, PictureTurn, openingExtension, videoLead, type ActorName } fr
 
 export type Phase = 'Connecting' | 'Ready' | 'Opening mic' | 'Listening' | 'Thinking' | 'Speaking' | 'Offline'
 export type State = {
+  replyMs?: number
   engine?: 'flash' | 'pocket'
   handsFree?: boolean
   phase: Phase
@@ -151,6 +152,8 @@ export class PresenterSession<A extends CallActor = ActorName> {
   private interruptible = false
   private pauseRecognition = false
   private localDraft = false
+  private readonly measure = this.phone && new URLSearchParams(location.search).get('timing') === '1'
+  private voiceEnded?: number
   private previews = 0
   private preview?: Int16Array
   private interrupted?: { id: string; frames: number; ack: boolean; spoken: boolean; ended: boolean }
@@ -578,7 +581,12 @@ export class PresenterSession<A extends CallActor = ActorName> {
           // Retain at least one frame of visible preroll before speech.
           const available = 0.045 + Math.max(0, this.videoCutoff - performance.now()) / 1000
           this.until = ctx.currentTime + Math.min(lead, available)
-        } else this.until = ctx.currentTime + 0.025
+        } else {
+          // Gaussian renderers start on the audio callback itself. Pocket
+          // can instead be up to 18 ms ahead of the planned capture.
+          const direct = this.localDraft && this.actor !== 'mara'
+          this.until = ctx.currentTime + (direct ? 0.012 : 0.025)
+        }
         this.requestPaint()
       }
       const start = Math.max(this.until, ctx.currentTime + 0.012)
@@ -592,6 +600,14 @@ export class PresenterSession<A extends CallActor = ActorName> {
       this.sources.add(source)
       source.onended = () => this.sources.delete(source)
       source.start(start)
+      if (this.voiceEnded !== undefined && !p.offset) {
+        const onset = raw.findIndex((sample) => Math.abs(sample) > 160)
+        if (onset >= 0) {
+          const ms = performance.now() - this.voiceEnded + (start - ctx.currentTime) * 1000 + onset / 24
+          this.update({ replyMs: Math.round(ms) })
+        }
+        this.voiceEnded = undefined
+      }
       this.samples += raw.length
       this.until = start + audio.duration
       this.arm()
@@ -721,6 +737,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
   }
   private beginListening() {
     this.reserve()
+    this.voiceEnded = undefined
     this.update({ phase: 'Listening', caption: '', video: false })
     clearTimeout(this.micTimer)
     // VoiceGate bounds each utterance to 19 s. Silence does not consume
@@ -773,6 +790,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
       node.onprocessorerror = stop
       for (const t of stream.getTracks()) t.addEventListener?.('ended', stop, { once: true })
       if (handsFree && this.pauseRecognition) node.port.postMessage(this.localDraft ? 'draft' : 'preview')
+      if (handsFree && this.measure) node.port.postMessage('measure')
       node.port.onmessage = ({ data }) => {
         if (this.disposed || this.node !== node) return
         if (handsFree && data === 'resume') {
@@ -826,6 +844,13 @@ export class PresenterSession<A extends CallActor = ActorName> {
             }
           }
           return
+        }
+        if (handsFree && this.measure && data?.recording instanceof Int16Array) {
+          // Capture and playback have independent clocks. Convert the
+          // measured silence and any worklet dispatch delay to wall time.
+          const dispatch = data.end ? Math.max(0, capture!.currentTime * 16000 - data.end) : 0
+          this.voiceEnded = performance.now() - (data.quiet + dispatch) / 16
+          data = data.recording
         }
         if (!(data instanceof Int16Array) || data.length < 4000 || data.length > 320000) {
           this.discard()
@@ -928,6 +953,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     if (!this.disposed) this.socket.send(JSON.stringify({ op: 'forget', id: this.id, seq: this.previews }))
   }
   private releaseMic() {
+    this.voiceEnded = undefined
     try {
       this.forgetPreview()
     } catch {

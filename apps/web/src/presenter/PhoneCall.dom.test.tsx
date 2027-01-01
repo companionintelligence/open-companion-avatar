@@ -382,6 +382,39 @@ it('ends an active session without parking and retries with a fresh canvas', () 
   expect(calls[1].park).not.toHaveBeenCalled()
 })
 
+it.each(['end', 'pagehide', 'hidden', 'offline'])('redacts the guest on %s and reconnects only on request', (action) => {
+  saveProfile({ actor: 'mara', prefs: { displayName: 'Robin', photo: '/9j/2Q==' } })
+  render(<PhoneCall />)
+  const panel = openPicker()
+  fireEvent.click(panel.getByRole('button', { name: 'Robin' }))
+  fireEvent.click(panel.getByRole('button', { name: 'Save and call' }))
+  const guest = calls.at(-1)!
+  const frame = screen.getByLabelText('Robin portrait')
+  act(() => guest.sink({ ...connected, idle: true, caption: 'Private conversation' }))
+  expect(document.querySelector('img[src^="data:"]')).toBeTruthy()
+  if (action === 'end') fireEvent.click(screen.getByRole('button', { name: 'End call' }))
+  if (action === 'pagehide') {
+    openPicker()
+    fireEvent(window, new Event('pagehide'))
+  }
+  if (action === 'hidden') {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    fireEvent(document, new Event('visibilitychange'))
+    hidden.mockReturnValue(false)
+  }
+  if (action === 'offline')
+    act(() => guest.sink({ ...connected, phase: 'Offline', idle: true, caption: 'Private conversation' }))
+  expect(document.querySelector('canvas, img[src^="data:"], dialog')).toBeNull()
+  expect(document.body.innerHTML).not.toMatch(/Robin|Private conversation/)
+  expect(calls.at(-1)).toBe(guest)
+  const settings = openPicker()
+  expect(settings.getByRole('button', { name: 'Robin' })).toBeTruthy()
+  fireEvent.click(settings.getByRole('button', { name: 'Close picker' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+  expect(calls.at(-1)?.prefs).toEqual(guest.prefs)
+  expect(screen.getByLabelText('Robin portrait')).not.toBe(frame)
+})
+
 it('distinguishes voice readiness from guest animation without covering the conversation', () => {
   cold = true
   saveProfile({ actor: 'mara', prefs: { displayName: 'Guest', photo: '/9j/2Q==' } })
@@ -404,9 +437,11 @@ it('distinguishes voice readiness from guest animation without covering the conv
     act(() => guest.sink({ ...connected, phase }))
     expect(hint()).toBeNull()
   }
-  act(() => guest.sink({ ...connected, idle: true }))
+  fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+  const resumed = calls.at(-1)!
+  act(() => resumed.sink({ ...connected, idle: true }))
   expect(hint()).toBeNull()
-  act(() => guest.sink(connected))
+  act(() => resumed.sink(connected))
   fireEvent.click(screen.getByRole('button', { name: 'End call' }))
   expect(hint()).toBeNull()
 })

@@ -1664,3 +1664,43 @@ test('forward a completion hint only while its exact local draft is active', asy
   expect(port.postMessage).not.toHaveBeenCalled()
   expect(s.state()?.phase).toBe('Listening')
 })
+
+test('phone Gaussian calls can use the short Web Audio queue while Pocket retains its capture lead', () => {
+  const marker = callHost()
+  try {
+    for (const actor of ['john', 'mara'] as const) {
+      const s = studio(false, actor)
+      s.socket.receive({ event: 'intro', via: 'dedicated', pauseRecognition: true, localDraft: true })
+      s.socket.receive({ event: 'ready', id: 'one', renderer: 'gaussian' })
+      s.session.ask('Hello')
+      s.socket.receive(phrase)
+      expect(s.starts).toEqual([actor === 'john' ? 0.012 : 0.025])
+      s.session.close()
+    }
+  } finally {
+    marker.remove()
+  }
+})
+
+test('optional phone reply timing includes the actual quiet interval and scheduled onset, without telemetry', async () => {
+  const marker = callHost()
+  try {
+    vi.stubGlobal('location', new URL('https://private.example:15443/call?presenter=mara&timing=1'))
+    const s = studio(false, 'mara')
+    s.socket.receive({ event: 'intro', via: 'dedicated', pauseRecognition: true, localDraft: true })
+    s.socket.receive({ event: 'ready', id: 'one', renderer: 'gaussian' })
+    await s.session.listen(true)
+    const port = s.inputs[0].port
+    expect(port.postMessage).toHaveBeenCalledWith('measure')
+    const recording = new Int16Array(20000)
+    port.onmessage({ data: { preview: recording } })
+    port.onmessage({ data: { recording, quiet: 5120 } })
+    await vi.advanceTimersByTimeAsync(50)
+    s.socket.receive({ ...phrase, pcm: btoa('\0'.repeat(480) + '\x01'.repeat(4320)) })
+    expect(s.state()?.replyMs).toBe(405) // 320 quiet + 50 transit + 25 scheduled + 10 onset
+    expect(s.controls().at(-1)).toEqual({ op: 'confirm', id: 'one', seq: 1 })
+    s.session.close()
+  } finally {
+    marker.remove()
+  }
+})

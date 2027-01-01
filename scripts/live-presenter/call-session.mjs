@@ -196,6 +196,7 @@ export function serveCall(ws, { createRenderer, model, capabilities, clearVisit 
       playback: new ReplyPlayback(id),
       answer: '',
       previews: 0,
+      forgottenThrough: 0,
     }
     enter('ready')
     send({ event: 'ready', renderer: 'gaussian', id })
@@ -224,10 +225,13 @@ export function serveCall(ws, { createRenderer, model, capabilities, clearVisit 
   }
   // TinyASR has one decoder per browser. Serialize provisional jobs with
   // the final question even if the caller has already resumed speaking.
-  function recognize(turn, pcm) {
+  function recognize(turn, pcm, previewSeq) {
     const signal = turn.controller.signal
     const job = (turn.recognizer ?? Promise.resolve()).then(() => {
       signal.throwIfAborted()
+      // Skip only withdrawn previews still waiting for the decoder. A
+      // confirmed preview also clears turn.preview but still needs its text.
+      if (previewSeq !== undefined && previewSeq <= turn.forgottenThrough) return ''
       return pcm.some(Boolean) ? renderer.transcribe(pcm, signal) : ''
     })
     // A discarded provisional rejection must not surface on a later turn.
@@ -412,7 +416,7 @@ export function serveCall(ws, { createRenderer, model, capabilities, clearVisit 
         if (!binary || data.length > 320000) return fail('protocol')
         const draft = current.expecting === 'draft'
         current.expecting = false
-        current.preview = recognize(current, data)
+        current.preview = recognize(current, data, current.previews)
         if (draft) current.draft = startDraft(current, current.preview)
         return
       }
@@ -427,6 +431,7 @@ export function serveCall(ws, { createRenderer, model, capabilities, clearVisit 
       if (phase === 'ready' && (confirming || p?.op === 'forget')) {
         if (!current.preview || p.id !== current.id || p.seq !== current.previews) return fail('protocol')
         if (!confirming) {
+          current.forgottenThrough = p.seq
           current.draft?.controller.abort()
           current.draft = undefined
           current.preview = undefined

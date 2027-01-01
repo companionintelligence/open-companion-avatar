@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { recognizeClip } from './call-renderer.mjs'
 
 // The native call workers need no face model. Start listening immediately,
-// while the selected still is visible. Switch to live animation at a phrase
+// while the temporary rig loads. Switch to Pocket at a phrase
 // boundary, without replaying audio or changing its cumulative offsets.
 export function guestVoice(pending, recognize, signal, fail, park, track) {
   let view

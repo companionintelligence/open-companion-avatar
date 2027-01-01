@@ -117,7 +117,7 @@ export function callHost({
       body: castStandby && body,
       photos: castStandby && photos,
     })
-  const rigs = guestRig && photos && synthesize && recognize && guestPool(assets, () => server.listening)
+  const rigs = guestRig && photos && guestPool(assets, () => server.listening)
   if (rigs) server.once('listening', rigs.warm)
   const visits = returnPool(pool ? pool.create : renderer)
   if (pool) server.once('listening', pool.warm)
@@ -166,8 +166,11 @@ export function callHost({
         if (lease) signal.addEventListener('abort', () => lease.close(), { once: true })
         const deliver = lease ? (jpeg, id, sample) => lease.deliver(send, jpeg, id, sample) : send
         const camera = actor === 'mara' && synthesize && !profile.clone ? openingCamera(deliver) : undefined
-        const guest = visit && profile.photo && recognize && synthesize && !profile.clone
-        const track = guest && rigs ? rigs.start(profile, send, signal) : undefined
+        // Idle motion does not depend on a voice engine. A cloned voice
+        // gets no speculative speech, but can drive the rig with confirmed PCM.
+        const photo = visit && profile.photo
+        const guest = photo && recognize && (profile.clone || synthesize)
+        const track = photo && rigs ? rigs.start(profile, send, signal) : undefined
         const capture = camera?.frame ?? deliver
         const { ready: pending, park } = visits.checkout(
           visit,

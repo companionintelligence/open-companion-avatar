@@ -66,7 +66,8 @@ export function PhoneCall() {
     // Only the public preset enters history. Personal settings are
     // reselected in the picker, including after a full page reload.
     const route = '/call?presenter=' + next.actor
-    history.replaceState(null, '', next.prefs.flash ? route + '&renderer=flash' : route)
+    const timing = new URLSearchParams(location.search).get('timing') === '1'
+    history.replaceState(null, '', route + (next.prefs.flash ? '&renderer=flash' : '') + (timing ? '&timing=1' : ''))
   }
 
   useEffect(() => {
@@ -84,6 +85,7 @@ export function PhoneCall() {
     }
     const end = () => {
       stop()
+      if (prefs.photo) setPicker(false)
       endCall()
     }
     const hide = () => {
@@ -116,6 +118,9 @@ export function PhoneCall() {
   const { phase, idle, handsFree, caption, error } = state
   const ready = phase === 'Ready'
   const offline = phase === 'Offline' || ended
+  // Retain the selection for an explicit reconnect, but unmount every
+  // private image, including the last decoded frame and picker thumbnail.
+  const redact = offline && !!prefs.photo
   const replying = phase === 'Thinking' || phase === 'Speaking'
   const preparingFace = prefs.photo && !idle && !offline && (ready || phase === 'Listening' || replying)
   const instructions = {
@@ -164,7 +169,7 @@ export function PhoneCall() {
             setPicker(true)
           }}
         >
-          {custom ? (
+          {custom && !redact ? (
             <Portrait profile={profile} />
           ) : (
             <span className="pc-thumb">
@@ -175,23 +180,25 @@ export function PhoneCall() {
         </button>
       </nav>
       {picker && <CallPicker current={profile} choose={choose} cancel={() => setPicker(false)} />}
-      <div className="pc-picture" data-pocket={actor === 'mara'} data-live={idle}>
+      <div className="pc-picture" data-pocket={actor === 'mara'} data-live={idle && !redact}>
         {/* Keep the same five small images mounted, even with a no-store gateway.
             A private photo, on the other hand, disappears with its connection. */}
         {cast.map((key) => {
           const image = preview(preset(key))
           return image && <img key={key} src={image} hidden={actor !== key || !!prefs.photo} alt="" />
         })}
-        {prefs.photo && <img key={'photo-' + connection.key} src={preview(profile)} alt="" />}
-        <canvas key={connection.key} ref={canvas} aria-label={name + ' portrait'} width={448} height={448} />
-        <strong>{name}</strong>
-        {prefs.flash && !offline && (
+        {!redact && prefs.photo && <img key={'photo-' + connection.key} src={preview(profile)} alt="" />}
+        {!redact && (
+          <canvas key={connection.key} ref={canvas} aria-label={name + ' portrait'} width={448} height={448} />
+        )}
+        <strong>{redact ? 'Private guest' : name}</strong>
+        {!offline && (prefs.flash || state.replyMs !== undefined) && (
           <small className="pc-engine">
-            {state.engine === 'pocket'
-              ? 'Pocket backup'
-              : state.engine === 'flash'
-                ? 'FlashHead'
-                : 'FlashHead…'}
+            {prefs.flash &&
+              (state.engine === 'pocket' ? 'Pocket backup' : state.engine === 'flash' ? 'FlashHead' : 'FlashHead…')}
+            {state.replyMs !== undefined && (
+              <>{prefs.flash && ' · '}Reply {state.replyMs} ms</>
+            )}
           </small>
         )}
         {preparingFace && (
@@ -209,7 +216,7 @@ export function PhoneCall() {
         </span>
       </div>
       <p aria-live="polite" className="pc-line">
-        {ended ? 'Call ended.' : error || caption || instructions[phase]}
+        {ended ? 'Call ended.' : error || (!redact && caption) || instructions[phase]}
       </p>
       <div className="pc-buttons">
         {offline ? (

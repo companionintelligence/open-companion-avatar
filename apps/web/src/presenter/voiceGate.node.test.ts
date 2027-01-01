@@ -229,3 +229,27 @@ test('a question after a long pause gets the full final consonant and a continuo
   feed(0, 1)
   expect(sent).toEqual([clips[1]])
 })
+
+test('idle microphone pre-roll cannot make a short utterance eligible for early submission', () => {
+  for (const idle of [0, 200]) {
+    let preview = 0
+    const sent: Int16Array[] = []
+    const gate = new VoiceGate(
+      (x) => { if (x instanceof Int16Array) sent.push(x) },
+      (x) => { preview = x.length },
+      () => {}
+    )
+    const feed = (value: number, n: number) => {
+      for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(value))
+    }
+    feed(0, idle)
+    feed(0.14, 60)
+    feed(0, 12)
+    expect(preview).toBeGreaterThan(0)
+    gate.completed(preview, true)
+    feed(0, 42)
+    expect(sent).toHaveLength(0)
+    feed(0, 1)
+    expect(sent).toHaveLength(1)
+  }
+})

@@ -69,3 +69,22 @@ test('warm returns skip fitting, interruptions discard in-flight rendered speech
   assert.ok(next.pocket())
   ctrl.abort()
 })
+
+test('a page that finishes opening after Pocket takes over never starts painting', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100 })
+  const ctrl = new AbortController()
+  const pending = Promise.withResolvers()
+  let opened
+  const track = guestTrack((signal) => {
+    opened = signal
+    return pending.promise
+  }, assert.fail, ctrl.signal)
+  t.mock.timers.tick(40)
+  assert.ok(track.pocket())
+  assert.ok(opened.aborted)
+  let draws = 0
+  pending.resolve({ draw: () => ++draws })
+  await tick()
+  assert.equal(draws, 0)
+  ctrl.abort()
+})

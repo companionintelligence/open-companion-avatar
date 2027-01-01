@@ -116,6 +116,8 @@ export function guestTrack(open, send, lifetime) {
   let lines = []
   function stop() {
     clearTimeout(timer)
+    lifetime.removeEventListener('abort', stop)
+    rig = undefined
     lines = []
     controller.abort()
   }
@@ -141,7 +143,9 @@ export function guestTrack(open, send, lifetime) {
   // Let a resumed, already-fitted browser win before spending a spare.
   timer = setTimeout(async () => {
     try {
-      rig = await open(signal, stop)
+      const page = await open(signal, stop)
+      if (signal.aborted) return
+      rig = page
       await paint()
     } catch {
       stop()

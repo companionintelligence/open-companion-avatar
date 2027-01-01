@@ -620,3 +620,49 @@ test('a switch during startup cannot starve unseen presets or block the loader w
   assert.ok(!actor.signal.aborted)
   first.abort()
 })
+
+test('a cloned guest can speak during fitting but never starts speculative synthesis', async (t) => {
+  const { signal, page } = fakeRenderer(t)
+  const wait = Promise.withResolvers()
+  const opened = Promise.withResolvers()
+  const fromBrowser = page.evaluate
+  page.evaluate = (fn, request) => {
+    if (request?.actor) {
+      opened.resolve()
+      return wait.promise
+    }
+    return fromBrowser(fn, request)
+  }
+  const pcm = Buffer.alloc(480, 7).toString('base64')
+  const speak = t.mock.fn(async () => ({ pcm }))
+  const connected = Promise.withResolvers()
+  const server = callHost({
+    origin, assets, html, photos: true,
+    recognize: async () => 'Hello',
+    clones: { names: ['test'], speak, close() {} },
+    connect: (_, config) => connected.resolve(config),
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const ws = new WebSocket('ws://127.0.0.1:' + server.address().port + '/session', {
+    headers: { host, origin },
+  })
+  t.after(() => {
+    wait.resolve()
+    ws.terminate()
+    server.close()
+  })
+  await once(ws, 'open')
+  const { createRenderer } = await connected.promise
+  const result = createRenderer('mara', assert.fail, signal, { clone: 'test', photo: 'AQI=' }, 'visit')
+  await opened.promise
+  const camera = await Promise.race([result, new Promise((resolve) => setImmediate(resolve))])
+  assert.ok(camera, 'The call should be reserved before the fit completes')
+  assert.equal(camera.prepare, undefined)
+  assert.equal(speak.mock.calls.length, 0)
+  const sent = []
+  await camera.speak('Hi', (audio) => sent.push(audio), signal, { id: 'turn', offset: 0 })
+  assert.deepEqual(sent, [pcm])
+  assert.equal(speak.mock.calls.length, 1)
+  wait.resolve()
+})
