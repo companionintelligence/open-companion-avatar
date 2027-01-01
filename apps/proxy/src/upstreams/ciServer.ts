@@ -1,4 +1,5 @@
 import type { ResolvedConfig } from '../config.js'
+import { selectiveModel } from './speech.js'
 import { selectGeneration } from './index.js'
 import type { ChatEvent, ChatMessage, ChatRequest, UpstreamAdapter } from './types.js'
 
@@ -200,15 +201,17 @@ export function createCiServerAdapter(
         : ['', '']
 
       const memoryBlocks = [contextBlock, recallBlock].filter(Boolean)
-      const augmented: ChatMessage[] = memoryBlocks.length
-        ? [
-            {
-              role: 'system',
-              content: `What you remember about the person you are talking to:\n\n${memoryBlocks.join('\n\n')}`
-            },
-            ...req.messages
-          ]
-        : req.messages
+      let augmented = req.messages
+      if (memoryBlocks.length) {
+        const context = `What you remember about the person you are talking to:\n\n${memoryBlocks.join('\n\n')}`
+        // The selective worker has a single system slot. Preserve the original
+        // instructions last, and never write recalled data back to the caller.
+        const singleSystem = generation.name === 'openai' && cfg.openaiModel === selectiveModel &&
+          (!req.model || req.model === selectiveModel) && req.messages[0]?.role === 'system'
+        const prefix: ChatMessage = { role: 'system', content: singleSystem
+          ? `${context}\n\n${req.messages[0].content}` : context }
+        augmented = [prefix, ...req.messages.slice(singleSystem ? 1 : 0)]
+      }
 
       let reply = ''
       for await (const event of generation.chat({ ...req, messages: augmented }, signal)) {

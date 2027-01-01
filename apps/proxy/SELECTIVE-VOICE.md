@@ -1,0 +1,13 @@
+# Selective voice conversations
+
+Use the selective worker with a compatible private Hub. Keep the credential on the proxy. The configured OpenAI-compatible model and the requested model must both be `ci-avatar-selective-35b-a3b` for voice control. Configure an HTTPS endpoint ending in `/api/inference/pool/v1`. The loopback test harness can also use HTTP. Other models keep their normal generation options. See [speech broker tests](test/speech.test.ts).
+
+## Reply length
+
+The broker uses a 128-token reply budget. Set `APP_SELECTIVE_MAX_TOKENS=192` on the proxy only when the worker supports extended replies. A speech reservation and its commit use the same limit. Follow-ups carry prior messages without a voice ticket. A length stop is an incomplete answer. The proxy does not retry after streaming partial output. See [speech broker tests](test/speech.test.ts).
+
+## What gets sent
+
+The selective client keeps the instructions and current question. It sends up to eight recent complete exchanges in order. A question interrupted before the first answer stays in the local chat and is left out of subsequent requests. The browser checks byte limits and estimates space for optional history. The worker tokenizes the actual wire input. See [client history tests](../../packages/core/src/services/llm/models/selectiveHistory.node.test.ts).
+
+When a user explicitly enables Memory and grants access, the proxy combines recalled context and the original instructions into the worker’s single system message. This changes the prompt and makes it ineligible for exact fixed-profile reuse. See [Memory adapter tests](test/upstream.ciServer.test.ts) and [the speech control restrictions](test/speech.test.ts).

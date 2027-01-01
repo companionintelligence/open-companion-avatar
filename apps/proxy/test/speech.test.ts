@@ -23,6 +23,7 @@ describe('selective speech broker', () => {
     vi.stubEnv('APP_OPENAI_URL', endpoint)
     vi.stubEnv('APP_OPENAI_API_KEY', 'server-only')
     vi.stubEnv('APP_OPENAI_MODEL', model)
+    vi.stubEnv('APP_SELECTIVE_MAX_TOKENS', undefined)
     vi.stubGlobal('fetch', upstream)
   })
   afterEach(() => {
@@ -49,8 +50,57 @@ describe('selective speech broker', () => {
       expect(headers.get('X-Hub-Pool-Session')).toBe(session)
     }
     const bodies = upstream.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
-    expect(bodies[0]).toEqual({ model, messages: [system], ci_voice: { action: 'start' }, temperature: 0, max_tokens: 100 })
-    expect(bodies[1]).toMatchObject({ model, messages: [system, user], ci_voice: { action: 'commit', ticket }, stream: true, max_tokens: 100 })
+    expect(bodies[0]).toEqual({ model, messages: [system], ci_voice: { action: 'start' }, temperature: 0, max_tokens: 128 })
+    expect(bodies[1]).toMatchObject({ model, messages: [system, user], ci_voice: { action: 'commit', ticket }, stream: true, max_tokens: 128 })
+  })
+
+  it.each([['192', 192], ['999', 128]])('binds %s to a supported response budget', async (limit, expected) => {
+    vi.stubEnv('APP_SELECTIVE_MAX_TOKENS', limit)
+    upstream.mockResolvedValueOnce(Response.json({ model, ci_voice: { status: 'listening', ticket } }))
+    await (await post(start, [system])).json()
+    for (const request of [commit, undefined]) {
+      upstream.mockResolvedValueOnce(new Response('data: [DONE]\n\n'))
+      await (await post(request, [system, user])).text()
+    }
+    expect(upstream.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).max_tokens))
+      .toEqual([expected, expected, expected])
+  })
+
+  it('uses the same response limit for follow-ups without reusing the first voice ticket', async () => {
+    const messages = [system, user, { role: 'assistant', content: 'About five metres.' },
+      { role: 'user', content: 'What about a calf?' }]
+    upstream.mockResolvedValueOnce(new Response('data: [DONE]\n\n'))
+    await (await post(undefined, messages)).text()
+    const body = JSON.parse(String(upstream.mock.calls[0][1]?.body))
+    expect(body).toMatchObject({ messages, model, stream: true, max_tokens: 128 })
+    expect(body).not.toHaveProperty('ci_voice')
+    expect(upstream.mock.calls).toHaveLength(1)
+  })
+
+  it('leaves the generation limit of other models alone', async () => {
+    upstream.mockResolvedValueOnce(new Response('data: [DONE]\n\n'))
+    await (await post(undefined, [system, user], { model: 'another' })).text()
+    expect(JSON.parse(String(upstream.mock.calls[0][1]?.body))).not.toHaveProperty('max_tokens')
+  })
+
+  it('uses the configured selective model when the chat body omits the model', async () => {
+    upstream.mockResolvedValueOnce(new Response('data: [DONE]\n\n'))
+    await (await post(undefined, [system, user], { model: undefined })).text()
+    expect(JSON.parse(String(upstream.mock.calls[0][1]?.body))).toMatchObject({ model, max_tokens: 128 })
+  })
+
+  it('does not opt in just because a caller requested the selective alias', async () => {
+    vi.stubEnv('APP_OPENAI_MODEL', 'unrelated')
+    upstream.mockResolvedValueOnce(new Response('data: [DONE]\n\n'))
+    await (await post(undefined, [system, user])).text()
+    expect(JSON.parse(String(upstream.mock.calls[0][1]?.body))).not.toHaveProperty('max_tokens')
+  })
+
+  it('still flags a length stop as incomplete', async () => {
+    upstream.mockResolvedValueOnce(new Response('data: {"choices":[{"finish_reason":"length"}]}\n\ndata: [DONE]\n\n'))
+    const answer = await (await post(commit, [system, user])).text()
+    expect(answer).toContain('"type":"error"')
+    expect(answer).not.toContain('"type":"done"')
   })
 
   it('allows an empty cancel only with a valid capability', async () => {
