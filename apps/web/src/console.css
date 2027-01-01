@@ -327,6 +327,17 @@
   overscroll-behavior: contain;
 }
 .locus-talk::backdrop { background: #03141db3; }
+/* A text-only reply and the explanation for it must both stay readable.
+   Reuse the caption clearance until the visitor dismisses the notice. */
+.viewport-container:has([data-guide]):has(> .notice) .chat-panel[data-docked] {
+  bottom: calc(var(--above-notice) + 0.5rem);
+}
+@media (orientation: landscape) and (max-width: 1000px) {
+  .viewport-container:has([data-guide]):has(.chat-panel[data-open='true']) > .notice {
+    max-width: calc(100% - var(--chat-width) - 1rem);
+    translate: calc(var(--chat-width) / -2) 0;
+  }
+}
 .locus-talk[open] {
   overflow-y: auto;
   scrollbar-width: thin;

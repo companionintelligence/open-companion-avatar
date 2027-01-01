@@ -100,3 +100,15 @@ it('invites the visitor to resume an explicit signal plan without replaying a sa
     expect(run).not.toHaveBeenCalled()
   } finally { vi.unstubAllGlobals() }
 })
+
+it('excludes a second improvised answer that changes the story', async () => {
+  vi.stubGlobal('caches', { default: cache })
+  try {
+    const story = stories['ocean-line']
+    for (const response of ['She sketches the train as it disappears into the tunnel.', 'Actually she goes to school.', 'I think she works on the ferry.']) {
+      run.mockResolvedValueOnce({ response })
+      const answer = await post({ ...turn, text: story.question })
+      expect(await answer.json()).toEqual({ line: story.answer + ' Shall I show you the rails?' })
+    }
+  } finally { vi.unstubAllGlobals() }
+})

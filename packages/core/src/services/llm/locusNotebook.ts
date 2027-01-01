@@ -25,7 +25,7 @@ function record(notes: string[], visitor: string) {
   for (const piece of visitor.match(/[^.?!\n]+[.?!]?/g) ?? []) {
     const phrase = piece.trim()
     if (phrase.endsWith('?') || !fact.test(phrase)) continue
-    const note = phrase.replace(/[.!]$/, '').replace(/,? instead of .+$/i, '').trim()
+    const note = phrase.replace(/[.!]$/, '').replace(/,? instead of .+?(?= for (?:my|our|the) |$)/i, '').trim()
     if (!note || note.length > 160) continue
     notes = [...notes.filter(other => subject(other) !== subject(note)), note].slice(-capacity)
   }
@@ -54,13 +54,17 @@ export function readBook(raw: string | null): Notebook {
 
 export function recallFor(book: Notebook, text: string): Keepsakes | undefined {
   const { view, signal } = book
-  const query = words(text)
+  // A visitor's preferences need not accompany a question about the scenery.
+  const query = [...words(text)].filter(w => !/^(?:the|and|for|are|was|what|that|this|how|let|our|can|you|your|with|from|would|have|did|should|when|they|which|about|there|please|could)$/.test(w))
+  const resume = /\b(?:remember|remind|recall|last time|last visit|leave off|left off|our plan|did (?:i|we)|about me|my |who am i|call me)\b/i.test(text)
   const selected = book.notes.map((note, index) => {
-    const terms = words(note + ' ' + subject(note))
-    let score = plan.test(note) ? 1 : 0
-    for (const word of query) if (terms.has(word)) score += 2
+    const topic = words(subject(note))
+    const terms = words(note)
+    let score = resume ? (plan.test(note) ? 2 : 1) : 0
+    if (query.some(word => terms.has(word))) score += 4
+    if (query.some(word => topic.has(word))) score += 2
     return { note, index, score }
-  }).sort((a, b) => b.score - a.score || b.index - a.index)
+  }).filter(n => n.score).sort((a, b) => b.score - a.score || b.index - a.index)
     .slice(0, 4).sort((a, b) => a.index - b.index)
   return view || signal || selected.length ? { view, signal, notes: selected.map(n => n.note) } : undefined
 }
