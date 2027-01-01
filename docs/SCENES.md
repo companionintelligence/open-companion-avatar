@@ -4,6 +4,8 @@ A scene is a room with a floor to walk on, things to look at, seats, and usually
 in the gallery (the button in the bottom right corner), in **Settings → Scene** or by its address, `?env=<id>`. The
 phone and desktop apps open in the scene they were left in, unless you have chosen another character since.
 
+For the guest collection, choose **Gallery → Scenes → Locus**. Its cards [open Locus in a new tab](../packages/core/src/components/gallery/Gallery.dom.test.tsx). Your avatar stays here. The [scene review](SCENE-AUDIT.md) lists both collections with a proposed improvement for each scene.
+
 <!-- scenes: checked by packages/core/src/services/stage/scenesDoc.node.test.ts -->
 
 | Scene | Id | Host | To see | To start and stop | To sit on |

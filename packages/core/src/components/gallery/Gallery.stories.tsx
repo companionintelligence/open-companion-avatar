@@ -16,7 +16,7 @@ const at =
   (section: Section, stage: Partial<ReturnType<typeof StageState.get>> = {}) =>
   () => {
     const [gallery, avatar, before] = [GalleryState.get(), AvatarState.get(), StageState.get()]
-    GalleryState.set({ here: true, open: true, pressed: false, section })
+    GalleryState.set({ locus: false, here: true, open: true, pressed: false, section })
     AvatarState.set((prev) => ({ ...prev, selectedModel: CAST[0].source, failedModel: null }))
     StageState.set((prev) => ({
       ...prev,
@@ -122,6 +122,23 @@ export const Scenes: Story = {
     await expect(worlds.getByRole('link', { name: /Tidewatch/ })).toHaveAttribute('href', '?env=tidewatch')
     await expect(gallery.getByRole('group', { name: 'Computer history' })).toBeInTheDocument()
     await expect(gallery.getByRole('group', { name: 'Other scenes' })).toBeInTheDocument()
+  }
+}
+
+export const LocusOnAPhone: Story = {
+  beforeEach: at('scenes'),
+  globals: { viewport: { value: 'mobile2' } },
+  play: async ({ canvasElement }) => {
+    const gallery = within(canvasElement)
+    const button = await gallery.findByRole('button', { name: 'Locus 17' })
+    await userEvent.click(button)
+    await expect(button).toHaveFocus()
+    await expect(gallery.getAllByRole('link')).toHaveLength(17)
+    const link = gallery.getByRole('link', { name: /Atrium at Dusk/ })
+    await expect(link).toHaveAttribute('href', 'https://web.enterlocus.com/?scene=atrium-clouds')
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    const panel = gallery.getByRole('tabpanel')
+    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth)
   }
 }
 

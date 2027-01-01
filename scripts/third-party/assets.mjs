@@ -727,6 +727,17 @@ SOFTWARE.`,
     files: ['cinder-gate', 'tidewatch', 'aurora-post', 'storm-orchard', 'star-ferry'].map(id => 'environments/' + id + '/card.webp')
   },
   {
+    title: 'Illustrations for the Locus collection',
+    author: 'Open Companion contributors',
+    source: 'Original vector illustrations drawn for this gallery. Scene titles and destinations come from https://github.com/EnterLocus/locus-web/blob/c0ca79f48b2f8fe45d2f802dbf197a0d2741ae36/src/core/scenes.json.',
+    license: 'PolyForm Noncommercial License 1.0.0 for the illustrations.',
+    files: [
+      'ocean-line', 'crescent-shore', 'atrium-clouds', 'fireworks', 'totality', 'rainy-crescent',
+      'reef', 'winter', 'aurora', 'cloud-garden', 'cloud-villa', 'tidal-veranda',
+      'shallow-bay-lighthouse', 'cloud-promenade', 'starry-night', 'orbit', 'event-horizon'
+    ].map(id => 'environments/locus/' + id + '.webp')
+  },
+  {
     title: 'Studio lighting (HDRI)',
     author: 'Greg Zaal (Poly Haven)',
     source:

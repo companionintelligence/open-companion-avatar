@@ -172,6 +172,7 @@ stay `avatar-companion`.
 | Doc | What it covers |
 |---|---|
 | [architecture.md](docs/architecture.md) | How a conversation turn runs from end to end, the services behind `useAgent`, what each platform draws, and deployment |
+| [Scene review](docs/SCENE-AUDIT.md) | Open Companion and Locus gallery links, story notes and a suggested improvement for each scene |
 | [SCENES.md](docs/SCENES.md) | The scenes with their hosts and things, what you can ask the avatar to do, and the code that carries it out |
 | [HEADSET.md](docs/HEADSET.md) | AR and VR on a headset or a phone: putting the avatar in your room, moving about, the panel, pointing, high fives and handshakes, and what is tested |
 | [animation.md](docs/animation.md) | How the body moves: gestures, standing about, talking hands, the six personalities, a hand on things, and the animation mixer under them |
