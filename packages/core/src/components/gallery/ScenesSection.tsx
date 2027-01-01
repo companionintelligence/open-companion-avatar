@@ -1,5 +1,5 @@
 import { useSimpleStore } from '@hexafield/simple-store/react'
-import { ArrowRight, ArrowUpRight, Check } from 'lucide-react'
+import { ArrowRight, Check } from 'lucide-react'
 import { useId } from 'react'
 
 import { characterName } from '../../services/characters'
@@ -55,7 +55,7 @@ function SceneCard({ room, current }: { room: SceneSpec; current: boolean }) {
 
 function CompanionScenes({ scene }: Pick<GalleryProps, 'scene'>) {
   const heading = useId()
-  const card = (room: SceneSpec) => <SceneCard key={room.id} room={room} current={room.id === scene.id} />
+  const card = (room: SceneSpec) => <SceneCard key={room.id} room={room} current={!scene.locus && room.id === scene.id} />
   return (
     <>
       <p>Opening a scene starts a new conversation.</p>
@@ -76,30 +76,36 @@ function CompanionScenes({ scene }: Pick<GalleryProps, 'scene'>) {
   )
 }
 
-function LocusScenes() {
+function LocusScenes({ scene }: Pick<GalleryProps, 'scene'>) {
   const notice = useId()
   return (
     <>
-      <p id={notice}>Locus opens in a new tab.</p>
+      <p id={notice}>
+        Visit with your avatar. The 3D scenery loads from Locus. Each visit starts a new conversation.
+      </p>
       <ul className="gallery-scenes" aria-label="Locus scenes">
         {LOCUS_SCENES.map(({ id, title, about }) => (
           <li key={id}>
             <a
-              href={`https://web.enterlocus.com/?scene=${id}`}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={`?locus=${id}`}
+              aria-current={scene.locus === id ? 'page' : undefined}
               aria-describedby={notice}
             >
               <Cover path={`locus/${id}.webp`} />
               <strong className="gallery-locus-title">
                 {title}
-                <ArrowUpRight size={16} aria-hidden />
+                {scene.locus === id ? <Check size={16} aria-hidden /> : <ArrowRight size={16} aria-hidden />}
               </strong>
               <small>{about}</small>
             </a>
           </li>
         ))}
       </ul>
+      <p>
+        <a href="/credits/locus.txt" target="_blank" rel="noopener noreferrer">Renderer credits</a>
+        {' · '}
+        <a href="https://web.enterlocus.com/cdn/attributions.json" target="_blank" rel="noopener noreferrer">Scene credits</a>
+      </p>
     </>
   )
 }
@@ -116,7 +122,7 @@ export function ScenesSection({ scene }: GalleryProps) {
           Locus <span>{LOCUS_SCENES.length}</span>
         </button>
       </div>
-      {locus ? <LocusScenes /> : <CompanionScenes scene={scene} />}
+      {locus ? <LocusScenes scene={scene} /> : <CompanionScenes scene={scene} />}
     </>
   )
 }

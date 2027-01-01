@@ -2338,3 +2338,33 @@
 .onboarding-continue:focus-visible {
   outline-offset: 0.125rem;
 }
+
+.locus-status:not(:empty) {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.625rem;
+  width: max-content;
+  max-width: 85%;
+  padding: 0.625rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+.locus-status a,
+.locus-status button {
+  background: none;
+  border: 0;
+  padding: 0.8rem 0.25rem;
+  color: var(--primary);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}

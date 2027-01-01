@@ -81,7 +81,9 @@ Open **Avatar Studio → Character → Create avatar** to [make a personal avata
 
 ## Scenes and the gallery
 
-Most scenes have a host. The machine room has computers from 1956 to 1982, and the studio is a plain backdrop with room to walk. Ask the avatar to walk with you, show you round, sit down or give you a high five. [docs/SCENES.md](docs/SCENES.md) lists the scenes and what you can say in them. A [test](packages/core/src/services/stage/scenesDoc.node.test.ts) compares that list with the code.
+**Visit [Locus](https://opencompanion.org/?gallery=locus) with an avatar.** The [gallery](packages/core/src/components/gallery/Gallery.dom.test.tsx) offers 17 Locus visits alongside 21 Open Companion scenes. Try [Beneath the Reef](https://opencompanion.org/?locus=reef). Say “Show me the reef”, ask “Why count the turtles here?” and tell your companion “Turn on the signal”. The [walks and replies](packages/core/src/components/scene/environment/locus/visit.node.test.ts) work without a language model. The [3D scenery](packages/core/src/components/scene/environment/locus/render.ts) loads from Locus when you open a visit. See [all 17 visits and their prompts](docs/SCENE-AUDIT.md#locus).
+
+Most of the 21 Open Companion scenes have a host. The machine room has computers from 1956 to 1982, and the studio is a plain backdrop with room to walk. Ask the avatar to walk with you, show you round, sit down or give you a high five. [docs/SCENES.md](docs/SCENES.md) lists the scenes and what you can say in them. A [test](packages/core/src/services/stage/scenesDoc.node.test.ts) compares the Open Companion table with the code.
 
 **Try an animal guide.** Open **Gallery → Avatars → Animals**. Tap an animal to see its first trick or choose **Move → Tricks** to see all its moves, including Walk and Run. Type a command in Chat or say it with the microphone enabled.
 

@@ -1,4 +1,6 @@
 import { isNativeShell } from '../../../../config/nativeShell'
+import { locusInUrl } from '../../../gallery/locusScenes'
+import { locusVisit } from '../locus/visit'
 import { sceneConfig } from '../../sceneTypes'
 import type { EnvironmentPreset } from '../environmentTypes'
 import { sceneFor, sceneInUrl, type SceneSpec } from '.'
@@ -30,6 +32,8 @@ function lastScene(): EnvironmentPreset | undefined {
  */
 export function openScene(): SceneSpec | undefined {
   if (typeof window === 'undefined') return undefined
+  const locus = locusInUrl(window.location?.search ?? '')
+  if (locus) return locusVisit(locus)
   const id = sceneInUrl(window.location?.search ?? '') ?? (isApp() ? lastScene() : undefined)
   return sceneFor(id ?? sceneConfig.environment)
 }

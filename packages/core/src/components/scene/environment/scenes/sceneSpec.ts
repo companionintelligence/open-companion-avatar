@@ -163,6 +163,8 @@ export interface GuideAsk {
  */
 export interface SceneSpec {
   id: EnvironmentPreset
+  /** A remote visual composition on the local studio stage, separate from journey IDs. */
+  locus?: import('../../../gallery/locusScenes').LocusId
   label: string
   /** Shorter, for the console of a scene with a host. */
   title?: string

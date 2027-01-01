@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Bike,
+  Footprints,
+  LampDesk,
   BookOpen,
   Camera,
   Scissors,
@@ -60,6 +62,7 @@ const transport = {
 
 /** The pictures a scene can give its questions. */
 const icons = {
+  walk: Footprints,
   bike: Bike,
   book: BookOpen,
   disc: Disc3,
@@ -106,6 +109,8 @@ export function SceneConsole({
   const [view] = useSimpleStore(MuseumView)
   const [{ using }] = useSimpleStore(StageState)
   const cases = scene.stage.things
+  const signal = scene.locus && cases.find(thing => thing.id === 'signal')?.use
+  const lit = using.includes('signal')
   const index = museum && view.room === scene.id ? cases.findIndex(({ id }) => id === view.exhibit) : -1
   const exhibit = cases[index]
   const inspect = (i: number) =>
@@ -235,9 +240,20 @@ export function SceneConsole({
         </div>
       )}
       <div className="bay-switches">
-        <button onClick={openReplay}>
-          <ScanSearch /> Room replay
-        </button>
+        {signal ? (
+          <button
+            type="button"
+            aria-pressed={lit}
+            title={lit ? signal.off : signal.on}
+            onClick={() => ask(lit ? signal.off : signal.on)}
+          >
+            <LampDesk aria-hidden /> Signal
+          </button>
+        ) : (
+          <button onClick={openReplay}>
+            <ScanSearch /> Room replay
+          </button>
+        )}
         {museum && !exhibit && (
           <button onClick={() => inspect(0)}>
             <ScanSearch /> Exhibits

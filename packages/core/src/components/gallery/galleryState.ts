@@ -1,4 +1,5 @@
 import { createSimpleStore } from '@hexafield/simple-store'
+import { locusInUrl } from './locusScenes'
 
 /** The gallery's sections, in the order of its tabs, as an address spells them. */
 export const SECTIONS = ['people', 'moves', 'voices', 'scenes', 'say'] as const
@@ -16,7 +17,8 @@ export function galleryInUrl(search: string): Section | undefined {
   return galleryPage(search).section
 }
 
-const initial = galleryPage(typeof location === 'undefined' ? '' : location.search)
+const search = typeof location === 'undefined' ? '' : location.search
+const initial = galleryPage(search)
 
 export const GalleryState = createSimpleStore({
   /** Whether this page has a place for the gallery. The settings are shared with apps that have none. */
@@ -25,7 +27,7 @@ export const GalleryState = createSimpleStore({
   /** Whether a press opened it, and not the address. Only then does it take the focus. */
   pressed: false,
   /** Locus is a collection inside Scenes, with its own shareable ?gallery=locus address. */
-  locus: initial.locus,
+  locus: initial.locus || (!initial.section && !!locusInUrl(search)),
   section: initial.section ?? SECTIONS[0]
 })
 

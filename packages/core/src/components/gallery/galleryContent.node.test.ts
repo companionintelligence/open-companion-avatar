@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { CAST } from '../../services/characters'
 import { guideReply } from '../../services/llm/config/guide'
 import { findGroup, type DirectedConfig } from '../../services/llm/config/scriptedReply'
+import { stories } from '../scene/environment/locus/stories'
 import { SCENES, sceneFor } from '../scene/environment/scenes'
 import { FACES, SMALL_TALK, addressOf, lineOf, movesFor, ordersFor, questionsFor } from './galleryContent'
 import { SECTIONS, galleryInUrl } from './galleryState'
@@ -109,13 +110,19 @@ it('keeps a small local illustration for every featured Locus preset', () => {
   }
 })
 
-it('lists each scene once in the review with its direct destination', () => {
+it('lists each scene once and pairs each companion visit with its original preset and prompts', () => {
   const review = readFileSync(new URL('../../../../../docs/SCENE-AUDIT.md', import.meta.url), 'utf8')
-  const rows = review.split('\n').filter((row) => row.startsWith('| [') && /\?(env|scene)=/.test(row))
-  const entries = [
-    ...SCENES.map(({ id }) => `(https://opencompanion.org/?env=${id})`),
-    ...LOCUS_SCENES.map(({ id, title }) => `[${title}](https://web.enterlocus.com/?scene=${id})`)
-  ]
-  expect(rows).toHaveLength(entries.length)
-  for (const entry of entries) expect(rows.filter((row) => row.includes(entry)), entry).toHaveLength(1)
+  const rows = review.split('\n').filter((row) => row.startsWith('| [') && /\?(env|locus|scene)=/.test(row))
+  expect(rows).toHaveLength(SCENES.length + LOCUS_SCENES.length)
+  for (const { id } of SCENES) {
+    const link = `(https://opencompanion.org/?env=${id})`
+    expect(rows.filter((row) => row.includes(link)), id).toHaveLength(1)
+  }
+  const visits = rows.filter((row) => row.includes('?locus=') || row.includes('?scene='))
+  expect(visits.map((row) => row.split(' | ').slice(0, 2))).toEqual(
+    LOCUS_SCENES.map(({ id, title }) => [
+      `| [${title}](https://opencompanion.org/?locus=${id}) · [Original](https://web.enterlocus.com/?scene=${id})`,
+      `“Show me the ${stories[id].sight}” · “${stories[id].question}”`
+    ])
+  )
 })
