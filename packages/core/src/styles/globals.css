@@ -439,20 +439,29 @@
 .chat-box {
   position: relative;
 }
-.chat-box button {
-  position: absolute;
-  top: calc(50% - 1.375rem);
-  right: 0.125rem;
+/* Public and mobile builds mirror the CI-Common icon target without a registry dependency. */
+.ci-icon-button {
   display: grid;
   place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
+  flex: none;
+  width: var(--ci-icon-button-size, 2.75rem);
+  height: var(--ci-icon-button-size, 2.75rem);
   padding: 0;
   border: 0;
+  cursor: pointer;
+}
+.ci-icon-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.chat-box button {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 0.125rem;
   border-radius: var(--radius-sm);
   background: var(--primary);
   color: var(--primary-foreground);
-  cursor: pointer;
 }
 .chat-box button:hover {
   background: var(--ring);
@@ -527,16 +536,10 @@
   border-bottom: 0.0625rem solid var(--xr-glass-border);
 }
 .chat-head .session-info {
-  display: grid;
-  place-items: center;
   color: inherit;
   background: transparent;
-  border: none;
   border-radius: 50%;
-  width: 2.5rem;
-  height: 2.5rem;
   margin: -0.5rem -0.5rem -0.5rem 0;
-  cursor: pointer;
 }
 .chat-head .session-info:hover,
 .chat-head .session-info:focus-visible {
@@ -2220,4 +2223,72 @@
 .neural-heads small,
 .neural-heads [role=alert] {
   flex-basis: 100%;
+}
+
+/* First use. Keep the action outside the scrollable region on short screens. */
+.onboarding-mode,
+.onboarding-tips p,
+.onboarding-server summary,
+.onboarding-continue {
+  display: flex;
+  align-items: center;
+  gap: var(--ci-icon-gap, 0.5rem);
+}
+.onboarding-mode {
+  margin-bottom: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--primary);
+}
+.onboarding-tips {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.875rem;
+  margin-bottom: 0.5rem;
+  background: var(--background);
+  border-radius: var(--radius-lg);
+}
+.onboarding-tips p {
+  align-items: flex-start;
+  margin: 0;
+}
+.onboarding-tips svg,
+.onboarding-server svg {
+  flex: none;
+  color: var(--primary);
+}
+.onboarding-tips svg {
+  margin-top: 0.15em;
+}
+.onboarding-server summary {
+  min-height: 2.75rem;
+  list-style: none;
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 600;
+}
+.onboarding-server summary::-webkit-details-marker {
+  display: none;
+}
+.onboarding-server svg:last-child {
+  margin-left: auto;
+}
+.onboarding-server[open] svg:last-child {
+  transform: rotate(180deg);
+}
+.onboarding-server summary:hover {
+  text-decoration: underline;
+}
+.onboarding-continue {
+  flex: none;
+  justify-content: center;
+  margin-top: 0.75rem;
+}
+.onboarding-server summary:focus-visible,
+.onboarding-continue:focus-visible {
+  outline: 0.125rem solid var(--ring);
+  outline-offset: -0.125rem;
+}
+.onboarding-continue:focus-visible {
+  outline-offset: 0.125rem;
 }

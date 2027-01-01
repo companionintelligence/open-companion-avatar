@@ -98,7 +98,7 @@ export const ChatPanel = ({ messages, characterName, roomGuide, startCollapsed =
               <span className="session-prefix">Session: </span>{activationStateLabel(activationState)}
             </span>
             <button
-              className="session-info"
+              className="ci-icon-button session-info"
               type="button"
               aria-label="About this session"
               aria-haspopup="dialog"

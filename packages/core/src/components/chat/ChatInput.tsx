@@ -71,7 +71,7 @@ export const ChatInput = memo(({
           onKeyPress={onKeyPress}
           readOnly={dictating}
         />
-        <button type="button" aria-label="Send message" onClick={handleSubmit}>
+        <button type="button" className="ci-icon-button" aria-label="Send message" onClick={handleSubmit}>
           <ArrowUp size={20} aria-hidden />
         </button>
       </div>

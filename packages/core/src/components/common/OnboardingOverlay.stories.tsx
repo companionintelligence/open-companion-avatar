@@ -33,6 +33,10 @@ export const Scripted: Story = {
     const canvas = within(canvasElement)
     await expect(canvas.getByText(/answers with a few scripted lines/)).toBeInTheDocument()
     await expect(canvasElement).not.toHaveTextContent(/demo/i)
+    const server = canvas.getByText('Use your own model')
+    await expect(canvas.getByText('Settings')).not.toBeVisible()
+    await userEvent.click(server)
+    await expect(canvas.getByText('Settings')).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Check connection' })).toBeNull()
   }
 }
