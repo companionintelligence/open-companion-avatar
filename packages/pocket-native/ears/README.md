@@ -19,6 +19,8 @@ The detector sees every 20 ms frame. The decoder normally receives four frames (
 
 The session gives the current answer a head start before it prepares the next empty decoder. [PocketMic](../../../apps/mobile/android/app/src/main/java/com/companionintelligence/avatar/PocketMic.java) waits for a quiet frame captured at least 500 ms after finalization, an empty input queue and no tentative or active turn. Optional preparation also yields while local generation or synthesis runs and for 300 ms after the last such call finishes. These conditions overlap. The [scheduling tests](../../../apps/mobile/android/app/src/test/java/com/companionintelligence/avatar/PocketReplyWorkTest.java) cover concurrent work, native failures and the grace period. New speech can start immediately. If it arrives before preparation, or preparation fails, the worker opens the decoder on demand and accounts for the delay in `decoderOnsetMs`. The capture thread keeps buffering during setup.
 
+On Android, Vosk requests foreground thread priority from speech onset through finalization. The language and voice workers make the same request only during actual `begin`, `next` and `speech` calls. These are scheduling hints. [Priority tests](../../../apps/mobile/android/app/src/test/java/com/companionintelligence/avatar/PocketTurnPriorityTest.java) check that a higher priority stays intact, exceptions restore the original setting and permission denials do not break a turn. Standby preparation and the microphone input thread keep their original policies.
+
 Only successful `end` events include these timing fields. All are elapsed integer milliseconds. No timestamps or raw microphone samples cross the bridge. The intervals overlap, so do not add the columns together.
 
 | Field | What it measures |
@@ -42,6 +44,8 @@ For a long tail, first compare quiet duration with the queue, finalization and U
 On Android, selecting Pocket allows the local model worker to initialize the two bundled Flite voices on the speech queue. Preparation does not play a sound. The WebView also compiles the common language checks in short batches. Every visitor message still goes through all the ordinary checks before generation, even if preparation has just started.
 
 Android synthesizes responses on its native speech queue. A dedicated Web Worker decodes the synthesizer output, trims trailing silence, adjusts tempo without shifting pitch and transfers the resulting WAV to the existing Web Audio playback and lip-sync queue. The worker has no access to visitor audio. Its pending work is retired on page exit, a worker failure or a 10-second timeout. Older shells without Worker support keep their in-page output converter.
+
+For non-immersive Android Pocket sessions, [the app](../../../apps/web/src/App.tsx) keeps the scene on demand rendering while the synthesizer and worker prepare the first reply buffer. [Playback state tests](../../core/src/services/tts/ttsService.dom.test.ts) distinguish pending synthesis from a scheduled buffer, including a canceled decode. Once the buffer is playing, animation returns to normal even if more words are arriving. Immersive sessions keep their own render cadence throughout.
 
 For an emulator replay, substitute only the Android capture source in an isolated test build. Feed paced mono 16 kHz PCM in 20 ms frames. Confirm the test build has no microphone permission and no default network. Check that the WebView sees voice events without calling getUserMedia or sending PocketEars packets. Time these intervals separately.
 

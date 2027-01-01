@@ -26,7 +26,7 @@ const currentLine = () => {
 }
 
 const voice: ReturnType<typeof AppVoice> = {
-  state: { isSpeaking: false, audioQueue: 0 },
+  state: { isSpeaking: false, bufferPlaying: false, audioQueue: 0 },
   actions: {
     speak: async () => null,
     stopSpeaking: () => setSpeaking(false),

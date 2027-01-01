@@ -49,7 +49,7 @@ vi.mock('./tts/ttsService', () => ({
   useTTSService: (options: { onSpeechStart?: (text: string, whisperData: WhisperData) => void }) => {
     spies.onSpeechStart = options.onSpeechStart
     return {
-      state: { isSpeaking: false, audioQueue: 0 },
+      state: { isSpeaking: false, bufferPlaying: false, audioQueue: 0 },
       actions: { speak: spies.speak, stopSpeaking: spies.stopSpeaking, playAudioBuffer: vi.fn(), getQueueStatus: vi.fn() }
     }
   }

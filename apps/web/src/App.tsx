@@ -331,8 +331,13 @@ export const App = () => {
 
   // Leave time for on-device recognition during setup and visitor speech.
   // The scene never paces immersive frames and the guide keeps full lip sync.
-  const preparingInput = localMic && appState.microphone && !agent.state.ttsIsSpeaking &&
+  // Speaking includes time spent generating and converting the first WAV.
+  // Keep demand rendering through that gap, then yield to lip sync even if
+  // more tokens are still arriving. Scene3D bypasses pacing in immersive XR.
+  const preparingInput = localMic && appState.microphone &&
     (!agent.state.vadIsListening || agent.state.vadIsDetecting)
+  const pocketWaiting = !(localMic && agent.services.tts.state.bufferPlaying) &&
+    (preparingInput || (localMic && agent.state.ttsIsSpeaking) || (pocket && agent.state.llmThinking))
 
   const handleAppStateChange = useCallback((newAppState: AppConfig) => {
     if (newAppState.microphone && !appState.microphone) {
@@ -539,7 +544,7 @@ export const App = () => {
         <ReplyAnnouncer characterName={avatarName} conversation={agent.services.conversation.state} />
         <Viewport3D
           androidPocket={localMic}
-          pocketWaiting={preparingInput || (pocket && agent.state.llmThinking)}
+          pocketWaiting={pocketWaiting}
           talk={talk}
           sceneConfig={activeSceneConfig}
           visemeService={agent.services.visemes}

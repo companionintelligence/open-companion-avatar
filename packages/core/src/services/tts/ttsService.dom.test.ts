@@ -686,6 +686,24 @@ describe('TTS barge-in', () => {
     expect(spokenTexts(onSpeechStart)).toContain('four')
   })
 
+  it('distinguishes audio preparation from a playing buffer through cancellation and normal completion', async () => {
+    MockAudioContext.holdDecodes = true
+    const { result } = renderHook(() => useTTSService({ config: { mode: 'remote' } }))
+    for (const interrupt of [true, false]) {
+      await act(async () => { await result.current.actions.speak('A short reply.') })
+      await flush()
+      expect(result.current.state).toMatchObject({ isSpeaking: true, bufferPlaying: false })
+      if (interrupt) act(() => result.current.actions.stopSpeaking())
+      await act(async () => { MockAudioContext.heldDecodes.shift()?.() })
+      await flush()
+      if (!interrupt) {
+        expect(result.current.state).toMatchObject({ isSpeaking: true, bufferPlaying: true })
+        await act(async () => { MockAudioContext.startedSources[0].onended?.() })
+      }
+      expect(result.current.state).toMatchObject({ isSpeaking: false, bufferPlaying: false })
+    }
+  })
+
   it('C1: a barge-in while the stale buffer is still decoding does not start it', async () => {
     MockAudioContext.holdDecodes = true
     const { result } = renderHook(() => useTTSService({ config: { mode: 'remote' } }))

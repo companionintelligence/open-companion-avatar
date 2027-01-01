@@ -263,6 +263,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
         }
         if (activeSourceRef.current === source) {
           activeSourceRef.current = null
+          bumpRevision()
           if (generationRef.current === generation && gainNode.gain.value > 0 && audioContext.state === 'running')
             playedThrough?.()
           // The shared analyser outlives the source, but nothing is feeding it
@@ -842,14 +843,12 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
       // Call onSpeechEnd only when queue is empty (and this loop is still current).
       if (generationRef.current === myGeneration && onSpeechEnd && messageQueue.current.length === 0) {
         currentSpeechTextRef.current = ''
-        bumpRevision()
         onSpeechEnd()
       }
     } catch (error) {
       console.error('Queue processing error:', error)
       if (generationRef.current === myGeneration && onSpeechEnd) {
         currentSpeechTextRef.current = ''
-        bumpRevision()
         onSpeechEnd()
       }
     } finally {
@@ -857,6 +856,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
       // clear it out from under the loop a post-barge-in speak() just started.
       if (generationRef.current === myGeneration) {
         isProcessing.current = false
+        bumpRevision()
       }
     }
   }, [
@@ -1066,6 +1066,9 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
 
   const state = useMemo(() => ({
     isSpeaking: isProcessing.current,
+    // isSpeaking includes synthesis. The scene can resume full-speed lip sync
+    // once the actual local buffer has been scheduled.
+    bufferPlaying: activeSourceRef.current !== null,
     audioQueue: messageQueue.current.length
   }), [revision])
 
