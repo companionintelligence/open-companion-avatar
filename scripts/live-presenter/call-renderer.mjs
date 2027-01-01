@@ -36,7 +36,7 @@ export class PortraitClock {
 
 // One ephemeral browser per caller. The existing model runtimes run against
 // the machine's WebGL/WebGPU stack with no access to the phone's browser.
-export function privateRenderer(assets, onFailure, synthesize) {
+export function privateRenderer(assets, onFailure, synthesize, motion) {
   const url = new URL(assets)
   if (url.origin !== assets || url.protocol !== 'http:' || url.hostname !== '127.0.0.1')
     throw Error('Expected loopback assets')
@@ -90,6 +90,8 @@ export function privateRenderer(assets, onFailure, synthesize) {
           return route.continue()
         return route.abort()
       })
+      if (name === 'mara' && motion)
+        await page.exposeFunction('predictMotion', (request) => motion(request, signal))
       await page.exposeFunction('rendererFailed', fail)
       await page.exposeFunction('deliverAudio', (id, start, synthesized) => {
         if (current?.id !== id || current.signal.aborted) return

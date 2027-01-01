@@ -4,13 +4,22 @@ declare const AudioWorkletProcessor: { new (): { port: MessagePort } }
 declare function registerProcessor(name: string, processor: typeof AudioWorkletProcessor): void
 
 class HandsFreeMic extends AudioWorkletProcessor {
-  private gate = new VoiceGate((value) => {
-    if (value instanceof Int16Array) this.port.postMessage(value, [value.buffer])
-    else this.port.postMessage(value)
-  })
+  private preview = false
+  private gate = new VoiceGate(
+    (value) => {
+      if (value instanceof Int16Array) this.port.postMessage(value, [value.buffer])
+      else this.port.postMessage(value)
+    },
+    (clip) => {
+      if (this.preview) this.port.postMessage({ preview: clip }, [clip.buffer])
+    }
+  )
   constructor() {
     super()
-    this.port.onmessage = ({ data }) => this.gate.mode(data)
+    this.port.onmessage = ({ data }) => {
+      if (data === 'preview') this.preview = true
+      else this.gate.mode(data)
+    }
   }
   process(inputs: Float32Array[][]) {
     const channel = inputs[0]?.[0]

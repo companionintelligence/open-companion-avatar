@@ -4,12 +4,12 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
 import { privateRenderer } from './call-renderer.mjs'
-import { loadCallVoice } from './call-voice.mjs'
+import { loadCallVoice, loadCallMotion } from './call-voice.mjs'
 import { serveCall } from './call-session.mjs'
 
 // Only a fixed tailnet HTTPS origin or the local development origin. The
 // reverse proxy must preserve Host and Origin. Never derive either from X-*.
-export function callHost({ origin, assets, html, model, synthesize, connect = serveCall }) {
+export function callHost({ origin, assets, html, model, synthesize, motion, connect = serveCall }) {
   const url = new URL(origin)
   if (
     url.origin !== origin ||
@@ -72,7 +72,7 @@ export function callHost({ origin, assets, html, model, synthesize, connect = se
         alive = true
       })
       ws.once('close', () => clearInterval(timer))
-      const createRenderer = privateRenderer(assets, () => ws.terminate(), synthesize)
+      const createRenderer = privateRenderer(assets, () => ws.terminate(), synthesize, motion)
       connect(ws, { createRenderer, model })
     })
   })
@@ -88,12 +88,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     CALL_HTML || new URL('../../apps/web/dist/presenter.html', import.meta.url),
     'utf8'
   )
-  const synthesize = await loadCallVoice()
+  const [synthesize, motion] = await Promise.all([loadCallVoice(), loadCallMotion()])
   callHost({
     origin: CALL_ORIGIN || assets,
     assets,
     html,
     synthesize,
+    motion,
     model: CALL_MODEL || 'gemma4:e4b',
   }).listen(port, '127.0.0.1', () => console.log('Private call gateway listening on loopback', port))
 }

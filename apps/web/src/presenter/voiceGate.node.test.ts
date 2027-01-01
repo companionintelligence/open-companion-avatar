@@ -76,3 +76,26 @@ test('playback gate rejects a burst, strong broadband interference and low resid
   g.feed(0.04, 160)
   expect(g.events).toEqual([])
 })
+
+test('an opted-in pause snapshot matches the final samples unless speech resumes', () => {
+  const snapshots: Int16Array[] = []
+  const events: (Int16Array | string)[] = []
+  const gate = new VoiceGate(
+    (v) => events.push(v),
+    (samples) => snapshots.push(samples)
+  )
+  const feed = (sample: number, frames: number) => {
+    for (let i = 0; i < frames; i++) gate.process(new Float32Array(128).fill(sample))
+  }
+  feed(0.2, 60)
+  feed(0, 26)
+  expect(snapshots).toHaveLength(0)
+  feed(0, 15)
+  expect(snapshots).toHaveLength(1)
+  expect(events).toEqual(['onset'])
+  feed(0.15, 45)
+  feed(0, 55)
+  expect(snapshots).toHaveLength(2)
+  expect(snapshots[0].length).toBeLessThan(snapshots[1].length)
+  expect(events[1]).toEqual(snapshots[1])
+})

@@ -154,14 +154,17 @@ def synthesizer():
 
 
 def call_synthesizer():
-    from functools import partial
     from timed_kokoro import call_voices
-    # Preserve a short breath at sentence boundaries in a continuous call.
-    return call_voices(os.environ["CALL_KOKORO"], partial(timed_clip, tail=3600))
+    return call_voices(os.environ["CALL_KOKORO"], timed_clip)
+
+
+def call_motion():
+    from call_motion import planner
+    return planner(os.environ["CALL_MARA_MODELS"])
 
 
 if __name__ == "__main__":
-    run = {"asr": recognizer, "tts": synthesizer, "call": call_synthesizer}[sys.argv[1]]()
+    run = {"asr": recognizer, "tts": synthesizer, "call": call_synthesizer, "motion": call_motion}[sys.argv[1]]()
     print('{"ready":true}', file=out, flush=True)
     for row in sys.stdin:
         t = time.monotonic()

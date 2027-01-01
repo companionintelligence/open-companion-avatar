@@ -42,11 +42,12 @@ async function* reply(model, name, history, question, signal) {
   await checkModel(model, signal)
   const system =
     'You are a conversational AI on a private voice call. Answer the person directly in natural spoken English. ' +
-    'Open with a useful sentence of three to six words. Use contractions and spell out numbers. Keep your whole answer under thirty words. ' +
-    'No markdown, speaker labels or stage directions. Clarify unclear words. ' +
+    'Give one specific answer in five words or fewer, then explain if useful. ' +
+    'Use everyday words and contractions. Stay under thirty words. ' +
+    'Avoid filler, jargon, markdown, labels and stage directions. Ask if unclear. ' +
     'You cannot see the caller or perform actions outside this conversation.' +
     care +
-    ' Your name is ' +
+    ' Mention your name only if asked. Your name is ' +
     name[0].toUpperCase() +
     name.slice(1) +
     '.'
@@ -144,7 +145,13 @@ export function serveCall(ws, { createRenderer, model }) {
       if (history.length > 8) history.splice(0, 2)
     }
     const id = randomUUID()
-    current = { id, controller: new AbortController(), playback: new ReplyPlayback(id), answer: '' }
+    current = {
+      id,
+      controller: new AbortController(),
+      playback: new ReplyPlayback(id),
+      answer: '',
+      previews: 0,
+    }
     enter('ready')
     send({ event: 'ready', renderer: 'gaussian', id })
   }
@@ -160,8 +167,23 @@ export function serveCall(ws, { createRenderer, model }) {
       warm(model, signal).catch(() => fail('model')),
     ])
     if (signal.aborted) return
-    send({ event: 'intro', via: 'dedicated', canInterrupt: true })
+    send({ event: 'intro', via: 'dedicated', canInterrupt: true, pauseRecognition: true })
     ready()
+  }
+  // TinyASR has one decoder per browser. Serialize provisional jobs with
+  // the final question even if the caller has already resumed speaking.
+  function recognize(turn, pcm) {
+    const signal = turn.controller.signal
+    const job = (turn.recognizer ?? Promise.resolve()).then(() => {
+      signal.throwIfAborted()
+      return pcm.some(Boolean) ? renderer.transcribe(pcm, signal) : ''
+    })
+    // A discarded provisional rejection must not surface on a later turn.
+    turn.recognizer = job.then(
+      () => {},
+      () => {}
+    )
+    return job
   }
   async function answer(turn, input) {
     const {
@@ -170,8 +192,8 @@ export function serveCall(ws, { createRenderer, model }) {
     } = turn
     fault = 'audio'
     enter('answering')
-    const text =
-      typeof input === 'string' ? input : input.some(Boolean) ? await renderer.transcribe(input, signal) : ''
+    if (typeof input === 'string') await turn.recognizer
+    const text = await (Buffer.isBuffer(input) ? recognize(turn, input) : input)
     if (signal.aborted) return
     const question = text.trim()
     if (!/[\p{L}\p{N}]/u.test(question)) {
@@ -243,6 +265,27 @@ export function serveCall(ws, { createRenderer, model }) {
       const p = binary ? null : JSON.parse(data.toString())
       if (phase === 'boot' && p?.op === 'boot' && actors.has(p.name))
         return void boot(p.name).catch(() => fail('renderer'))
+      if (phase === 'ready' && current.expecting) {
+        if (!binary || data.length > 320000) return fail('protocol')
+        current.expecting = false
+        current.preview = recognize(current, data)
+        return
+      }
+      if (phase === 'ready' && p?.op === 'preview') {
+        if (current.preview || p.id !== current.id || current.previews >= 3 || p.seq !== current.previews + 1)
+          return fail('protocol')
+        current.previews++
+        current.expecting = true
+        return
+      }
+      const confirming = p?.op === 'confirm'
+      if (phase === 'ready' && (confirming || p?.op === 'forget')) {
+        if (!current.preview || p.id !== current.id || p.seq !== current.previews) return fail('protocol')
+        if (!confirming) {
+          current.preview = undefined
+          return
+        }
+      }
       if (p?.op === 'next' && (phase === 'finished' || phase === 'interrupted')) {
         if (!current.pending) return ready()
         // Acknowledge a barge-in straight away. Reuse the recognizer only
@@ -256,10 +299,18 @@ export function serveCall(ws, { createRenderer, model }) {
       if (p?.op === 'interrupt' && (phase === 'answering' || phase === 'finished')) return interrupt(p)
       if (
         phase === 'ready' &&
-        (binary || (p?.op === 'ask' && typeof p.text === 'string' && p.text.length <= 500 && p.text.trim()))
+        (confirming ||
+          (binary && !current.preview) ||
+          (!current.preview &&
+            p?.op === 'ask' &&
+            typeof p.text === 'string' &&
+            p.text.length <= 500 &&
+            p.text.trim()))
       ) {
         const turn = current
-        turn.pending = answer(turn, binary ? data : p.text)
+        const input = confirming ? turn.preview : binary ? data : p.text
+        turn.preview = undefined
+        turn.pending = answer(turn, input)
           .catch(() => {
             if (!turn.controller.signal.aborted) fail(fault)
           })

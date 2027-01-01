@@ -6,7 +6,7 @@ export function audibleTime(context: AudioContext) {
   if (stamp?.contextTime && stamp.performanceTime) {
     const age = (performance.now() - stamp.performanceTime) / 1000
     const played = stamp.contextTime + age
-    if (age >= 0 && age < 0.2 && played <= now && now - played <= 0.5) return played
+    if (age >= -0.1 && age < 0.2 && played >= 0 && played <= now && now - played <= 0.5) return played
   }
   const latency = (context.outputLatency || 0) + (context.baseLatency || 0)
   return Math.max(0, now - Math.min(0.5, Math.max(0, latency)))
@@ -31,15 +31,17 @@ export class PhonePortrait {
     this.draw = draw
   }
 
-  push(jpeg: string, sample?: number) {
+  push(jpeg: string, sample?: number, outputDelay = 0) {
     if (typeof jpeg !== 'string' || !jpeg || jpeg.length > 3000000) return
     if (sample === undefined) this.idle = jpeg
     else {
       if (!Number.isSafeInteger(sample) || sample <= this.last || sample >= 60 * 24000) return
       this.last = sample
       this.idle = undefined
-      // 400 ms at 30 fps. Never keep a whole turn on a stalled phone.
-      if (this.frames.length >= 12) this.frames.shift()?.image?.close()
+      // Allow enough room for the opening shapes to reach a high-latency
+      // headset. Shrink again when its latency drops, even on a stalled tab.
+      const capacity = Math.min(20, Math.max(12, Math.ceil(outputDelay * 30) + 3))
+      while (this.frames.length >= capacity) this.frames.shift()?.image?.close()
       this.frames.push({ sample, jpeg })
     }
     void this.pump()

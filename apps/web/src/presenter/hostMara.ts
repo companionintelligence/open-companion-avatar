@@ -1,9 +1,11 @@
+import { enableMotion, type MotionRuntime } from './maraMotion'
 import { cueSpeech } from './hostPlayback'
 import { pocketSDK, type Face } from '../neural/pocket'
 
 // Pocket Avatar 1.5.1 accepts a 24 kHz waveform on an absolute millisecond
 // timeline. The host never needs to play sound or intercept browser audio.
 interface Follower extends Face {
+  live?: MotionRuntime
   follow(pcm: Float32Array, at: number): void
   followed(): void
   stats?: { cost: number; steps?: Record<string, number> }
@@ -75,6 +77,7 @@ export async function makeMara(element: HTMLElement, externalVoice = false) {
     throw error
   })
 
+  await enableMotion(face.live, window.predictMotion)
   const lifetime = new AbortController()
   let job = 0
   let busy = false
@@ -112,7 +115,16 @@ export async function makeMara(element: HTMLElement, externalVoice = false) {
         const cost = face.stats?.cost || startup || 300
         const lead = Math.min(1200, Math.ceil(1.15 * cost) + 120)
         const now = performance.now()
-        const start = Math.max(now + lead, until)
+        // Follow() snaps the first audio sample to the nearest 40 ms
+        // motion frame. Put the sender on that same grid, once per burst.
+        const epoch = face.live?.zero
+        const planned =
+          epoch && Number.isFinite(epoch)
+            ? epoch +
+              Math.ceil((performance.timeOrigin + now + lead - 20 - epoch) / 40) * 40 -
+              performance.timeOrigin
+            : now + lead
+        const start = Math.max(planned, until)
         const contiguous = start === until
         clearTimeout(finish)
         face.follow(buffer.getChannelData(0), performance.timeOrigin + start)

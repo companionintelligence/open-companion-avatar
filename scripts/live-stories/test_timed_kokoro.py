@@ -115,6 +115,18 @@ class JuneTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 speak({"text": "No.", "voice": "../unknown"})
 
+    def test_call_readings_and_breaths_are_punctuation_aware(self):
+        from timed_kokoro import delivery
+        text, rate, breath = delivery("Try it — e.g. at 2:05 PM.", 1.0)
+        self.assertEqual(text, "Try it, for example at 2 oh 5 PM.")
+        self.assertEqual(delivery("Is it 4:00 pm?", 1.0)[0], "Is it 4 pm?")
+        self.assertEqual(delivery("See https://example.org/help.", 1.0)[0],
+                         "See example dot org slash help.")
+        self.assertEqual(delivery("I’d pay $2.50.", 1.0)[0], "I’d pay $2.50.")
+        self.assertLess(delivery("If that works,", 1.0)[2], breath)
+        self.assertLess(delivery("Does it?", 1.0)[1], rate)
+        self.assertGreater(delivery("Great!", 1.0)[1], rate)
+
     def test_missing_dictionary_or_untimed_model_stops_startup(self):
         self.packaged.return_value = False
         with self.assertRaises(RuntimeError):

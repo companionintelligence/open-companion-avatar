@@ -175,8 +175,8 @@ export function PhoneCall() {
         </form>
       )}
       <footer>
-        Your private host processes voice and text. Hands free sends speech when you pause. Calls end after 3
-        minutes of inactivity.
+        Hands free sends speech to your private host during pauses. Only finished questions get replies. Calls
+        end after 3 minutes of inactivity.
         {actor === 'mara' && (
           <>
             {' '}

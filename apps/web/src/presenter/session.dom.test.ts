@@ -1065,11 +1065,11 @@ function callHost() {
   return marker
 }
 
-function call() {
+function call(pauseRecognition = false) {
   const marker = callHost()
   try {
     const s = studio(false, 'mara')
-    s.socket.receive({ event: 'intro', via: 'dedicated', canInterrupt: true })
+    s.socket.receive({ event: 'intro', via: 'dedicated', canInterrupt: true, pauseRecognition })
     s.socket.receive({ event: 'ready', id: 'one', renderer: 'gaussian' })
     expect(s.state()?.phase).toBe('Ready')
     return s
@@ -1369,4 +1369,66 @@ test('the phone bounds pending images even when playback has not started', async
   expect(s.close).toHaveBeenCalledTimes(20)
   s.session.close()
   expect(s.close).toHaveBeenCalledTimes(32)
+})
+
+test('only a negotiated phone call confirms an identical snapshot without uploading twice', async () => {
+  const s = call(true)
+  await s.session.listen(true)
+  const port = s.inputs[0].port
+  const preview = new Int16Array(16000).fill(123)
+  port.onmessage({ data: { preview } })
+  expect(s.state()?.phase).toBe('Listening')
+  expect(s.controls().at(-1)).toEqual({ op: 'preview', id: 'one', seq: 1 })
+  port.onmessage({ data: preview.slice() })
+  expect(s.state()?.phase).toBe('Thinking')
+  expect(s.controls().at(-1)).toEqual({ op: 'confirm', id: 'one', seq: 1 })
+  expect(s.packets()).toHaveLength(1)
+  s.session.close()
+})
+
+test('stop hands free forgets the preview and older hosts still get only the final clip', async () => {
+  for (const canPreview of [false, true]) {
+    const s = call(canPreview)
+    await s.session.listen(true)
+    const port = s.inputs[0].port
+    port.onmessage({ data: { preview: new Int16Array(12000) } })
+    expect(s.packets()).toHaveLength(canPreview ? 1 : 0)
+    s.session.discard()
+    expect(s.controls().at(-1)?.op).toEqual(canPreview ? 'forget' : 'boot')
+    s.session.close()
+  }
+})
+
+test('the phone retains the opening mouth pose on high latency output', async () => {
+  const s = timedPhone()
+  Object.assign(s.contexts[0], { outputLatency: 0.48 })
+  s.session.ask('Hi')
+  s.socket.receive({ ...phrase, pcm: btoa('\0'.repeat(48000)) })
+  for (let i = 0; i < 16; i++) {
+    s.frame(300 + i, i * 800)
+    await vi.advanceTimersByTimeAsync(32)
+  }
+  expect(s.draws()).toEqual([300])
+  s.session.close()
+  expect(s.close).toHaveBeenCalledTimes(16)
+})
+
+test('a valid slightly future device timestamp can be interpolated back to what is playing', async () => {
+  const s = timedPhone()
+  Object.assign(s.contexts[0], {
+    outputLatency: 0.01,
+    getOutputTimestamp: () => ({
+      contextTime: Date.now() / 1000 - 0.1,
+      performanceTime: performance.now() + 20,
+    }),
+  })
+  await vi.advanceTimersByTimeAsync(500)
+  s.session.ask('Hi')
+  s.socket.receive(phrase)
+  s.frame(301, 0)
+  await vi.advanceTimersByTimeAsync(140)
+  expect(s.draws()).toEqual([])
+  await vi.advanceTimersByTimeAsync(20)
+  expect(s.draws()).toEqual([301])
+  s.session.close()
 })

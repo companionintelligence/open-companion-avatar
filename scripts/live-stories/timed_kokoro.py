@@ -1,6 +1,7 @@
 """Offline timestamped voices for June and private calls. No Hub calls, PyTorch checkpoint loader or synthetic warm-up."""
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -53,6 +54,36 @@ def june_voice(directory, encode):
     return _bank(directory, encode, {"bf_emma": 1.06}, False)
 
 
+def delivery(text, rate):
+    """Change the reading only. The phone and dialog history keep the original text."""
+    def clock(m):
+        hour, minute = m.groups()
+        if minute == "00":
+            return hour
+        return hour + (" oh " + minute[1] if minute.startswith("0") else " " + minute)
+
+    def link(m):
+        # Read the address out loud locally. Never resolve it.
+        name = m[1].rstrip(".,!?")
+        return name.replace(".", " dot ").replace("/", " slash ") + m[1][len(name):]
+
+    text = re.sub(r"https?://([\w./-]+)", link, text, flags=re.I)
+    text = re.sub(r"\b(1[0-2]|[1-9]):([0-5][0-9])(?=\s+[ap]\.?m\b)", clock, text, flags=re.I)
+    text = re.sub(r"\be\.g\.(?=\s)", "for example", text, flags=re.I)
+    text = re.sub(r"\bi\.e\.(?=\s)", "that is", text, flags=re.I)
+    text = re.sub(r"\s+[—–]\s+", ", ", text)
+    # Guide the model's own durations rather than stretching completed PCM.
+    # Short connective clauses take less of a breath than sentence breaks.
+    last = text.rstrip("\"'”’").rstrip()[-1:]
+    if last in (",", ":", ";"):
+        return text, rate * 1.015, 2040
+    if last == "?":
+        return text, rate * .975, 4080
+    if last == "!":
+        return text, rate * 1.035, 3600
+    return text, rate, 3600
+
+
 def call_voices(directory, encode):
     # Voice pack names are fixed locally. A caller cannot supply an asset path.
     return _bank(directory, encode, {
@@ -100,6 +131,9 @@ def _bank(directory, encode, rates, calls):
         voice = req["voice"]
         if not 0 < len(text) <= 320 or voice not in packs:
             raise ValueError("Expected a short phrase and a configured voice")
+        rate = rates[voice]
+        if calls:
+            text, rate, tail = delivery(text, rate)
         styles = packs[voice]
         pronounce = pronouncers[voice.startswith("b")]
         units = [c for c in pronounce(text)[0] if c in vocab]
@@ -108,12 +142,15 @@ def _bank(directory, encode, rates, calls):
         audio, durations = session.run(None, {
             "input_ids": np.array([[0, *(vocab[c] for c in units), 0]], dtype=np.int64),
             "style": styles[len(units) - 1],
-            "speed": np.array([rates[voice]], dtype=np.float32),
+            "speed": np.array([rate], dtype=np.float32),
         })
         # The generator renders a minimum of one 600-sample frame per token.
         frames = np.maximum(1, np.rint(durations.flatten()))
         if not np.isfinite(durations).all():
             raise ValueError("Invalid durations")
-        return encode(audio.flatten(), units, frames.astype(int).tolist())
+        lengths = frames.astype(int).tolist()
+        if calls:
+            return encode(audio.flatten(), units, lengths, tail=tail)
+        return encode(audio.flatten(), units, lengths)
 
     return synthesize

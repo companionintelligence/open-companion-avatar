@@ -83,7 +83,7 @@ try {
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text().slice(0, 120))
   })
-  let sent, first, onset, heard, pictures, tagged
+  let sent, first, onset, heard, pictures, tagged, confirmed, previews
   const pauses = []
   page.on('websocket', (ws) => {
     assert.equal(ws.url(), url.origin.replace(/^http/, 'ws') + '/session')
@@ -91,7 +91,9 @@ try {
     ws.on('framesent', ({ payload }) => {
       const packet = typeof payload === 'string' ? JSON.parse(payload) : null
       if (packet?.op === 'boot') actor = packet.name
-      if (!packet || packet.op === 'ask') sent = Date.now()
+      if (packet?.op === 'preview') previews++
+      if (packet?.op === 'confirm') confirmed = true
+      if (!packet || packet.op === 'ask' || packet.op === 'confirm') sent = Date.now()
     })
     ws.on('framereceived', ({ payload }) => {
       const p = JSON.parse(payload)
@@ -165,6 +167,8 @@ try {
   }
   for (const actor of ['jane', 'mara', 'john', 'sasha', 'jack']) {
     pictures = new Set()
+    confirmed = false
+    previews = 0
     tagged = 0
     first = onset = heard = sent = undefined
     const began = Date.now()
@@ -178,7 +182,11 @@ try {
       await button('Send message').click()
     }
     await wait('Speaking')
-    if (actor === 'jane') assert.match(heard, /designer/i)
+    if (actor === 'jane') {
+      assert.match(heard, /designer/i)
+      assert.match(heard, /begin/i)
+      assert(confirmed && previews > 0 && previews <= 3, 'Expected recognition during hands-free pause')
+    }
     await page.waitForTimeout(580)
     assert(
       await page.evaluate(

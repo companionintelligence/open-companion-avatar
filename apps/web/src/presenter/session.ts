@@ -35,6 +35,7 @@ type Packet = Speech & {
   code?: string
   id: string
   canInterrupt?: boolean
+  pauseRecognition?: boolean
   renderer?: string
   via?: string
   jpeg: string
@@ -122,6 +123,9 @@ export class PresenterSession<A extends CallActor = ActorName> {
   private readonly sources = new Set<AudioBufferSourceNode>()
   private enhancer?: ReturnType<typeof createJohnEnhancer>
   private interruptible = false
+  private pauseRecognition = false
+  private previews = 0
+  private preview?: Int16Array
   private interrupted?: { id: string; frames: number; ack: boolean; spoken: boolean; ended: boolean }
   private lastRetired = ''
   private release = 0
@@ -287,12 +291,13 @@ export class PresenterSession<A extends CallActor = ActorName> {
     if (this.live && p.event === 'portrait') {
       if (p.id === undefined && p.sample === undefined) this.live.push(p.jpeg)
       else if (this.sent && p.id === this.id && p.sample !== undefined)
-        this.live.push(p.jpeg, p.sample)
+        this.live.push(p.jpeg, p.sample, this.context.currentTime - this.playbackTime())
       return
     }
     if (p.event === 'intro') {
       if (this.primed || p.via !== this.route) throw Error()
       this.interruptible = p.canInterrupt === true
+      this.pauseRecognition = this.phone && p.pauseRecognition === true
       this.primed = true
       this.ready()
       return
@@ -322,6 +327,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     }
     if (p.event === 'ready') {
       if (!p.id || this.id || this.waiting || (this.phone && p.renderer !== 'gaussian')) throw Error()
+      this.previews = 0
       this.id = p.id
       this.video = new PictureTurn(p.renderer !== 'gaussian', this.voiceFirst)
       if (this.pending) {
@@ -695,8 +701,33 @@ export class PresenterSession<A extends CallActor = ActorName> {
       }
       node.onprocessorerror = stop
       for (const t of stream.getTracks()) t.addEventListener?.('ended', stop, { once: true })
+      if (handsFree && this.pauseRecognition) node.port.postMessage('preview')
       node.port.onmessage = ({ data }) => {
         if (this.disposed || this.node !== node) return
+        if (data?.preview instanceof Int16Array) {
+          const clip = data.preview
+          if (
+            !handsFree ||
+            !this.pauseRecognition ||
+            this.current.phase !== 'Listening' ||
+            !this.id ||
+            this.sent ||
+            this.previews >= 3 ||
+            clip.length < 4000 ||
+            clip.length > 160000 ||
+            this.socket.bufferedAmount > 0
+          )
+            return
+          try {
+            this.forgetPreview()
+            this.preview = clip
+            this.socket.send(JSON.stringify({ op: 'preview', id: this.id, seq: ++this.previews }))
+            this.socket.send(clip)
+          } catch {
+            this.fail()
+          }
+          return
+        }
         if (handsFree && data === 'onset') {
           if (this.current.phase === 'Speaking') {
             try {
@@ -787,12 +818,35 @@ export class PresenterSession<A extends CallActor = ActorName> {
       this.pending = question
       return
     }
+    // Ordered WebSocket packets bind a pause and its PCM to this reservation.
+    // Never reuse recognition for a changed or resumed utterance.
+    const same =
+      this.preview &&
+      typeof question !== 'string' &&
+      this.preview.length === question.length &&
+      this.preview.every((x, i) => x === question[i])
+    if (!same) this.forgetPreview()
+    this.preview = undefined
     this.sent = true
     this.rendered = this.video.mode === 'gaussian'
-    this.socket.send(typeof question === 'string' ? JSON.stringify({ op: 'ask', text: question }) : question)
+    if (same) this.socket.send(JSON.stringify({ op: 'confirm', id: this.id, seq: this.previews }))
+    else
+      this.socket.send(
+        typeof question === 'string' ? JSON.stringify({ op: 'ask', text: question }) : question
+      )
   }
   private pending?: Int16Array | string
+  private forgetPreview() {
+    if (!this.preview) return
+    this.preview = undefined
+    if (!this.disposed) this.socket.send(JSON.stringify({ op: 'forget', id: this.id, seq: this.previews }))
+  }
   private releaseMic() {
+    try {
+      this.forgetPreview()
+    } catch {
+      this.fail()
+    }
     clearTimeout(this.micTimer)
     this.mic?.getTracks().forEach((t) => t.stop())
     this.mic = undefined

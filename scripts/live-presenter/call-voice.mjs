@@ -55,3 +55,18 @@ export async function loadCallVoice() {
   await speak('jane', 'Welcome.', AbortSignal.timeout(15000))
   return speak
 }
+
+// A second guarded process prevents speech synthesis and animation from
+// blocking each other. Only the isolated host page can submit this shape.
+export async function loadCallMotion() {
+  if (!process.env.CALL_MARA_MODELS) return
+  const { startWorker } = await import('../live-stories/speechWorkers.mjs')
+  const worker = startWorker(
+    'motion',
+    () => console.error('Local motion worker stopped. Using browser motion.'),
+    process.env,
+    true
+  )
+  await worker.ready
+  return (request, signal) => worker.call(request, signal)
+}

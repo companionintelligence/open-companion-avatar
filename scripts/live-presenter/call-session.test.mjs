@@ -348,3 +348,75 @@ test('speak complete opening clauses and match each portrait to its turn and aud
     [24, 12024].map((sample) => ({ event: 'portrait', jpeg: 'live', id, sample }))
   )
 })
+
+test('hands free overlaps only transcription with silence and commits the latest confirmed pause', async (t) => {
+  const heard = []
+  const c = call(t, {
+    renderer: {
+      transcribe: async (audio) => {
+        heard.push(audio[0])
+        return audio[0] === 1 ? 'Half' : 'Whole question'
+      },
+    },
+  })
+  await tick()
+  assert.equal(c.sent[0].pauseRecognition, true)
+  const id = c.sent[1].id
+  for (const seq of [1, 2]) {
+    c.send({ op: 'preview', id, seq })
+    c.send(Buffer.alloc(16000, seq))
+    await tick()
+    assert.deepEqual(c.events(), ['intro', 'ready'])
+    assert.deepEqual(c.chats(), [])
+    if (seq === 1) c.send({ op: 'forget', id, seq })
+  }
+  c.send({ op: 'confirm', id, seq: 2 })
+  await tick()
+  assert.deepEqual(heard, [1, 2])
+  assert.equal(c.sent[2].text, 'Whole question')
+  assert.equal(c.chats().length, 1)
+  assert.equal(c.chats()[0].at(-1).content, 'Whole question')
+})
+
+test('a discarded or stale pause can never start a reply', async (t) => {
+  const c = call(t)
+  await tick()
+  const id = c.sent[1].id
+  c.send({ op: 'preview', id, seq: 1 })
+  c.send(Buffer.alloc(16000, 1))
+  c.send({ op: 'forget', id, seq: 1 })
+  c.send({ op: 'confirm', id, seq: 1 })
+  await tick()
+  assert.deepEqual(c.events(), ['intro', 'ready', 'failure'])
+  assert.deepEqual(c.chats(), [])
+})
+
+test('the full question waits for unfinished pause recognition and supersedes its transcript', async (t) => {
+  let finish
+  const calls = []
+  const c = call(t, {
+    renderer: {
+      transcribe: async (audio) => {
+        calls.push(audio[0])
+        if (audio[0] === 1)
+          return new Promise((resolve) => {
+            finish = resolve
+          })
+        return 'Complete.'
+      },
+    },
+  })
+  await tick()
+  const id = c.sent[1].id
+  c.send({ op: 'preview', id, seq: 1 })
+  c.send(Buffer.alloc(16000, 1))
+  await tick()
+  c.send({ op: 'forget', id, seq: 1 })
+  c.send(Buffer.alloc(32000, 2))
+  await tick()
+  assert.deepEqual(calls, [1])
+  finish('Stale.')
+  await tick()
+  assert.deepEqual(calls, [1, 2])
+  assert.equal(c.chats()[0].at(-1).content, 'Complete.')
+})

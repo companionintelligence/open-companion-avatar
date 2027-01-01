@@ -1,11 +1,14 @@
 export const ENDPOINT_MS = 440
 
-// Gate microphone samples inside the 16 kHz worklet. Only completed phrases
-// leave the processor. Use sample counts so stalled animation cannot extend a turn.
+// Use 16 kHz sample counts so delayed UI work cannot extend a recording.
+// An optional snapshot can start local recognition during a pause. Only
+// finish() confirms a turn, after the full silence interval.
 export class VoiceGate {
   private samples = new Int16Array(19 * 16000)
   private offset = 0
   private active = false
+  private snapshot = false
+  private readonly preview?: (clip: Int16Array) => void
   private voiced = 0
   private quiet = 0
   private near = 0
@@ -14,7 +17,8 @@ export class VoiceGate {
   private playing = false
   private readonly emit: (data: 'onset' | 'limit' | Int16Array) => void
 
-  constructor(emit: (data: 'onset' | 'limit' | Int16Array) => void) {
+  constructor(emit: (data: 'onset' | 'limit' | Int16Array) => void, preview?: (clip: Int16Array) => void) {
+    this.preview = preview
     this.emit = emit
   }
   mode(mode: 'playing' | 'waiting' | 'listening' | 'clear') {
@@ -26,10 +30,14 @@ export class VoiceGate {
     this.samples.fill(0, 0, this.offset)
     this.near = this.voiced = this.quiet = this.offset = 0
     this.active = false
+    this.snapshot = false
+  }
+  private clip() {
+    const end = Math.min(this.offset, this.offset - this.quiet + 1280)
+    return this.samples.slice(0, end)
   }
   private finish() {
-    const end = Math.min(this.offset, this.offset - this.quiet + 1280)
-    const result = this.samples.slice(0, end)
+    const result = this.clip()
     this.reset()
     this.paused = true
     this.emit(result.length >= 4000 ? result : 'limit')
@@ -79,6 +87,7 @@ export class VoiceGate {
     for (const f of chunk)
       this.samples[this.offset++] = Math.max(-32768, Math.min(32767, Math.round(f * 32767)))
     if (speech) {
+      this.snapshot = false
       this.quiet = 0
       this.voiced += chunk.length
     } else {
@@ -87,6 +96,11 @@ export class VoiceGate {
     }
     if (this.active) {
       if (this.quiet >= 16 * ENDPOINT_MS) this.finish()
+      else if (this.preview && !this.snapshot && this.quiet >= 16 * 216 && this.offset <= 16000 * 10) {
+        this.snapshot = true
+        const clip = this.clip()
+        if (clip.length >= 4000) this.preview(clip)
+      }
       return
     }
     this.near = this.playing && rms > Math.max(0.06, this.floor * 6) ? this.near + chunk.length : 0
