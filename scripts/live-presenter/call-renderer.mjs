@@ -34,9 +34,26 @@ export class PortraitClock {
   }
 }
 
+export async function recognizeClip(pcm, turn, native, browser) {
+  turn.throwIfAborted()
+  if (native) {
+    try {
+      const text = await native(pcm, turn)
+      turn.throwIfAborted()
+      return text
+    } catch {
+      // Abort must not replay a discarded recording in the local backup.
+      turn.throwIfAborted()
+    }
+  }
+  const text = await browser()
+  turn.throwIfAborted()
+  return text
+}
+
 // One ephemeral browser per caller. The existing model runtimes run against
 // the machine's WebGL/WebGPU stack with no access to the phone's browser.
-export function privateRenderer(assets, onFailure, synthesize, motion) {
+export function privateRenderer(assets, onFailure, synthesize, motion, recognize) {
   const url = new URL(assets)
   if (url.origin !== assets || url.protocol !== 'http:' || url.hostname !== '127.0.0.1')
     throw Error('Expected loopback assets')
@@ -131,11 +148,10 @@ export function privateRenderer(assets, onFailure, synthesize, motion) {
         close,
         startCapture,
         prepare: synthesize && ((text, turn) => synthesize(name, text, turn)),
-        async transcribe(pcm, turn) {
-          turn.throwIfAborted()
-          const text = await page.evaluate((data) => window.studio.listen(data), pcm.toString('base64'))
-          turn.throwIfAborted()
-          return text
+        transcribe(pcm, turn) {
+          return recognizeClip(pcm, turn, recognize, () =>
+            page.evaluate((data) => window.studio.listen(data), pcm.toString('base64'))
+          )
         },
         async speak(text, sendAudio, turn, position, prepared) {
           turn.throwIfAborted()

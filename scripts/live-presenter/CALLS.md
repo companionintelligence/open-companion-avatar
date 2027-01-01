@@ -34,6 +34,29 @@ Limit tailnet access to the intended callers before enabling the service. Use Se
 
 For a loopback-only test, omit `CALL_ORIGIN` and the Serve command, then open `http://127.0.0.1:15857/call` on the machine. Rebuild the optional presenter entry after each normal SPA build and restart the gateway when changing builds. To stop sharing, run `tailscale serve --https=15847 off` and stop both local processes.
 
+## Optional native speech recognition
+
+The [native worker](call-asr.rs) runs [TinyASR](https://github.com/dkaraush/tinyasr/tree/388ffb2eb7d3ba39d9c6b39272f2d6a47b1dc454) on the host CPU. It reads the same English model and Silero VAD as the host browser. Install the Pocket assets and build the presenter first. Use Rust with edition 2024 support, Node 26 and ffmpeg. Run these commands at the repository root on the inference machine. Keep the executable outside the served directory.
+
+```sh
+asr_dir="$(mktemp -d)"
+git -C "$asr_dir" init
+git -C "$asr_dir" remote add origin https://github.com/dkaraush/tinyasr.git
+git -C "$asr_dir" sparse-checkout set --cone src include
+git -C "$asr_dir" fetch --filter=blob:none --depth=1 origin 388ffb2eb7d3ba39d9c6b39272f2d6a47b1dc454
+git -C "$asr_dir" checkout --detach FETCH_HEAD
+RUSTFLAGS="-C target-cpu=native" cargo build --release --offline --lib \
+  --manifest-path "$asr_dir/Cargo.toml" --target-dir "$asr_dir/target"
+mkdir -p "$HOME/.local/bin"
+export CALL_TINYASR="$HOME/.local/bin/companion-call-asr"
+rustc -O -C panic=abort -C target-cpu=native --edition=2024 \
+  --extern tinyasr="$asr_dir/target/release/libtinyasr.rlib" \
+  scripts/live-presenter/call-asr.rs -o "$CALL_TINYASR"
+node scripts/check-call-asr.mjs
+```
+
+Start the gateway with `CALL_TINYASR` set. The [loader](call-asr.mjs) checks both compressed files relative to the presenter HTML against pinned digests. Bad assets or a missing configured executable fail startup. A [runtime failure](call-asr.test.mjs) falls back to the host browser for that recording. The [recording check](../check-call-asr.mjs) tests eight local clips, silence, cancellation and reuse. Unset `CALL_TINYASR` and restart to use the browser alone. Keep the [TinyASR and Silero notices](../../apps/web/public/credits/pocket-notices.txt) with the local assets.
+
 ## Timed Kokoro voices
 
 For [five host voices](call-voice.test.mjs), use Node 26 and the Python 3.12 environment, dictionary and three files in [the pinned timestamped export guide](../rooms/SPEECH-POOL.md#optional-timed-onnx-worker-for-june). Use only its dependency and download instructions. Keep the files outside the web root. From the same revision, add the following four styles and check their SHA-256 digests. The [model tests](../live-stories/test_timed_kokoro.py) cover a shared session, English pronunciation for both accents and missing dependencies.
@@ -97,5 +120,5 @@ The [Mara benchmark](../measure-host-call.mjs) opens fresh mobile Chromium sessi
 ## Data flow and limits
 
 - The [phone](../../apps/web/src/presenter/PhoneCall.tsx) captures English speech in short turns, plays 24 kHz audio and draws a live JPEG stream. Hands-free mode keeps the microphone open while connected. The [voice gate](../../apps/web/src/presenter/voiceGate.ts) bounds each utterance to 19 seconds. Use headphones if the speaker triggers interruptions.
-- An [isolated host page](../../apps/web/src/presenter/HostRenderer.tsx) runs TinyASR and the selected Gaussian portrait or [Pocket Avatar](../../apps/web/src/presenter/hostMara.ts) for Mara. Speech comes from the optional local worker or from Phonon or Nano in this host page. The [gateway](call-host.mjs) allows two simultaneous calls. The [call service](call-session.mjs) checks the model locally before sending the question to loopback Ollama. It keeps up to four exchanges in memory, closes inactive sessions after three minutes and releases the renderer on disconnect. See [interruption and isolation tests](call-session.test.mjs). Do not enable upstream prompt logging if conversations are sensitive.
+- An [isolated host page](../../apps/web/src/presenter/HostRenderer.tsx) keeps a TinyASR fallback and runs the selected Gaussian portrait or [Pocket Avatar](../../apps/web/src/presenter/hostMara.ts) for Mara. Speech comes from the optional local worker or from Phonon or Nano in this host page. The [gateway](call-host.mjs) allows two simultaneous calls. The [call service](call-session.mjs) checks the model locally before sending the question to loopback Ollama. It keeps up to four exchanges in memory, closes inactive sessions after three minutes and releases the renderer on disconnect. See [interruption and isolation tests](call-session.test.mjs). Do not enable upstream prompt logging if conversations are sensitive.
 - The HTTPS connection carries speech, captions and images. A slow link can drop pictures. The normal [neural window](../../docs/NEURAL-WINDOW.md) remains the on-device experience. This private service is separate from the public static build.

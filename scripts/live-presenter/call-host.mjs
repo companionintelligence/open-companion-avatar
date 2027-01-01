@@ -6,6 +6,7 @@ import { WebSocketServer } from 'ws'
 import { maraStandby } from './call-standby.mjs'
 import { privateRenderer } from './call-renderer.mjs'
 import { loadCallVoice, loadCallMotion } from './call-voice.mjs'
+import { loadCallAsr } from './call-asr.mjs'
 import { serveCall } from './call-session.mjs'
 
 // Only a fixed tailnet HTTPS origin or the local development origin. The
@@ -16,6 +17,7 @@ export function callHost({
   html,
   model,
   synthesize,
+  recognize,
   motion,
   standby = Boolean(motion),
   connect = serveCall,
@@ -63,7 +65,7 @@ export function callHost({
       .end(content)
   })
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 640000 })
-  const renderer = (fail) => privateRenderer(assets, fail, synthesize, motion)
+  const renderer = (fail) => privateRenderer(assets, fail, synthesize, motion, recognize)
   const pool =
     standby &&
     maraStandby(
@@ -114,12 +116,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     CALL_HTML || new URL('../../apps/web/dist/presenter.html', import.meta.url),
     'utf8'
   )
-  const [synthesize, motion] = await Promise.all([loadCallVoice(), loadCallMotion()])
+  const [synthesize, motion, recognize] = await Promise.all([loadCallVoice(), loadCallMotion(), loadCallAsr()])
   callHost({
     origin: CALL_ORIGIN || assets,
     assets,
     html,
     synthesize,
+    recognize,
     motion,
     standby: Boolean(motion) && process.env.CALL_MARA_STANDBY !== '0',
     model: CALL_MODEL || 'gemma4:e4b',
