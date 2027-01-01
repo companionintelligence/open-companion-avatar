@@ -7,6 +7,7 @@
     "apps/*"
   ],
   "scripts": {
+    "neural": "node scripts/neural-host/cli.mjs",
     "dev:web": "pnpm --filter @ci-avatar/web dev",
     "dev:vision": "pnpm --filter @ci-avatar/vision-pro dev",
     "dev:vanilla": "pnpm --filter @ci-avatar/vanilla-client dev",

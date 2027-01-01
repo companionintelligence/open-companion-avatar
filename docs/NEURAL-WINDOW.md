@@ -4,6 +4,8 @@ Open **Gallery → People → Neural window** in the web app. In Companion Hub, 
 
 [Gallery story](../packages/core/src/components/gallery/Gallery.stories.tsx) · [Hub action tests](https://github.com/companionintelligence/Companion-Hub/blob/dev/packages/frontend/src/modules/app/containers/app-actions/app-actions.test.tsx) · [Browser acceptance test](../scripts/check-neural-window.mjs)
 
+To use a stronger graphics chip for the portrait, or to see which models your hardware can run, see [Neural avatar plugins](NEURAL-PLUGINS.md).
+
 To keep inference and rendering on a separate private machine, use [Private phone calls](../scripts/live-presenter/CALLS.md). The [phone test](../scripts/check-host-call.mjs) runs with model downloads blocked.
 
 ## Try a conversation

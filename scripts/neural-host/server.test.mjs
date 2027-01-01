@@ -1,0 +1,178 @@
+import { request } from 'node:http'
+import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, it } from 'vitest'
+import { WebSocket } from 'ws'
+import { CATALOG } from '../../packages/neural/src/index.ts'
+import { DRIVERS, start } from './drivers.mjs'
+import { DESTINATION } from './hardware.mjs'
+import { neuralHost, readConfig } from './server.mjs'
+
+const origin = 'http://localhost:5173'
+const fake = (dialect) => ({
+  head: 'sasha',
+  command: `"${process.execPath}" "${fileURLToPath(new URL('./fixtures/worker.mjs', import.meta.url))}" ${dialect}`,
+})
+const builds = { 'flashhead-cuda-512': fake('framed'), 'flashhead-rocm-384': fake('lines') }
+let host
+afterEach(() => host?.close())
+
+async function serve(options) {
+  let launched = 0
+  host = neuralHost({
+    config: { origins: [origin], builds },
+    hardware: async () => ({ os: 'linux' }),
+    launch: (...args) => (launched++, start(...args)),
+    ...options,
+  })
+  const port = await host.listen(0)
+  return { port, launched: () => launched }
+}
+
+/** A page that keeps every message, and can wait for one. */
+function open(port, build, headers = { origin }) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/neural/live?build=${build}`, { headers })
+  const seen = []
+  const waiting = new Set()
+  let header
+  const add = (message) => {
+    seen.push(message)
+    for (const check of waiting) check()
+  }
+  ws.on('message', (data, binary) => {
+    if (binary) return add({ ...header, body: data.toString() })
+    header = JSON.parse(data)
+    if (!header.bytes) add(header)
+  })
+  ws.on('error', () => add({ op: 'refused' }))
+  ws.on('close', () => add({ op: 'closed' }))
+  const until = (op, id) =>
+    new Promise((resolve) => {
+      const check = () => {
+        const found = seen.find((message) => message.op === op && (!id || message.id === id))
+        if (found) resolve(found)
+        if (found) waiting.delete(check)
+      }
+      waiting.add(check)
+      check()
+    })
+  const speak = (id, samples) => {
+    ws.send(JSON.stringify({ op: 'speech', id, samples }))
+    ws.send(Buffer.alloc(samples * 2))
+  }
+  return { ws, seen, until, speak, stop: (id) => ws.send(JSON.stringify({ op: 'stop', id })) }
+}
+
+const get = (port, headers) =>
+  new Promise((resolve) => request({ host: '127.0.0.1', port, path: '/neural/status', headers }, (res) => {
+    let text = ''
+    res.on('data', (chunk) => (text += chunk)).on('end', () => resolve([res.statusCode, text]))
+  }).end())
+
+describe.each([['flashhead-cuda-512', 512], ['flashhead-rocm-384', 384]])('%s', (build, side) => {
+  it('draws every 40 ms of speech once, in order', async () => {
+    const { port } = await serve()
+    const page = open(port, build)
+    expect(await page.until('ready')).toMatchObject({ build, side, fps: 25, body: 'still' })
+    page.speak('one', 960 * 3 + 1)
+    expect(await page.until('done', 'one')).toMatchObject({ frames: 4 })
+    expect(page.seen.filter(({ op }) => op === 'frame').map(({ body }) => body)).toEqual(['one:0', 'one:1', 'one:2', 'one:3'])
+  })
+  it('sends nothing more of a stopped line, and then speaks the next one', async () => {
+    const { port } = await serve()
+    const page = open(port, build)
+    await page.until('ready')
+    page.speak('hold', 9600)
+    await page.until('frame', 'hold')
+    page.stop('hold')
+    page.speak('next', 960)
+    await page.until('done', 'next')
+    expect(page.seen.filter(({ id }) => id === 'hold')).toHaveLength(1)
+  })
+})
+
+it('keeps a loaded model for the next window, and serves one window at a time', async () => {
+  const { port, launched } = await serve()
+  const first = open(port, 'flashhead-cuda-512')
+  await first.until('ready')
+  const second = open(port, 'flashhead-cuda-512')
+  expect(await second.until('failed')).toMatchObject({ code: 'busy' })
+  first.ws.close()
+  await first.until('closed')
+  await expect.poll(async () => {
+    const again = open(port, 'flashhead-cuda-512')
+    const answer = await Promise.race([again.until('ready'), again.until('failed')])
+    return answer.op
+  }).toBe('ready')
+  expect(launched()).toBe(1)
+})
+
+it('ends one model before it starts another', async () => {
+  const events = []
+  const { port } = await serve({
+    launch: (build, options) => {
+      events.push('start ' + build)
+      const worker = start(build, options)
+      worker.once('exit', () => events.push('end ' + build))
+      return worker
+    },
+  })
+  const first = open(port, 'flashhead-cuda-512')
+  await first.until('ready')
+  first.ws.close()
+  await first.until('closed')
+  await open(port, 'flashhead-rocm-384').until('ready')
+  expect(events).toEqual(['start flashhead-cuda-512', 'end flashhead-cuda-512', 'start flashhead-rocm-384'])
+})
+
+it('tells the page when a worker dies', async () => {
+  const { port } = await serve()
+  const page = open(port, 'flashhead-cuda-512')
+  await page.until('ready')
+  page.speak('crash', 960)
+  expect(await page.until('failed')).toMatchObject({ code: 'worker' })
+  await page.until('closed')
+})
+
+it('answers only the pages in its config', async () => {
+  const { port } = await serve()
+  const address = '127.0.0.1:' + port
+  const [status, text] = await get(port, { host: address, origin })
+  expect([status, JSON.parse(text).installed]).toEqual([200, [
+    { id: 'flashhead-cuda-512', head: 'sasha' },
+    { id: 'flashhead-rocm-384', head: 'sasha' },
+  ]])
+  // The commands can hold paths and host names, so the page never sees them.
+  expect(text).not.toContain('worker.mjs')
+  for (const headers of [{ host: address }, { host: address, origin: 'https://evil.example' }, { host: 'evil.example', origin }])
+    expect((await get(port, headers))[0]).toBe(403)
+  await open(port, 'flashhead-cuda-512', { origin: 'https://evil.example' }).until('refused')
+  await open(port, 'ditto-cuda').until('refused')
+})
+
+it.each([
+  ['speech without a length', (page) => page.ws.send(JSON.stringify({ op: 'speech', id: 'a' }))],
+  ['more than thirty seconds', (page) => page.ws.send(JSON.stringify({ op: 'speech', id: 'a', samples: 24000 * 31 }))],
+  ['sound it did not announce', (page) => page.ws.send(Buffer.alloc(1920))],
+  ['a strange id', (page) => page.ws.send(JSON.stringify({ op: 'stop', id: '../a' }))],
+])('closes a window that sends %s', async (_, send) => {
+  const { port } = await serve()
+  const page = open(port, 'flashhead-cuda-512')
+  await page.until('ready')
+  send(page)
+  expect(await page.until('failed')).toMatchObject({ code: 'protocol' })
+})
+
+it('has a driver for every live portrait the catalog says a host can run', () => {
+  const promised = CATALOG.filter(({ role }) => role === 'live').flatMap(({ builds }) => builds).filter(({ support }) => support === 'host')
+  expect(Object.keys(DRIVERS).sort()).toEqual(promised.map(({ id }) => id).sort())
+})
+
+it('explains mistakes in the config', () => {
+  const read = (config) => () => readConfig(JSON.stringify(config), DESTINATION)
+  expect(read({ builds })()).toMatchObject({ origins: [origin, 'http://127.0.0.1:5173'] })
+  expect(read({ origins: ['http://localhost:5173/'] })).toThrow('origins')
+  expect(read({ ssh: '-oProxyCommand=x' })).toThrow('ssh')
+  expect(read({ builds: { nothing: {} } })).toThrow('no driver for nothing')
+  expect(read({ builds: { 'ditto-cuda': { head: 'jane' } } })).toThrow('command')
+  expect(read({ builds: { 'ditto-cuda': { head: 'x', command: 'y' } } })).toThrow('head')
+})

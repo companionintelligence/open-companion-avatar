@@ -1,0 +1,50 @@
+diff --git a/core/models/modules/dense_motion.py b/core/models/modules/dense_motion.py
+index c1a7f9a..aecf806 100644
+--- a/core/models/modules/dense_motion.py
++++ b/core/models/modules/dense_motion.py
+@@ -59,7 +59,7 @@ class DenseMotionNetwork(nn.Module):
+         heatmap = gaussian_driving - gaussian_source  # (bs, num_kp, d, h, w)
+ 
+         # adding background feature
+-        zeros = torch.zeros(heatmap.shape[0], 1, spatial_size[0], spatial_size[1], spatial_size[2]).type(heatmap.dtype).to(heatmap.device)
++        zeros = torch.zeros(heatmap.shape[0], 1, spatial_size[0], spatial_size[1], spatial_size[2],dtype=heatmap.dtype,device=heatmap.device)
+         heatmap = torch.cat([zeros, heatmap], dim=1)
+         heatmap = heatmap.unsqueeze(2)         # (bs, 1+num_kp, 1, d, h, w)
+         return heatmap
+@@ -97,7 +97,7 @@ class DenseMotionNetwork(nn.Module):
+ 
+         if self.flag_estimate_occlusion_map:
+             bs, _, d, h, w = prediction.shape
+-            prediction_reshape = prediction.view(bs, -1, h, w)
++            prediction_reshape = prediction.reshape(bs, -1, h, w)
+             occlusion_map = torch.sigmoid(self.occlusion(prediction_reshape))  # Bx1x64x64
+             out_dict['occlusion_map'] = occlusion_map
+ 
+diff --git a/core/models/modules/util.py b/core/models/modules/util.py
+index dc6b925..50a3ea1 100644
+--- a/core/models/modules/util.py
++++ b/core/models/modules/util.py
+@@ -40,9 +40,9 @@ def kp2gaussian(kp, spatial_size, kp_variance):
+ 
+ def make_coordinate_grid(spatial_size, ref, **kwargs):
+     d, h, w = spatial_size
+-    x = torch.arange(w).type(ref.dtype).to(ref.device)
+-    y = torch.arange(h).type(ref.dtype).to(ref.device)
+-    z = torch.arange(d).type(ref.dtype).to(ref.device)
++    x = torch.arange(w, dtype=ref.dtype, device=ref.device)
++    y = torch.arange(h, dtype=ref.dtype, device=ref.device)
++    z = torch.arange(d, dtype=ref.dtype, device=ref.device)
+ 
+     # NOTE: must be right-down-in
+     x = (2 * (x / (w - 1)) - 1)  # the x axis faces to the right
+diff --git a/core/utils/blend/__init__.py b/core/utils/blend/__init__.py
+index f9e91b0..a579c49 100644
+--- a/core/utils/blend/__init__.py
++++ b/core/utils/blend/__init__.py
+@@ -1,4 +1,4 @@
+ import pyximport
+-pyximport.install()
++pyximport.install(build_dir="../.cache/cython")
+ 
+ from .blend import blend_images_cy
+\ No newline at end of file

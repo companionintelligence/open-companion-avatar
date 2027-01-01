@@ -1,0 +1,27 @@
+
+@@system
+Linux x86_64
+
+@@disk
+689448812
+
+@@cpu
+13th Gen Intel(R) Core(TM) i9-13950HX
+
+@@cores
+32
+
+@@meminfo
+MemTotal:       32490228 kB
+MemAvailable:   26679040 kB
+
+@@amd
+
+@@gfx
+
+@@rocm
+
+@@nvidia
+NVIDIA GeForce RTX 4080 Laptop GPU, 620.70.10, 12282, 11915
+
+@@end
