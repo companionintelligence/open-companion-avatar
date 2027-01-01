@@ -151,6 +151,13 @@ it('omits unsupported produce origins while preserving a sign and other local re
     'Sweet Peaches — Grab a Basket Today!'
   )
   expect(render(question, ['California Peaches!'])).toBe('Peaches!')
+  expect(render(question, Array.from('Sweet Peaches — Fresh & Local! Grab yours today!'))).toBe(
+    'Sweet Peaches! Grab yours today!'
+  )
+  expect(render(question, ['Local and fresh!'])).toBe(clarify)
+  expect(render('Our peaches are fresh and local. Write a sign.', ['Peaches — Fresh & Local!'])).toBe(
+    'Peaches — Fresh & Local!'
+  )
   expect(render('Make it funny.', ['Sweet Local Peaches!'], question)).toBe('Sweet Peaches!')
   expect(render('I sell Georgia peaches. Make a sign.', ['Georgia Peaches!'])).toBe('Georgia Peaches!')
   expect(render('Make a sign for our library.', ['Join the local library!'])).toBe('Join the local library!')

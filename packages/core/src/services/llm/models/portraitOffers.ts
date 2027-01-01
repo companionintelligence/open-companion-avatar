@@ -93,11 +93,18 @@ const origin =
 // where it was grown. Leave ordinary uses like "local library" alone.
 const produce =
   /\b(?:local|georgia|california|florida|texas|oregon|washington|idaho)\s+(peach(?:es)?|apples?|pears?|cherr(?:y|ies)|grapes?|citrus|oranges?|plums?|berries|strawberries|blueberries|tomatoes|potatoes|corn|produce)\b/gi
+// Also check a trailing claim. The model may move “local” after the product
+// when the same sign is requested again.
+const locality = /\b(?:fresh\s*(?:&|and|,)\s*local|local\s*(?:&|and|,)\s*fresh)\b/i
 function signText(part: string, question: string) {
-  return part.replace(produce, (match, name: string) => {
-    if (!uncertain.test(question) && question.toLowerCase().includes(match.toLowerCase())) return match
-    return name
-  })
+  const source = uncertain.test(question) ? '' : question.toLowerCase()
+  const line = part.replace(produce, (match, name: string) => (source.includes(match.toLowerCase()) ? match : name))
+  if (locality.test(source)) return line
+  const claim = locality.exec(line)
+  if (!claim || !/^[.!?]*$/.test(line.slice(claim.index + claim[0].length))) return line
+  const prefix = line.slice(0, claim.index)
+  if (!/[-–—,:]\s*$/.test(prefix) || !/\w/.test(prefix)) return line
+  return prefix.replace(/\s*[-–—,:]\s*$/, '') + line.slice(claim.index + claim[0].length)
 }
 
 const clarify = 'What price or offer should I use?'
@@ -110,7 +117,12 @@ const marketing =
 export function portraitOffers(question: string, emit: (text: string) => void, previous = '') {
   const approved = approval(question, previous)
   const ad = marketing.test(question) || marketing.test(previous) || approved !== undefined
-  const needsReview = (phrase: string) => offer(phrase) || (ad && origin.test(words(phrase)))
+  const needsReview = (phrase: string) => {
+    if (offer(phrase)) return true
+    if (!ad) return false
+    const sign = signText(phrase, question)
+    return origin.test(words(sign)) || (locality.test(sign) && (uncertain.test(question) || !locality.test(question)))
+  }
   let pending = ''
   let visible = ''
   let held = approved !== undefined
