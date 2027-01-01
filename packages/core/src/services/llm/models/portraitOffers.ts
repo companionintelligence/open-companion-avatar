@@ -93,7 +93,7 @@ const origin =
 // where it was grown. Leave ordinary uses like "local library" alone.
 const produce =
   /\b(?:local|georgia|california|florida|texas|oregon|washington|idaho)\s+(peach(?:es)?|apples?|pears?|cherr(?:y|ies)|grapes?|citrus|oranges?|plums?|berries|strawberries|blueberries|tomatoes|potatoes|corn|produce)\b/gi
-// Also check a trailing claim. The model may move “local” after the product
+// Also check a claim set apart by punctuation. The model may move “local” after the product
 // when the same sign is requested again.
 const locality = /\b(?:fresh\s*(?:&|and|,)\s*local|local\s*(?:&|and|,)\s*fresh)\b/i
 function signText(part: string, question: string) {
@@ -101,10 +101,12 @@ function signText(part: string, question: string) {
   const line = part.replace(produce, (match, name: string) => (source.includes(match.toLowerCase()) ? match : name))
   if (locality.test(source)) return line
   const claim = locality.exec(line)
-  if (!claim || !/^[.!?]*$/.test(line.slice(claim.index + claim[0].length))) return line
+  if (!claim) return line
+  const tail = line.slice(claim.index + claim[0].length)
+  if (!/^(?:[.!?]*$|\s*[-–—,:]\s+\S)/.test(tail)) return line
   const prefix = line.slice(0, claim.index)
   if (!/[-–—,:]\s*$/.test(prefix) || !/\w/.test(prefix)) return line
-  return prefix.replace(/\s*[-–—,:]\s*$/, '') + line.slice(claim.index + claim[0].length)
+  return prefix.replace(/\s*[-–—,:]\s*$/, '') + tail
 }
 
 const clarify = 'What price or offer should I use?'

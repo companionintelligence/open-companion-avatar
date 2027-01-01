@@ -154,6 +154,9 @@ it('omits unsupported produce origins while preserving a sign and other local re
   expect(render(question, Array.from('Sweet Peaches — Fresh & Local! Grab yours today!'))).toBe(
     'Sweet Peaches! Grab yours today!'
   )
+  const slogan = "Sweet Peaches — Fresh & Local — Grab a basket, you won't want just one!"
+  expect(render(question, Array.from(slogan))).toBe("Sweet Peaches — Grab a basket, you won't want just one!")
+  expect(render(question, [slogan])).toBe(render(question, Array.from(slogan)))
   expect(render(question, ['Local and fresh!'])).toBe(clarify)
   expect(render('Our peaches are fresh and local. Write a sign.', ['Peaches — Fresh & Local!'])).toBe(
     'Peaches — Fresh & Local!'
