@@ -50,6 +50,11 @@ describe('on a render host', () => {
     const radeon = gpu({ accelerator: 'rocm', name: 'Radeon 8060S (gfx1151)', memoryMB: 110_000, freeMB: 50_000, shared: true })
     expect(suggest(CATALOG, { browser: strong, host: linux([radeon]) }).best.live?.build.id).toBe('flashhead-rocm-384')
   })
+  it('leaves out a worker that refuses this chip', () => {
+    const other = linux([gpu({ accelerator: 'rocm', name: 'Radeon RX 7900 XTX (gfx1100)', memoryMB: 24_576, freeMB: 24_000 })])
+    expect(fit(other, 'flashhead-rocm-384')).toMatchObject({ verdict: 'no', notes: ['Its worker only runs on gfx1151.'] })
+    expect(suggest(CATALOG, { host: other }).best.live).toBeUndefined()
+  })
   it('never suggests a build that was too slow on this chip, or one without an adapter', () => {
     const { best, all } = suggest(CATALOG, { host: linux([gpu()]) })
     expect(fit(linux([gpu()]), 'ditto-cuda').verdict).toBe('slow')

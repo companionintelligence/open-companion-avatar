@@ -62,8 +62,8 @@ async function main() {
   }
   const config = readConfig(text, DESTINATION)
   const host = neuralHost({ config, hardware: () => detectHost(config.ssh) })
-  const port = await host.listen(Number(values.port))
-  console.log(`Neural host ready on 127.0.0.1:${port} with ${Object.keys(config.builds).join(', ') || 'no portraits'}`)
+  const where = await host.listen(config.socket ?? Number(values.port))
+  console.log(`Neural host ready on ${config.socket ? where : '127.0.0.1:' + where} with ${Object.keys(config.builds).join(', ') || 'no portraits'}`)
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => host.close().then(() => process.exit(0)))
 }
 

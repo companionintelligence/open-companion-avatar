@@ -26,7 +26,7 @@ In the [neural window](NEURAL-WINDOW.md), **Portraits** does the same for the br
 | --- | --- | --- | --- |
 | Gaussian head | Live portrait | WebGL 2 | In the app |
 | Pocket Avatar | Live portrait | WebGPU with 16-bit shaders | In the app, [optional files](NEURAL-WINDOW.md#install-and-verify) |
-| SoulX-FlashHead Lite | Live portrait | NVIDIA or AMD on Linux | Render host |
+| SoulX-FlashHead Lite | Live portrait | NVIDIA, or the Radeon 8060S, on Linux | Render host |
 | Ditto | Live portrait | NVIDIA on Linux | Render host, too slow on the card we timed. Noncommercial |
 | Wav2ARKit | Face motion for 3D avatars | Processor | [Its own service](../scripts/neural-face/README.md), not the render host |
 | LAM | Heads from photos | Mac | By hand |
@@ -39,7 +39,7 @@ Timings are our own. Each one in the catalog names the chip it came from. A make
 
 ## Run a render host
 
-The host starts a model, listens on `127.0.0.1:18970` and answers only the pages you name. It can run the model on this computer or over SSH on another one. Create `~/.config/companion-avatar/neural.json`:
+The host starts a model and lends it to one window. On your own computer it listens on `127.0.0.1:18970` and answers only the pages you name. [On a Hub](#use-it-from-a-hub) it listens on a private socket instead. It can run the model on this computer or over SSH on another one. Create `~/.config/companion-avatar/neural.json`:
 
 ```json
 {
@@ -78,7 +78,20 @@ FlashHead imports xFuser even on one card. If you don’t want to install it, ap
 
 ### FlashHead on AMD
 
-The worker is `scripts/strix-halo/rocm/stream.py` on the `codex/strix-halo-live` branch, which isn’t merged. Follow the README beside it, then use its start script as `command`. Pass `--side 512` for `flashhead-rocm-512`.
+This worker runs on the Radeon 8060S (`gfx1151`) and refuses other chips.
+
+1. Install ROCm 7.2 with a matching PyTorch 2.8, then Transformers 4.57.3, Diffusers 0.35.2, safetensors, soxr, einops and Pillow in their own Python environment.
+2. Check out FlashHead and download the models as above. This worker needs neither xFuser nor the patch. It expects the models in `SoulX-FlashHead-1_3B` and `wav2vec2-base-960h` inside one folder, and checks that the source is the pinned one.
+3. Make the start script:
+
+```sh
+#!/bin/sh
+export PYTHONPATH=/path/to/SoulX-FlashHead LD_LIBRARY_PATH=/opt/rocm/lib MIOPEN_FIND_MODE=2
+exec /path/to/venv/bin/python -u /path/to/workers/rocm/stream.py \
+  --models /path/to/models --portrait /path/to/face.png
+```
+
+Add `--side 512` for `flashhead-rocm-512`. It looks sharper, but it makes 13 to 17 pictures a second, so the Gaussian head shows more often.
 
 ### Ditto
 
@@ -86,9 +99,19 @@ The worker is `scripts/strix-halo/rocm/stream.py` on the `codex/strix-halo-live`
 2. Download `ditto_cfg` and `ditto_pytorch` from [its models at e4a2f60](https://huggingface.co/digital-avatar/ditto-talkinghead/tree/e4a2f60328ee7c32af585ac4b3cce299e4c8e254).
 3. Start `ditto_cuda.py` with the same three options as above.
 
+## Use it from a Hub
+
+A phone or another computer can’t reach `127.0.0.1` on the Hub. Avatar’s own server passes its requests on through a Unix socket, so the host never opens a network port.
+
+1. On the Hub’s computer, add `"socket"` to `neural.json`, with an absolute path in a folder only you can open. `origins` isn’t needed, because the server accepts its own page and the sites in `APP_ALLOWED_ORIGINS`.
+2. Mount that folder into the proxy container, and set `APP_NEURAL_SOCKET` to the socket’s path inside it. The [store listing](../marketplace/ci-spatial-companion-webxr/docker-compose.json) mounts the app’s `data/neural` folder and expects `host.sock`.
+3. Run `pnpm neural serve` on the Hub’s computer.
+
+**Find a render host** asks the app’s server first, then this computer. Anyone who can open the Avatar app can then use the host, one window at a time. [Proxy tests](../apps/proxy/test/neural.test.ts) cover the page check.
+
 ## How a line plays
 
-1. The page makes the voice, so no microphone sound or text reaches the host. It gets 24 kHz speech and returns JPEG pictures, one for each 40 ms.
+1. The page makes the voice, so no microphone sound or text reaches the host. On a Hub, that voice travels to the Hub. It gets 24 kHz speech and returns JPEG pictures, one for each 40 ms.
 2. The voice waits until enough pictures have arrived to finish in time, for three seconds at most.
 3. The voice is the clock. A picture more than 85 ms late is dropped, and the Gaussian head shows until the next good one.
 4. **Stop** ends the voice at once and tells the worker to drop the line.

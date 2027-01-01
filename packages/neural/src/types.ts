@@ -24,6 +24,8 @@ export interface HostNeeds {
   os: readonly ('linux' | 'mac')[]
   /** Leave out for a build that runs on the processor. */
   accelerator?: Accelerator
+  /** The only chip its worker accepts, as the host reports it. */
+  chip?: string
   /** Graphics memory with headroom, or main memory for a processor build. Absent when nobody has measured it. */
   memoryMB?: number
   cores?: number

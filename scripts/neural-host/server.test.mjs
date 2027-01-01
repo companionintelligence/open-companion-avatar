@@ -1,4 +1,7 @@
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
+import { createConnection } from 'node:net'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
@@ -122,6 +125,42 @@ it('ends one model before it starts another', async () => {
   await first.until('closed')
   await open(port, 'flashhead-rocm-384').until('ready')
   expect(events).toEqual(['start flashhead-cuda-512', 'end flashhead-cuda-512', 'start flashhead-rocm-384'])
+})
+
+it('survives an address that isn’t one', async () => {
+  const { port } = await serve()
+  const socket = createConnection(port, '127.0.0.1')
+  const ended = new Promise((resolve) => socket.on('close', resolve).on('error', () => {}))
+  socket.write('GET // HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n')
+  await ended
+  await open(port, 'flashhead-cuda-512').until('ready')
+})
+
+describe.skipIf(process.platform === 'win32')('on a Unix socket', () => {
+  // A socket's path has to be short, so the usual temporary folder won't do.
+  let folder
+  afterEach(() => rmSync(folder, { recursive: true, force: true }))
+  const at = () => join((folder = mkdtempSync('/tmp/ci-neural-')), 'host.sock')
+  const make = () => neuralHost({ config: { origins: [], builds }, hardware: async () => ({ os: 'linux' }) })
+
+  it('is private to its owner and needs no page name, because the proxy checks that', async () => {
+    const path = at()
+    host = make()
+    await host.listen(path)
+    expect(statSync(path).mode & 0o777).toBe(0o600)
+    const ws = new WebSocket(`ws+unix://${path}:/neural/live?build=flashhead-cuda-512`)
+    await new Promise((resolve, reject) => ws.once('message', resolve).once('error', reject))
+    ws.close()
+  })
+  it('replaces a socket nobody answers, and never a file or a running host', async () => {
+    const path = at()
+    writeFileSync(path, 'mine')
+    host = make()
+    await expect(host.listen(path)).rejects.toThrow('isn’t a socket')
+    rmSync(path)
+    await host.listen(path)
+    await expect(make().listen(path)).rejects.toThrow('Another neural host')
+  })
 })
 
 it('tells the page when a worker dies', async () => {

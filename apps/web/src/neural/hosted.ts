@@ -1,10 +1,13 @@
+import { apiUrl } from '@ci-avatar/core/apiBase'
 import { CATALOG, findBuild, type HostHardware } from '@ci-avatar/neural'
 import { voice } from '../ensemble/voices'
 import { CapabilityError, type Face } from './pocket'
 import { voicesByHead, type Speech } from './voice'
 
-/** scripts/neural-host listens here. Loopback only, so speech never leaves the computer from this page. */
-export const HOST = '127.0.0.1:18970'
+/** scripts/neural-host listens here when it runs on the visitor's own computer. */
+const LOCAL = 'http://127.0.0.1:18970/neural/'
+/** The host that answered last. The app's own server can pass a request on to one (apps/proxy/src/routes/neural.ts). */
+let base = LOCAL
 const RATE = 24_000
 const PICTURE_MS = 40
 /** After this the voice starts anyway, and the head in the page does the talking. */
@@ -22,20 +25,30 @@ export interface HostStatus {
 
 /** Asks the render host what it has. Call it from a click: some browsers ask the visitor first. */
 export async function findHost(signal: AbortSignal): Promise<HostStatus> {
-  let answer: Response
-  try {
-    answer = await fetch('http://' + HOST + '/neural/status', { credentials: 'omit', signal })
-  } catch {
-    signal.throwIfAborted()
-    // A browser reports a refused page and a missing host in the same way.
-    throw new CapabilityError('No render host answered. Start one with “pnpm neural serve”, and list this page in its “origins”.')
+  // The app's server first, because asking for this computer can bring up a browser prompt.
+  let broken = false
+  for (const at of [new URL(apiUrl('/api/neural/'), location.href).href, LOCAL]) {
+    try {
+      const answer = await fetch(at + 'status', { credentials: 'omit', signal })
+      broken ||= answer.status === 503
+      // A server with files only may answer every address with its page.
+      if (!answer.ok || !answer.headers.get('Content-Type')?.startsWith('application/json')) continue
+      const { hardware, installed } = (await answer.json()) as HostStatus
+      base = at
+      return {
+        hardware,
+        installed: installed.filter(({ id, head }) => findBuild(CATALOG, id) && Object.hasOwn(voicesByHead, head))
+      }
+    } catch {
+      signal.throwIfAborted()
+      // A browser reports a refused page and a missing host in the same way.
+    }
   }
-  if (!answer.ok) throw new CapabilityError('The render host couldn’t check its hardware. Its terminal says why.')
-  const { hardware, installed } = (await answer.json()) as HostStatus
-  return {
-    hardware,
-    installed: installed.filter(({ id, head }) => findBuild(CATALOG, id) && Object.hasOwn(voicesByHead, head))
-  }
+  throw new CapabilityError(
+    broken
+      ? 'The render host couldn’t check its hardware. Its terminal says why.'
+      : 'No render host answered. Start one with “pnpm neural serve”, and list this page in its “origins”.'
+  )
 }
 
 /**
@@ -98,7 +111,7 @@ class HostedFace implements Face {
     this.options = options
     this.canvas.hidden = true
     element.append(this.canvas)
-    this.socket = new WebSocket('ws://' + HOST + '/neural/live?build=' + encodeURIComponent(options.build))
+    this.socket = new WebSocket(base.replace(/^http/, 'ws') + 'live?build=' + encodeURIComponent(options.build))
     this.socket.binaryType = 'arraybuffer'
     this.gone = new Promise((resolve) => this.socket.addEventListener('close', () => resolve(), { once: true }))
     this.loaded = new Promise((resolve, reject) => {

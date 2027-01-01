@@ -1,7 +1,11 @@
-// Lends this machine's graphics chip to the neural window. Loopback only, and only for named pages.
+// Lends this machine's graphics chip to the neural window. It listens on loopback for named pages, or on
+// a private Unix socket for the Avatar proxy, which checks pages itself (apps/proxy/src/routes/neural.ts).
 //   GET /neural/status          hardware and installed portraits
 //   WS  /neural/live?build=ID   speech in, pictures out. The page’s side is apps/web/src/neural/hosted.ts.
+import { chmodSync, lstatSync, unlinkSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createConnection } from 'node:net'
+import { isAbsolute } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { DRIVERS, FPS, RATE, start } from './drivers.mjs'
 
@@ -24,10 +28,11 @@ export function neuralHost({ config, hardware, launch = start, keepMs = KEEP_MS 
 
   /** A page on another site can reach loopback too. Its Origin gives it away, and Host stops DNS tricks. */
   const allowed = ({ headersDistinct: { host, origin } }) =>
-    host?.length === 1 &&
+    typeof port === 'string' ||
+    (host?.length === 1 &&
     (host[0] === '127.0.0.1:' + port || host[0] === 'localhost:' + port) &&
     origin?.length === 1 &&
-    origins.has(origin[0])
+    origins.has(origin[0]))
 
   const unload = async () => {
     const old = loaded
@@ -38,7 +43,7 @@ export function neuralHost({ config, hardware, launch = start, keepMs = KEEP_MS 
 
   const server = createServer((req, res) => {
     if (!allowed(req)) return res.writeHead(403).end()
-    res.setHeader('Access-Control-Allow-Origin', req.headers.origin)
+    if (req.headers.origin) res.setHeader('Access-Control-Allow-Origin', req.headers.origin)
     res.setHeader('Vary', 'Origin')
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'OPTIONS') return res.setHeader('Access-Control-Allow-Private-Network', 'true').writeHead(204).end()
@@ -54,9 +59,10 @@ export function neuralHost({ config, hardware, launch = start, keepMs = KEEP_MS 
 
   const sockets = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: MAX_SPEECH })
   server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url, 'http://localhost')
-    const build = url.searchParams.get('build')
-    if (!allowed(req) || url.pathname !== '/neural/live' || !Object.hasOwn(config.builds, build ?? ''))
+    // An address such as // doesn't parse, and a throw here would stop the host.
+    const url = URL.parse(req.url, 'http://localhost')
+    const build = url?.searchParams.get('build')
+    if (!allowed(req) || url?.pathname !== '/neural/live' || !Object.hasOwn(config.builds, build ?? ''))
       return socket.destroy()
     sockets.handleUpgrade(req, socket, head, (ws) => connect(ws, build))
   })
@@ -157,10 +163,23 @@ export function neuralHost({ config, hardware, launch = start, keepMs = KEEP_MS 
   }
 
   return {
+    /** Takes a loopback port, or the absolute path of a Unix socket. */
     async listen(wanted) {
-      await new Promise((resolve, reject) => server.once('error', reject).listen(wanted, '127.0.0.1', resolve))
-      port = server.address().port
-      return port
+      const open = (...where) => new Promise((resolve, reject) => server.once('error', reject).listen(...where, resolve))
+      if (typeof wanted === 'string') {
+        await clear(wanted)
+        // Whoever can open the socket can use the graphics chip, so it belongs to this user from the start.
+        const mask = process.umask(0o177)
+        try {
+          await open(wanted)
+        } finally {
+          process.umask(mask)
+        }
+        chmodSync(wanted, 0o600)
+        return (port = wanted)
+      }
+      await open(wanted, '127.0.0.1')
+      return (port = server.address().port)
     },
     async close() {
       for (const ws of sockets.clients) ws.terminate()
@@ -169,18 +188,32 @@ export function neuralHost({ config, hardware, launch = start, keepMs = KEEP_MS 
   }
 }
 
+/** Removes the socket a crashed host left behind, and nothing else. */
+async function clear(path) {
+  const found = lstatSync(path, { throwIfNoEntry: false })
+  if (!found) return
+  if (!found.isSocket()) throw Error(path + ' exists and isn’t a socket')
+  const live = await new Promise((resolve) => {
+    const probe = createConnection({ path }, () => resolve(true)).on('error', () => resolve(false))
+    probe.on('connect', () => probe.destroy())
+  })
+  if (live) throw Error('Another neural host is using ' + path)
+  unlinkSync(path)
+}
+
 const HEADS = new Set(['jane', 'jack', 'john', 'sasha'])
 
 /** The config names commands to run, so mistakes in it must stop the host, not surprise somebody later. */
 export function readConfig(text, destination) {
-  const { origins = ['http://localhost:5173', 'http://127.0.0.1:5173'], ssh, builds = {} } = JSON.parse(text)
+  const { origins = ['http://localhost:5173', 'http://127.0.0.1:5173'], ssh, socket, builds = {} } = JSON.parse(text)
   if (!Array.isArray(origins) || origins.some((origin) => !URL.canParse(origin) || new URL(origin).origin !== origin))
     throw Error('origins: list exact page origins, such as http://localhost:5173')
   if (ssh !== undefined && !destination.test(ssh)) throw Error('ssh: expected a destination such as user@host')
+  if (socket !== undefined && (typeof socket !== 'string' || !isAbsolute(socket))) throw Error('socket: expected an absolute path')
   for (const [id, { command, head } = {}] of Object.entries(builds)) {
     if (!Object.hasOwn(DRIVERS, id)) throw Error('builds: no driver for ' + id)
     if (typeof command !== 'string' || !command.trim()) throw Error(id + ': add the command that starts its worker')
     if (!HEADS.has(head)) throw Error(id + ': head must be one of ' + [...HEADS].join(', '))
   }
-  return { origins, ssh, builds }
+  return { origins, ssh, socket, builds }
 }

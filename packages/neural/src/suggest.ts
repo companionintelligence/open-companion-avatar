@@ -44,13 +44,14 @@ function speed(build: Build, device: string | undefined): Answer {
 }
 
 function onHost(build: HostBuild, host: HostHardware): Answer {
-  const { os, accelerator, memoryMB, cores } = build.needs
+  const { os, accelerator, chip, memoryMB, cores } = build.needs
   const no = (note: string, device?: string): Answer => ({ verdict: 'no', device, notes: [note] })
   if (host.os === 'other' || !os.includes(host.os))
     return no('Needs ' + os.map((name) => (name === 'mac' ? 'a Mac' : 'Linux')).join(' or ') + '.')
   const gpu = accelerator && bestGpu(host, accelerator)
   if (accelerator && !gpu) return no('Needs ' + RUNTIME[accelerator] + '.')
   const device = gpu ? gpu.name : host.cpu
+  if (chip && !device.includes(chip)) return no('Its worker only runs on ' + chip + '.', device)
   if (gpu && !gpu.ready) return no('Found ' + gpu.name + ', but its driver or runtime isn’t ready.', device)
   if (cores && host.cores < cores) return no('Needs ' + cores + ' processor cores.', device)
   const pool = gpu ?? host

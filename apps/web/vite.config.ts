@@ -140,6 +140,8 @@ export default defineConfig({
     port: process.env.PORT ? Number(process.env.PORT) : 5173,
     // Same-origin BFF in dev: forward /api to the local proxy (pnpm dev:proxy).
     proxy: {
+      // The proxy compares a live portrait's Origin with its Host, so Host has to stay as it is.
+      '/api/neural': { target: process.env.VITE_PROXY_TARGET || 'http://localhost:8787', ws: true },
       '/api': {
         target: process.env.VITE_PROXY_TARGET || 'http://localhost:8787',
         changeOrigin: true

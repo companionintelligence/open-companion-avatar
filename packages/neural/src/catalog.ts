@@ -73,22 +73,22 @@ export const CATALOG: readonly Plugin[] = [
         id: 'flashhead-rocm-384',
         name: 'AMD, 384 px',
         runs: 'host',
-        needs: { os: ['linux'], accelerator: 'rocm', memoryMB: 6000 },
+        needs: { os: ['linux'], accelerator: 'rocm', chip: 'gfx1151', memoryMB: 6000 },
         downloadMB: 7900,
         measured: [
-          { device: 'Radeon 8060S', keepsUp: true, result: 'Made 25 to 30 pictures a second. Speech needs 25.' }
+          { device: 'Radeon 8060S', keepsUp: true, result: 'Made 24 to 30 pictures a second. Speech needs 25.' }
         ],
         support: 'host',
         quality: 36
       },
       {
         id: 'flashhead-rocm-512',
-        name: 'AMD, 512 px in two steps',
+        name: 'AMD, 512 px',
         runs: 'host',
-        needs: { os: ['linux'], accelerator: 'rocm', memoryMB: 7000 },
+        needs: { os: ['linux'], accelerator: 'rocm', chip: 'gfx1151', memoryMB: 7000 },
         downloadMB: 7900,
         measured: [
-          { device: 'Radeon 8060S', keepsUp: true, result: 'Made about 25 pictures a second, just what speech needs, so it can stall.' }
+          { device: 'Radeon 8060S', keepsUp: false, result: 'Made 13 to 17 pictures a second. Speech needs 25.' }
         ],
         support: 'host',
         quality: 35

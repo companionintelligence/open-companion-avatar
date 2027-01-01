@@ -75,7 +75,7 @@ pnpm check:stories
 node scripts/check-neural-window.mjs http://127.0.0.1:5173
 ```
 
-The browser check needs ffmpeg, Chromium and a WebGPU-capable adapter. Pass `--executable-path /path/to/chromium` for another local Chromium installation. The test rejects non-loopback targets, uses Mara as the camera and Jane’s bundled recording as the microphone, and rejects API calls and third-party requests.
+The browser check needs ffmpeg, Chromium and a WebGPU-capable adapter. Pass `--executable-path /path/to/chromium` for another local Chromium installation. If it says that Pocket Avatar needs 16-bit support, use a newer Chromium. Version 161 works on an M2 Max where the bundled 145 doesn’t. The test rejects non-loopback targets, uses Mara as the camera and Jane’s bundled recording as the microphone, and rejects API calls and third-party requests.
 
 ### Credits and deployment
 
