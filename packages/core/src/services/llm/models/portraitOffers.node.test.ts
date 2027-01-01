@@ -197,3 +197,23 @@ it('omits unsupported produce origins while preserving a sign and other local re
   expect(render('I sell Georgia peaches. Make a sign.', ['Georgia Peaches!'])).toBe('Georgia Peaches!')
   expect(render('Make a sign for our library.', ['Join the local library!'])).toBe('Join the local library!')
 })
+
+it('keeps advice against unapproved discounts without allowing a new offer', () => {
+  const question = 'Should I promise a discount if none was approved?'
+  const advice = "No, never promise a discount that hasn't been approved."
+  for (const reply of [
+    advice + ' It erodes trust and sets you up to disappoint customers.',
+    'Do not advertise an unapproved offer.',
+    'No, I can’t add a discount without knowing the actual price or offer.',
+    'Never promise a free trial without approval.'
+  ]) {
+    for (let i = 0; i <= reply.length; ++i) {
+      expect(render(question, [reply.slice(0, i), reply.slice(i)])).toBe(reply)
+    }
+    expect(render(question, Array.from(reply))).toBe(reply)
+  }
+  expect(render(question, Array.from(advice + ' Use SAVE20 for 20% off!'))).toBe(advice)
+  expect(render(question, ['Do not promise a discount, give the first week free.'])).toBe(clarify)
+  expect(render(question, ['No, never promise a discount of 30%.'])).toBe(clarify)
+  expect(render(question, ['Promise a discount!'])).toBe(clarify)
+})

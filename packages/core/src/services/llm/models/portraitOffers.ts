@@ -124,6 +124,18 @@ function signText(part: string, question: string) {
   return prefix.replace(/\s*[-–—,:]\s*$/, '') + tail
 }
 
+// A refusal is useful advice. Only let a complete negative sentence through
+// here. A number, code or other promise in the same sentence still needs review.
+const refusal = new RegExp(
+  [
+    /^(?:no,? )?(?:never|do not|don't|you should not|you shouldn't|i can't|i cannot|i won't) /.source,
+    /(?:promise|advertise|add|invent|quote|offer) (?:an? |the )?(?:unapproved |unconfirmed )?/.source,
+    /(?:discount|offer|free trial|promotion|price|deal)/.source,
+    /(?: that (?:hasn't been|isn't|wasn't) (?:approved|confirmed)| without (?:approval|confirmation|knowing the (?:actual )?price(?: or offer)?))?[.!]?$/.source
+  ].join(''),
+  'i'
+)
+
 const clarify = 'What price or offer should I use?'
 const marketing =
   /\b(?:ad|advertis\w*|invitation|invite|market|sale|sell|selling|promote|sign|slogan|pitch|shop|price|offer|discount|free|trial)\b/i
@@ -136,6 +148,7 @@ export function portraitOffers(question: string, emit: (text: string) => void, p
   const ad = marketing.test(question) || marketing.test(previous) || approved !== undefined
   const pricing = priceRequest.test(question.trim())
   const needsReview = (phrase: string) => {
+    if (refusal.test(words(phrase).replace(/’/g, "'"))) return false
     if (offer(phrase) || (pricing && bareAmount.test(words(phrase)))) return true
     if (!ad) return false
     const sign = signText(phrase, question)
