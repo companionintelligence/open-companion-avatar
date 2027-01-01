@@ -279,7 +279,7 @@ describe('voices', () => {
 })
 
 describe('the scene cards', () => {
-  it('opens Locus in its own tab without sending the page address or changing the current room', async () => {
+  it('links to companion visits without forwarding page parameters or loading third-party assets', async () => {
     history.replaceState(null, '', '/?env=kitchen&gallery=scenes&name=private')
     show('scenes', sceneFor('kitchen'))
     const choose = await screen.findByRole('button', { name: 'Locus 17' })
@@ -287,19 +287,17 @@ describe('the scene cards', () => {
     fireEvent.click(choose)
     expect(choose).toHaveAttribute('aria-pressed', 'true')
     expect(location.search).toBe('?env=kitchen&gallery=locus&name=private')
-    const links = screen.getAllByRole('link')
+    const links = within(screen.getByRole('list', { name: 'Locus scenes' })).getAllByRole('link')
     expect(links).toHaveLength(17)
     for (const link of links) {
-      expect(link.getAttribute('href')).toMatch(/^https:\/\/web\.enterlocus\.com\/\?scene=[a-z-]+$/)
-      expect(link).toHaveAttribute('target', '_blank')
-      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
-      expect(link).toHaveAccessibleDescription('Locus opens in a new tab.')
+      expect(link.getAttribute('href')).toMatch(/^\?locus=[a-z-]+$/)
+      expect(link).not.toHaveAttribute('target')
       expect(link).not.toHaveAttribute('aria-current')
       expect(link.querySelector('img')?.getAttribute('src')).toMatch(/^\/assets\/environments\/locus\//)
     }
     expect(links[0]).toHaveAccessibleName(/Ocean Line/)
-    expect(links[0]).toHaveAttribute('href', 'https://web.enterlocus.com/?scene=ocean-line')
-    expect(links[16]).toHaveAttribute('href', 'https://web.enterlocus.com/?scene=event-horizon')
+    expect(links[0]).toHaveAttribute('href', '?locus=ocean-line')
+    expect(links[16]).toHaveAttribute('href', '?locus=event-horizon')
     press('Open Companion 21')
     expect(location.search).toBe('?env=kitchen&gallery=scenes&name=private')
     expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent('Kitchen')

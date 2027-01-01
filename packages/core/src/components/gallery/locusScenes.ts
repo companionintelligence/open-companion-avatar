@@ -22,3 +22,12 @@ export const LOCUS_SCENES = [
   { id: 'orbit', title: 'Low Earth Orbit', about: 'Trace a coastline through the capsule windows.' },
   { id: 'event-horizon', title: 'Event Horizon: Ring', about: 'Watch light bend around a black hole.' }
 ] as const
+
+export type LocusId = (typeof LOCUS_SCENES)[number]['id']
+
+export function locusInUrl(search: string): LocusId | undefined {
+  const query = new URLSearchParams(search)
+  if (query.has('env') || query.has('studio')) return
+  const requested = query.get('locus')
+  return LOCUS_SCENES.find(({ id }) => id === requested)?.id
+}

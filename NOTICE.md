@@ -5,6 +5,24 @@ upstream projects legally require us to reproduce. It is not a full dependency
 list — see [THIRD_PARTY.md](THIRD_PARTY.md) for that, and [CREDITS.md](CREDITS.md)
 for acknowledgements.
 
+## Locus scenery
+
+The [visual renderer](packages/core/vendor/locus/) is adapted from
+[Locus Web](https://github.com/EnterLocus/locus-web/tree/c0ca79f48b2f8fe45d2f802dbf197a0d2741ae36),
+copyright 2026 EnterLocus.com, under Apache 2.0.
+[License, notices and shader credits](apps/web/public/credits/locus.txt)
+ship with the web app. The [refresh script](scripts/locus/refresh.mjs) selects
+the visual modules, connects the public asset host and shares Three.js.
+Open Companion supplies the camera, companions, stage, stories and XR session.
+
+Atrium Loft, Courtyard Gallery and Horizon Atelier by
+[EnterLocus.com](https://enterlocus.com/) are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+We reposition the web versions for the walking routes and add a signal lamp.
+Room and view assets load from the publisher on a visit, under their
+[separate terms](https://github.com/EnterLocus/locus-web/blob/c0ca79f48b2f8fe45d2f802dbf197a0d2741ae36/CONTENT_LICENSES.md)
+and [individual credits](https://web.enterlocus.com/cdn/attributions.json).
+No affiliation or endorsement is implied.
+
 ## Offline WebXR input models
 
 The [web input pack](apps/web/public/xr-input/) includes unmodified profiles

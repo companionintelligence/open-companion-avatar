@@ -127,6 +127,7 @@ export {
 } from './components/scene/signs'
 export { AvatarModel } from './components/scene/avatar/AvatarModel'
 export { AvatarState, nobodyHere } from './components/scene/avatar/avatarState'
+export { LocusStatus } from './components/scene/environment/locus/LocusStatus'
 export { Gallery, GalleryButton } from './components/gallery/Gallery'
 export { GalleryState } from './components/gallery/galleryState'
 export {

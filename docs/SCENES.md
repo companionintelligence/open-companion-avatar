@@ -1,10 +1,23 @@
 # Scenes, and what you can ask in them
 
-A scene is a room with a floor to walk on, things to look at, seats, and usually a host who is at home there. Open one
-in the gallery (the button in the bottom right corner), in **Settings → Scene** or by its address, `?env=<id>`. The
-phone and desktop apps open in the scene they were left in, unless you have chosen another character since.
+Choose a collection in **Gallery → Scenes**. The [scene review](SCENE-AUDIT.md) links to every visit and suggests an improvement for each one.
 
-For the guest collection, choose **Gallery → Scenes → Locus**. Its cards [open Locus in a new tab](../packages/core/src/components/gallery/Gallery.dom.test.tsx). Your avatar stays here. The [scene review](SCENE-AUDIT.md) lists both collections with a proposed improvement for each scene.
+## Locus visits
+
+Open [Gallery → Scenes → Locus](https://opencompanion.org/?gallery=locus) and choose one of the 17 cards. Each [card](../packages/core/src/components/gallery/Gallery.dom.test.tsx) opens a fresh conversation in the same tab. Browsing the cards uses local illustrations. Visiting a scene needs an internet connection to [load the scenery from Locus](../packages/core/src/components/scene/environment/locus/render.ts).
+
+Open [Ocean Line](https://opencompanion.org/?locus=ocean-line). Choose **Show me**, **Our story** or **Signal** in the [tour controls](../apps/web/src/SceneConsole.tsx), or type these phrases in the message box.
+
+1. “Show me the rails” sends your companion to the view. Listen for a clue about the ferry.
+2. “Why does your sister take the ferry?” reveals what she does on deck.
+3. “Turn on the signal” sends your companion to the lamp to signal the ferry. “Turn off the signal” switches it off.
+
+The [visit tests](../packages/core/src/components/scene/environment/locus/visit.node.test.ts) cover the scripted answers and actions without a language model. See the [Locus table](SCENE-AUDIT.md#locus) for each scene’s own prompts. Bookmark a visit with `?locus=<preset>`. An explicit `env` or `studio` parameter takes precedence.
+
+## Open Companion scenes
+
+The 21 scenes below also open in **Settings → Scene** or by their address, `?env=<id>`. The
+[phone and desktop apps](../packages/core/src/components/scene/environment/scenes/openScene.dom.test.ts) open in the scene they were left in, unless you have chosen another character since.
 
 <!-- scenes: checked by packages/core/src/services/stage/scenesDoc.node.test.ts -->
 
@@ -216,7 +229,8 @@ three needs a renderer: they work from words, times and places alone.
 | An orb says that it has no arms and no face | [`stageReplies.node.test.ts`](../packages/core/src/services/stage/stageReplies.node.test.ts) |
 | The avatar never walks through furniture, or up to a person in a headset or behind a phone nearer than 0.84 m (0.55 m while it is steered by hand or sits down) | [`director.fuzz.node.test.ts`](../packages/engine/src/walk/director.fuzz.node.test.ts) |
 | June tours each museum room, operates its demonstration and answers the quiz | [`museum.node.test.ts`](../packages/core/src/components/scene/environment/scenes/museum.node.test.ts) |
-| Every thing and seat in every scene can be reached | [`scenes.node.test.ts`](../packages/core/src/components/scene/environment/scenes/scenes.node.test.ts) |
+| The avatar can walk between the starting point, view and signal in each Locus room | [`layouts.node.test.ts`](../packages/core/src/components/scene/environment/locus/layouts.node.test.ts) |
+| Every thing and seat in the 21 Open Companion scenes can be reached | [`scenes.node.test.ts`](../packages/core/src/components/scene/environment/scenes/scenes.node.test.ts) |
 | Whoever shows a thing stands beside it, not in front of it | the same |
 | After starting or stopping something that fills the scene, a host is back where they began, and nothing in a scene is named that is not there | [`effectScenes.node.test.ts`](../packages/core/src/components/scene/environment/scenes/effectScenes.node.test.ts) |
 | A tap finds what it is meant for, also where one thing stands before another or is worked from afar | [`StageTouch.dom.test.tsx`](../packages/core/src/components/scene/stage/StageTouch.dom.test.tsx) |

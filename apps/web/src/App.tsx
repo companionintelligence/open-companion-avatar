@@ -32,6 +32,7 @@ import {
   MovePanel,
   Gallery,
   GalleryButton,
+  LocusStatus,
   GalleryState,
   RealRoomState,
   type RealRoomStatus,
@@ -154,10 +155,10 @@ export const App = () => {
   useEffect(() => {
     // Studio is a preview. Remembering the background room here changes the
     // shortcut URL and makes a previously selected guide reopen as its host.
-    if (scene && new URLSearchParams(location.search).get('studio') !== '1') keepScene(scene.id)
+    if (scene && !scene.locus && new URLSearchParams(location.search).get('studio') !== '1') keepScene(scene.id)
   }, [scene])
   // What the tab, a bookmark and a screen reader call the page. The usual scene goes by the name of the app.
-  const named = scene && ![sceneConfig.environment, 'none'].includes(scene.id)
+  const named = scene && (scene.locus || ![sceneConfig.environment, 'none'].includes(scene.id))
   const pageName = named ? `${scene.label} · Companion Avatar` : 'Companion Avatar'
   useEffect(() => {
     document.title = pageName
@@ -224,7 +225,7 @@ export const App = () => {
   const [sceneActions, setSceneActions] = useState<SceneActions | null>(null)
   const [showOnboarding, setShowOnboarding] = useState(() => !wasOnboarded())
   const story = useWorldStory(world, inRoom || galleryOpen || (showOnboarding && !appState.microphone))
-  const cast = useMemo(() => scene && castFor(scene.id), [scene])
+  const cast = useMemo(() => scene && !scene.locus ? castFor(scene.id) : undefined, [scene])
   const [company, setCompany] = useState<Ensemble>()
   const [performance, setPerformance] = useState<Display>()
   const [stage] = useSimpleStore(StageState)
@@ -255,7 +256,7 @@ export const App = () => {
   const activeSceneConfig = useMemo(
     () => studioRoom
       ? { ...sceneConfig, environment: 'datacenter-1970s' as const, bayFraming: crop, studioDetail, lightingPreset: preview?.light }
-      : scene ? { ...sceneConfig, lightingPreset: liveRole?.light, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, visitor, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : liveRole ? { ...sceneConfig, lightingPreset: liveRole.light } : sceneConfig,
+      : scene ? { ...sceneConfig, lightingPreset: liveRole?.light, environment: scene.id, locus: scene.locus, far: scene.locus ? 2400 : sceneConfig.far, bayFraming: framing, diorama: playback, liveCast: performers, visitor, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : liveRole ? { ...sceneConfig, lightingPreset: liveRole.light } : sceneConfig,
     [studioRoom, crop, studioDetail, preview?.light, liveRole, scene, framing, playback, company, outing, performance, stage, driving, performers, visitor, finishes]
   )
   // Why voice input last failed to start, until the person dismisses it or tries again.
@@ -522,6 +523,7 @@ export const App = () => {
           />
         )}
         {!studio && <>
+        {scene?.locus && !inRoom && !galleryOpen && !immersive && !showOnboarding && <LocusStatus id={scene.locus} />}
         {scene && driving && <TouchControls key={touchKey} drive={driving} scene={outing ?? scene}
           name={avatarName || 'Companion'} cast={cast} company={company}
           duet={duet} setDuet={!world && !company && cast?.people[1].model ? setDuet : undefined}
@@ -552,7 +554,7 @@ export const App = () => {
           <ChatPanel
             characterName={avatarName}
             startCollapsed={tour || !!world || !!touch}
-            roomGuide={scene && !company && !inRoom && !immersive && !galleryOpen && !showOnboarding ? {
+            roomGuide={scene && !scene.locus && !company && !inRoom && !immersive && !galleryOpen && !showOnboarding ? {
               sceneId: scene.id,
               ask: (question, id) => agent.actions.submitMessage(question, undefined, id)
             } : undefined}
@@ -627,7 +629,7 @@ export const App = () => {
         {!(isMobile && controlsOpen) && (
           <MovePanel
             name={avatarName}
-            stage={inRoom ? room.stage : (outing??sceneFor(scene?.id)).stage}
+            stage={inRoom ? room.stage : (outing ?? scene ?? sceneFor(undefined)).stage}
             open={moveOpen}
             onOpenChange={openMoves}
           />
@@ -686,7 +688,7 @@ export const App = () => {
         duet
         neural
         name={avatarName}
-        scene={sceneFor(scene?.id)}
+        scene={scene ?? sceneFor(undefined)}
         scripted={llmSettings.llm_provider === 'script'}
         voice={agentConfig.tts}
         agent={agent}
