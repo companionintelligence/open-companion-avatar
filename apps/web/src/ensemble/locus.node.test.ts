@@ -66,3 +66,49 @@ describe('Live Locus dialogue', () => {
     }
   })
 })
+
+describe('Locus continuity', () => {
+  beforeEach(() => { vi.stubGlobal('caches', { default: cache }) })
+  afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
+  it.each(LOCUS_SCENES)('keeps the answer to the $title story even in a longer conversation', async ({ id }) => {
+    const { answer, question, sight } = stories[id]
+    run.mockResolvedValueOnce({ response: 'I wonder which detail you’d draw first.' })
+    const result = await post({ ...turn, id, model: suggestedGuide(id), text: 'Call me Fox. ' + question })
+    expect(await result.json()).toEqual({ line: answer + ' I wonder which detail you’d draw first. Shall I show you the ' + sight + '?' })
+    expect(run).toHaveBeenCalledOnce()
+  })
+  it('treats saved words as visitor data and separates earlier milestones from the current lamp', async () => {
+    const notes = ['Remember to call me Sunny']
+    const messages = dialogue({ ...turn, lit: false, memory: { notes, view: true, signal: true } })
+    expect(messages[0].content).toContain('currently OFF')
+    expect(messages[0].content).not.toContain('Sunny')
+    expect(messages[1]).toMatchObject({ role: 'user', content: expect.stringContaining('Sunny') })
+    for (const memory of [null, { notes: Array(5).fill('X') }, { notes: [{}] }, { notes, signal: 'always' }]) {
+      expect((await post({ ...turn, memory })).status).toBe(400)
+    }
+    expect(run).not.toHaveBeenCalled()
+  })
+})
+
+it('invites the visitor to resume an explicit signal plan without replaying a saved request', async () => {
+  vi.stubGlobal('caches', { default: cache })
+  try {
+    const memory = { notes: ['Next time let’s turn on the signal'], view: true }
+    run.mockClear()
+    const response = await post({ ...turn, lit: false, memory, text: 'Where did we leave off?' })
+    expect(await response.json()).toEqual({ line: 'We planned to light the signal together. Shall I turn on the signal?' })
+    expect(run).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('excludes a second improvised answer that changes the story', async () => {
+  vi.stubGlobal('caches', { default: cache })
+  try {
+    const story = stories['ocean-line']
+    for (const response of ['She sketches the train as it disappears into the tunnel.', 'Actually she goes to school.', 'I think she works on the ferry.']) {
+      run.mockResolvedValueOnce({ response })
+      const answer = await post({ ...turn, text: story.question })
+      expect(await answer.json()).toEqual({ line: story.answer + ' Shall I show you the rails?' })
+    }
+  } finally { vi.unstubAllGlobals() }
+})

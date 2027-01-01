@@ -1,3 +1,4 @@
+import { castScope } from './continuity'
 import {
   freshVisit,
   keepTurns,
@@ -14,20 +15,20 @@ import {
   type Memory
 } from '@ci-avatar/core'
 
-const visitKey = (source: VisitId) => 'ci.scene.visits.1.' + source
-const transient = new Map<VisitId, VisitLog>()
+const visitKey = (source: VisitId) => 'ci.scene.visits.1.' + castScope(source)
+const transient = new Map<string, VisitLog>()
 export function writeVisit(source: VisitId, log?: VisitLog) {
   try {
     if (log) localStorage.setItem(visitKey(source), JSON.stringify(log))
     else localStorage.removeItem(visitKey(source))
-    transient.delete(source)
+    transient.delete(visitKey(source))
   } catch {
-    if (log) transient.set(source, log)
-    else transient.delete(source)
+    if (log) transient.set(visitKey(source), log)
+    else transient.delete(visitKey(source))
   }
 }
 function savedVisit(source: VisitId) {
-  if (transient.has(source)) return transient.get(source)
+  if (transient.has(visitKey(source))) return transient.get(visitKey(source))
   try {
     const data: unknown = JSON.parse(localStorage.getItem(visitKey(source)) ?? 'null')
     if (validVisit(data)) return data
@@ -50,7 +51,7 @@ export function invitations(id: VisitId, life: Life, start = false): VisitCard[]
 export function clearVisits(id: VisitId) {
   for (const source of visitRoutes(id)) {
     writeVisit(source)
-    keepTurns('visit.' + source)
+    keepTurns(castScope('visit.' + source))
   }
 }
 export function arrivalFor(id: string, search: string) {
@@ -76,7 +77,7 @@ export function orient(memory: Memory, swap: boolean): Memory {
   }
 }
 export function visitMemory(source: VisitId, host: VisitId, memory?: Memory) {
-  const key = 'visit.' + source
+  const key = castScope('visit.' + source)
   if (memory) keepTurns(key, orient(memory, source !== host))
   return orient(recall(key), source !== host)
 }

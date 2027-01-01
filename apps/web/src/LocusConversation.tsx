@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { MessagesSquare, Sparkles, Trash2, X } from 'lucide-react'
-import { LocusChat, conversationOwner, savedVisit, useBack } from '@ci-avatar/core'
+import { LocusChat, conversationOwner, savedNotebook, useBack } from '@ci-avatar/core'
 import type { Guide } from './useLocusConversation'
 
 export function LocusConversation({ guide, host, title }: { guide: Guide; host: string; title: string }) {
@@ -12,9 +12,18 @@ export function LocusConversation({ guide, host, title }: { guide: Guide; host: 
   const close = () => setOpen(false)
   useBack(open, close, true)
   useLayoutEffect(() => {
-    if (open) dialog.current?.showModal()
-  }, [open])
-  const saved = open ? savedVisit(key) : undefined
+    if (!open) return
+    dialog.current?.showModal()
+    const refresh = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== key) return
+      setRemember(false)
+      setProblem('Your saved story changed in another tab. Review it before continuing.')
+    }
+    window.addEventListener('storage', refresh)
+    return () => window.removeEventListener('storage', refresh)
+  }, [open, key])
+  const saved = open ? savedNotebook(key) : undefined
+  const hasStory = saved && (saved.recent.length || saved.view || saved.signal || saved.notes.length)
   const forget = () => {
     try {
       localStorage.removeItem(key)
@@ -38,23 +47,30 @@ export function LocusConversation({ guide, host, title }: { guide: Guide; host: 
         <h2 id="locus-heading">Talk with {host}</h2>
         <button type="button" aria-label="Close" onClick={close}><X aria-hidden /></button>
       </div>
-      <p>For this visit to <strong>{title}</strong>, Cloudflare Workers AI receives your messages, including voice transcripts, the scene and guide, lamp state and up to six recent exchanges. AI can make mistakes.</p>
+      <p>For this visit to <strong>{title}</strong>, Cloudflare Workers AI receives your messages, including voice transcripts, the scene and guide, lamp state, up to six recent exchanges, four notes and story progress. AI can make mistakes.</p>
       {session ? (
-        <p>{session.remember ? 'Saving recent exchanges in this browser.' : 'Using this visit only.'} Turning off AI clears the chat on screen.</p>
+        <p>{session.remember ? 'Saving your story in this browser.' : 'Using this visit only.'} Turning off AI clears the chat on screen.</p>
       ) : (
         <label>
           <input type="checkbox" checked={remember} disabled={!saved}
             onChange={event => setRemember(event.target.checked)} />
           <span>Remember our conversation
-            <small>{saved ? 'Save and reuse the last six exchanges with this guide here. Anyone using this browser may see them.' : 'Storage is unavailable. You can still chat for this visit.'}</small>
+            <small>{saved ? 'Save and reuse six exchanges, up to 24 notes and story progress here. Anyone using this browser can see them.' : 'Storage is unavailable. You can still chat for this visit.'}</small>
           </span>
         </label>
       )}
-      {!!saved?.length && <details>
-        <summary>Saved here · {saved.length} {saved.length === 1 ? 'exchange' : 'exchanges'}</summary>
-        {saved.map(({ visitor, guide: reply }, index) =>
+      {!!hasStory && <details>
+        <summary>Saved here · {saved.recent.length} {saved.recent.length === 1 ? 'exchange' : 'exchanges'}</summary>
+        {saved.view && <p>You explored the view with {host}.</p>}
+        {saved.signal && <p>You lit the signal together.</p>}
+        {!!saved.notes.length && <>
+          <b>Your notes</b>
+          <ul>{saved.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
+        </>}
+        {saved.recent.map(({ visitor, guide: reply }, index) =>
           <p key={index}><b>You</b> {visitor}<br /><b>{host}</b> {reply}</p>)}
       </details>}
+      {(session?.remember || remember) && <p>Try “Next time let’s light the signal.” When you return, ask “Where did we leave off?”</p>}
       {problem && <p role="alert">{problem}</p>}
       <div className="locus-actions">
         {session
@@ -63,7 +79,7 @@ export function LocusConversation({ guide, host, title }: { guide: Guide; host: 
             change(new LocusChat(id, model, conversationOwner(), remember && !!saved))
             close()
           }}>Start live chat</button>}
-        {!!saved?.length && <button onClick={forget}><Trash2 aria-hidden /> Forget conversation</button>}
+        {!!hasStory && <button onClick={forget}><Trash2 aria-hidden /> Forget conversation</button>}
         {!session && <button onClick={close}>Stay scripted</button>}
       </div>
     </dialog>}

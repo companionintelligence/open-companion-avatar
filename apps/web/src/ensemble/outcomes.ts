@@ -1,7 +1,8 @@
+import { castScope } from './continuity'
 import { keepLife, readLife } from './daybook'
 import { reflectDecision, validPast, type Past, type Decision, type Outcome } from '@ci-avatar/core'
 
-const key = (id: string) => 'ci.scene.outcomes.1.' + id
+const key = (id: string) => 'ci.scene.outcomes.1.' + castScope(id)
 const fallback = new Map<string, Past>()
 const updates = new EventTarget()
 export function onOutcomes(id: string, listener: () => void) {
@@ -12,7 +13,7 @@ export function onOutcomes(id: string, listener: () => void) {
 // Dialogue, names and visitor notes never enter this store. Separate the
 // latest completed choices from the current playthrough's session checkpoint.
 export function outcomes(id: string): Past {
-  const transient = fallback.get(id)
+  const transient = fallback.get(key(id))
   if (transient) return transient
   try {
     const data: unknown = JSON.parse(localStorage.getItem(key(id)) ?? 'null')
@@ -26,9 +27,9 @@ function write(id: string, past?: Past) {
   try {
     if (past) localStorage.setItem(key(id), JSON.stringify(past))
     else localStorage.removeItem(key(id))
-    fallback.delete(id)
+    fallback.delete(key(id))
   } catch {
-    fallback.set(id, past ?? {})
+    fallback.set(key(id), past ?? {})
   }
   updates.dispatchEvent(new Event(id))
 }

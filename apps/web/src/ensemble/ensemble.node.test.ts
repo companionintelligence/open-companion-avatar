@@ -1,3 +1,4 @@
+import { readContinuity, clearContinuity, setContinuity } from './continuity'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StageEvent } from '@ci-avatar/engine/walk'
 import type { AgentService, StageStatus } from '@ci-avatar/core'
@@ -6,6 +7,7 @@ import { castFor, hasJourney, recall } from '../../../../packages/core/src/compo
 import { Ensemble, type Display } from './ensemble'
 import { browserReady, source, studioHere, type Engine } from './inference'
 
+let owner: string | null = null
 let deliver: (event: StageEvent) => void
 const stage = vi.hoisted(() => ({ get: vi.fn(), direct: vi.fn(), spoken: vi.fn(), unsubscribe: vi.fn() }))
 
@@ -17,6 +19,7 @@ vi.mock('@ci-avatar/core', async () => ({
   },
   direct: stage.direct,
   StageState: { get: stage.get },
+  conversationOwner: () => owner,
   resumeAudioGraph: vi.fn()
 }))
 vi.mock('./speech', () => ({ perform: stage.spoken, delay: vi.fn() }))
@@ -35,12 +38,21 @@ const local = { ready: true, busy: false, using: [], gesturing: false, seated: f
 let last: Display
 let company: Ensemble
 
-function open(engine: Engine = model) {
-  return new Ensemble(kitchen, cast, {} as AgentService, engine, (s) => {
-    last = s
-  })
+function open(engine: Engine = model, remembered = false) {
+  return new Ensemble(
+    kitchen,
+    cast,
+    {} as AgentService,
+    engine,
+    (s) => {
+      last = s
+    },
+    false,
+    remembered
+  )
 }
 beforeEach(() => {
+  owner = null
   vi.useFakeTimers()
   vi.stubGlobal('window', globalThis)
   vi.stubGlobal('location', { hostname: 'opencompanion.org' })
@@ -722,4 +734,203 @@ it('plays the standalone handoff without inference or a change to the saved jour
   expect(sessionStorage.getItem(key)).toBe(save)
   expect(create).not.toHaveBeenCalled()
   expect(fetch).not.toHaveBeenCalled()
+})
+
+describe('returning to a cast on this browser', () => {
+  const key = 'ci.scene.continuity.1.kitchen'
+  const travel = () => {
+    company.close()
+    for (const prefix of [
+      'ci.scene.ensemble.1.kitchen',
+      'ci.scene.ensemble.1.kitchen.guest',
+      'ci.scene.journey.1.kitchen'
+    ])
+      sessionStorage.removeItem(prefix)
+    company = open(model, !!readContinuity('kitchen'))
+  }
+
+  it('keeps notes and chapter tab-only until enabled, then restores them without a transcript', async () => {
+    await company.act('visitor', 'Nell, remember that I collect postcards.')
+    expect(localStorage.getItem(key)).toBeNull()
+    company.rememberAcrossVisits(true)
+    await company.act('visitor', 'A detail meant only for this tab.')
+    deliver({ type: 'done', action: { do: 'use', what: 'stove', on: true } })
+    const saved = localStorage.getItem(key)!
+    expect(saved).toContain('postcards')
+    expect(saved).not.toMatch(/A detail|Shall we share|I can split|visitor|turns/)
+    travel()
+    expect(company.storyChoices).toEqual(['Stretch the broth', 'Call the market'])
+    await company.act('visitor', 'Nell, what do I collect?')
+    expect(last.lines.at(-2)).toEqual({ name: 'Nell', text: 'You collect postcards.' })
+    expect(last.rememberAcrossVisits).toBe(true)
+    expect(recall('kitchen').turns).toHaveLength(1)
+    company.forget()
+    expect(localStorage.getItem(key)).toBeNull()
+    expect(last.rememberAcrossVisits).toBe(false)
+    travel()
+    expect(company.storyChoices).toBeUndefined()
+    expect(company.story.target).toBe('start-stove')
+  })
+
+  it('restores an outing separately and never imports the guest’s note into the home pair', async () => {
+    company.rememberAcrossVisits(true)
+    company.travel(true)
+    await company.act('visitor', 'Hugo, remember that I collect pendants.')
+    travel()
+    expect(company.away).toBe(true)
+    await company.act('visitor', 'Hugo, what do I collect?')
+    expect(last.lines.at(-2)).toEqual({ name: 'Hugo', text: 'You collect pendants.' })
+    company.travel(false)
+    await company.act('visitor', 'Maya, what do I collect?')
+    expect(JSON.stringify(create.mock.calls.at(-1))).not.toContain('pendants')
+    company.rememberAcrossVisits(false)
+    expect(localStorage.getItem(key)).toBeNull()
+    travel()
+    await company.act('join')
+    expect(last.guestNote).toBe('')
+  })
+
+  it('does not save a partial exchange or recreate a story forgotten by another tab', async () => {
+    company.rememberAcrossVisits(true)
+    stage.spoken.mockImplementationOnce(() => company.pause())
+    await company.act('visitor', 'My name is Atlas')
+    expect(localStorage.getItem(key)).not.toContain('Atlas')
+    await company.act('visitor', 'Nell, remember that I collect buttons.')
+    localStorage.removeItem(key)
+    await company.act('visitor', 'Nell, what do I collect?')
+    expect(JSON.stringify(create.mock.calls.at(-1))).not.toContain('buttons')
+    expect(localStorage.getItem(key)).toBeNull()
+    expect(last.rememberAcrossVisits).toBe(false)
+  })
+
+  it('respects a negative answer and resolves a spoken choice only at the pending fork', async () => {
+    deliver({ type: 'done', action: { do: 'use', what: 'stove', on: true } })
+    expect(company.hear('Don’t call the market.', undefined, false)).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(last.progress.choice).toBeUndefined()
+    create.mockResolvedValue(response('show-herbs'))
+    expect(company.hear('Let’s try the first option, please.', undefined, false)).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(last.progress.choice).toBe(0)
+    expect(stage.direct).toHaveBeenCalledWith([{ do: 'show', what: 'herbs' }])
+    expect(last.progress.step).toBe(1)
+    deliver({ type: 'done', action: { do: 'show', what: 'herbs' } })
+    expect(last.progress.step).toBe(2)
+  })
+})
+
+describe('a saved cast chapter', () => {
+  const key = 'ci.scene.continuity.1.kitchen'
+  const day = 86400000
+  it('never opts in by observation and expires after 30 days without a chapter or note change', async () => {
+    expect(setContinuity('kitchen', false)).toBe(true)
+    expect(readContinuity('kitchen')).toBeUndefined()
+    expect(setContinuity('kitchen', true)).toBe(true)
+    company.close()
+    company = open(model, true)
+    await company.act('visitor', 'Nell, remember that I collect indigo postcards.')
+    const saved = readContinuity('kitchen')!
+    expect(saved.notes).toEqual(['', 'The guest says they collect indigo postcards'])
+    vi.setSystemTime(Date.now() + 20 * day)
+    await company.act('join')
+    expect(readContinuity('kitchen')!.expires).toBe(saved.expires)
+    expect(readContinuity('workshop')).toBeUndefined()
+    vi.setSystemTime(saved.expires)
+    expect(readContinuity('kitchen')).toBeUndefined()
+    expect(localStorage.getItem(key)).toBeNull()
+    expect(recall('kitchen')).toEqual({ notes: ['', ''], turns: [] })
+    await company.act('visitor', 'Nell, what do I collect?')
+    expect(JSON.stringify(create.mock.calls.at(-1))).not.toContain('indigo')
+  })
+
+  it('excludes cross-world meetings and discards corrupt or expired records before consent', () => {
+    expect(setContinuity('kitchen', true)).toBe(true)
+    const saved = readContinuity('kitchen')!
+    for (const malformed of [
+      { ...saved, expires: 0 },
+      { ...saved, progress: { step: 9, away: true } },
+      { ...saved, notes: ['bad', 'x'.repeat(241)] },
+      { ...saved, guestNotes: ['bad'] }
+    ]) {
+      localStorage.setItem(key, JSON.stringify(malformed))
+      expect(readContinuity('kitchen')).toBeUndefined()
+      expect(localStorage.getItem(key)).toBeNull()
+    }
+    expect(clearContinuity('kitchen')).toBe(true)
+    expect(setContinuity('kitchen', true)).toBe(true)
+    expect(Object.keys(readContinuity('kitchen')!).sort()).toEqual([
+      'expires',
+      'guestNotes',
+      'notes',
+      'progress',
+      'revision'
+    ])
+  })
+
+  it('leaves a working, visibly unsaved tab if device storage is blocked', async () => {
+    const blocked = () => {
+      throw Error('denied')
+    }
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked })
+    expect(setContinuity('kitchen', false)).toBe(true)
+    expect(setContinuity('kitchen', true)).toBe(false)
+    company.rememberAcrossVisits(true)
+    await company.act('visitor', 'Nell, remember that I collect coins.')
+    expect(last.memoryError).toBe(true)
+    expect(last.rememberAcrossVisits).toBe(false)
+    expect(last.notes[1]).toContain('coins')
+  })
+
+  it('leaves a durable chapter intact and out of the prompt when joining unchecked', async () => {
+    company.rememberAcrossVisits(true)
+    await company.act('visitor', 'Nell, remember that I collect postcards.')
+    deliver({ type: 'done', action: { do: 'use', what: 'stove', on: true } })
+    const prior = localStorage.getItem(key)
+    company.close()
+    expect(setContinuity('kitchen', false)).toBe(true)
+    company = open()
+    await company.act('join')
+    expect(last.notes).toEqual(['', ''])
+    expect(last.otherSave).toBe(true)
+    expect(last.progress.step).toBe(0)
+    expect(JSON.stringify(create.mock.calls.at(-1))).not.toContain('postcards')
+    company.forget()
+    expect(localStorage.getItem(key)).toBe(prior)
+    company.close()
+    company = open(model, true)
+    await company.act('visitor', 'Nell, what do I collect?')
+    expect(last.notes[1]).toContain('postcards')
+    expect(last.progress.step).toBe(1)
+  })
+
+  it('partitions tab history and enduring notes by account and scene', async () => {
+    company.close()
+    owner = 'first-account'
+    expect(setContinuity('kitchen', true)).toBe(true)
+    company = open(model, true)
+    await company.act('visitor', 'Nell, remember that I collect postcards.')
+    expect(readContinuity('kitchen')?.notes[1]).toContain('postcards')
+    expect(JSON.stringify(create.mock.calls.at(-1))).not.toContain(owner)
+    expect(localStorage.getItem(key)).toBeNull()
+    company.close()
+    owner = 'second-account'
+    expect(readContinuity('kitchen')).toBeUndefined()
+    company = open()
+    await company.act('join')
+    expect(JSON.stringify(create.mock.calls.at(-1))).not.toContain('postcards')
+    company.forget()
+    owner = 'first-account'
+    expect(readContinuity('kitchen')?.notes[1]).toContain('postcards')
+    owner = null
+    expect(readContinuity('kitchen')).toBeUndefined()
+  })
+
+  it('never overwrites the current save with a stale chapter', () => {
+    company.rememberAcrossVisits(true)
+    const newer = { ...readContinuity('kitchen'), revision: 'a-new-chapter', progress: { step: 1, away: false } }
+    localStorage.setItem(key, JSON.stringify(newer))
+    company.travel(true)
+    expect(readContinuity('kitchen')).toEqual(newer)
+    expect(last.rememberAcrossVisits).toBe(false)
+  })
 })
