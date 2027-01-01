@@ -13,6 +13,11 @@
 #include <vector>
 
 namespace {
+#ifdef POCKET_GUIDE_PREFIX_HEADER
+// Only an optional, build-generated prefix baked into the native library.
+// This path never accepts state bytes from an asset, intent, user or network.
+#include POCKET_GUIDE_PREFIX_HEADER
+#endif
 using Turn = std::pair<std::string, std::string>;
 struct Session {
     llama_model *model = nullptr;
@@ -125,6 +130,11 @@ void *pocket_open(const char *path, int threads) try {
     auto s = std::make_unique<Session>();
     auto model = llama_model_default_params();
     model.n_gpu_layers = 0;
+#ifdef POCKET_MAPPED_WEIGHTS
+    // On aligned Unity builds let the CPU consume the original quantized
+    // tensors directly instead of allocating an additional repacked copy.
+    model.use_extra_bufts = false;
+#endif
     s->model = load_model(*s, path, model);
     if (!s->model) return nullptr;
     s->vocab = llama_model_get_vocab(s->model);
@@ -146,6 +156,23 @@ int pocket_prepare(void *ctx, const char *system) try {
     if (!format(s, system, nullptr, 0, tokens) || tokens.empty() ||
         tokens.size() >= llama_n_ctx(s.context)) return -2;
     if (tokens == s.consumed) return 0;
+#ifdef POCKET_GUIDE_PREFIX_HEADER
+    // A fresh context, a strict extension and an exact token match are all
+    // required. The suffix contains the actual guide and is always decoded.
+    // The build tool binds both artifacts to the pinned GGUF and llama.cpp.
+    const auto count = sizeof(guide_tokens) / sizeof(guide_tokens[0]);
+    if (s.consumed.empty() && count && tokens.size() > count &&
+            std::equal(guide_tokens, guide_tokens + count, tokens.begin())) {
+        const auto size = sizeof(guide_state) - 1;  // generated string literal
+        const auto *state = reinterpret_cast<const uint8_t *>(guide_state);
+        auto restored = llama_state_seq_set_data(s.context, state, size, 0);
+        if (restored == size) {
+            s.consumed.assign(tokens.begin(), tokens.begin() + count);
+        } else {
+            llama_memory_clear(llama_get_memory(s.context), true);
+        }
+    }
+#endif
     return evaluate(s, tokens) ? 0 : -4;
 } catch (...) { return -5; }
 
