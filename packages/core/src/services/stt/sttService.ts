@@ -21,11 +21,11 @@ interface UseSTTServiceProps {
   config?: Partial<STTConfig>
   onPerform?: (result: STTPerformResult) => void
   onInterimTranscript?: (text: string) => void
-  /** Speech will not be transcribed, because the recognizer was refused, has no microphone or cannot be reached. */
+  /** Speech will not be transcribed, because the recognizer was refused, has no microphone or does not work. */
   onDenied?: (problem: MicrophoneProblem) => void
 }
 
-/** How often in a row the recognizer may fail to reach its service before the visitor is told. */
+/** How often in a row the recognizer may fail before the visitor is told. */
 const patience = 3
 
 interface SpeechRecognitionAlternative {
@@ -71,6 +71,12 @@ interface ExtendedSpeechRecognition extends BaseSpeechRecognition {
 interface WindowWithSpeech extends Window {
   SpeechRecognition?: { new (): BaseSpeechRecognition }
   webkitSpeechRecognition?: { new (): BaseSpeechRecognition }
+}
+
+/** Whether speech can become text here: through a server, or through the browser's recognizer, which Firefox lacks. */
+export function canTranscribe(remote: boolean): boolean {
+  const { SpeechRecognition, webkitSpeechRecognition } = window as WindowWithSpeech
+  return remote || Boolean(SpeechRecognition || webkitSpeechRecognition)
 }
 
 export interface RecognitionResult {
@@ -123,6 +129,9 @@ export const useSTTService = ({
   /** Set by discard(): results are ignored until a new session has started. */
   const droppedRef = useRef(false)
   const retryRef = useRef({ count: 0, timerId: 0 as number | undefined })
+  // Until it has returned a word once, the recognizer may be one that never will: Android's web view has one even where
+  // nothing answers behind it. It then ends every time with neither a word nor an error.
+  const wordsRef = useRef({ known: false, awaited: false, missed: 0 })
 
   // The recognizer is made once and its handlers live as long as it does, while the caller passes new
   // callbacks on every render, closing over that render's settings and conversation. What the handlers call
@@ -145,6 +154,31 @@ export const useSTTService = ({
     }
   }, [])
 
+  /** Transcribes no more until somebody tries again, and has the visitor told why. */
+  const giveUp = useCallback((problem: MicrophoneProblem) => {
+    Object.assign(wordsRef.current, { awaited: false, missed: 0 })
+    setAllowed(false)
+    latestRef.current.onDenied?.(problem)
+  }, [])
+
+  /** Somebody spoke, and no word came of it. Returns whether that was once too often. */
+  const missWords = useCallback(() => {
+    const words = wordsRef.current
+    words.awaited = false
+    if (++words.missed < patience) return false
+    giveUp('speech-down')
+    return true
+  }, [giveUp])
+
+  /** The VAD is certain that somebody is speaking, so the recognizer should have words for it. */
+  const expectWords = useCallback(() => {
+    const words = wordsRef.current
+    if (words.known || !wanted()) return
+    // It can also hang, and never end what it began before.
+    if (words.awaited && missWords()) return
+    words.awaited = true
+  }, [wanted, missWords])
+
   const initRecognition = useCallback(() => {
     if (recognitionRef.current || latestRef.current.remote) return
 
@@ -152,6 +186,7 @@ export const useSTTService = ({
 
     if (!windowWithSpeech.webkitSpeechRecognition && !windowWithSpeech.SpeechRecognition) {
       console.error('STT: Speech recognition not supported in this browser')
+      latestRef.current.onDenied?.('unsupported')
       return
     }
 
@@ -183,8 +218,7 @@ export const useSTTService = ({
         droppedRef.current = false
       } catch {
         phase = 'idle'
-        setAllowed(false)
-        latestRef.current.onDenied?.('speech-down')
+        giveUp('speech-down')
       }
     }
 
@@ -223,15 +257,18 @@ export const useSTTService = ({
         case 'not-allowed':
         case 'service-not-allowed':
           // Permission denied or service not allowed – do not loop
-          setAllowed(false)
           shouldRestart = false
-          latestRef.current.onDenied?.('speech-denied')
+          giveUp('speech-denied')
           break
         case 'audio-capture':
           // No microphone available
-          setAllowed(false)
           shouldRestart = false
-          latestRef.current.onDenied?.('missing')
+          giveUp('missing')
+          break
+        case 'language-not-supported':
+          // It would answer the same however often it is asked.
+          shouldRestart = false
+          giveUp('speech-down')
           break
         case 'network':
           // Exponential backoff for transient network failures
@@ -240,9 +277,8 @@ export const useSTTService = ({
           // A browser may have a recognizer and no service behind it. "Listening" must not stand there for ever.
           if (retryRef.current.count >= patience || !navigator.onLine) {
             retryRef.current.count = 0
-            setAllowed(false)
             shouldRestart = false
-            latestRef.current.onDenied?.('speech-down')
+            giveUp('speech-down')
           }
           break
         case 'no-speech':
@@ -267,6 +303,8 @@ export const useSTTService = ({
       phase = 'idle'
       const resume = resumeOnEnd
       resumeOnEnd = false
+      // With `resume` the next sentence has begun already, and what is awaited is a word of that one.
+      if (!resume && wordsRef.current.awaited && missWords()) return
       if (resume && wanted()) start2()
     }
 
@@ -277,6 +315,7 @@ export const useSTTService = ({
       // It has started before it finds out that it cannot reach its service. Only a result shows that it can.
       retryRef.current.count = 0
       const results = collectRecognitionResults(event)
+      if (results.some(({ text }) => text)) wordsRef.current = { known: true, awaited: false, missed: 0 }
       for (const { text, final, confidence } of results) {
         const comment = `User vocalization ${bcounterRef.current} final ${final}`
 
@@ -317,7 +356,7 @@ export const useSTTService = ({
     recognition.stop2 = stop2
 
     recognitionRef.current = recognition
-  }, [wanted, clearRetry, config.continuous, config.language])
+  }, [wanted, clearRetry, giveUp, missWords, config.continuous, config.language])
 
   const updateListening = useCallback(() => {
     if (!recognitionRef.current) return
@@ -335,6 +374,7 @@ export const useSTTService = ({
    */
   const discard = useCallback(() => {
     droppedRef.current = true
+    wordsRef.current.awaited = false
     const recognition = recognitionRef.current
     if (!recognition) return
     clearRetry()
@@ -389,9 +429,10 @@ export const useSTTService = ({
       setDesired: setDesiredState,
       startListening: () => setDesiredState(true),
       stopListening: () => setDesiredState(false),
+      expectWords,
       discard
     }),
-    [setAllowedState, setDesiredState, discard]
+    [setAllowedState, setDesiredState, expectWords, discard]
   )
 
   return useMemo(

@@ -60,6 +60,16 @@ export const OnlineVoices: Story = {
 
 export const NoDeviceVoices: Story = { args: { deviceVoices: [], character: undefined } }
 
+/** As in the Android app: the web view of an app has no voices, even where the device does. */
+export const RecordedLinesOnly: Story = {
+  args: { deviceVoices: undefined },
+  play: async ({ canvasElement }) => {
+    const kind = within(canvasElement).getByRole('combobox', { name: 'Kind of voice' })
+    await expect(kind).toHaveDisplayValue('Recorded lines only')
+    await expect(kind).toHaveAccessibleDescription(/can’t use the voices of this device/)
+  }
+}
+
 export const VoicesToDownload: Story = { args: { settings: settings({ mode: 'local' }) } }
 
 /** Their list comes over the network. */

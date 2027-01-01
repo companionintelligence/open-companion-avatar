@@ -1,6 +1,7 @@
 import type { ActivationState, LLMProvider } from '../../services/llm/config/llmConfig'
 import { activationStateLabel, type ConnectionTarget } from '../../services/connection/connectionHealth'
 import { useConnectionCheck } from '../../services/connection/useConnectionCheck'
+import { hasDeviceVoices } from '../../services/tts/deviceVoice'
 import { sheetButtonStyle } from './sheetStyles'
 
 interface ConnectionStatusPanelProps {
@@ -69,9 +70,9 @@ export const ConnectionStatusPanel = ({
         <div style={{ marginBottom: '0.35rem' }}>Session: {activationStateLabel(activationState)}</div>
         {healthState === 'idle' && 'Not checked yet.'}
         {checking && 'Checking the configured services…'}
-        {healthState === 'healthy' && 'Chat and voice are reachable.'}
+        {healthState === 'healthy' && (health?.tts ? 'Chat and voice are reachable.' : 'Chat is reachable.')}
         {healthState === 'degraded' &&
-          'Chat is connected. Server speech is unavailable. Device voices can still work.'}
+          `Chat is connected. Server speech is unavailable.${hasDeviceVoices() ? ' Device voices can still work.' : ''}`}
         {healthState === 'error' && (healthError || 'Chat is unreachable. Check the service and try again.')}
         {healthState === 'demo' && 'Scripted replies: there is no server to check.'}
         {health && (

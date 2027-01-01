@@ -18,7 +18,7 @@ import { isIOSShell } from '../../config/nativeShell'
 import { inBay07 } from '../llm/config/bay07'
 import { cleanText } from './textUtils'
 import { takeJuneNotice } from './hostedNotice'
-import { CUT_OFF, deviceVoice } from './deviceVoice'
+import { CUT_OFF, deviceVoice, hasDeviceVoices } from './deviceVoice'
 import { offerVoice, type SayNow } from './hearVoice'
 import { recordingOf, type LineTimings } from './recordings'
 import { atSpeed, timingsAt } from './tempo'
@@ -56,6 +56,8 @@ interface TTSServiceOptions {
   config?: Partial<TTSConfig>
   onSpeechStart?: (text: string, whisperData: WhisperData) => void
   onSpeechEnd?: () => void
+  /** Something was not said, because this page cannot use the voices of its device. */
+  onNoDeviceVoice?: () => void
 }
 
 interface QueuedMessage {
@@ -141,7 +143,7 @@ async function onDevice(signal: AbortSignal, speak: () => Promise<void>) {
 }
 
 export const useTTSService = (options: TTSServiceOptions = {}) => {
-  const { config: configPartial = {}, onSpeechStart, onSpeechEnd } = options
+  const { config: configPartial = {}, onSpeechStart, onSpeechEnd, onNoDeviceVoice } = options
   const config = useMemo(() => ({ ...defaultTTSConfig, ...configPartial }), [configPartial])
   // The configured voice, or else the default of the engine in config.mode. A string, so the callbacks
   // that read it keep their identity across renders.
@@ -295,7 +297,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
 
   // Generate audio using browser speech synthesis
   const generateBrowserAudio = useCallback(async (_message: QueuedMessage) => {
-    if (!('speechSynthesis' in window) || deviceSilent.current) {
+    if (!hasDeviceVoices() || deviceSilent.current) {
       throw new Error('Speech synthesis not supported')
     }
 
@@ -687,7 +689,9 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
             if (nextMessage.error !== 'POCKET_TTS_UNREACHABLE') {
               console.warn(`Skipping message ${nextMessage.id} due to error:`, nextMessage.error)
             }
-            nextMessage.heard?.(false)
+            // Whoever tries a voice is told beside the button. Everybody else would wait for a sound that cannot come.
+            if (nextMessage.heard) nextMessage.heard(false)
+            else if (config.mode === 'browser' && !hasDeviceVoices()) onNoDeviceVoice?.()
             messageQueue.current = messageQueue.current.filter((msg) => msg.id !== nextMessage.id)
             nextExpectedId.current = nextMessage.id + 1
             continue
@@ -793,9 +797,14 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
                 if (speechSynthesis.speaking) deviceFree = performance.now() + CUT_OFF
                 speechSynthesis.cancel()
               }
+              // It has no voice, so a tap changes nothing. Whoever tries a voice is told beside the button.
+              const reportNoVoice = () => {
+                if (!nextMessage.heard && !speechSynthesis.getVoices().length) onNoDeviceVoice?.()
+              }
               const limit = setTimeout(() => {
                 if (!current()) return
                 deviceSilent.current = true
+                reportNoVoice()
                 finish(new Error('Browser TTS Error: the device did not begin to speak'))
                 speechSynthesis.cancel()
               }, DEVICE_SILENCE)
@@ -819,7 +828,11 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
                 if (timeline.boundary(event.charIndex, event.elapsedTime, wall)) publishTimings(timeline)
               }
               utterance.onend = () => finish()
-              utterance.onerror = (event) => finish(new Error(`Browser TTS Error: ${event.error}`))
+              utterance.onerror = (event) => {
+                // 'not-allowed' asks for a tap, whatever voices there are.
+                if (!begun && current() && event.error !== 'not-allowed') reportNoVoice()
+                finish(new Error(`Browser TTS Error: ${event.error}`))
+              }
               try {
                 speechSynthesis.speak(utterance)
               } catch (error) {
@@ -888,6 +901,7 @@ export const useTTSService = (options: TTSServiceOptions = {}) => {
     onSpeechStart,
     playAudioBuffer,
     onSpeechEnd,
+    onNoDeviceVoice,
     bumpRevision
   ])
 

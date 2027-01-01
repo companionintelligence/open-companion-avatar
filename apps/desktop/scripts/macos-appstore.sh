@@ -260,10 +260,12 @@ APP_MARKETING_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersion
 APP_BUNDLE_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_INFO")"
 APP_ENCRYPTION_DECLARATION="$(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$APP_INFO" 2>/dev/null || true)"
 APP_MICROPHONE_DESCRIPTION="$(/usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$APP_INFO" 2>/dev/null || true)"
+APP_SPEECH_DESCRIPTION="$(/usr/libexec/PlistBuddy -c 'Print :NSSpeechRecognitionUsageDescription' "$APP_INFO" 2>/dev/null || true)"
 [ "$APP_BUNDLE_ID" = "$BUNDLE_ID" ] || die "built app has bundle ID $APP_BUNDLE_ID; expected $BUNDLE_ID."
 [ "$APP_BUNDLE_VERSION" = "$BUILD_NUMBER" ] || die "built app has build number $APP_BUNDLE_VERSION; expected $BUILD_NUMBER."
 [ "$APP_ENCRYPTION_DECLARATION" = "false" ] || die "Info.plist must declare ITSAppUsesNonExemptEncryption=false after confirming the export classification."
 [ -n "$APP_MICROPHONE_DESCRIPTION" ] || die "Info.plist must include NSMicrophoneUsageDescription."
+[ -n "$APP_SPEECH_DESCRIPTION" ] || die "Info.plist must include NSSpeechRecognitionUsageDescription."
 
 EXECUTABLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_INFO")"
 EXECUTABLE="$APP/Contents/MacOS/$EXECUTABLE_NAME"

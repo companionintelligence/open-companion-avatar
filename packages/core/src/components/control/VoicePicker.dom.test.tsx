@@ -197,6 +197,26 @@ describe('the speed', () => {
   })
 })
 
+/** As in the Android app, whose web view has no speechSynthesis. */
+describe('where the app cannot use the voices of the device', () => {
+  const kindOfVoice = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Kind of voice' })
+
+  it('says that only recorded lines are heard, and what to choose to hear the rest', () => {
+    open({ mode: 'browser' }, { deviceVoices: undefined })
+    expect(names(kindOfVoice())[0]).toBe('Recorded lines only')
+    expect(kindOfVoice()).toHaveAccessibleDescription(
+      'This app can’t use the voices of this device. Scripted lines are heard where they were recorded, and everything else is text only. To hear every reply, choose another kind of voice.'
+    )
+    expect(document.body).not.toHaveTextContent(/nothing to set up|lists no voices/)
+  })
+
+  it('does not blame the device when nothing was heard', async () => {
+    open({ mode: 'browser' }, { deviceVoices: undefined, hear: async () => false })
+    await userEvent.click(screen.getByRole('button', { name: 'Hear it' }))
+    expect(await screen.findByText(/^Nothing was heard, because this app can’t/)).toBeInTheDocument()
+  })
+})
+
 describe('when a list is empty', () => {
   it('says so', () => {
     open({ mode: 'browser' }, { deviceVoices: [] })

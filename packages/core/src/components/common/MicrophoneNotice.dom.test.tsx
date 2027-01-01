@@ -28,6 +28,20 @@ describe('MicrophoneNotice', () => {
     )
   })
 
+  it('offers typing, and another browser only on the web, where speech cannot become text', () => {
+    const { unmount } = render(<MicrophoneNotice problem="unsupported" onDismiss={vi.fn()} />)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This browser can’t turn speech into text. Try another one, such as Chrome, Edge or Safari, or type instead.'
+    )
+    unmount()
+
+    ;(window as Shell).Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' }
+    render(<MicrophoneNotice problem="unsupported" onDismiss={vi.fn()} />)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This app can’t turn speech into text on this device. You can type instead.'
+    )
+  })
+
   it('goes on OK', async () => {
     const onDismiss = vi.fn()
     render(<MicrophoneNotice problem="missing" onDismiss={onDismiss} />)

@@ -528,6 +528,43 @@ describe('the voice of the device', () => {
     expect(spokenTexts(onSpeechStart)).toEqual(['two'])
   })
 
+  it('is reported as missing too if it lists none and refuses at once, but not when it is stopped or waits for a tap', async () => {
+    const said = silentDevice()
+    const onNoDeviceVoice = vi.fn()
+    const { result } = renderHook(() => useTTSService({ config: { mode: 'browser' }, onNoDeviceVoice }))
+    const { speak, stopSpeaking } = result.current.actions
+    await act(async () => speak('one'))
+    act(() => stopSpeaking())
+    act(() => said[0].onerror?.({ error: 'canceled' }))
+    await pass(9000)
+    expect(onNoDeviceVoice).not.toHaveBeenCalled()
+
+    await act(async () => speak('two'))
+    await act(async () => said[1].onerror?.({ error: 'not-allowed' }))
+    expect(onNoDeviceVoice).not.toHaveBeenCalled()
+
+    await act(async () => speak('three'))
+    await act(async () => said[2].onerror?.({ error: 'synthesis-failed' }))
+    expect(onNoDeviceVoice).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['is reported as missing, once, if the device lists none', [], 1],
+    ['is not reported if the device has some, which a tap may wake', [{ name: 'Samantha', lang: 'en-US' }], 0]
+  ])('%s', async (_what, voices, times) => {
+    silentDevice()
+    vi.spyOn(speechSynthesis, 'getVoices').mockReturnValue(voices as SpeechSynthesisVoice[])
+    const onNoDeviceVoice = vi.fn()
+    const { result } = renderHook(() => useTTSService({ config: { mode: 'browser' }, onNoDeviceVoice }))
+    await act(async () => {
+      for (const text of ['one', 'two']) await result.current.actions.speak(text)
+    })
+    await pass(7000)
+    expect(onNoDeviceVoice).not.toHaveBeenCalled()
+    await pass(2000)
+    expect(onNoDeviceVoice).toHaveBeenCalledTimes(times)
+  })
+
   it('goes on past the limit once it has begun', async () => {
     const said = silentDevice()
     const { say, actions } = onDevice()
@@ -573,6 +610,54 @@ describe('the voice of the device', () => {
     act(() => happens(said.at(-1)!))
     await pass(9000)
     expect(result).toBe(heard)
+  })
+})
+
+/** As in the web view of the Android app, which has no speechSynthesis. */
+describe('a page that cannot use the voices of its device', () => {
+  it('reports what nobody has recorded, and nothing for a recorded line, which is heard', async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      mockFetchResponse(undefined, { headers: { 'Content-Type': 'audio/mpeg' } })
+    )
+    const onNoDeviceVoice = vi.fn()
+    const config: Partial<TTSConfig> = { mode: 'browser', recordings: 'june' }
+    const { result } = renderHook(() => useTTSService({ config, onNoDeviceVoice }))
+    await act(async () => {
+      await result.current.actions.speak('Those reels hold magnetic tape.')
+    })
+    await flush()
+    expect(MockAudioContext.startedSources).toHaveLength(1)
+    act(() => MockAudioContext.startedSources[0].stop())
+    await flush()
+    expect(onNoDeviceVoice).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await result.current.actions.speak('Nobody has recorded this sentence.')
+    })
+    await flush()
+    expect(MockAudioContext.startedSources).toHaveLength(1)
+    expect(onNoDeviceVoice).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the answer to the button that tries a voice', async () => {
+    const { hearVoice } = await import('./hearVoice')
+    const onNoDeviceVoice = vi.fn()
+    renderHook(() => useTTSService({ config: { mode: 'browser' }, onNoDeviceVoice }))
+    await act(async () => {
+      expect(await hearVoice()).toBe(false)
+    })
+    expect(onNoDeviceVoice).not.toHaveBeenCalled()
+  })
+
+  it('does not speak of the device when a server was to speak and did not', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(mockFetchResponse('down', { status: 502 }))
+    const onNoDeviceVoice = vi.fn()
+    const { result } = renderHook(() => useTTSService({ config: { mode: 'remote' }, onNoDeviceVoice }))
+    await act(async () => {
+      await result.current.actions.speak('Hello there.')
+    })
+    await flush()
+    expect(onNoDeviceVoice).not.toHaveBeenCalled()
   })
 })
 
