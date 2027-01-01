@@ -1,21 +1,26 @@
 // Runs inside a fresh, isolated browser context on the private machine.
 // Calls go over Playwright's local pipe. The phone never opens this page.
+import type { LineTimings } from '@ci-avatar/core/components/duet'
 import { createRoot } from 'react-dom/client'
 import { voice, warmVoices } from '../ensemble/voices'
 import { Dictation } from '../neural/dictation'
 import { Gaussian } from '../neural/Gaussian'
 import { voicesByHead, type Speech } from '../neural/voice'
+import { measureLips } from './measureLips'
+import { cueSpeech } from './hostPlayback'
 import { makeMara } from './hostMara'
 
+type Clip = { pcm: string; timings?: LineTimings }
 type Actor = keyof typeof voicesByHead | 'mara'
 declare global {
   interface Window {
-    deliverAudio: (id: number, pcm: string) => Promise<void>
+    deliverAudio: (id: number, start: number, clip?: Clip) => Promise<void>
     rendererFailed: () => void
     studio: {
-      open: (actor: Actor) => Promise<void>
+      open: (options: { actor: Actor; native: boolean }) => Promise<void>
+      appear: (visible: boolean) => Promise<void>
       listen: (pcm: string) => Promise<string>
-      speak: (turn: { id: number; text: string }) => Promise<void>
+      speak: (turn: { id: number; text: string; clip?: Clip }) => Promise<void>
       stop: (id: number) => void
     }
   }
@@ -33,10 +38,20 @@ function encode(buffer: AudioBuffer) {
   return btoa(out)
 }
 
-async function makeGaussian(stage: HTMLElement, name: keyof typeof voicesByHead) {
+function decode(pcm: string) {
+  const data = atob(pcm)
+  const samples = new Float32Array(data.length / 2)
+  for (let i = 0; i < samples.length; i++) {
+    const bits = data.charCodeAt(2 * i) | (data.charCodeAt(2 * i + 1) << 8)
+    samples[i] = ((bits << 16) >> 16) / 32768
+  }
+  return samples
+}
+
+async function makeGaussian(stage: HTMLElement, name: keyof typeof voicesByHead, native: boolean) {
   const root = createRoot(stage)
   const cast = { people: [{ voice: voicesByHead[name] }] }
-  const show = (speech: Speech | null, onReady?: () => void) =>
+  const show = (speech: (Speech & { lips: ReturnType<typeof measureLips> }) | null, onReady?: () => void) =>
     root.render(
       <Gaussian
         name={name}
@@ -46,34 +61,25 @@ async function makeGaussian(stage: HTMLElement, name: keyof typeof voicesByHead)
         onError={window.rendererFailed}
       />
     )
-  await Promise.all([warmVoices(cast), new Promise<void>((resolve) => show(null, resolve))])
+  await Promise.all([!native && warmVoices(cast), new Promise<void>((resolve) => show(null, resolve))])
   let until = 0
   const decoder = new OfflineAudioContext(1, 1, 24000)
   return {
-    async speak(text: string, onAudio: (buffer: AudioBuffer) => void, signal: AbortSignal) {
-      const audio = await voice(cast, 0, text, signal)
-      const buffer = await decoder.decodeAudioData(audio)
+    async speak(
+      text: string,
+      onAudio: (buffer: AudioBuffer, at: number, timings?: LineTimings) => void,
+      signal: AbortSignal,
+      provided?: AudioBuffer,
+      timings?: LineTimings
+    ) {
+      const buffer = provided ?? (await decoder.decodeAudioData(await voice(cast, 0, text, signal)))
+      const lips = measureLips(text, buffer, timings)
       signal.throwIfAborted()
-      // Synthesize the next phrase while the previous one is playing. Only
-      // submit it when its own face animation can start, even on a fast host.
-      const wait = until - performance.now()
-      if (wait > 0)
-        await new Promise<void>((resolve) => {
-          const timer = window.setTimeout(resolve, wait)
-          signal.addEventListener(
-            'abort',
-            () => {
-              clearTimeout(timer)
-              resolve()
-            },
-            { once: true }
-          )
-        })
-      signal.throwIfAborted()
-      onAudio(buffer)
-      const start = performance.now()
+      const start = await cueSpeech(until, until > performance.now(), signal, (at) =>
+        onAudio(buffer, at, lips.timings)
+      )
       until = start + buffer.duration * 1000
-      show({ text, start, duration: buffer.duration })
+      show({ text, start, duration: buffer.duration, lips })
     },
     close: () => root.unmount(),
     reset() {
@@ -88,40 +94,51 @@ if (location.hostname === '127.0.0.1' && typeof window.deliverAudio === 'functio
   let active: { id: number; controller: AbortController } | undefined
   let face: Awaited<ReturnType<typeof makeGaussian | typeof makeMara>>
   window.studio = {
-    async open(name) {
+    async open({ actor: name, native }) {
       const stage = document.getElementById('stage')!
       const [loaded] = await Promise.all([
-        name === 'mara' ? makeMara(stage) : makeGaussian(stage, name),
+        name === 'mara' ? makeMara(stage, native) : makeGaussian(stage, name, native),
         ears.loadRecognizer(() => {}),
       ])
       face = loaded
     },
-    listen(pcm) {
-      const data = atob(pcm)
-      const samples = new Float32Array(data.length / 2)
-      for (let i = 0; i < samples.length; i++) {
-        const bits = data.charCodeAt(2 * i) | (data.charCodeAt(2 * i + 1) << 8)
-        samples[i] = ((bits << 16) >> 16) / 32768
-      }
-      return ears.transcribe(samples)
+    appear(visible) {
+      if (!('appear' in face)) throw Error('Only Mara supports standby')
+      return face.appear(visible)
     },
-    async speak({ id, text }) {
+    listen(pcm) {
+      return ears.transcribe(decode(pcm))
+    },
+    async speak({ id, text, clip }) {
+      let supplied: AudioBuffer | undefined
+      if (clip) {
+        const samples = decode(clip.pcm)
+        supplied = new AudioBuffer({ length: samples.length, sampleRate: 24000 })
+        supplied.copyToChannel(samples, 0)
+      }
       const controller = new AbortController()
       active = { id, controller }
       let delivered: Promise<void> | undefined
       await face.speak(
         text,
-        (buffer) => {
-          if (!controller.signal.aborted) delivered = window.deliverAudio(id, encode(buffer))
+        (buffer: AudioBuffer, at: number, timings?: LineTimings) => {
+          if (!controller.signal.aborted)
+            delivered = window.deliverAudio(
+              id,
+              performance.timeOrigin + at,
+              clip ? undefined : { pcm: encode(buffer), timings }
+            )
         },
-        controller.signal
+        controller.signal,
+        supplied,
+        clip?.timings
       )
       await delivered
     },
     stop(id) {
       if (active?.id !== id) return
       active.controller.abort()
-      if ('reset' in face) face.reset()
+      face.reset()
     },
   }
   window.addEventListener('pagehide', () => {

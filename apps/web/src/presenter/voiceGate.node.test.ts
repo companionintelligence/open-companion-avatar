@@ -69,10 +69,82 @@ test('playback gate rejects a burst, strong broadband interference and low resid
       Float32Array.from({ length: 128 }, () => {
         seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
         return (seed / 2 ** 32 - 0.5) * 0.5
-      }),
+      })
     )
   }
   g.feed(0, 80)
   g.feed(0.04, 160)
   expect(g.events).toEqual([])
+})
+
+test('an opted-in pause snapshot matches the final samples unless speech resumes', () => {
+  const snapshots: Int16Array[] = []
+  const events: (Int16Array | string)[] = []
+  const gate = new VoiceGate(
+    (v) => events.push(v),
+    (samples) => snapshots.push(samples)
+  )
+  const feed = (sample: number, frames: number) => {
+    for (let i = 0; i < frames; i++) gate.process(new Float32Array(128).fill(sample))
+  }
+  feed(0.2, 60)
+  feed(0, 26)
+  expect(snapshots).toHaveLength(0)
+  feed(0, 15)
+  expect(snapshots).toHaveLength(1)
+  expect(events).toEqual(['onset'])
+  feed(0.15, 45)
+  feed(0, 55)
+  expect(snapshots).toHaveLength(2)
+  expect(snapshots[0].length).toBeLessThan(snapshots[1].length)
+  expect(events[1]).toEqual(snapshots[1])
+})
+
+test('the host can prepare speech at the end of the retained tail and revoke on the first resumed sound', () => {
+  const events: (Int16Array | string)[] = []
+  const gate = new VoiceGate(
+    (value) => events.push(value),
+    () => events.push('draft'),
+    () => events.push('resume')
+  )
+  const feed = (s: number, n: number) => {
+    for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(s))
+  }
+  feed(0.14, 60)
+  feed(0, 9)
+  expect(events).toEqual(['onset'])
+  feed(0, 1)
+  expect(events).toEqual(['onset', 'draft'])
+  feed(0.11, 50)
+  feed(0, 54)
+  expect(events).toEqual(['onset', 'draft', 'resume', 'draft'])
+  feed(0, 1)
+  expect(events[4]).toBeInstanceOf(Int16Array)
+})
+
+test('brief articulation gaps do not spend the final low latency draft', () => {
+  const clips: Int16Array[] = []
+  const finished: Int16Array[] = []
+  const gate = new VoiceGate(
+    (value) => {
+      if (value instanceof Int16Array) finished.push(value)
+    },
+    (clip) => clips.push(clip),
+    () => {}
+  )
+  const feed = (s: number, n: number) => {
+    for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(s))
+  }
+  feed(0.14, 40)
+  feed(0, 15)
+  feed(0.12, 135)
+  // Short gap before the last consonant of “night”.
+  feed(0, 10)
+  expect(clips).toHaveLength(1)
+  feed(0.07, 5)
+  feed(0, 12)
+  expect(clips).toHaveLength(2)
+  expect(finished).toHaveLength(0)
+  feed(0, 43)
+  expect(finished).toEqual([clips[1]])
 })
