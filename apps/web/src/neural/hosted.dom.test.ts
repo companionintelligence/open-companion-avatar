@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { flashStart, openHosted } from './hosted'
 
-vi.mock('../ensemble/voices', () => ({ voice: async () => new ArrayBuffer(4) }))
+const warm = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('../ensemble/voices', () => ({ voice: async () => new ArrayBuffer(4), warmVoices: warm }))
 
 class Socket extends EventTarget {
   static OPEN = 1
@@ -81,6 +82,7 @@ async function setup() {
     },
     new AbortController().signal
   )
+  expect(warm).toHaveBeenCalledWith({ people: [{ voice: 'Imogen' }] })
   const canvas = element.querySelector('canvas')!
   Object.defineProperty(canvas, 'getContext', { value: () => ({ drawImage }) })
   const socket = Socket.latest
@@ -159,6 +161,26 @@ it('continues the same audio when the host closes, even with fresh pictures queu
     await speak
     expect(source.start).toHaveBeenCalledOnce()
     expect(context.close).toHaveBeenCalledOnce()
+  } finally {
+    face.destroy()
+  }
+})
+
+it('does not flash back into video for the last syllable after a gap', async () => {
+  const { face, canvas, socket, speak, tick } = await setup()
+  try {
+    await socket.sendPicture('ready')
+    tick(0)
+    const { id } = JSON.parse(socket.send.mock.calls[0][0] as string)
+    for (const index of [0, 1, 2, 62, 63, 64]) await socket.sendPicture('frame', id, index)
+    tick(1200)
+    expect(canvas.hidden).toBe(false)
+    tick(3300)
+    expect(canvas.hidden).toBe(true)
+    tick(3680)
+    expect(canvas.hidden).toBe(true)
+    face.stop()
+    await speak
   } finally {
     face.destroy()
   }

@@ -1,7 +1,7 @@
 import { apiUrl } from '@ci-avatar/core/apiBase'
 import { CATALOG, findBuild, type HostHardware } from '@ci-avatar/neural'
 import { measureLips } from '../presenter/measureLips'
-import { voice } from '../ensemble/voices'
+import { voice, warmVoices } from '../ensemble/voices'
 import { CapabilityError, type Face } from './pocket'
 import { voicesByHead, type Speech } from './voice'
 
@@ -14,6 +14,7 @@ const PICTURE_MS = 40
 /** FlashHead produces pictures in blocks. Give it the next part of a line while the Gaussian
  * head speaks the opening. Keep offsets on the same 25 Hz grid as the returned pictures. */
 const LEAD_MS = 1200
+const MIN_JOIN_MS = 520
 const SAMPLES_PER_FRAME = (RATE * PICTURE_MS) / 1000
 /** A non-progressive renderer (Ditto) may still ask for a buffered start. */
 const WAIT_MS = 3000
@@ -83,7 +84,7 @@ export function flashStart(elapsedMs: number, length: number, leadMs: number): n
   const offset = Math.ceil((elapsedMs + leadMs) / PICTURE_MS)
   // Don't flash a new face for only a fraction of a word, or exceed the host's 30s limit.
   const remaining = length - offset * SAMPLES_PER_FRAME
-  return remaining >= 6 * SAMPLES_PER_FRAME && remaining <= RATE * 30 ? offset : undefined
+  return remaining >= (MIN_JOIN_MS / PICTURE_MS) * SAMPLES_PER_FRAME && remaining <= RATE * 30 ? offset : undefined
 }
 
 function pcm16(samples: Float32Array) {
@@ -214,12 +215,13 @@ class HostedFace implements Face {
     const samples = pcm16(buffer.getChannelData(0).subarray(offset * SAMPLES_PER_FRAME))
     const asked = performance.now()
     const pictures = new Map<number, ImageBitmap>()
-    // The renderer may be faster on later lines. Adapt once per turn, with two frames of slack.
+    // A fast first block doesn't guarantee an uninterrupted stream. Leave a small
+    // buffer for the next block and retain the measured lead when a turn stalls.
     let measured = false
     const changed = () => {
       if (measured || !pictures.size) return
       measured = true
-      this.leadMs = Math.min(2400, Math.max(240, performance.now() - asked + 2 * PICTURE_MS))
+      this.leadMs = Math.min(2400, Math.max(640, performance.now() - asked + 5 * PICTURE_MS))
     }
     this.turn = { id, offset, pictures, changed }
     try {
@@ -293,7 +295,10 @@ class HostedFace implements Face {
         // One isolated frame shouldn't cause a visible switch. Require a short run to enter
         // or re-enter FlashHead. The running stream keeps the normal 85 ms expiry.
         const waiting = this.automatic && this.canvas.hidden
-        const ready = index !== undefined && (!waiting || (pictures.has(index + 1) && pictures.has(index + 2)))
+        // Keep an established stream to the end, but don't pop back in for a final syllable.
+        const ready = index !== undefined && (!waiting || (
+          buffer.duration * 1000 - elapsed >= MIN_JOIN_MS && pictures.has(index + 1) && pictures.has(index + 2)
+        ))
         this.show(ready ? pictures.get(index) : undefined)
         for (const [old, picture] of pictures)
           if (old * PICTURE_MS < elapsed - STALE_MS || (index !== undefined && old < index)) {
@@ -357,6 +362,9 @@ export async function openHosted(element: HTMLElement, options: HostedOptions, s
   signal.throwIfAborted()
   const face = (current = new HostedFace(element, options, signal))
   if (face.automatic) {
+    // This portrait always uses local synthesis. Overlap its static model load
+    // with the host connection rather than charging the first spoken answer.
+    void warmVoices({ people: [{ voice: voicesByHead[options.head] }] }).catch(() => {})
     // The matching local head is usable even if the host is still warming up or busy.
     options.renderer?.('Gaussian · connecting')
     void face.loaded.catch(() => face.disconnect())
