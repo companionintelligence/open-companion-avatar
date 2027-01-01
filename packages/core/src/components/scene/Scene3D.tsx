@@ -35,6 +35,7 @@ import { farthest } from './stage/clearance'
 import { Onlooker, carry, type Triple } from './stage/onlooker'
 import { Stage } from './stage/Stage'
 import { useCameraFraming } from './useCameraFraming'
+import { pacePocketFrames } from './rendering/pocketFrames'
 import { AdaptivePicture } from './rendering/AdaptivePicture'
 import { useRendererConfig } from './rendering/useRendererConfig'
 import { configureRenderer, createWebGLContext } from './rendering/RendererConfig'
@@ -421,12 +422,9 @@ const SceneContent = ({
 
 // The same GPU can be painting the room and compiling Pocket's first kernels.
 // Even in demand mode, explicitly tick the rig so gaze and breathing continue.
-function PocketFrames() {
+function PocketFrames({ android }: { android: boolean }) {
   const invalidate = useThree((state) => state.invalidate)
-  useEffect(() => {
-    const timer = setInterval(() => invalidate(), 200)
-    return () => clearInterval(timer)
-  }, [invalidate])
+  useEffect(() => pacePocketFrames(invalidate, android), [invalidate, android])
   return null
 }
 
@@ -510,7 +508,7 @@ const Scene3DComponent = ({ talk, androidPocket, pocketWaiting, sceneConfig, vis
           max: 1,
         }}
       >
-        {paced && <PocketFrames />}
+        {paced && <PocketFrames android={!!androidPocket} />}
         {/* What waits for a file in here has a Suspense of its own. This one is for whatever has not: the canvas
             would hand its wait on to the page, which then takes no press and no letter until the file is there. */}
         <Suspense fallback={null}>
