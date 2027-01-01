@@ -91,6 +91,8 @@ exec /path/to/venv/bin/python -u /path/to/workers/rocm/stream.py \
   --models /path/to/models --portrait /path/to/face.png
 ```
 
+At 384 px the worker defaults to four denoising steps per 24-frame block and JPEG quality 88. To keep that profile when updating an older launch script, remove its `--block 16` and `--steps 2` overrides. For a reference already framed like its Gaussian portrait, add `--crop 100`. Try `--steps 3` if the host falls behind. [Profile and packet-clock tests](../scripts/neural-host/workers/rocm/test_stream.py) cover defaults, overrides and the last partial block.
+
 Add `--side 512` for `flashhead-rocm-512`. It looks sharper, but it makes 13 to 17 pictures a second, so the Gaussian head shows more often.
 
 ### Ditto

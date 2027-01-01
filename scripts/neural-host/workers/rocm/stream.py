@@ -1,5 +1,6 @@
 """One private JSONL client. The audio input here is synthesized speech only."""
 
+import argparse
 import base64
 import io
 import json
@@ -9,32 +10,44 @@ import threading
 from pathlib import Path
 
 
+def parse_args(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--models", type=Path, required=True)
+    cli.add_argument("--portrait", type=Path, required=True)
+    cli.add_argument("--side", type=int, choices=(320, 352, 384, 416, 448, 512), default=384)
+    cli.add_argument("--block", type=int, choices=(8, 16, 24))
+    cli.add_argument("--steps", type=int, choices=(2, 3, 4))
+    cli.add_argument("--crop", type=int, default=78)
+    cli.add_argument("--seed", type=int, default=71)
+    cli.add_argument("--jpeg-quality", type=int)
+    args = cli.parse_args(argv)
+    # Two updates can leave the eye and mouth regions smeared during motion.
+    # At 384px, amortize four denoising steps over a longer block. The other
+    # shapes keep their previous latency budget. Explicit flags take precedence.
+    if args.block is None:
+        args.block = 24 if args.side == 384 else 16
+    if args.steps is None:
+        args.steps = 4 if args.side == 384 and args.block == 24 else 2
+    if args.jpeg_quality is None:
+        args.jpeg_quality = 88 if args.side == 384 else 74
+    if not 50 <= args.jpeg_quality <= 95:
+        cli.error("Expected JPEG quality between 50 and 95")
+    if not 60 <= args.crop <= 100:
+        cli.error("Expected a crop percentage of 60 to 100")
+    return args
+
+
 # Keep third-party progress reports out of the protocol.
 def start():
     wire = os.fdopen(os.dup(1), "wb", buffering=0)
     os.dup2(2, 1)
     os.umask(0o077)
     os.environ.update(HF_HUB_OFFLINE="1", TOKENIZERS_PARALLELISM="false")
-    import argparse
-
     import torch
 
     from lite import HOP, Lite, gpu
 
-    cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--models", type=Path, required=True)
-    cli.add_argument("--portrait", type=Path, required=True)
-    cli.add_argument("--side", type=int, choices=(320, 352, 384, 416, 448, 512), default=384)
-    cli.add_argument("--block", type=int, choices=(8, 16, 24), default=16)
-    cli.add_argument("--steps", type=int, choices=(2, 4), default=2)
-    cli.add_argument("--crop", type=int, default=78)
-    cli.add_argument("--seed", type=int, default=71)
-    cli.add_argument("--jpeg-quality", type=int, default=74)
-    args = cli.parse_args()
-    if not 50 <= args.jpeg_quality <= 95:
-        cli.error("Expected JPEG quality between 50 and 95")
-    if not 60 <= args.crop <= 100:
-        cli.error("Expected a crop percentage of 60 to 100")
+    args = parse_args()
 
     def send(**packet):
         data = memoryview(json.dumps(packet, separators=(",", ":")).encode() + b"\n")
