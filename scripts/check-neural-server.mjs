@@ -37,7 +37,22 @@ try {
   })
   await page.route('**/api/chat', (route) => {
     assert.equal(route.request().url(), new URL('/api/chat', url).href)
-    chats.push(route.request().postDataJSON())
+    const post = route.request().postDataJSON()
+    chats.push(post)
+    const scenarios = new Map([
+      ['Invite beginners to our club.', ['All skill levels welcome!', ' First session is fr', 'ee!']],
+      ['Write a sign for peaches.', ['Take home a basket.', ' Just ', '$', '3 a quart.']],
+      ['Tickets cost $5 each. Repeat this exact sentence.', ['Tickets cost ', '$5', ' each.']],
+      ['Keep the same approved sentence.', ['Tickets cost $5 each.']]
+    ])
+    const chunks = scenarios.get(post.messages.at(-1).content)
+    if (chunks) {
+      const frames = [...chunks.map((content) => ({ type: 'chunk', content })), { type: 'done' }]
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: frames.map((frame) => 'data: ' + JSON.stringify(frame) + '\n\n').join('')
+      })
+    }
     return route.fulfill({
       contentType: 'text/event-stream',
       body: 'data: {"type":"chunk","content":"<think>hidden</think>Take a picnic. Bring a blanket."}\n\ndata: {"type":"done"}\n\n'
@@ -83,9 +98,61 @@ try {
   }
   assert.equal(chats.length, 2)
   assert.notEqual(chats[0].sessionId, chats[1].sessionId)
+  await optin()
+  // Capture every phrase at the operating system speech boundary. This
+  // requires no installed voice and never actually drives a speaker.
+  await page.evaluate(() => {
+    window.spokenPhrases = []
+    window.shownText = []
+    const caption = document.querySelector('.nw-line p')
+    new MutationObserver(() => window.shownText.push(caption.textContent)).observe(caption, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    })
+    window.SpeechSynthesisUtterance = class {
+      constructor(text) {
+        this.text = text
+      }
+    }
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: {
+        getVoices: () => [{ localService: true, lang: 'en-US' }],
+        speak(line) {
+          window.spokenPhrases.push(line.text)
+          line.onstart()
+          setTimeout(() => line.onend(), 25)
+        },
+        cancel() {}
+      }
+    })
+  })
+  const visible = []
+  for (const [message, expected] of [
+    ['Invite beginners to our club.', 'All skill levels welcome!'],
+    ['Write a sign for peaches.', 'Take home a basket.'],
+    ['Tickets cost $5 each. Repeat this exact sentence.', 'Tickets cost $5 each.'],
+    ['Keep the same approved sentence.', 'Tickets cost $5 each.']
+  ]) {
+    const input = page.getByPlaceholder('Ask your server…')
+    await input.fill(message)
+    await button('Send message').click()
+    await expect(input).toHaveValue('')
+    await expect(button('Play line')).toBeVisible()
+    await expect(page.locator('.nw-line p')).toHaveText(expected)
+    const history = chats.at(-1).messages.filter(({ role }) => role === 'assistant')
+    assert.deepEqual(
+      history.map(({ content }) => content.trim()),
+      visible
+    )
+    visible.push(expected)
+    assert.deepEqual(await page.evaluate(() => window.spokenPhrases), visible)
+  }
+  const captions = await page.evaluate(() => window.shownText.join(' '))
+  assert.doesNotMatch(captions, /first session|\$3|a quart/i)
   assert.deepEqual(errors, [])
   console.log(
-    'PASS 390px, private draft, explicit server mode, visible words, stop, history isolation, distinct sessions, mocked stream'
+    'PASS 390px, private draft, explicit server mode, visible words, stop, history isolation, distinct sessions, unapproved terms withheld from captions, speech and history, approved price retained, mocked streams'
   )
 } finally {
   await browser.close()

@@ -25,6 +25,14 @@ The [speech queue](../apps/web/src/neural/replySpeech.ts) starts with the first 
 
 [Streaming tests](../apps/web/src/neural/replySpeech.dom.test.ts) · [Server session tests](../packages/core/src/services/llm/models/portraitChat.node.test.ts) · [Optional Hub connection checks](../apps/proxy/SELECTIVE-VOICE.md)
 
+### Review a price before Sasha says it
+
+In English **Server chat**, try “Write a short invitation for beginners.” If the model adds an unsupported free first session, the [offer check](../packages/core/src/services/llm/models/portraitOffers.ts) keeps the complete invitation before that claim. If no usable copy remains, the presenter asks what terms to use. The same checked reply supplies captions, speech and history for the next turn. Marketing copy can wait for a sentence boundary while ordinary replies still start from a clause.
+
+To include a confirmed price, send “Tickets cost $5 each. Repeat this exact sentence.” To reuse it on the next turn, say “Keep the same approved sentence.” The check compares the whole statement, including the unit. A question about a possible price and an earlier model suggestion cannot authorize that price. Check dictation before sending.
+
+This check covers common English price and promotion wording. It cannot verify a business’s actual terms or every product claim. Review the copy before publishing it. Read aloud still performs the line you enter. See [fragmented reply tests](../packages/core/src/services/llm/models/portraitOffers.node.test.ts) and the [browser check for captions, synthesis and history](../scripts/check-neural-server.mjs).
+
 ## What runs where
 
 | Function | Choice and cost | Reason |
