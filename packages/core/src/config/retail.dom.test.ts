@@ -37,7 +37,7 @@ describe('Store startup', () => {
     expect(inBay07()).toBe(true)
   })
 
-  it('skips a missing config file only for the bundled iOS store app', async () => {
+  it('skips the bundled iOS store config without affecting web or custom URLs', async () => {
     vi.stubEnv('VITE_MOBILE_STORE_BUILD', 'true')
     vi.stubGlobal('location', new URL('capacitor://localhost/'))
     const config = { llm: { proxy_url: '/api' } }
@@ -56,6 +56,48 @@ describe('Store startup', () => {
     vi.stubEnv('VITE_MOBILE_STORE_BUILD', 'false')
     expect(await loadRuntimeConfig()).toEqual(config)
     expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  const android = { getPlatform: () => 'android', isNativePlatform: () => true }
+
+  it('skips the missing Android store config but still honors injected settings', async () => {
+    vi.stubEnv('VITE_MOBILE_STORE_BUILD', 'true')
+    vi.stubGlobal('location', new URL('https://localhost/?demo=1'))
+    vi.stubGlobal('Capacitor', android)
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    expect(await loadRuntimeConfig()).toEqual({})
+    expect(fetch).not.toHaveBeenCalled()
+
+    __resetRuntimeConfigCache()
+    const injected = { stt: { remote: true } }
+    vi.stubGlobal('__APP_CONFIG__', injected)
+    expect(await loadRuntimeConfig()).toBe(injected)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { scenario: 'development', store: 'false' },
+    { scenario: 'a local server port', origin: 'https://localhost:5173/' },
+    { scenario: 'insecure localhost', origin: 'http://localhost/' },
+    { scenario: 'a hosted page', origin: 'https://example.org/' },
+    { scenario: 'a custom URL', url: '/custom.json' },
+    { scenario: 'a Capacitor web bridge', bridge: { getPlatform: () => 'web', isNativePlatform: () => false } },
+    { scenario: 'a non-native Android bridge', bridge: { ...android, isNativePlatform: () => false } },
+    { scenario: 'an incomplete bridge', bridge: { getPlatform: () => 'android' } },
+    { scenario: 'an unavailable bridge', bridge: { ...android, getPlatform: () => { throw new Error() } } },
+    { scenario: 'a different native app', bridge: { ...android, getPlatform: () => 'ios' } }
+  ])('fetches runtime settings for $scenario', async ({
+    store = 'true', origin = 'https://localhost/', url = '/config.json', bridge = android
+  }) => {
+    vi.stubEnv('VITE_MOBILE_STORE_BUILD', store)
+    vi.stubGlobal('location', new URL(origin))
+    vi.stubGlobal('Capacitor', bridge)
+    const config = { llm: { proxy_url: '/api' } }
+    const fetch = vi.fn(async () => Response.json(config))
+    vi.stubGlobal('fetch', fetch)
+    expect(await loadRuntimeConfig(url)).toEqual(config)
+    expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({ cache: 'no-store' }))
   })
 
   it('continues in demo mode after a stalled config request', async () => {

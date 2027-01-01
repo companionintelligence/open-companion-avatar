@@ -13,6 +13,18 @@ export function isNativeShell(): boolean {
   return Boolean(shell.Capacitor?.isNativePlatform?.() || shell.__TAURI_INTERNALS__)
 }
 
+/** Require both signals because an ordinary browser can also serve HTTPS on localhost. */
+export function isAndroidShell(): boolean {
+  if (typeof window === 'undefined') return false
+  const bridge = (window as Window & ShellGlobals).Capacitor
+  try {
+    return bridge?.isNativePlatform?.() === true && bridge.getPlatform?.() === 'android'
+  } catch {
+    // A partial or unavailable bridge must not prevent startup.
+    return false
+  }
+}
+
 /** True inside the iPhone and iPad app. */
 export function isIOSShell(): boolean {
   if (typeof window === 'undefined') return false
