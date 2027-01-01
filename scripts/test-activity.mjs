@@ -18,6 +18,7 @@ const observation = {
 }
 const task = { title: 'Return my book', status: 'open', dueAt: null, observation }
 const open = { type: 'companion.activity.open.v1', activity: task }
+const preview = { ...open, activity: { ...task, title: observation.label, status: 'preview' } }
 
 test('requires a single exact Memory origin and a closed one-item schema', () => {
   assert.equal(memoryOrigin(new URL(url).hash), origin)
@@ -26,6 +27,9 @@ test('requires a single exact Memory origin and a closed one-item schema', () =>
   }
   assert.equal(memoryOrigin(new URL(url).hash + '&id=1'), null)
   assert.equal(validProjection(open), true)
+  assert.equal(validProjection(preview), true)
+  assert.equal(validProjection({ ...open, activity: { ...preview.activity, observation: null } }), false)
+  assert.equal(validProjection({ ...open, activity: { ...preview.activity, dueAt: observation.observedAt } }), false)
   assert.equal(validProjection({ ...open, activity: { ...task, observation: null } }), true)
   assert.equal(validProjection({ ...open, token: 'extra' }), false)
   assert.equal(validProjection({ ...open, activity: { ...task, id: 'extra' } }), false)
@@ -41,6 +45,8 @@ test('preserves uncertainty, provenance, and separates words from actions', () =
   assert.match(answer({ ...task, observation: { ...observation, basis: 'upload' } }, 'when?'), /capture time is unknown/)
   assert.match(answer({ ...task, observation: { ...observation, simulated: true } }, 'what?'), /simulation/)
   assert.match(answer(task, 'I returned it'), /confirm/)
+  assert.match(answer(preview.activity, 'When is it due?'), /no task/)
+  assert.doesNotMatch(answer(preview.activity, 'Where is the book?'), /reminder/)
   assert.equal(task.status, 'open')
 })
 
@@ -109,6 +115,24 @@ test('private popup uses only local assets, closes on expiry, revocation, hiding
   await expect(view.locator('#notice')).toContainText('Return to Memory')
   await expect(view.locator('body')).not.toContainText(task.title)
   await view.close()
+
+  const once = await launch(preview)
+  await expect(once.locator('#status')).toHaveText('One-time preview')
+  await expect(once.locator('#due')).toHaveText('No task created')
+  for (const id of ['packed', 'done', 'confirm-note']) {
+    await expect(once.locator('#' + id)).toBeHidden()
+  }
+  await once.evaluate(() => {
+    for (const id of ['packed', 'done']) document.getElementById(id).click()
+  })
+  await expect(once.locator('#answer')).toContainText('Kitchen')
+  await once.fill('#question', 'I packed the book')
+  await once.click('#ask')
+  await expect(once.locator('#answer')).toContainText('no task')
+  await once.click('#compass')
+  await expect.poll(received).toEqual(['companion.activity.compass.v1'])
+  await expect(once.locator('body')).not.toContainText(observation.label)
+  await once.close()
 
   for (const action of ['packed', 'done']) {
     const page = await launch({ ...open, activity: { ...task, observation: null } })

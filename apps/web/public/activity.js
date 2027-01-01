@@ -5,7 +5,11 @@ import { start, accuracy, provenance, stamp, dateLabel } from './activity-sessio
 export function answer(task, question) {
   const q = question.toLowerCase().trim()
   const o = task.observation
-  const intent = 'Your reminder is “' + task.title + '”.'
+  const preview = task.status === 'preview'
+  const intent = preview ? 'This is a one-time preview.' : 'Your reminder is “' + task.title + '”.'
+  if (preview && /\b(returned|finished|completed|done|packed|due|deadline|remind|schedule)\b/.test(q)) {
+    return 'This preview has no task to update. You can create a reminder in Memory.'
+  }
   if (/\b(returned|finished|completed|done|packed)\b/.test(q)) {
     if (task.status === 'done') return 'This reminder is already done.'
     return intent + (task.status === 'packed' ? ' It is marked packed.' : '') +
@@ -18,7 +22,8 @@ export function answer(task, question) {
     return 'I can’t confirm a change or a current location from this selection.'
   }
   if (!/\b(where|when|what|need|leave|find|locate|show|scan|bring|last|seen|sure|which|evidence|source|why|accurate)\b/.test(q)) {
-    return 'I can help with the selected reminder, its due date and the last recorded sighting.'
+    return preview ? 'Ask me where or when this item was recorded.' :
+      'I can help with the selected reminder, its due date and the last recorded sighting.'
   }
   if (!o) return intent + ' I don’t have a linked sighting. You can check or relink the source in Memory.'
   const scene = '“' + o.label + '” in ' + o.roomName

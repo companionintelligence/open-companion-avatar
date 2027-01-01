@@ -37,8 +37,9 @@ export function validProjection(message) {
   if (!shape(message, 'activity type') || message.type !== 'companion.activity.open.v1') return false
   const task = message.activity
   if (!shape(task, 'dueAt observation status title') || !label(task.title, 500) ||
-      !['open', 'packed', 'done'].includes(task.status) || !(task.dueAt === null || instant(task.dueAt))) return false
+      !['open', 'packed', 'done', 'preview'].includes(task.status) || !(task.dueAt === null || instant(task.dueAt))) return false
   const o = task.observation
+  if (task.status === 'preview' && (o === null || task.dueAt !== null)) return false
   return o === null || (
     shape(o, 'accuracyM aligned basis label observedAt positionM revision roomName simulated') &&
     label(o.label) && label(o.roomName) && instant(o.observedAt) && ['capture', 'upload'].includes(o.basis) &&
@@ -129,10 +130,11 @@ export function start(render) {
       const task = data.activity
       byId('notice').hidden = true
       byId('title').textContent = task.title
-      byId('status').textContent = { open: 'To do', packed: 'Packed', done: 'Done' }[task.status]
-      byId('due').textContent = task.dueAt ? 'Due ' + dateLabel(task.dueAt) : 'No due date'
+      const preview = task.status === 'preview'
+      byId('status').textContent = { open: 'To do', packed: 'Packed', done: 'Done', preview: 'One-time preview' }[task.status]
+      byId('due').textContent = preview ? 'No task created' : task.dueAt ? 'Due ' + dateLabel(task.dueAt) : 'No due date'
       byId('packed').hidden = task.status !== 'open'
-      byId('done').hidden = byId('confirm-note').hidden = task.status === 'done'
+      byId('done').hidden = byId('confirm-note').hidden = preview || task.status === 'done'
       for (const intent of ['packed', 'done', 'compass']) {
         const button = byId(intent)
         if (button && !button.hidden) button.addEventListener('click', () => {
