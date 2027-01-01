@@ -58,6 +58,12 @@ tts_mode="$(json_string "${APP_TTS_MODE:-browser}")"
 tts_voice="$(json_string "${APP_TTS_VOICE:-}")"
 stt_remote="$(json_bool "${APP_STT_REMOTE:-false}")"
 
+# Only an explicitly configured selective worker can receive previous turns at speech onset.
+llm_extra=''
+if [ "$proxy_model" = ci-avatar-selective-35b-a3b ] && [ "$(json_bool "${APP_SELECTIVE_HISTORY:-false}")" = true ]; then
+  llm_extra=', "speech_history": true'
+fi
+
 # Only deployments paired with a PCM16-capable /api/stt should opt in.
 stt_extra=''
 if [ "$(json_bool "${APP_STT_PCM16:-false}")" = true ]; then stt_extra=', "pcm16": true'; fi
@@ -67,7 +73,7 @@ cat > "$RENDER_CONFIG_OUT" <<EOF
   "llm": {
     "llm_provider": "${llm_provider}",
     "proxy_url": "${proxy_url}",
-    "proxy_model": "${proxy_model}",
+    "proxy_model": "${proxy_model}"${llm_extra},
     "ollama_url": "${ollama_url}",
     "ollama_model": "${ollama_model}"
   },

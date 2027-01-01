@@ -1,5 +1,5 @@
 import { CATALOG, detectBrowser, findBuild, suggest, type Fit } from '@ci-avatar/neural'
-import { openHosted, type Head, type HostStatus } from './hosted'
+import { openHosted, type Head, type HostStatus, type Renderer } from './hosted'
 import { picture } from './camera'
 import { pocketSDK, type Face } from './pocket'
 import { voicesByHead, type Speech } from './voice'
@@ -15,6 +15,7 @@ export interface Portrait {
 
 export interface OpenOptions {
   portrait: Portrait
+  renderer?(state: Renderer): void
   photo?: HTMLCanvasElement
   signal: AbortSignal
   status(text: string): void
@@ -36,8 +37,8 @@ const percent = (n: number) => Math.min(100, Math.round(n * 100)) + '%'
 
 const hosted: Omit<FrontEnd, 'label'> = {
   where: 'Your render host',
-  open: (element, { portrait, signal, status, animate }) =>
-    openHosted(element, { build: portrait.build, head: portrait.head!, status, animate }, signal),
+  open: (element, { portrait, signal, status, animate, renderer }) =>
+    openHosted(element, { build: portrait.build, head: portrait.head!, status, animate, renderer }, signal),
   problem: 'The render host couldn’t show this portrait. Its terminal says why.'
 }
 

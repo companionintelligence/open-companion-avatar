@@ -61,6 +61,29 @@ describe('ci-server memory adapter', () => {
     expect(calls.some((u) => u.endsWith('/memory/turn'))).toBe(true)
   })
 
+  it.each(['ci-avatar-selective-35b-a3b', 'other'])('keeps recalled context and instructions for %s', async (model) => {
+    let sent: { role: string; content: string }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/memory/context')) return json({ block: 'PROFILE' })
+      if (String(url).endsWith('/memory/recall')) return json({ block: 'RECALLED' })
+      sent = JSON.parse(String(init?.body)).messages
+      return new Response('data: [DONE]\n\n')
+    }))
+    const adapter = selectUpstream({ ...cfg(), upstream: 'openai', openaiModel: model },
+      { ...grant, save: false })
+    const messages = [{ role: 'system' as const, content: 'Answer aloud.' },
+      { role: 'user' as const, content: 'Where is my cup?' }]
+    const events = []
+    for await (const e of adapter.chat({ messages, model }, new AbortController().signal)) events.push(e)
+    expect(events).toEqual([{ type: 'done' }])
+    expect(sent[0].content).toContain('PROFILE')
+    expect(sent[0].content).toContain('RECALLED')
+    expect(sent.map(m => m.role)).toEqual(model === 'other' ? ['system', 'system', 'user'] : ['system', 'user'])
+    expect(sent.at(-2)?.content.endsWith('Answer aloud.')).toBe(true)
+    expect(sent.at(-1)).toEqual(messages[1])
+    expect(messages[0].content).toBe('Answer aloud.')
+  })
+
   it('injects both memory blocks ahead of the conversation', async () => {
     let generationBody = ''
     vi.stubGlobal(

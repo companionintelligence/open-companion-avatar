@@ -20,7 +20,7 @@ import { Gaussian } from './Gaussian'
 import { visionFrame } from './camera'
 import { advise, frontEnd, GAUSSIAN, MARA, PHOTO, type Advice, type Portrait } from './frontEnds'
 import { HostPortraits } from './HostPortraits'
-import { findHost } from './hosted'
+import { findHost, type Renderer } from './hosted'
 import { CapabilityError, LocalChat, pocketSDK, type Face } from './pocket'
 import { localVoices, playLine, type Speech } from './voice'
 import './neural.css'
@@ -34,6 +34,7 @@ const percent = (n: number) => Math.min(100, Math.round(n * 100)) + '%'
 
 export function NeuralWindow() {
   const [portrait, setPortrait] = useState(GAUSSIAN[0])
+  const [renderer, setRenderer] = useState<Renderer>()
   const [advice, setAdvice] = useState<Advice>()
   const [panel, setPanel] = useState<Panel>(null)
   const [chat, setChat] = useState(false)
@@ -82,6 +83,7 @@ export function NeuralWindow() {
       forget()
       setPanel(null)
       setPortrait(GAUSSIAN[0])
+      setRenderer(undefined)
       setChat(false)
       setLine(greeting(GAUSSIAN[0]))
       setDraft('')
@@ -139,6 +141,7 @@ export function NeuralWindow() {
   function choose(next: Portrait, photo?: HTMLCanvasElement) {
     function select() {
       setPortrait(next)
+      if (!next.build.startsWith('flashhead-')) setRenderer(undefined)
       setVisualError(false)
       setLine(greeting(next))
       setChat(false)
@@ -157,7 +160,9 @@ export function NeuralWindow() {
     void perform(async (signal, status) => {
       const target = document.createElement('div')
       target.className = 'nw-face'
-      const avatar = await open(target, { portrait: next, photo, signal, status, animate: setSpeech })
+      const avatar = await open(target, {
+        portrait: next, photo, signal, status, animate: setSpeech, renderer: setRenderer
+      })
       if (signal.aborted) return avatar.destroy()
       face.current?.destroy()
       brain.current?.end()
@@ -225,7 +230,7 @@ export function NeuralWindow() {
         <h1>Companion</h1>
         <span>
           <ShieldCheck />
-          {source.where}
+          {renderer === 'Gaussian · offline' ? 'On device' : source.where}
         </span>
         <button aria-label="About this window" onClick={() => open('About')}>
           <CircleHelp />
@@ -240,7 +245,7 @@ export function NeuralWindow() {
         <button onClick={showPortraits} aria-haspopup="dialog">
           <span>
             <strong>{name}</strong>
-            <small>{source.label}</small>
+            <small>{renderer ?? source.label}</small>
           </span>
           <ChevronDown />
         </button>

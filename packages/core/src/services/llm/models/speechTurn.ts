@@ -3,8 +3,9 @@ import type { LLMMessage } from '../llmTypes'
 export const speechModel = 'ci-avatar-selective-35b-a3b'
 type Receipt = { action: 'commit'; ticket: string; session: string }
 
-/** A single utterance. No audio, transcript, conversation history or account key in the speculative request. */
-export function prepareSpeech(url: string, system: string) {
+/** No microphone data or new transcript. Snapshot only the fields serialized for chat. */
+export function prepareSpeech(url: string, system: string, previous: readonly LLMMessage[] = []) {
+  const prefix = [{ role: 'system', content: system }, ...previous.map(({ role, content }) => ({ role, content }))]
   const session = crypto.randomUUID()
   const expires = Date.now() + 11000 // leave a second for delivery before the worker's 12 s expiry
   let closed = false
@@ -17,7 +18,7 @@ export function prepareSpeech(url: string, system: string) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: speechModel,
-        messages: action === 'start' ? [{ role: 'system', content: system }] : [],
+        messages: action === 'start' ? prefix : [],
         voice: { action, session, ticket }
       }),
       signal: AbortSignal.timeout(action === 'start' ? 3000 : 1500)
@@ -44,8 +45,8 @@ export function prepareSpeech(url: string, system: string) {
     cancel,
     async claim(endpoint: string, model: string | undefined, history: LLMMessage[], signal: AbortSignal): Promise<Receipt | undefined> {
       if (closed) return
-      if (endpoint !== url || model !== speechModel || history.length !== 1 ||
-          history[0].role !== 'system' || history[0].content !== system || Date.now() >= expires) {
+      if (endpoint !== url || model !== speechModel || history.length !== prefix.length ||
+          prefix.some((m, i) => m.role !== history[i].role || m.content !== history[i].content) || Date.now() >= expires) {
         void cancel()
         return
       }

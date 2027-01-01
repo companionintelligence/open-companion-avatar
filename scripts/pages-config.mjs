@@ -39,6 +39,7 @@ const KEYS = [
   'APP_OLLAMA_URL',
   'APP_TTS_MODE',
   'APP_TTS_VOICE',
+  'APP_SELECTIVE_HISTORY',
   'APP_STT_REMOTE',
   'APP_STT_PCM16'
 ]
@@ -58,6 +59,7 @@ export function buildConfig(env) {
     llm_provider: env.APP_LLM_PROVIDER,
     proxy_url: env.APP_PROXY_URL,
     proxy_model: env.APP_LLM_MODEL,
+    speech_history: (env.APP_LLM_MODEL === 'ci-avatar-selective-35b-a3b' && asBoolean(env.APP_SELECTIVE_HISTORY)) || undefined,
     ollama_url: env.APP_OLLAMA_URL,
     ollama_model: env.APP_LLM_MODEL
   })

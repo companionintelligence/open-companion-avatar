@@ -16,6 +16,8 @@ import type { LLMMessage, LLMParams, LLMResult } from '../llmTypes'
 import { hostedJune } from '../../../config/runtimeConfig'
 import { createBreathSplitter, hostedBreaths } from './breathSplit'
 import { createProxyAnswer } from './proxyAnswer'
+import { selectiveHistory, SelectiveInputError } from './selectiveHistory'
+import { speechModel } from './speechTurn'
 import { spokenOpening } from './spokenOpening'
 import { proxyOpeningEnd } from './proxyOpening'
 
@@ -123,10 +125,17 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
   }
 
   try {
-    const allMessages = [...messages, { role: 'user' as const, content: userMessage }]
+    const allMessages = !hosted && llmModel === speechModel
+      ? selectiveHistory(messages, userMessage)
+      : [...messages, { role: 'user' as const, content: userMessage }]
+    if (allMessages instanceof SelectiveInputError) {
+      void params.speechTurn?.cancel()
+      setThinking?.(false)
+      return { success: false, error: allMessages }
+    }
 
     const voice = !hosted && params.speechTurn
-      ? await params.speechTurn.claim(llmUrl, llmModel, messages, requestSignal)
+      ? await params.speechTurn.claim(llmUrl, llmModel, allMessages.slice(0, -1), requestSignal)
       : undefined
     if (requestSignal.aborted || latest() > interrupt) return { success: false, error: new Error('interrupted') }
     const response = await fetch(llmUrl, {
