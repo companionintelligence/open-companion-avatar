@@ -116,6 +116,42 @@ def _call_activity(audio, active, units, lengths):
     return active[begin:stop]
 
 
+def _call_start(audio, first, units):
+    # Prefer 8 ms of lead when at least 40 ms of model padding precedes
+    # a clear attack. Keep the normal 20 ms if the discarded part contains
+    # a quiet consonant, an isolated peak, or a weak initial release.
+    start = max(0, first - 480)
+    # Give an initial hiss the full attack window even when it crosses
+    # the level threshold abruptly. Stress and quotes can precede it.
+    initial = next((p for p in units if p.isalpha() and p not in "ˌˈ"), None)
+    if initial in ("s", "ʃ", "ʧ"):
+        return start
+    if first < 960 or np.max(np.abs(audio[first:first+120])) < .01:
+        return start
+    cut = first - 192
+    edge = audio[start:cut]
+    if np.max(np.abs(edge)) > .0015 or np.mean(edge**2) > .0005**2:
+        return start
+    # Within one millisecond of the new edge, prefer a near-zero sample
+    # so that the join from silence is free of a step.
+    quiet = np.flatnonzero(np.abs(audio[cut-24:cut+1]) < .0005)
+    return cut - 24 + int(quiet[-1]) if quiet.size else start
+
+
+def _opening_sample(pcm):
+    # Three consecutive 5 ms windows with sustained activity reject a
+    # one-off tick. Look only in the opening 120 ms of the delivered PCM.
+    blocks = min(24, len(pcm) // 120)
+    if blocks < 3:
+        return None
+    loud = np.abs(pcm[:120*blocks].reshape(blocks, 120)) > 160
+    voiced = np.count_nonzero(loud, axis=1) >= 20
+    runs = np.flatnonzero(voiced[:-2] & voiced[1:-1] & voiced[2:])
+    if runs.size:
+        first = int(runs[0])
+        return first * 120 + int(loud[first].argmax())
+
+
 def timed_clip(audio, units, lengths, tail=1700, *, call=False):
     if len(lengths) != len(units)+2 or sum(lengths)*600 != len(audio) or not np.isfinite(audio).all():
         raise ValueError("Misaligned speech")
@@ -124,7 +160,8 @@ def timed_clip(audio, units, lengths, tail=1700, *, call=False):
         raise ValueError("Silent response")
     if call:
         active = _call_activity(audio, active, units, lengths)
-    start = max(0, int(active[0])-480)
+    first = int(active[0])
+    start = _call_start(audio, first, units) if call else max(0, first - 480)
     end = min(len(audio), int(active[-1])+tail)
     cursor = lengths[0]*600-start
     ipa = []
@@ -142,7 +179,12 @@ def timed_clip(audio, units, lengths, tail=1700, *, call=False):
     else:
         gain = min(2, .125/max(.02, np.sqrt(np.mean(wave**2))))
         buf = (np.tanh(wave*gain)*32767).astype("<i2")
-    return {"pcm": base64.b64encode(buf).decode(), "ipa": ipa, "rate": 24000}
+    result = {"pcm": base64.b64encode(buf).decode(), "ipa": ipa, "rate": 24000}
+    if call:
+        opening = _opening_sample(buf)
+        if opening is not None:
+            result["openingSample"] = opening
+    return result
 
 
 def synthesizer():

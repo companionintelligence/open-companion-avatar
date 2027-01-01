@@ -728,3 +728,22 @@ test('a preview makes the renderer ineligible for reuse, even if the draft is wi
   assert.equal(parked, false)
   assert.equal(c.closed(), 1)
 })
+
+test('offer a shorter pause only to an opted-in draft for a completed local sentence', async (t) => {
+  const replies = ['Show me the…', 'Could you help me with.', 'Where should we begin?']
+  const c = call(t, {
+    boot: { endpointHints: true },
+    renderer: { transcribe: async () => replies.shift(), prepare: async () => ({ pcm }) },
+  })
+  await tick()
+  const id = c.sent[1].id
+  for (let seq = 1; seq <= 3; seq++) {
+    c.send({ op: 'preview', draft: true, id, seq })
+    c.send(Buffer.alloc(16000, 3))
+    await tick()
+    if (seq < 3) c.send({ op: 'forget', id, seq })
+  }
+  assert.deepEqual(c.sent.slice(2), [{ event: 'endpoint', id, seq: 3, question: true }])
+  c.send({ op: 'forget', id, seq: 3 })
+  assert.equal(c.ws.readyState, 1)
+})

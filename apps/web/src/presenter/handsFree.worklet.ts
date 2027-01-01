@@ -21,6 +21,7 @@ class HandsFreeMic extends AudioWorkletProcessor {
     super()
     this.port.onmessage = ({ data }) => {
       if (data === 'preview' || data === 'draft') this.gate = this.makeGate(true, data === 'draft')
+      else if (typeof data?.completed === 'number') this.gate.completed(data.completed, data.question === true)
       else this.gate.mode(data)
     }
   }

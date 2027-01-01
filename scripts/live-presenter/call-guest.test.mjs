@@ -76,3 +76,29 @@ test('a failed native recognizer can wait for the local backup but cannot replay
     assert.equal(count, abort ? 0 : 1)
   }
 })
+
+test('a new photo animates every queued phrase once until a clean handoff to Pocket', async () => {
+  const fit = Promise.withResolvers()
+  const { signal } = new AbortController()
+  const heard = [], animated = []
+  let active = false
+  const guest = guestVoice(fit.promise, assert.fail, signal, assert.fail, undefined, {
+    speaking: () => active,
+    speak(clip, position, turn) {
+      assert.equal(turn, signal)
+      active = true
+      animated.push([clip.pcm, position.offset])
+    },
+  })
+  const audio = (pcm) => heard.push(pcm)
+  await guest.speak('Hi', audio, signal, { offset: 0 }, { pcm: 'AQI=' })
+  fit.resolve({ speak: (_text, send) => send('camera') })
+  await tick()
+  assert.ok(guest.fitting)
+  await guest.speak('again', audio, signal, { offset: 1 }, { pcm: 'AwQ=' })
+  active = false
+  assert.ok(!guest.fitting)
+  await guest.speak('Next', audio, signal, { offset: 0 }, { pcm: 'BQY=' })
+  assert.deepEqual(heard, ['AQI=', 'AwQ=', 'camera'])
+  assert.deepEqual(animated, [['AQI=', 0], ['AwQ=', 1]])
+})

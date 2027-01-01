@@ -185,6 +185,65 @@ test('a held final vowel eases to a closed mouth during the actual trailing sile
   expect(lips[26 * 6]).toBeLessThanOrEqual(0.0041)
 })
 
+// Isolate the cue layer from the motion network by supplying a held,
+// slightly open mouth throughout one second of the native prediction.
+async function guided(visemes: string[], vtimes: number[]) {
+  const { live, native } = fixture()
+  const mark = await enableMotion(live, native)
+  live.talks.push({ sound: new Float32Array(24000), n: 24000, at: 25, done: true })
+  mark!(24000, {
+    words: [],
+    wtimes: [],
+    wdurations: [],
+    visemes,
+    vtimes,
+    vdurations: vtimes.map((at, i) => (vtimes[i + 1] ?? 1000) - at),
+  })
+  const raw = new Float32Array(660).fill(0.031)
+  native.mockResolvedValueOnce({
+    lips: Buffer.from(raw.buffer).toString('base64'),
+    motion: btoa('\0'.repeat(21200 * 4)),
+  })
+  const { lips } = await live.mouth.ask(live.wave(0, 110), 25, 32, {
+    cond: new Float32Array(6320),
+    kp: new Float32Array(265),
+  })
+  return (frame: number, channel = 0) => lips[6 * frame + channel]
+}
+
+test('hold a voiced m through contact and release directly into the following vowel', async () => {
+  const gap = await guided(['aa', 'PP', 'I'], [0, 80, 240])
+  expect(gap(1)).toBeCloseTo(0.031)
+  for (const frame of [2, 3, 4, 5]) expect(gap(frame)).toBeLessThanOrEqual(0.0041)
+  expect(gap(6)).toBeCloseTo(0.031)
+})
+
+test('keep a short p on the last available picture before a vowel or pause', async () => {
+  const gap = await guided(['E', 'PP', 'aa', 'PP', 'sil'], [0, 215, 240, 775, 800])
+  expect(gap(5)).toBeLessThanOrEqual(0.0041)
+  expect(gap(6)).toBeCloseTo(0.031)
+  expect(gap(19)).toBeLessThanOrEqual(0.0041)
+})
+
+test('narrow f and v without forcing a bilabial press and softly round sh', async () => {
+  const gap = await guided(['FF', 'E', 'CH', 'I'], [0, 120, 360, 480])
+  expect(gap(1)).toBeLessThan(0.02)
+  expect(gap(1)).toBeGreaterThanOrEqual(0.014)
+  expect(gap(6)).toBeCloseTo(0.031)
+  expect(gap(10, 5)).toBeGreaterThan(0.17)
+  expect(gap(10, 5)).toBeLessThan(0.3)
+  expect(gap(10)).toBeCloseTo(0.031)
+})
+
+test('close during a short measured final rest without pinning the next phrase', async () => {
+  const gap = await guided(['aa', 'sil'], [0, 900])
+  expect(gap(22)).toBeCloseTo(0.031)
+  expect(gap(23)).toBeLessThan(gap(22))
+  expect(gap(23)).toBeGreaterThan(gap(24))
+  expect(gap(24)).toBeLessThanOrEqual(0.0041)
+  expect(gap(26)).toBeLessThanOrEqual(0.0041)
+})
+
 test('budget one native opening from the actual speech frame without shifting later or busy windows', async () => {
   const { live, native } = fixture()
   const plan = vi.fn(async (_start: number, _end: number) => {})

@@ -217,7 +217,7 @@ export async function makeMara(
         // Allow the withheld 120 ms and one frame for the planner's
         // polling and rounding, in addition to its prediction budget.
         finish = window.setTimeout(() => face.followed(), Math.max(0, until - now - lead - 160))
-        await cueSpeech(start, contiguous, signal, (at) => onAudio(buffer, at))
+        await cueSpeech(start, contiguous, signal, (at) => onAudio(buffer, at), !!provided && early > 0)
       } catch (error) {
         reset()
         throw error

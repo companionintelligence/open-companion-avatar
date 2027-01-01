@@ -174,3 +174,58 @@ test('a full new stretch of speech can use the last preview at 80 ms without sho
   feed(0, 1)
   expect(finished).toEqual([clips[2]])
 })
+
+test('only an exact completed snapshot can shorten silence and longer pauses still win after resuming', () => {
+  for (const resume of [false, true]) {
+    const clips: Int16Array[] = []
+    const sent: Int16Array[] = []
+    const gate = new VoiceGate((x) => { if (x instanceof Int16Array) sent.push(x) },
+      (x) => clips.push(x), () => {})
+    const feed = (level: number, n: number) => {
+      for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(level))
+    }
+    feed(.14, 150)
+    feed(0, 14)
+    gate.completed(clips[0].length)
+    feed(0, 31)
+    expect(sent).toEqual([])
+    if (resume) {
+      feed(.2, 40)
+      feed(0, 25)
+      gate.completed(clips[0].length)
+      feed(0, 29)
+      expect(sent).toEqual([])
+    }
+    feed(0, 1)
+    expect(sent).toEqual([clips[resume ? 1 : 0]])
+  }
+})
+
+test('a question after a long pause gets the full final consonant and a continuous 320 ms', () => {
+  const sent: Int16Array[] = []
+  const clips: Int16Array[] = []
+  const gate = new VoiceGate(
+    (value) => {
+      if (value instanceof Int16Array) sent.push(value)
+    },
+    (clip) => clips.push(clip),
+    () => {}
+  )
+  const feed = (level: number, n: number) => {
+    for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(level))
+  }
+  feed(0.12, 130)
+  feed(0, 15)
+  gate.completed(clips[0].length)
+  feed(0, 28) // 344 ms after a statement. Keep listening.
+  feed(0.12, 100)
+  feed(0, 9)
+  expect(clips).toHaveLength(1)
+  feed(0, 1)
+  expect(clips).toHaveLength(2)
+  gate.completed(clips[1].length, true)
+  feed(0, 29)
+  expect(sent).toEqual([])
+  feed(0, 1)
+  expect(sent).toEqual([clips[1]])
+})

@@ -3,7 +3,8 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 
-const [origin, ...modes] = process.argv.slice(2)
+const rig = process.argv.includes('--rig')
+const [origin, ...modes] = process.argv.slice(2).filter((arg) => arg !== '--rig')
 const url = new URL(origin)
 assert.equal(url.origin, origin)
 assert(
@@ -53,7 +54,8 @@ async function run(mode) {
   const errors = []
   const frames = []
   const pictures = new Set()
-  const guest = {}
+  const guest = { poses: new Set(), samples: [] }
+  const handoff = Promise.withResolvers()
   let meta,
     speech = 0,
     count = 0
@@ -89,6 +91,13 @@ async function run(mode) {
     ws.on('framereceived', ({ payload }) => {
       if (Buffer.isBuffer(payload)) {
         const header = JSON.parse(payload.subarray(0, payload.indexOf(10)))
+        if (uploaded && header.source === 'mesh') {
+          guest.first ??= performance.now()
+          if (header.id && header.id === guest.id) {
+            guest.poses.add(payload.length)
+            guest.samples.push(header.sample)
+          }
+        } else if (uploaded) handoff.resolve(performance.now())
         // Only the original wave turn can satisfy the animation checks.
         if (header.id && header.id !== guest.id) {
           frames.push(header)
@@ -145,6 +154,13 @@ async function run(mode) {
         firstGuestVoice(page, guest),
         live(page).then(() => performance.now()),
       ])
+      if (rig) {
+        assert(guest.first && guest.poses.size >= 3, 'Missing animated first reply on the guest mesh')
+        assert(guest.samples.every((v,i) => v >= 0 && (i === 0 || v > guest.samples[i-1])))
+        const pocket = await Promise.race([handoff.promise, new Promise((_,reject) =>
+          setTimeout(()=>reject(Error('Pocket never took over')),25000).unref())])
+        console.log({ firstMeshMs: Math.round(guest.first - guest.boot), poses:guest.poses.size, pocketMs:Math.round(pocket-guest.boot) })
+      }
       console.log({
         mode,
         posterAtAsk: poster,
@@ -175,6 +191,7 @@ async function run(mode) {
     assert(speech > 0 && pictures.size > 2)
     assert(frames.every((f, i) => !i || f.sample > frames[i - 1].sample))
     if (mode === 'flash') assert(flash > 2)
+    if (rig && mode === 'photo') assert(frames.every(f=>f.source !== 'mesh'), 'Expected Pocket speech after handoff')
   } catch (error) {
     console.error(mode, errors, (await page.locator('body').innerText()).slice(-340))
     throw error

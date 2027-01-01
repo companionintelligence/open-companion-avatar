@@ -93,8 +93,11 @@ function observe() {
         if (data instanceof ArrayBuffer) {
           const bytes = new Uint8Array(data)
           const i = bytes.indexOf(10)
-          if (i > 0 && i < 128 && bytes[i + 1] === 255 && bytes[i + 2] === 216)
+          if (i > 0 && i < 128 && bytes[i + 1] === 255 && bytes[i + 2] === 216) {
             current.jpegMs ??= Math.round(performance.now() - current.started)
+            const header = JSON.parse(new TextDecoder().decode(bytes.subarray(0, i)))
+            if (header.source !== 'mesh') current.full = true
+          }
         } else {
           const packet = JSON.parse(data)
           if (packet.event === 'ready') current.reserved = true
@@ -201,7 +204,7 @@ try {
     assert.equal(actor, guest ? 'mara' : name.toLowerCase())
     assert.equal(custom, guest)
     if (mode === 'fitting') {
-      assert(reserved && visibleMs !== undefined && jpegMs === undefined, 'Expected the guest to be fitting')
+      assert(reserved && visibleMs !== undefined && !result.full, 'Expected the guest to be fitting')
       return
     }
     assert(

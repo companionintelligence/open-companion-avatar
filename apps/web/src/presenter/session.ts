@@ -39,6 +39,7 @@ type Packet = Speech & {
   canInterrupt?: boolean
   pauseRecognition?: boolean
   localDraft?: boolean
+  question?: boolean
   renderer?: string
   via?: string
   jpeg: string
@@ -218,6 +219,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
         JSON.stringify({
           op: 'boot',
           visit: this.visit,
+          endpointHints: this.phone || undefined,
           binaryPortraits: this.phone || undefined,
           profile: this.phone ? preferences : undefined,
           reducedMotion: this.phone
@@ -328,6 +330,22 @@ export class PresenterSession<A extends CallActor = ActorName> {
   }
   private receive(p: Packet) {
     if (this.disposed) return
+    if (p.event === 'endpoint') {
+      if (
+        this.localDraft &&
+        !this.sent &&
+        p.id === this.id &&
+        p.seq === this.previews &&
+        this.current.phase === 'Listening' &&
+        this.preview
+      ) {
+        this.node?.port.postMessage({
+          completed: this.preview.length,
+          ...(p.question === true && { question: true }),
+        })
+      }
+      return
+    }
     if (p.event === 'failure') return this.fail(p.code)
     if (this.live && p.event === 'portrait') {
       if (p.id === undefined && p.sample === undefined) this.live.push(p.jpeg)

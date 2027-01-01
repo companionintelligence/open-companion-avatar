@@ -9,6 +9,8 @@ export class VoiceGate {
   private offset = 0
   private active = false
   private snapshot = false
+  private endpoint = ENDPOINT_MS
+  private longPause = false
   private readonly preview?: (clip: Int16Array) => void
   private readonly resume?: () => void
   private attempts = 0
@@ -35,7 +37,15 @@ export class VoiceGate {
     this.paused = mode === 'waiting'
     this.playing = mode === 'playing'
   }
+  // Snapshot length is monotonic during one utterance. A late hint
+  // cannot accelerate a later pause after the caller resumed talking.
+  completed(samples: number, question = false) {
+    if (this.resume && this.snapshot && samples === this.lastPreview && samples >= 12000)
+      this.endpoint = question ? 320 : 368
+  }
   private reset() {
+    this.endpoint = ENDPOINT_MS
+    this.longPause = false
     this.samples.fill(0, 0, this.offset)
     this.near = this.voiced = this.quiet = this.offset = 0
     this.active = false
@@ -97,7 +107,11 @@ export class VoiceGate {
     for (const f of chunk)
       this.samples[this.offset++] = Math.max(-32768, Math.min(32767, Math.round(f * 32767)))
     if (speech) {
-      if (this.snapshot) this.resume?.()
+      if (this.snapshot) {
+        this.longPause = this.quiet >= 16 * 200
+        this.resume?.()
+      }
+      this.endpoint = ENDPOINT_MS
       this.snapshot = false
       this.quiet = 0
       this.voiced += chunk.length
@@ -111,9 +125,10 @@ export class VoiceGate {
       // for a quiet consonant, then four more. Stay ahead of the endpoint.
       // A sustained new phrase is distinct from two nearby articulation
       // gaps. Start its last preview as soon as the full tail is captured.
-      const fresh = this.attempts === 2 && this.offset - this.quiet - this.lastPreview >= 16000 * .55
+      const fresh =
+        (this.attempts === 2 || this.longPause) && this.offset - this.quiet - this.lastPreview >= 16000 * 0.55
       const pause = this.resume ? DRAFT_PAUSES_MS[fresh ? 0 : this.attempts] : 216
-      if (this.quiet >= 16 * ENDPOINT_MS) this.finish()
+      if (this.quiet >= 16 * this.endpoint) this.finish()
       else if (
         this.preview &&
         this.attempts < DRAFT_PAUSES_MS.length &&
@@ -124,7 +139,7 @@ export class VoiceGate {
         this.snapshot = true
         const clip = this.clip()
         if (clip.length >= 4000) {
-          this.lastPreview = this.offset
+          this.lastPreview = clip.length
           this.attempts++
           this.preview(clip)
         }

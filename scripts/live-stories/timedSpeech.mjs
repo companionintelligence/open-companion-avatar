@@ -6,7 +6,7 @@ import { timingsOf } from '../voices/visemes.mjs'
  * same timed PCM consumed by the web app. Retain the signed offset of the
  * first phoneme. Trimming can put it before the first retained sample.
  */
-export function timedSpeech({ pcm, ipa, rate }) {
+export function timedSpeech({ pcm, ipa, rate, openingSample }) {
   if (
     rate !== 24000 ||
     typeof pcm !== 'string' ||
@@ -54,6 +54,29 @@ export function timedSpeech({ pcm, ipa, rate }) {
     { end: Math.min(length, end), length, pauses }
   )
   if (!timings.visemes.some((shape) => shape !== 'sil')) throw Error('Missing mouth shapes')
+  // Some call voices begin the first fricative well before the predicted
+  // lip cue. Extend only the opening pose back to sustained speech, never
+  // slide the later phonemes or carry a pose across a long silent gap.
+  const { visemes, vtimes, vdurations } = timings
+  if (
+    visemes[0] === 'sil' &&
+    Number.isSafeInteger(openingSample) &&
+    openingSample >= 0 &&
+    openingSample < Math.min(frames, 2880)
+  ) {
+    const at = Math.round(openingSample / 24)
+    const lag = vtimes[1] - at
+    if (lag >= 15 && lag <= 100) {
+      vtimes[1] = at
+      vdurations[1] += lag
+      vdurations[0] = at
+      if (!at) {
+        visemes.shift()
+        vtimes.shift()
+        vdurations.shift()
+      }
+    }
+  }
   const header = Buffer.from(JSON.stringify({ rate, frames, timings }) + '\n')
   if (header.length > 65536) throw Error('Oversize speech header')
   return { header, bytes, timings }

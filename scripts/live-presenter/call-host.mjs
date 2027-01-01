@@ -8,6 +8,7 @@ import { privateRenderer } from './call-renderer.mjs'
 import { loadCallVoice, loadCallMotion } from './call-voice.mjs'
 import { loadCallAsr } from './call-asr.mjs'
 import { loadClones } from './call-clones.mjs'
+import { guestPool } from './call-rig.mjs'
 import { guestVoice } from './call-guest.mjs'
 import { returnPool } from './call-return.mjs'
 import { openingCamera } from './call-opening.mjs'
@@ -26,6 +27,7 @@ export function callHost({
   recognize,
   motion,
   castStandby = false,
+  guestRig = false,
   standbyDepth = 1,
   flash,
   clones,
@@ -115,6 +117,8 @@ export function callHost({
       body: castStandby && body,
       photos: castStandby && photos,
     })
+  const rigs = guestRig && photos && synthesize && recognize && guestPool(assets, () => server.listening)
+  if (rigs) server.once('listening', rigs.warm)
   const visits = returnPool(pool ? pool.create : renderer)
   if (pool) server.once('listening', pool.warm)
   if (castStandby) {
@@ -162,18 +166,22 @@ export function callHost({
         if (lease) signal.addEventListener('abort', () => lease.close(), { once: true })
         const deliver = lease ? (jpeg, id, sample) => lease.deliver(send, jpeg, id, sample) : send
         const camera = actor === 'mara' && synthesize && !profile.clone ? openingCamera(deliver) : undefined
+        const guest = visit && profile.photo && recognize && synthesize && !profile.clone
+        const track = guest && rigs ? rigs.start(profile, send, signal) : undefined
+        const capture = camera?.frame ?? deliver
         const { ready: pending, park } = visits.checkout(
           visit,
           fail,
           actor,
-          camera?.frame ?? deliver,
+          track
+            ? (...args) => {
+                if (track.pocket()) capture(...args)
+              }
+            : capture,
           signal,
           profile
         )
-        const view =
-          visit && profile.photo && recognize && synthesize && !profile.clone
-            ? guestVoice(pending, recognize, signal, fail, park)
-            : await pending
+        const view = guest ? guestVoice(pending, recognize, signal, fail, park, track) : await pending
         const prepare = profile.clone
           ? (text, turn) => clones.speak(profile.clone, text, turn)
           : synthesize && ((text, turn) => synthesize(profile.voice ?? actor, text, turn, profile.style))
@@ -215,6 +223,7 @@ export function callHost({
   })
   server.on('close', () => {
     visits.close()
+    if (rigs) rigs.close()
     if (pool) pool.close()
     flash?.close()
     clones?.close()
@@ -251,6 +260,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     recognize,
     motion,
     castStandby,
+    guestRig: castStandby && process.env.CALL_GUEST_RIG !== '0',
     standbyDepth: process.env.CALL_CAST_STANDBY_DEPTH === '2' ? 2 : 1,
     clones,
     flash,

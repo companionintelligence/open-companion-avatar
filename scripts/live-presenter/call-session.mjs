@@ -137,6 +137,7 @@ export function serveCall(ws, { createRenderer, model, capabilities, clearVisit 
   let visit
   let switching = false
   let binaryPortraits = false
+  let endpointHints = false
   let fault = 'protocol'
 
   function stop() {
@@ -256,6 +257,21 @@ export function serveCall(ws, { createRenderer, model, capabilities, clearVisit 
       .then(async (text) => {
         const question = text.trim()
         if (signal.aborted || question.length > 500 || !/[\p{L}\p{N}]/u.test(question)) return
+        // Never disclose provisional text. The worklet still requires an
+        // unbroken pause and owns the final decision to submit the samples.
+        if (
+          endpointHints &&
+          turn === current &&
+          turn.preview === transcript &&
+          /[\p{L}\p{N}][.!?]$/u.test(question) &&
+          !/\b(and|or|then|but|because|to|for|so|with|the|a|an|at|of|my|um|uh|like)[.!?]$/i.test(question)
+        ) {
+          // Require a full interrogative clause for the shorter window.
+          // Keep one-word confirmations and fragments on the longer path.
+          const clause = question.split(/[.!]/u).at(-1).trim()
+          const direct = /^(?:what|when|where|who|why|how|which|can|could|will|would|should|do|does|did|is|are|have|has)\s+\S+\s+\S+\s+.+\?$/i.test(clause)
+          send({ event: 'endpoint', id: turn.id, seq: turn.previews, ...(direct && { question: true }) })
+        }
         lines = reply(model, actor, history, question, signal, profile)
         const { value } = await lines.next()
         signal.throwIfAborted()
@@ -381,6 +397,7 @@ export function serveCall(ws, { createRenderer, model, capabilities, clearVisit 
           visit = p.visit
         profile = callProfile(p.name, p.profile, capabilities)
         profile.reducedMotion = p.reducedMotion === true
+        endpointHints = p.endpointHints === true
         binaryPortraits = p.binaryPortraits === true
         return void boot(p.name).catch(() => fail('renderer'))
       }

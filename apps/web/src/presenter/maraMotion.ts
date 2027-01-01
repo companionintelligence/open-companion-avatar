@@ -91,7 +91,7 @@ export function motionWave(talks: Speech[], frame: number, count: number) {
 // at .004) and channel 5 for rounding (.17 through .49). Keep the model's
 // expression, jaw trajectory and any stronger articulation. Just reinforce
 // missed contacts, a little rounding, and the release into measured pauses.
-type Cue = { close?: number; round?: number; final?: boolean }
+type Cue = { close?: number; round?: number; final?: boolean; narrow?: boolean }
 function markSpeech(cues: Map<number, Cue>, offset: number, duration: number, timings: LineTimings) {
   const { visemes, vtimes, vdurations } = timings
   if (!visemes || visemes.length !== vtimes?.length || visemes.length !== vdurations?.length) return
@@ -100,17 +100,31 @@ function markSpeech(cues: Map<number, Cue>, offset: number, duration: number, ti
     if (!(ms > 0 && vtimes[i] >= 0 && vtimes[i] + ms <= duration + 1)) continue
     const start = offset + vtimes[i] / 40
     const end = start + ms / 40
+    const first = Math.ceil(start)
+    const last = Math.ceil(end) - 1
     if (shape === 'PP') {
-      // A 25 ms p/b/m can fall entirely between pictures. Preserve its
-      // closure on the nearest one, before the burst or the next vowel.
-      cues.set(Math.round(start + Math.min(0.75, ms / 80)), { close: 1 })
-    } else if (shape === 'U' || shape === 'O') {
-      for (let j = Math.round(start); j < end; j++) if (!cues.has(j)) cues.set(j, { round: 0.3 })
-    } else if (shape === 'sil' && ms >= 120 && vtimes[i] > 0) {
+      // Hold a sustained m. A sub-frame p/b can fit entirely between
+      // captures. In that case use the picture before the next vowel,
+      // without borrowing a frame from an earlier phrase.
+      const contact = Math.max(Math.ceil(offset), Math.min(first, last))
+      for (let j = contact; j <= Math.max(contact, last); j++) cues.set(j, { close: 1 })
+    } else if (shape === 'FF') {
+      for (let j = first; j <= last; j++) if (!cues.has(j)) cues.set(j, { narrow: true })
+    } else if (shape === 'U' || shape === 'O' || shape === 'CH') {
+      // Pocket smooths this channel over three pictures. Sh and ch
+      // protrude the lips a little less than a rounded vowel.
+      const round = shape === 'CH' ? 0.23 : 0.3
+      for (let j = first; j <= last; j++) if (!cues.has(j)) cues.set(j, { round })
+    } else if (shape === 'sil' && vtimes[i] > 0) {
       const final = i === visemes.length - 1 && vtimes[i] + ms >= duration - 1
-      for (let j = Math.ceil(start); j < end; j++) {
+      if (ms < (final ? 60 : 120)) continue
+      // The synthesizer rounds the last timestamp down to milliseconds.
+      // Include the actual last sample and reach rest before fading to idle.
+      const stop = final ? Math.ceil(offset + duration / 40) - 1 : last
+      const attack = final ? Math.min(2, stop - start) : 2
+      for (let j = first; j <= stop; j++) {
         const release = final ? 1 : (end - j) / 2
-        cues.set(j, { close: Math.min(1, (j - start) / 2, release), final })
+        cues.set(j, { close: Math.min(1, attack > 0 ? (j - start) / attack : 1, release), final })
       }
     }
   }
@@ -158,6 +172,9 @@ export async function enableMotion(live: MotionRuntime | undefined, request?: Br
           if (at > last + (hold ? 7 : 0)) break
           const cue = cues.get(Math.min(at, last))
           if (cue?.close) lips[6 * i] -= cue.close * Math.max(0, lips[6 * i] - 0.004)
+          // F and v bring the lower lip to the teeth. Channel 0 begins
+          // the model's lip-to-lip press below .014. Keep stronger poses.
+          if (cue?.narrow) lips[6 * i] = Math.min(0.015, lips[6 * i])
           if (cue?.round) lips[6 * i + 5] = Math.max(cue.round, lips[6 * i + 5])
         }
       }

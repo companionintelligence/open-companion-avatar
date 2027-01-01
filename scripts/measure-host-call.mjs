@@ -171,6 +171,9 @@ function observePaint() {
 
 async function run() {
   const paint = process.argv.includes('--paint')
+  const delayFlag = process.argv.find((arg) => arg.startsWith('--delay-ms='))
+  const oneWay = delayFlag ? Number(delayFlag.slice('--delay-ms='.length)) : 0
+  assert(Number.isInteger(oneWay) && oneWay >= 0 && oneWay <= 1000, 'Expected 0–1000 ms per direction')
   const origin = process.argv[2]
   const url = new URL(origin)
   assert.equal(url.origin, origin)
@@ -213,7 +216,28 @@ async function run() {
         serviceWorkers: 'block',
       })
       if (paint) await page.addInitScript(observePaint)
-      await page.addInitScript((clip) => {
+      // Apply extra delay to both directions, including preview PCM, endpoint
+      // hints and every JPEG. Keep the microphone and output clocks untouched.
+      await page.addInitScript(({ clip, ms }) => {
+        if (ms) {
+          const proto = WebSocket.prototype
+          const send = proto.send
+          const inbound = Object.getOwnPropertyDescriptor(proto, 'onmessage')
+          Object.defineProperty(proto, 'onmessage', {
+            ...inbound,
+            set(handle) {
+              inbound.set.call(this, handle && ((event) => setTimeout(() => {
+                if (this.readyState === WebSocket.OPEN) handle.call(this, event)
+              }, ms)))
+            },
+          })
+          proto.send = function (data) {
+            const copy = typeof data === 'string' ? data : structuredClone(data)
+            setTimeout(() => {
+              if (this.readyState === WebSocket.OPEN) send.call(this, copy)
+            }, ms)
+          }
+        }
         const now = () => performance.now()
         const marks = (window.measurements = { previews: 0 })
         const send = WebSocket.prototype.send
@@ -262,7 +286,7 @@ async function run() {
           }
           return dest.stream
         }
-      }, clip)
+      }, { clip, ms: oneWay })
       let heard, pictures
       page.on('websocket', (ws) => {
         assert.equal(ws.url(), origin.replace(/^http/, 'ws') + '/session')
@@ -300,6 +324,7 @@ async function run() {
         console.log(
           JSON.stringify({
             actor,
+            ...(oneWay && { addedDelayMsEachWay: oneWay }),
             turn: idx + 1,
             ready,
             frames,
@@ -322,9 +347,11 @@ async function run() {
     console.log(
       JSON.stringify({
         n,
+        ...(oneWay && { addedDelayMsEachWay: oneWay }),
         median: (results[Math.floor((n - 1) / 2)] + results[Math.floor(n / 2)]) / 2,
         p95: results[Math.ceil(0.95 * n) - 1],
         max: results.at(-1),
+        under500: results.filter((ms) => ms < 500).length,
         under600: results.filter((ms) => ms < 600).length,
         under800: results.filter((ms) => ms < 800).length,
       })

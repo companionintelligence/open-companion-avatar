@@ -223,6 +223,45 @@ class JuneTests(unittest.TestCase):
         ]:
             self.assertEqual(delivery(source, 1.)[0], spoken)
 
+    def test_call_price_ranges_keep_both_currencies_and_decimal_parts(self):
+        from timed_kokoro import delivery
+        for source, spoken in [
+            ("Around $5–$10?", "Around $5 to $10?"),
+            ("Try €0.99-1.49.", "Try €0.99 to €1.49."),
+            ("It's £1,500-£2,000!", "It's £1,500 to £2,000!"),
+            ("Only $0.05.", "Only $0.05."),
+            ("Subtract $5 - $2.", "Subtract $5 - $2."),
+            ("Code A$5-10.", "Code A$5-10."),
+            ("Cost $3-4.123?", "Cost $3-4.123?"),
+            ("$5-€10", "$5-€10"),
+        ]:
+            self.assertEqual(delivery(source, 1.)[0], spoken)
+
+    def test_call_calendar_dates_use_ordinals_only_for_recognizable_days(self):
+        from timed_kokoro import delivery
+        for source, spoken in [
+            ("On May 23, 2027?", "On May 23rd, 2027?"),
+            ("March 11 at 2pm.", "March 11th at 2 pm."),
+            ("June 02!", "June 2nd!"),
+            ("August 31.", "August 31st."),
+            ("February 29, 2028.", "February 29th, 2028."),
+            ("February 29, 2027.", "February 29, 2027."),
+            ("May 5 people come?", "May 5 people come?"),
+            ("March 3 miles.", "March 3 miles."),
+            ("Use March 1.5.", "Use March 1.5."),
+            ("May 2027.", "May 2027."),
+            ("June 2nd.", "June 2nd."),
+        ]:
+            self.assertEqual(delivery(source, 1.)[0], spoken)
+
+    def test_call_decorative_reactions_cannot_override_a_finished_question(self):
+        from timed_kokoro import delivery
+        for text in ["Ready? 🙌🏼", "Ready? 🤔", "Ready? 👍🏾", "Ready? :)"]:
+            self.assertEqual(delivery(text, 1.), delivery("Ready?", 1.))
+        self.assertEqual(delivery("Great job! 👏👏", 1.), delivery("Great job!", 1.))
+        self.assertEqual(delivery("Use 👍 here.", 1.)[0], "Use 👍 here.")
+        self.assertEqual(delivery("Pick 👍.", 1.)[0], "Pick 👍.")
+
     def test_call_decorative_smiles_do_not_become_extra_words_or_change_question_pitch(self):
         from timed_kokoro import delivery
         self.assertEqual(delivery("Are you ready?😊", 1.), delivery("Are you ready?", 1.))
@@ -361,6 +400,53 @@ class JuneTests(unittest.TestCase):
         longer = render(noisy)
         self.assertGreater(longer["ipa"][0][0], clean["ipa"][0][0])
         self.assertGreater(len(longer["pcm"]), len(clean["pcm"]))
+
+    def test_trim_only_quiet_call_padding_before_a_clear_onset(self):
+        wave = np.zeros(12000, dtype=np.float32)
+        wave[2400:8900] = .12
+
+        def render(call):
+            return speech.timed_clip(wave, ["b", "a"], [8, 4, 4, 4], call=call)
+
+        reference, fast = render(False), render(True)
+        quieter = np.frombuffer(base64.b64decode(fast["pcm"]), "<i2")
+        self.assertEqual(quieter.nonzero()[0][0], 192)  # eight milliseconds
+        self.assertEqual(len(base64.b64decode(reference["pcm"])) // 2 - len(quieter), 288)
+        for initial, final in zip(reference["ipa"], fast["ipa"]):
+            self.assertEqual(initial[1:], final[1:])
+            self.assertAlmostEqual(initial[0] - final[0], 288 / 24000)
+        self.assertNotIn("openingSample", reference)
+        self.assertLessEqual(abs(fast["openingSample"] - 192), 120)
+        # Keep both an isolated quiet plosive and a sustained fricative.
+        for edge in [np.array([.0028]), np.full(260, .0009)]:
+            wave[1920:1920+len(edge)] = edge
+            protected = render(True)
+            self.assertEqual(protected["ipa"], reference["ipa"])
+            self.assertTrue(np.frombuffer(base64.b64decode(protected["pcm"]), "<i2")[0])
+            wave[1920:2400] = 0
+        # A soft start needs the full pre-roll, even with a very quiet lead.
+        wave[2400:2700] = .004
+        self.assertEqual(render(True)["ipa"], reference["ipa"])
+
+    def test_opening_hiss_keeps_its_full_articulation_window(self):
+        # A short isolated "Sure, go ahead" failed the local decoder if its
+        # fricative began only 8 ms into the packet. Preserve sibilant leads
+        # even when a quiet hiss rises sharply above the trim threshold.
+        wave = np.zeros(12000)
+        wave[2400:8100] = .12
+        for phone in ("ʃ", "s", "ʧ"):
+            clip = speech.timed_clip(wave, [phone, "a"], [8, 4, 4, 4], call=True)
+            self.assertEqual(clip["openingSample"], 480)
+            self.assertEqual(np.frombuffer(base64.b64decode(clip["pcm"]), "<i2").nonzero()[0][0], 480)
+
+    def test_opening_marker_rejects_a_click_and_holds_for_sustained_speech(self):
+        wave = np.zeros(12000)
+        wave[2400:2412] = .12
+        clip = speech.timed_clip(wave, ["s", "a"], [8, 4, 4, 4], call=True)
+        self.assertNotIn("openingSample", clip)
+        wave[3600:7600] = .12
+        clip = speech.timed_clip(wave, ["s", "a"], [8, 4, 4, 4], call=True)
+        self.assertGreaterEqual(clip["openingSample"], 1200)
 
     def test_missing_dictionary_or_untimed_model_stops_startup(self):
         self.packaged.return_value = False

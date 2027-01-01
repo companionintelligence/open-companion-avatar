@@ -3,6 +3,7 @@ import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -132,6 +133,32 @@ def _fraction(m):
     return ("half " if amount == "a half" else amount + " of ") + article + unit.rstrip("s")
 
 
+# Misaki reads an isolated price correctly but can join two prices into
+# one number or lose the second denomination. Preserve its decimal handling.
+_PRICE = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?"
+_PRICE_RANGE = re.compile(
+    rf"(?<![\w./-])([$£€])({_PRICE})[-–]\1?({_PRICE})(?![\w/%-]|[.,]\d)"
+)
+
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
+           "September", "October", "November", "December")
+_CALENDAR = re.compile(
+    r"\b(" + "|".join(_MONTHS) + r") +(\d{1,2})(?:,? +(\d{4}))?"
+    r"(?=$|[.,?!;:](?!\d)| +at\b)"
+)
+
+
+def _calendar_day(m):
+    month, day, year = m.groups()
+    number = int(day)
+    try:
+        date(int(year or 2000), _MONTHS.index(month) + 1, number)
+    except ValueError:
+        return m[0]
+    ordinal = "th" if 11 <= number <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+    return f"{month} {number}{ordinal}" + m[0][m.end(2) - m.start():]
+
+
 def delivery(text, rate):
     """Change the reading only. The phone and dialog history keep the original text."""
 
@@ -147,9 +174,11 @@ def delivery(text, rate):
         name = m[1].rstrip(".,!?")
         return name.replace(".", " dot ").replace("/", " slash ") + m[1][len(name):]
 
-    # Decorative smiles after a complete sentence are otherwise pronounced
+    # Decorative reactions after a complete sentence are otherwise pronounced
     # as their full Unicode name. Preserve symbols inside the sentence.
-    text = re.sub(r"(?<=[.?!])\s*[🙂😊😁😄😀😉☺️]+$", "", text)
+    text = re.sub(r"(?<=[.?!])(?:\s*(?:[🙂😊😁😄😀😉☺🤔👍👏🙌🙏]\ufe0f?[🏻-🏿]?|[:;]-?\)))+$", "", text)
+    text = _PRICE_RANGE.sub(r"\1\2 to \1\3", text)
+    text = _CALENDAR.sub(_calendar_day, text)
     text = _RECIPE.sub(_fraction, text)
     text = _MEASURE.sub(_measure, text)
     text = re.sub(r"https?://([\w./-]+)", link, text, flags=re.I)

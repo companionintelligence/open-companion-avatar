@@ -68,6 +68,15 @@ describe('host portrait speech', () => {
     expect(sample(0.22).lowBand).toBeGreaterThan(sample(0.22).highBand)
   })
 
+  it('avoids pitch-cycle jaw chatter while preserving the timing of a stop and a new stress', () => {
+    const { sample } = measureLips('aba', clip([240, 0.12, 80], [40, 0], [200, 0.32, 80]))
+    const sustained = Array.from({ length: 20 }, (_, i) => sample((15 + i * 10) / 1000).energy)
+    expect(Math.max(...sustained) - Math.min(...sustained)).toBeLessThan(0.006)
+    expect(sample(0.235).energy).toBeGreaterThan(0.22)
+    for (const t of [0.245, 0.255, 0.265, 0.275]) expect(sample(t).energy).toBe(0)
+    expect(sample(0.285).energy).toBeGreaterThan(0.4)
+  })
+
   it('keeps a silent clip closed, and falls back safely for incomplete alignment', () => {
     const silent = measureLips('hello', clip([200, 0]), {
       words: [],

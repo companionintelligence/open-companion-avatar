@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import { cueSpeech } from './hostPlayback'
 import { makeMara } from './hostMara'
 
 const createAvatar = vi.hoisted(() => vi.fn())
@@ -228,4 +229,17 @@ test('only an opted-in guest exports a bounded memory fit and a fresh guest acce
   expect(options.learnt).toBeUndefined()
   expect(options.keep).toBeUndefined()
   next.close()
+})
+
+test('a warmed opening can use part of the phone queue without advancing the portrait clock', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', globalThis)
+  const send = vi.fn()
+  const start = performance.now() + 100
+  const cue = cueSpeech(start, false, new AbortController().signal, send, true)
+  await vi.advanceTimersByTimeAsync(81)
+  expect(send).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(send).toHaveBeenCalledWith(start)
+  await expect(cue).resolves.toBe(start)
 })

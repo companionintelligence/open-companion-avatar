@@ -1644,3 +1644,23 @@ test.each(['hangup', 'pagehide', 'unmount', 'failed startup'])(
     }
   },
 )
+
+test('forward a completion hint only while its exact local draft is active', async () => {
+  const s = call(true, true)
+  await s.session.listen(true)
+  const port = s.inputs[0].port
+  port.onmessage({ data: { preview: new Int16Array(16000) } })
+  const hint = { event: 'endpoint', id: 'one', seq: 1 }
+  s.socket.receive({ ...hint, seq: 2 })
+  s.socket.receive({ ...hint, id: 'stale' })
+  expect(port.postMessage).not.toHaveBeenCalledWith({ completed: 16000 })
+  s.socket.receive(hint)
+  expect(port.postMessage).toHaveBeenCalledWith({ completed: 16000 })
+  s.socket.receive({ ...hint, question: true })
+  expect(port.postMessage).toHaveBeenCalledWith({ completed: 16000, question: true })
+  port.onmessage({ data: 'resume' })
+  port.postMessage.mockClear()
+  s.socket.receive(hint)
+  expect(port.postMessage).not.toHaveBeenCalled()
+  expect(s.state()?.phase).toBe('Listening')
+})

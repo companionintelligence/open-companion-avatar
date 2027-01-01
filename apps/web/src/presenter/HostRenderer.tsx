@@ -184,3 +184,15 @@ if (location.hostname === '127.0.0.1' && typeof window.deliverAudio === 'functio
     face?.close()
   })
 }
+
+// Only the local headless host visits this path. This page is disposable,
+// and loads neither the speech stack nor a second Pocket engine.
+if (location.hostname === '127.0.0.1' && location.search === '?guest') {
+  const host = window as Window & { guest?: { open(): Promise<void> } }
+  host.guest = {
+    async open() {
+      const { openGuest } = await import('./guestRig')
+      Object.assign(this, await openGuest())
+    },
+  }
+}
