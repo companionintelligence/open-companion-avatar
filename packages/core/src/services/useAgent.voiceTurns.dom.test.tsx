@@ -182,6 +182,8 @@ interface TTSCall {
 interface STTCall {
   signal: AbortSignal | undefined
   respond: (text: string) => Promise<void>
+  /** The server refuses the recording, or cannot transcribe it. */
+  fail: (status: number) => Promise<void>
 }
 
 let chats: ChatCall[] = []
@@ -275,6 +277,10 @@ const fakeFetch = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
         signal,
         respond: async (text) => {
           answer(new Response(JSON.stringify({ text }), { headers: { 'content-type': 'application/json' } }))
+          await flush()
+        },
+        fail: async (status) => {
+          answer(new Response(null, { status }))
           await flush()
         }
       })
@@ -1583,6 +1589,79 @@ describe('foreground-only voice replies', () => {
     act(() => { document.dispatchEvent(new Event('visibilitychange')) })
     expect(transcriptions[0].signal?.aborted).toBe(true)
     expect(chats).toHaveLength(0)
+  })
+
+  it('closes the microphone while the page is hidden, and opens it again when it is back', async () => {
+    const { agent } = await mountAgent(remoteConfig())
+    const show = async (visible: boolean) => {
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(!visible)
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+      await flush()
+    }
+    expect(microphone.live()).toBe(1)
+
+    await show(false)
+    expect(microphone.live()).toBe(0)
+    expect(agent().state.vadIsListening).toBe(false)
+    await utter()
+    expect(transcriptions).toHaveLength(0)
+
+    await show(true)
+    expect(microphone.live()).toBe(1)
+    expect(agent().state.vadIsListening).toBe(true)
+    await utter()
+    expect(transcriptions).toHaveLength(1)
+  })
+
+  it('leaves a microphone that is off alone when the page is back', async () => {
+    await mountAgent(remoteConfig({ vad: { microphoneEnabled: false, vadEnabled: true } }))
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await flush()
+    expect(microphone.live()).toBe(0)
+  })
+})
+
+describe('words that the server could not turn into text', () => {
+  it.each([413, 502])('are reported to the app after a %i, and the microphone stays on', async (status) => {
+    const onTranscriptionFailed = vi.fn()
+    await mountAgent(remoteConfig(), { onTranscriptionFailed })
+    await utter()
+    await transcriptions[0].fail(status)
+    expect(onTranscriptionFailed).toHaveBeenCalledTimes(1)
+    expect(chats).toHaveLength(0)
+    expect(microphone.live()).toBe(1)
+  })
+
+  it('are followed by a next try when the person speaks or types, and not when earlier words arrive late', async () => {
+    const onNextInput = vi.fn()
+    const { agent } = await mountAgent(remoteConfig(), { onNextInput })
+    await utter()
+    await utter()
+    await transcriptions[1].fail(502)
+    await transcriptions[0].respond('hello there')
+    expect(chats).toHaveLength(1)
+    expect(onNextInput).not.toHaveBeenCalled()
+
+    await act(async () => { mic().options.onSpeechStart(); mic().options.onVADMisfire() })
+    expect(onNextInput).not.toHaveBeenCalled()
+    await act(async () => { mic().options.onSpeechStart(); mic().options.onSpeechRealStart() })
+    expect(onNextInput).toHaveBeenCalledTimes(1)
+    await act(async () => { agent().actions.submitMessage('what about tomorrow') })
+    expect(onNextInput).toHaveBeenCalledTimes(2)
+  })
+
+  it('are not reported when Stop dropped them, or when nothing was said', async () => {
+    const onTranscriptionFailed = vi.fn()
+    const mounted = await mountAgent(remoteConfig(), { onTranscriptionFailed })
+    await utter()
+    await transcriptions[0].respond('')
+    await utter()
+    await pressStop(mounted)
+    expect(transcriptions[1].signal?.aborted).toBe(true)
+    expect(onTranscriptionFailed).not.toHaveBeenCalled()
   })
 })
 

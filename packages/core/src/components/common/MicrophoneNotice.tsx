@@ -5,6 +5,12 @@ import { sheetButtonStyle } from './sheetStyles'
 /** What happened, and what to do about it. In the apps a permission is in the device's Settings. */
 function wording(problem: MicrophoneProblem, native: boolean): string {
   switch (problem) {
+    case 'unsupported':
+      return native
+        ? 'This app can’t turn speech into text on this device. You can type instead.'
+        : 'This browser can’t turn speech into text. Try another one, such as Chrome, Edge or Safari, or type instead.'
+    case 'unheard':
+      return 'Your words couldn’t be turned into text. Say them again, or type instead.'
     case 'denied':
       return native
         ? 'Companion Avatar isn’t allowed to use the microphone. Allow it in your device’s Settings, or type instead.'
@@ -27,12 +33,12 @@ function wording(problem: MicrophoneProblem, native: boolean): string {
 }
 
 interface MicrophoneNoticeProps {
-  /** Why voice input could not start; null shows nothing. */
+  /** Why voice input does not work; null shows nothing. */
   problem: MicrophoneProblem | null
   onDismiss: () => void
 }
 
-/** Says why the microphone went off again, on every layout: the status pill hides while the controls are open. */
+/** Says why voice input does not work, on every layout: the status pill hides while the controls are open. */
 export const MicrophoneNotice = ({ problem, onDismiss }: MicrophoneNoticeProps) => {
   if (!problem) return null
   return (

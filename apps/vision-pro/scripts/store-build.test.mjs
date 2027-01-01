@@ -15,14 +15,17 @@ test('the app target receives its own plist and retains the candidate versions',
   assert.ok(config.includes('INFOPLIST_FILE = $(JUNE_INFO_$(TARGET_NAME:identifier))'))
   const plist = readFileSync(join(dir, 'Avatar.plist'), 'utf8')
   assert.match(plist, /NSMicrophoneUsageDescription/)
+  assert.match(plist, /NSSpeechRecognitionUsageDescription/)
   assert.match(plist, /UIApplicationSceneManifest/)
   assert.doesNotMatch(plist, /NSAppTransportSecurity|NSAllowsArbitraryLoads/)
 })
 
-test('an exported application must disclose microphone use and keep transport defaults', () => {
-  const valid = { NSMicrophoneUsageDescription: 'Ask a question by voice' }
+test('an exported application must disclose microphone use and speech recognition, and keep transport defaults', () => {
+  const valid = { NSMicrophoneUsageDescription: 'Ask a question by voice', NSSpeechRecognitionUsageDescription: 'Read it' }
   verifyPrivacy(valid)
-  for (const bad of [{}, { NSMicrophoneUsageDescription: ' ' },
+  // Without its own text WebKit refuses speech recognition and never asks.
+  for (const bad of [{}, { ...valid, NSMicrophoneUsageDescription: ' ' },
+    { NSMicrophoneUsageDescription: valid.NSMicrophoneUsageDescription },
     { ...valid, NSAppTransportSecurity: { NSAllowsArbitraryLoads: true } },
     { ...valid, NSAppTransportSecurity: { NSExceptionDomains: {} } }]) {
     assert.throws(() => verifyPrivacy(bad), /microphone/)

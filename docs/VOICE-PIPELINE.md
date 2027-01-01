@@ -88,8 +88,12 @@ Check cold launches separately from warmed sessions. Measure from the end of spe
   transcribed first waits for those before it, and a request still unanswered 15 s after a later one answered
   is aborted. A typed message, Stop or turning the mic off drops the ones still pending. When the recognizer
   is refused, finds no microphone, or fails to reach its service three times in a row (once, without a
-  connection), `useAgent` calls `onSpeechRecognitionDenied` and both apps turn the mic setting off; the web app
-  also says why ([tests](../packages/core/src/services/useAgent.voiceTurns.dom.test.tsx)).
+  connection), `useAgent` calls `onSpeechRecognitionDenied` and both apps turn the mic setting off and say why
+  ([tests](../packages/core/src/services/useAgent.voiceTurns.dom.test.tsx)). Without a recognizer, as in Firefox, and
+  without a server that transcribes, they do not turn it on at all and say so. When the server fails to transcribe an
+  utterance, `useAgent` calls `onTranscriptionFailed`: the apps say that the words were lost, and the microphone stays
+  on. They say so until `useAgent` calls `onNextInput`, because the person speaks again or sends a message
+  ([tests](../apps/web/src/App.dom.test.tsx)).
 - **VAD** (`services/vad/`) — `@ricky0123/vad-web`, runs in the browser. It gates the recognizer so it only
   listens when you're speaking, and in remote mode it captures the audio that is transcribed. Speech too
   short to be an utterance ends detection without one. Its worklet, model and onnxruntime files ship with
@@ -101,7 +105,8 @@ Check cold launches separately from warmed sessions. Measure from the end of spe
   setting off, by Stop or the Mic button, also drops what was heard and is not a turn yet (a pending
   transcription, or the recognizer's unfinished result). If the mic is wanted and cannot be opened (refused,
   or the detector fails to load or start), `useAgent` calls `onMicUnavailable` and both apps turn the setting
-  off.
+  off and say why. While the page is hidden the mic is closed and the setting stays as it is, so the mic opens again
+  with the page.
 - **TTS** (`services/tts/`) — five kinds of voice (`TTSConfig.mode`), picked in Settings › Voice:
   - `browser` (the default) — the device's own voices, through `speechSynthesis`. Nothing to install. The hosts'
     [recorded lines](#recorded-lines) play in this mode too. A device that has not begun a sentence after 8 seconds is

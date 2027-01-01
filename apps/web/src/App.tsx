@@ -54,6 +54,7 @@ import {
   openSafety,
   microphoneProblem,
   type MicrophoneProblem,
+  canTranscribe,
   connectionTargetFor,
   isAtWork,
   useAgent,
@@ -258,7 +259,7 @@ export const App = () => {
       : scene ? { ...sceneConfig, lightingPreset: liveRole?.light, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, visitor, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : liveRole ? { ...sceneConfig, lightingPreset: liveRole.light } : sceneConfig,
     [studioRoom, crop, studioDetail, preview?.light, liveRole, scene, framing, playback, company, outing, performance, stage, driving, performers, visitor, finishes]
   )
-  // Why voice input last failed to start, until the person dismisses it or tries again.
+  // Why voice input last failed, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
   const [activationState, setActivationState] = useState<ActivationState>('unverified')
   // A relaunch no longer needs Check connection: the demo starts Demo-only, and a server checked
@@ -312,10 +313,10 @@ export const App = () => {
   // The mic is asked for only when voice input is turned on. When it cannot be had, the setting goes off,
   // so the Mic button does not read on while nothing is listening, and a notice says why. Turning it on
   // again retries; after a .wasm that did not load, only a reload does.
-  const stopListeningBecause = (problem: MicrophoneProblem) => {
+  const stopListeningBecause = useCallback((problem: MicrophoneProblem) => {
     AppConfigState.set((prev) => ({ ...prev, microphone: false }))
     setMicProblem(problem)
-  }
+  }, [])
   const agent = useAgent(agentConfig, {
     castHere: () => !!company,
     castSpeaking: () => !!company?.speaking,
@@ -329,7 +330,10 @@ export const App = () => {
       setVoiceCaption('')
     },
     onMicUnavailable: (error) => stopListeningBecause(microphoneProblem(error)),
-    onSpeechRecognitionDenied: stopListeningBecause
+    onSpeechRecognitionDenied: stopListeningBecause,
+    onTranscriptionFailed: () => setMicProblem('unheard'),
+    // Words from before the lost ones may still arrive, and so may the reply to them. Neither ends the notice.
+    onNextInput: () => setMicProblem((problem) => (problem === 'unheard' ? null : problem))
   })
   useEffect(() => {
     if (appState.microphone) setMicProblem(null)
@@ -351,6 +355,10 @@ export const App = () => {
   const voiceBlocked = useVoiceBlocked(sttSettings.remote)
   const withVoiceConsent = useCallback(
     (turnOn: () => void) => {
+      if (!canTranscribe(sttSettings.remote)) {
+        stopListeningBecause('unsupported')
+        return
+      }
       if (!consentApplies()) {
         turnOn()
         return
@@ -359,7 +367,7 @@ export const App = () => {
         if (allowed) turnOn()
       })
     },
-    [sttSettings.remote]
+    [sttSettings.remote, stopListeningBecause]
   )
   // Withdrawn in Settings: the microphone goes off.
   useEffect(() => {
@@ -588,7 +596,7 @@ export const App = () => {
           status={voiceStatus}
           analyser={voiceAnalyser}
           // The notice says why. The recognizer also rests while the avatar speaks and may not be interrupted.
-          micError={micProblem && 'Voice input is off'}
+          micError={micProblem && !appState.microphone ? 'Voice input is off' : null}
           showWaveform={!isMobile}
           style={controlsOpen ? { display: 'none' } : {
             left: 'var(--pill-left)',

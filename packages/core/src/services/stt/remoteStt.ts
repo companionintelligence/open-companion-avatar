@@ -24,6 +24,8 @@ export interface RemoteSttResult {
   text: string
   ok: boolean
   error?: string
+  /** The person did not allow it, so nothing was sent. */
+  refused?: boolean
 }
 
 /**
@@ -43,7 +45,7 @@ export async function transcribeRemote(
     const url = options.url ?? voiceRouteUrl('/api/stt')
     // In the apps no audio is sent until the person has allowed it (remoteConsent.ts).
     if (consentApplies() && !(await askToSend(url, 'audio', options.signal))) {
-      return { ok: false, text: '', error: 'Sharing your voice with this server is not allowed' }
+      return { ok: false, text: '', error: 'Sharing your voice with this server is not allowed', refused: true }
     }
     if (options.signal?.aborted) return { ok: false, text: '', error: 'cancelled' }
     // A server typed into Settings may only understand the original float format.

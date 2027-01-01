@@ -20,6 +20,21 @@ it('lifts no panel out of the page', () => {
   for (const [name, text] of Object.entries(code)) expect(text, name).not.toMatch(/enable-?xr/i)
 })
 
+it('says why the microphone went off again', () => {
+  const app = code['App.tsx']
+  expect(app).toContain('onMicUnavailable: (error) => stopListeningBecause(microphoneProblem(error))')
+  expect(app).toContain('onSpeechRecognitionDenied: stopListeningBecause')
+  expect(app).toContain("onTranscriptionFailed: () => setMicProblem('unheard')")
+  expect(app).toMatch(/<MicrophoneNotice problem=\{micProblem\}/)
+  // Until the person speaks again or types, not until any message arrives.
+  expect(app).toContain("onNextInput: () => setMicProblem((problem) => (problem === 'unheard' ? null : problem))")
+  expect(app).not.toContain('agent.state.messages.length]')
+})
+
+it('leaves the microphone off where nothing can turn speech into text', () => {
+  expect(code['App.tsx']).toMatch(/if \(!canTranscribe\(sttSettings\.remote\)\) \{\s*stopListeningBecause\('unsupported'\)\s*return/)
+})
+
 it('has the message box above the control bar, and the numbers to call above a report', () => {
   const app = code['App.tsx']
   // globals.css moves the box by these two.

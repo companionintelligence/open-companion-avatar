@@ -418,6 +418,7 @@ jobs:
           case " $archs " in *" x86_64 "*) ;; *) echo "::error::No x86_64 slice."; exit 1 ;; esac
           case " $archs " in *" arm64 "*) ;; *) echo "::error::No arm64 slice."; exit 1 ;; esac
           /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :NSSpeechRecognitionUsageDescription' "$app/Contents/Info.plist"
           test -f "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
           test -f "$app/Contents/Resources/LICENSE.txt"
           hdiutil verify "$BUNDLE"/dmg/*.dmg
