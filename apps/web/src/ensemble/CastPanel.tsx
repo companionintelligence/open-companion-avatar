@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { browserReady } from './inference'
 import { ChevronDown, ChevronUp, Pause, Play, Sparkles, Trash2, X } from 'lucide-react'
-import { journeyLength, visitingCast, visitStop, type VisitId, type Cast } from '@ci-avatar/core'
+import { journeyLength, useBack, visitingCast, visitStop, type VisitId, type Cast } from '@ci-avatar/core'
 import type { Display, Ensemble } from './ensemble'
 import { Invitation } from './Visits'
 import { arrivalFor, visitMemory } from './visitBook'
@@ -53,6 +53,7 @@ export function CastPanel({
     }
   }, [company])
   const [intro, setIntro] = useState(false)
+  useBack(!!company || intro, company ? leave : () => setIntro(false))
   const [directing, direct] = useState(false)
   const [folded, fold] = useState(false)
   const [history, setHistory] = useState(false)

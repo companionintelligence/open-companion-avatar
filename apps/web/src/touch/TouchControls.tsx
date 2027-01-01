@@ -23,6 +23,7 @@ import {
   hasJourney,
   isDiorama,
   StageState,
+  useBack,
   type Cast,
   type SceneSpec,
   type TouchDrive,
@@ -239,6 +240,9 @@ export function TouchControls({ drive, scene, name, cast, company, explore, duet
     window.addEventListener('keydown', dismiss, true)
     return () => window.removeEventListener('keydown', dismiss, true)
   }, [menu])
+
+  useBack(menu, close)
+  useBack(!!result && !menu, dismiss)
 
   useLayoutEffect(() => {
     if (panel.current) panel.current.scrollTop = 0

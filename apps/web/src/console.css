@@ -105,6 +105,7 @@
   min-width: 44px;
 }
 .bay-switches .bay-playback,
+.bay-switches button[aria-pressed='true'],
 .bay-switches button[data-on='true'] {
   background: var(--bay-lamp);
   color: #05141c;

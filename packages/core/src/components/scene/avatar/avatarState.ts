@@ -2,6 +2,7 @@ import { createSimpleStore } from '@hexafield/simple-store'
 import { useSyncExternalStore } from 'react'
 
 import { isNativeShell } from '../../../config/nativeShell'
+import { suggestedGuide } from '../environment/locus/visit'
 import { sceneInUrl } from '../environment/scenes'
 import { forgetScene, openScene } from '../environment/scenes/openScene'
 import { AvatarOptions, isRocketboxAvatar } from './AvatarOptions'
@@ -54,7 +55,8 @@ function linkedAvatar(): string | undefined {
 function readSelectedModel(): string {
   // Studio starts with June when no personal guide is selected. Fetching the
   // room default first forces a second body, animation set and shader warmup.
-  const fallback = typeof window === 'undefined'
+  const locus = openScene()?.locus
+  const fallback = locus ? suggestedGuide(locus) : typeof window === 'undefined'
     ? AvatarOptions.Greg
     : new URLSearchParams(window.location?.search).get('studio') === '1'
       ? AvatarOptions['Rocketbox Female 07']

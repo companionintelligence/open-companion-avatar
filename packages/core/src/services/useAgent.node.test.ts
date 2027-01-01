@@ -30,7 +30,9 @@ vi.mock('react', () => ({
   useLayoutEffect: () => {},
   useMemo: (factory: () => unknown) => factory(),
   useRef: (initial: unknown) => ({ current: initial }),
-  useState: (initial: unknown) => [initial, () => {}]
+  useState: (initial: unknown) => [initial, () => {}],
+  // There is no page here either, so a hook gets what its store says on a server
+  useSyncExternalStore: (_subscribe: unknown, _snapshot: unknown, onServer: () => unknown) => onServer()
 }))
 
 // The personality store's hook calls React itself, past the stub above

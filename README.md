@@ -81,7 +81,9 @@ Open **Avatar Studio → Character → Create avatar** to [make a personal avata
 
 ## Scenes and the gallery
 
-Most scenes have a host. The machine room has computers from 1956 to 1982, and the studio is a plain backdrop with room to walk. Ask the avatar to walk with you, show you round, sit down or give you a high five. [docs/SCENES.md](docs/SCENES.md) lists the scenes and what you can say in them. A [test](packages/core/src/services/stage/scenesDoc.node.test.ts) compares that list with the code.
+**Visit [Locus](https://opencompanion.org/?gallery=locus) with an avatar.** The [gallery](packages/core/src/components/gallery/Gallery.dom.test.tsx) offers 17 Locus visits alongside 21 Open Companion scenes. Try [Beneath the Reef](https://opencompanion.org/?locus=reef). Say “Show me the reef”, ask “Why count the turtles here?” and tell your companion “Turn on the signal”. The [walks and replies](packages/core/src/components/scene/environment/locus/visit.node.test.ts) work without a language model. The [3D scenery](packages/core/src/components/scene/environment/locus/render.ts) loads from Locus when you open a visit. See [all 17 visits and their prompts](docs/SCENE-AUDIT.md#locus).
+
+Most of the 21 Open Companion scenes have a host. The machine room has computers from 1956 to 1982, and the studio is a plain backdrop with room to walk. Ask the avatar to walk with you, show you round, sit down or give you a high five. [docs/SCENES.md](docs/SCENES.md) lists the scenes and what you can say in them. A [test](packages/core/src/services/stage/scenesDoc.node.test.ts) compares the Open Companion table with the code.
 
 **Try an animal guide.** Open **Gallery → Avatars → Animals**. Tap an animal to see its first trick or choose **Move → Tricks** to see all its moves, including Walk and Run. Type a command in Chat or say it with the microphone enabled.
 
@@ -172,6 +174,7 @@ stay `avatar-companion`.
 | Doc | What it covers |
 |---|---|
 | [architecture.md](docs/architecture.md) | How a conversation turn runs from end to end, the services behind `useAgent`, what each platform draws, and deployment |
+| [Scene review](docs/SCENE-AUDIT.md) | Open Companion and Locus gallery links, story notes and a suggested improvement for each scene |
 | [SCENES.md](docs/SCENES.md) | The scenes with their hosts and things, what you can ask the avatar to do, and the code that carries it out |
 | [HEADSET.md](docs/HEADSET.md) | AR and VR on a headset or a phone: putting the avatar in your room, moving about, the panel, pointing, high fives and handshakes, and what is tested |
 | [animation.md](docs/animation.md) | How the body moves: gestures, standing about, talking hands, the six personalities, a hand on things, and the animation mixer under them |
@@ -471,6 +474,7 @@ gh workflow run native-release.yml --repo companionintelligence/Companion-Avatar
 
 Without `publish=true` the run is a dry run that only attaches the files to it. `android_signing` is `throwaway` (the
 default), `auto` (the release keystore when its secrets are set, else a throwaway key), `keystore` or `skip`.
+A run that publishes refuses a throwaway key, because no later version could update that app.
 The keystore secrets are `AVATAR_KEYSTORE_BASE64`, `AVATAR_KEYSTORE_PASSWORD`, `AVATAR_KEY_ALIAS` and
 `AVATAR_KEY_PASSWORD`. `macos_signing=developer-id` and `windows_signing=azure` sign the desktop installers. The tag
 must be unused and match the [candidate](release/candidate.json). Confirm the selected ref includes the candidate.

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppConfigState } from '../../../app/appConfig'
 import { STTSettingsState } from '../../../config/settingsStore'
 import { useVoiceBlocked } from '../../../services/consent/remoteConsent'
+import { canTranscribe } from '../../../services/stt/sttService'
 import type { JuneTalk } from '../../../services/stt/useJuneTalk'
 
 /** What the panel's talk button says and does. */
@@ -18,7 +19,6 @@ export interface Voice {
 }
 
 const listen = (microphone: boolean) => AppConfigState.set((now) => ({ ...now, microphone }))
-const recognizes = () => 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window
 
 /**
  * Talking from inside a headset. A guide with a `talk` of its own takes one question at a time. Everybody
@@ -52,7 +52,7 @@ export function useVoice(name?: string, talk?: JuneTalk): Voice | undefined {
   }
 
   if (talk) return { ...talk, live: talk.stage === 'recording' }
-  if (blocked || !(remote || recognizes())) return undefined
+  if (blocked || !canTranscribe(remote)) return undefined
   const label = microphone ? 'Stop listening' : name ? `Talk to ${name}` : 'Talk'
   return { label, live: microphone, error, toggle, cancel }
 }

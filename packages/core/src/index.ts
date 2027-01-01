@@ -12,7 +12,7 @@ export { createSyntheticSpeechWav, syntheticSpeechDuration } from './services/tt
 export type { TTSConfig, WhisperData } from './services/tts/ttsConfig'
 
 // Services - STT
-export { useSTTService } from './services/stt/sttService'
+export { canTranscribe, useSTTService } from './services/stt/sttService'
 export { defaultSTTConfig } from './services/stt/sttConfig'
 export type { STTConfig } from './services/stt/sttConfig'
 
@@ -127,8 +127,9 @@ export {
 } from './components/scene/signs'
 export { AvatarModel } from './components/scene/avatar/AvatarModel'
 export { AvatarState, nobodyHere } from './components/scene/avatar/avatarState'
+export { LocusStatus } from './components/scene/environment/locus/LocusStatus'
 export { Gallery, GalleryButton } from './components/gallery/Gallery'
-export { GalleryState } from './components/gallery/galleryState'
+export { GalleryState, closeGallery } from './components/gallery/galleryState'
 export {
   appendMessage,
   clearConversation,
@@ -229,6 +230,7 @@ export { MovePanel } from './components/control/MovePanel'
 export { Tooltip } from './components/common/Tooltip'
 export { OnboardingOverlay } from './components/common/OnboardingOverlay'
 export { MicrophoneNotice } from './components/common/MicrophoneNotice'
+export { VoiceNotice } from './components/common/VoiceNotice'
 export { PageBoundary } from './components/common/PageBoundary'
 export { microphoneProblem } from './services/vad/microphoneProblem'
 export type { MicrophoneProblem } from './services/vad/microphoneProblem'
@@ -261,6 +263,7 @@ export { useResponsiveLayout } from './app/layoutService'
 export { prepareJuneNotice } from './services/tts/hostedNotice'
 export { hostedJune, loadRuntimeConfig, __resetRuntimeConfigCache } from './config/runtimeConfig'
 export { apiUrl } from './config/apiBase'
+export { isAndroidShell, isIOSShell, isMacShell } from './config/nativeShell'
 export { xrDiagnostics } from './services/telemetry/xrDiagnostics'
 export { resolveSTTConfig, resolveTTSConfig, visitSettings } from './config/appConfigService'
 export { transcribeRemote } from './services/stt/remoteStt'
@@ -282,8 +285,10 @@ export { SettingsPanel } from './components/control/SettingsPanel'
 // Utils
 export { keepPageVisible } from './utils/keepPageVisible'
 export { pinched } from './utils/pinched'
+export { isNativeShell } from './config/nativeShell'
 export { useScreenAwake } from './utils/useScreenAwake'
 export { useXRLayout } from './utils/useXRLayout'
+export { onBack, useBack } from './utils/useBack'
 
 // Platform — surface detection + per-surface render presets (multi-platform seam)
 export { detectSurfaceSync, isSpatial, SPATIAL_SURFACES } from './platform/surface'

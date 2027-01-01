@@ -32,6 +32,35 @@ function show(scene: SceneSpec) {
 
 const choose = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 
+describe('Room replay', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** Presses the button, and returns the ways in which a page was asked for. */
+  function openReplay() {
+    const open = vi.fn()
+    const assign = vi.fn()
+    vi.stubGlobal('open', open)
+    vi.stubGlobal('location', { ...location, assign })
+    show(sceneFor('retrofutura'))
+    choose('Room replay')
+    return { open: open.mock.calls, assign: assign.mock.calls }
+  }
+
+  it('opens in a tab of its own in a browser', () => {
+    expect(openReplay()).toEqual({ open: [['?roomReplay=1', '_blank', 'noopener,noreferrer']], assign: [] })
+  })
+
+  // iOS hands a new window's address to the system, which has no app for it, and the desktop app denies every one.
+  it.each([
+    ['Android', { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' } }],
+    ['iPhone', { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios' } }],
+    ['desktop', { __TAURI_INTERNALS__: {} }]
+  ])('opens in place of the scene in the %s app', (_, shell) => {
+    for (const [name, value] of Object.entries(shell)) vi.stubGlobal(name, value)
+    expect(openReplay()).toEqual({ open: [], assign: [['?roomReplay=1']] })
+  })
+})
+
 describe('Museum tour controls', () => {
   it('offers June three moving styles and keeps the original available', () => {
     const before = AvatarState.get()

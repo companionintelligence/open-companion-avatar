@@ -30,6 +30,9 @@ import { dioramaView } from './environment/dioramas/view'
 import { useWorldTravel } from './environment/dioramas/useWorldTravel'
 import { isDiorama } from './environment/environmentTypes'
 import { Room } from './environment/scenes/rooms'
+import { openScene } from './environment/scenes/openScene'
+import { LocusLoad } from './environment/locus/loadState'
+import { locusVisit } from './environment/locus/visit'
 import { twice } from './environment/twice'
 import { EnvironmentBoundary, StudioEnvironment } from './environment/StudioEnvironment'
 import { GraphicsFallback } from './GraphicsFallback'
@@ -57,6 +60,11 @@ import { createHeadsetStore, useHeadset } from './xr/headsetStore'
 installToneCurve()
 installSoftShadows()
 
+const LocusRoom = lazy(() => twice(() => import('./environment/locus/LocusRoom')).catch(error => {
+  const id = openScene()?.locus
+  if (id) LocusLoad.set({ id, status: 'failed' })
+  throw error
+}))
 const Visitor = lazy(() => twice(() => import('./environment/live/Visitor')))
 const Guest = lazy(() => twice(() => import('./environment/live/Guest')))
 const BuiltWorks = lazy(() => twice(() => import('./environment/live/BuiltWorks')))
@@ -131,10 +139,10 @@ const SceneContent = ({
   const isPortrait = viewportSize.height > viewportSize.width
   const selected = useSelectedModel()
   const outing = !real && sceneConfig.outing
-  const venue = outing || sceneFor(sceneConfig.environment)
+  const venue = outing || (sceneConfig.locus ? locusVisit(sceneConfig.locus) : sceneFor(sceneConfig.environment))
   const animal = animalId(selected)
   // Don't add virtual obstacles to sensed floors, guided outings or multiplayer blocking.
-  const withTree = animal === 'maine-coon' && !real && !outing && !sceneConfig.liveCast && !sceneConfig.diorama && !venue.floorHeight
+  const withTree = !sceneConfig.locus && animal === 'maine-coon' && !real && !outing && !sceneConfig.liveCast && !sceneConfig.diorama && !venue.floorHeight
   const tree = useMemo(() => withTree ? placeCatTree(venue.stage) : undefined, [venue.stage, withTree])
   const scene = useMemo(() => tree ? { ...venue, stage: tree.stage } : venue, [venue, tree])
   // On a phone lying on its side the logo covers a quarter of the picture, and the face has to stay below it. A scene
@@ -350,7 +358,9 @@ const SceneContent = ({
             location that does not come leaves the way back to the first one open. */}
         <EnvironmentBoundary key={outing ? 'away' : 'home'} fallback={null}>
           <Suspense fallback={null}>
-            {outing ? <Field scene={outing}/> : !(deferRoom && canDeferRoom) && (
+            {outing ? <Field scene={outing}/> : scene.locus ? (
+              <LocusRoom id={scene.locus} hidden={real} />
+            ) : !(deferRoom && canDeferRoom) && (
               <Room id={scene.id} playback={sceneConfig.diorama} small={!quality.useSSAO} />
             )}
           </Suspense>
@@ -522,7 +532,7 @@ const Scene3DComponent = ({ talk, sceneConfig, visemeService, emoteService, anim
         key={desktopGPU ? 'webgpu' : 'webgl'}
         // One picture to a screen reader, which can do all that a tap in it does with the strip of moves.
         role="img"
-        aria-label={`${characterName(selectedModel) ?? 'The avatar'} in 3D: ${sceneFor(sceneConfig.environment).label}`}
+        aria-label={`${characterName(selectedModel) ?? 'The avatar'} in 3D: ${(sceneConfig.locus ? locusVisit(sceneConfig.locus) : sceneFor(sceneConfig.environment)).label}`}
         camera={desktopGPU ? trialCamera : { position: [0, 1.6, 3], fov: 50 }}
         // Out of sight while the graphics chip has let go of it, when a browser may paint it white.
         style={{ background: 'transparent', opacity: lost ? 0 : 1 }}

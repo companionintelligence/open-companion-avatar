@@ -1,3 +1,4 @@
+import { CANNOT_SAVE, dropsDownloads } from '../lib/saveFile'
 import { filesHandler, saveToFiles } from './iosExport'
 import {
   characterById,
@@ -104,12 +105,18 @@ export function store(list: LocalGuide[], previous: LocalGuide[]) {
   localStorage.setItem(key, JSON.stringify(safe))
   return safe
 }
+/** Check before starting a large ZIP or GPU export. Local previews and on-device storage remain available. */
+export function canExportStudioFile() {
+  return !dropsDownloads() || !!filesHandler()
+}
+
 export function download(name: string, value: unknown) {
   return downloadFile(name, new Blob([JSON.stringify(value, null, 2) + '\n'], { type: 'application/json' }))
 }
 export async function downloadFile(name: string, blob: Blob) {
   const handler = filesHandler()
   if (handler) return saveToFiles(handler, name, blob)
+  if (dropsDownloads()) throw Error(CANNOT_SAVE)
   const link = document.createElement('a')
   const url = URL.createObjectURL(blob)
   link.href = url
