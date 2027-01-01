@@ -156,6 +156,30 @@ node apps/mobile/scripts/check-android-replay.mjs --trials 2 --turns 2 --min-loa
 
 Three workers each aim to occupy 32 ms of every 40 ms. The guest measures their combined CPU time divided by elapsed time. That average can vary with scheduling and cannot prove constant load during each turn. The [checker tests](tests/android-replay.test.mjs) cover missing, partial and reused logs, inconsistent clock and CPU measurements, and coverage from input start through scheduled answer onset. Omit `--min-load-cores` for ordinary replays.
 
+#### Check a recording with its replay
+
+Recording adds load. Measure it separately, and keep failed recordings in the results. For an Android XR emulator, compare the guest's `screenrecord` at a smaller resolution with the emulator console's display recorder at 24 fps. The latter avoids running an encoder on the guest. Capture only the emulator display. Keep the guest offline and use synthetic fixture audio.
+
+Add `--recorded guest` or `--recorded host` after the optional load flag. This example requires two recorded attempts with at least one measured core of load.
+
+```sh
+node apps/mobile/scripts/check-android-replay.mjs --trials 2 --min-load-cores 1 \
+  --recorded guest "$QA/rec-01/stream.json" "$QA/rec-02/stream.json"
+```
+
+The private harness writes the following fields to `alignment.json` alongside each replay.
+
+| Fields | Meaning |
+| --- | --- |
+| `recorder`, `movie`, `sha256` | `guest` or `host`, sibling reference MP4 filename (letters, digits, underscores and hyphens, up to 64 MiB), and digest of the mix before overlays |
+| `firstMs`, `sourceFrames`, `sourceDuration`, `longestFrameGap` | Guest epoch of the first source frame in ms, frame count, and source duration and longest presentation interval in seconds |
+| `start`, `end`, `events` | Mix bounds in source seconds and ordered clip objects with `start` and `end` in mix seconds. Include one disclosure, then one visitor and one continuous reply per turn |
+| `audioCorrelation` | Correlation of the decoded mixed audio with the timed PCM, above 0.98 |
+| `maxTimestampError` | Guest capture only. Maximum absolute difference in seconds between frame timestamps and the Android timestamp track, below 0.045 |
+| `startCallHalfWidthMs`, `stopDeltaMs` | Host capture only. Half the interval between guest clocks bracketing the recorder start, below 175 ms, and the difference between stop and final frame, under 600 ms in either direction |
+
+The checker rejects gaps over half a second, clipped or unmatched cues, ambiguous multi-clip replies and changed reference files. It uses the harness's timestamp measurements. Inspect the video separately for frozen or incorrect content. Host capture alignment is approximate. Neither clock tolerance changes the two-second voice budget.
+
 ### Play signing and distribution
 
 The private US English draft reserves `com.companionintelligence.avatar` for the phone and Android XR routes. Coordinate distinct version codes and signing across phone and Aura uploads. Verify the upload certificate against Play Console after enrollment. The public app-signing certificate can differ from the upload certificate. Keep the upload key, Keychain password, backups and all unpublished binaries out of Git. Use a separate upgrade plan for direct APKs.

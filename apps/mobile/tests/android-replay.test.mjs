@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -179,4 +180,44 @@ test('rejects incomplete, inconsistent and mixed load logs without revealing the
   assert.equal(check(), true)
   assert.match(messages.at(-1), /PASS.*load 2\.000 cores/)
   assert.equal(messages.some(s => s.includes(privateValue)), false)
+})
+
+test('recorded replay binds the movie and capture clock to every input and full answer', t => {
+  const file = sandbox(t)(replay())
+  const movie = 'A-guest.mp4'
+  const track = join(dirname(file), movie)
+  const body = Buffer.from('private synthetic movie checksum fixture')
+  const sha256 = createHash('sha256').update(body).digest('hex')
+  const events = [[0.16, 0.66], [1, 2.3], [3.45, 3.95], [7, 8.3], [9.15, 9.65]]
+    .map(([start, end]) => ({ start, end }))
+  const guest = { recorder: 'guest', firstMs: 1000000, sourceFrames: 300, sourceDuration: 10,
+    longestFrameGap: 0.25, maxTimestampError: 0.001, audioCorrelation: 0.999,
+    start: 0, end: 9.9, events, movie, sha256 }
+  const host = { ...guest, recorder: 'host', startCallHalfWidthMs: 60, stopDeltaMs: -123 }
+  const output = []
+  const run = (meta, mode = 'guest', args = []) => {
+    if (meta) writeFileSync(join(dirname(file), 'alignment.json'), JSON.stringify(meta))
+    return checkReplay(['--trials', '1', ...args, '--recorded', mode, file], line => output.push(line))
+  }
+  assert.equal(run(null), false)
+  assert.equal(run(guest), false)
+  writeFileSync(track, body)
+  assert.equal(run(guest), true)
+  assert.equal(run(guest, 'guest', ['--min-load-cores', '1']), false)
+  stress(file, load())
+  assert.equal(run(guest, 'guest', ['--min-load-cores', '1']), true)
+  assert.equal(run(guest, 'host'), false)
+  assert.equal(run(guest, 'unknown'), false)
+  assert.equal(run(host, 'host'), true)
+  assert.equal(run({ ...host, startCallHalfWidthMs: 175 }, 'host'), false)
+  assert.equal(run({ ...host, stopDeltaMs: -600 }, 'host'), false)
+  for (const fault of [
+    { firstMs: 1000010 }, { sourceFrames: 1 }, { longestFrameGap: 0.501 }, { maxTimestampError: 0.045 },
+    { start: 0.2 }, { end: 9.5 }, { events: events.slice(1) }, { audioCorrelation: 0.98 },
+    { sourceDuration: 9 }, { movie: '../private.mp4' }, { sha256: '' },
+    { events: events.map((e, i) => i === 2 ? { ...e, start: e.start + 0.01 } : e) }
+  ]) assert.equal(run({ ...guest, ...fault }), false)
+  writeFileSync(track, 'different bytes')
+  assert.equal(run(guest), false)
+  assert.equal(output.some(line => line.includes(privateValue) || line.includes(movie)), false)
 })

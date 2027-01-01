@@ -1,5 +1,6 @@
 // Validate private Pocket QA replay results. Never print paths, exception messages or captured strings.
-import { readFileSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { lstatSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -135,15 +136,67 @@ function validateLoad(file, turns, seen, minimum) {
   return `  load ${cores.toFixed(3)} cores`
 }
 
+// The private capture harness extracts frame and cue times before it renders overlays.
+// Check that timing against this run, including the disclosure and final playback.
+// The file digest identifies the reviewed mix; this does not decode its pixels.
+function validateCapture(file, trial, recorder) {
+  const base = dirname(file)
+  const meta = join(base, 'alignment.json')
+  const stat = lstatSync(meta)
+  requireCheck(stat.isFile() && stat.size <= 256 * 1024, 'invalid capture metadata')
+  const a = JSON.parse(readFileSync(meta, 'utf8'))
+  const { firstMs, sourceFrames, sourceDuration, longestFrameGap, start, end, events } = a
+  const { audio } = trial.detail
+  requireCheck(a.recorder === recorder && epoch(firstMs) && integer(sourceFrames) &&
+    number(sourceDuration) && number(start) && number(end) && start < end && end <= sourceDuration,
+    'invalid recording interval or backend')
+  requireCheck(number(longestFrameGap) && longestFrameGap > 0 && longestFrameGap <= 0.5 &&
+    (sourceFrames - 1) * longestFrameGap + 0.001 >= sourceDuration, 'stalled or missing video frames')
+  if (recorder === 'host') {
+    requireCheck(number(a.startCallHalfWidthMs) && a.startCallHalfWidthMs < 175 &&
+      Number.isFinite(a.stopDeltaMs) && Math.abs(a.stopDeltaMs) < 600, 'uncertain emulator recording clock')
+  } else {
+    requireCheck(number(a.maxTimestampError) && a.maxTimestampError < 0.045, 'inconsistent guest video clock')
+  }
+  requireCheck(number(a.audioCorrelation) && a.audioCorrelation > 0.98 && a.audioCorrelation <= 1 &&
+    Array.isArray(events) && events.length === trial.turns.length * 2 + 1 &&
+    audio.length === trial.turns.length + 1, 'missing or ambiguous recorded audio')
+  let previous = 0
+  for (const [index, cue] of events.entries()) {
+    requireCheck(number(cue.start) && number(cue.end) && cue.start >= previous &&
+      cue.end > cue.start && cue.end <= end - start, 'overlapping or clipped recording')
+    previous = cue.end
+    const onset = firstMs + (start + cue.start) * 1000
+    const stop = firstMs + (start + cue.end) * 1000
+    if (index % 2) {
+      const { input } = trial.turns[(index - 1) / 2]
+      requireCheck(Math.abs(onset - input.startMs) < 1 && input.voiceEndMs <= stop, 'unmatched recorded input')
+    } else {
+      const clip = audio[index / 2]
+      requireCheck(clip.epoch >= onset - 1 && clip.epoch < stop && equal(clip.seconds, cue.end - cue.start),
+        'unmatched recorded speech')
+    }
+  }
+  requireCheck(text(a.movie) && /^[a-z0-9_-]+\.mp4$/i.test(a.movie), 'invalid recording filename')
+  const movie = join(base, a.movie)
+  const video = lstatSync(movie)
+  requireCheck(video.isFile() && video.size > 0 && video.size <= 64 * 1024 * 1024 &&
+    createHash('sha256').update(readFileSync(movie)).digest('hex') === a.sha256, 'changed or missing recording')
+  return `  ${recorder} recording`
+}
+
 export function checkReplay(args, report = console.log) {
   const [flag, count, ...files] = args
   const turns = files[0] === '--turns' ? files.splice(0, 2)[1] : '2'
   const loaded = files[0] === '--min-load-cores'
   const minimum = loaded ? files.splice(0, 2)[1] : null
-  if (flag !== '--trials' || ![count, turns].every(s => /^[1-9]\d*$/.test(s) && integer(Number(s))) ||
+  const recorded = files[0] === '--recorded'
+  const recorder = recorded ? files.splice(0, 2)[1] : null
+  if (flag !== '--trials' || (recorded && !['guest', 'host'].includes(recorder)) ||
+      ![count, turns].every(s => /^[1-9]\d*$/.test(s) && integer(Number(s))) ||
       (loaded && (!/^[0-3](?:\.\d{1,3})?$/.test(minimum) || !(minimum > 0 && minimum <= 3))) ||
       files.length !== Number(count)) {
-    report('Expected --trials T [--turns N] [--min-load-cores C] and exactly T stream.json files')
+    report('Expected --trials T [--turns N] [--min-load-cores C] [--recorded guest|host] and exactly T stream.json files')
     return false
   }
   const seen = new Set()
@@ -154,9 +207,10 @@ export function checkReplay(args, report = console.log) {
       const trial = JSON.parse(readFileSync(file, 'utf8'))
       const times = validateTrial(trial, Number(turns), seen)
       const load = loaded ? validateLoad(file, trial.turns, loads, Number(minimum)) : ''
+      const capture = recorded ? validateCapture(file, trial, recorder) : ''
       const failed = times.some(ms => ms >= limit)
       if (failed) pass = false
-      report(`Trial ${i + 1} ${failed ? 'FAIL' : 'PASS'}  ${times.map(ms => Math.floor(ms * 1000) / 1000).join(' / ')} ms${load}`)
+      report(`Trial ${i + 1} ${failed ? 'FAIL' : 'PASS'}  ${times.map(ms => Math.floor(ms * 1000) / 1000).join(' / ')} ms${load}${capture}`)
     } catch (error) {
       pass = false
       report(`Trial ${i + 1} FAIL  ${error instanceof Invalid ? error.message : 'unreadable or malformed evidence'}`)
