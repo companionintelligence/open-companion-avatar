@@ -4,6 +4,7 @@ import { offerCrisisHelp } from '../../crisis/crisisHelp'
 import { urgentReply } from '../config/urgentReply'
 import type { LLMMessage } from '../llmTypes'
 import { llmProxy } from './llmProxy'
+import { portraitOffers } from './portraitOffers'
 
 /** Only the installed web app's same-origin server. The public June visit and
  * native shells have their own separate account and consent flows. */
@@ -53,7 +54,11 @@ export class PortraitChat {
       this.name +
       ', an AI assistant on a live call. Use up to 18 words total. ' +
       'Open with a concrete answer in five words. Add one brief detail only if useful. ' +
-      'For naming requests give one original name. Use plain speech. No lists, formatting, headings, invented offers or prices.'
+      'Give one name when asked. Use plain speech. No lists. For ads, use only facts in this request. ' +
+      'Never invent a place of origin, harvest time, price, discount, trial or perk. ' +
+      'Repeat confirmed terms verbatim if requested, otherwise omit them.'
+    const previous = this.history.at(-2)
+    const output = portraitOffers(question, onText, previous?.role === 'user' ? previous.content : '')
     const reply = await llmProxy({
       llmUrl: '/api/chat',
       llmModel: this.model,
@@ -63,12 +68,14 @@ export class PortraitChat {
       sessionId: this.sessionId,
       userMessage: question,
       signal,
-      onVisibleText: onText
+      onVisibleText: output.push
     })
     signal.throwIfAborted()
     if (!reply.success || !reply.fullResponse?.trim()) throw Error('Incomplete reply')
-    this.history.push({ role: 'user', content: question }, { role: 'assistant', content: reply.fullResponse })
+    const answer = output.finish()
+    signal.throwIfAborted()
+    this.history.push({ role: 'user', content: question }, { role: 'assistant', content: answer })
     this.history = this.history.slice(-8)
-    return reply.fullResponse
+    return answer
   }
 }

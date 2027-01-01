@@ -102,3 +102,47 @@ it('does not transmit urgent messages or aborted input', async () => {
   await expect(client.reply('Cancelled', AbortSignal.abort(), vi.fn())).rejects.toThrow()
   expect(fetch).not.toHaveBeenCalled()
 })
+
+it('sends only safe words to captions, speech, the final answer and follow-up history', async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(new Response(chunk('Join our club! First sess') + chunk('ion is fr') + chunk('ee!') + end))
+    .mockResolvedValueOnce(new Response(chunk('Just ') + chunk('$') + chunk('9.99 a month!') + end))
+    .mockResolvedValueOnce(new Response(chunk('Join us.') + end))
+  vi.stubGlobal('fetch', fetch)
+  const client = new PortraitChat('Sasha')
+  const shown = vi.fn()
+  await expect(client.reply('Write an invitation.', signal, shown)).resolves.toBe('Join our club!')
+  expect(shown.mock.calls).toEqual([['Join our club!']])
+  shown.mockClear()
+  const clarification = 'What price or offer should I use?'
+  await expect(client.reply('How much?', signal, shown)).resolves.toBe(clarification)
+  expect(shown.mock.calls).toEqual([[clarification]])
+  await client.reply('Go back to the invitation.', signal, vi.fn())
+  const history = JSON.parse(String(fetch.mock.calls[2][1]?.body)).messages
+  expect(history[2]).toEqual({ role: 'assistant', content: 'Join our club!' })
+  expect(history[4]).toEqual({ role: 'assistant', content: clarification })
+})
+
+it('uses the prior user statement only for the immediate explicit repeat', async () => {
+  const terms = 'Tickets cost $5 each.'
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response(chunk(terms) + end))
+  vi.stubGlobal('fetch', fetch)
+  const client = new PortraitChat('Sasha')
+  const repeat = 'Keep the same approved sentence.'
+  await expect(
+    client.reply('Tickets cost five dollars each. Repeat this exact sentence.', signal, vi.fn())
+  ).resolves.toBe(terms)
+  await expect(client.reply(repeat, signal, vi.fn())).resolves.toBe(terms)
+  await expect(client.reply(repeat, signal, vi.fn())).resolves.not.toBe(terms)
+  await expect(client.reply('Tickets cost $6 each.', signal, vi.fn())).resolves.not.toBe(terms)
+  await expect(new PortraitChat('Sasha').reply(repeat, signal, vi.fn())).resolves.not.toBe(terms)
+})
+
+it('does not release a pending price on a truncated or failed transfer', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(chunk('Tickets cost $5 each.')))
+  vi.stubGlobal('fetch', fetch)
+  const shown = vi.fn()
+  await expect(new PortraitChat('Sasha').reply('Tickets cost $5 each.', signal, shown)).rejects.toThrow()
+  expect(shown).not.toHaveBeenCalled()
+})
