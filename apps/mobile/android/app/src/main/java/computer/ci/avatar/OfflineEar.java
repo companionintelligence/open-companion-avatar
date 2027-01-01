@@ -106,8 +106,13 @@ public final class OfflineEar implements AutoCloseable {
     // offline speech. No decoder, microphone or previous utterance is shared.
     private static final Handoff pending = new Handoff();
     public static void prepare(Context context) {
+        prepare(context, 0);
+    }
+
+    /** Give the launcher a short head start. Real demand always ends the delay. */
+    public static void prepare(Context context, int delayMs) {
         Context app = context.getApplicationContext();
-        pending.begin(() -> openModel(app), OfflineEar::dropModel, 30000L);
+        pending.begin(() -> openModel(app), OfflineEar::dropModel, 30000L, delayMs);
     }
 
     static final class Handoff {
@@ -115,23 +120,42 @@ public final class OfflineEar implements AutoCloseable {
         interface Drop { void run(long handle); }
         private final AtomicReference<CompletableFuture<Long>> slot = new AtomicReference<>();
 
+        interface Waiter { void pause(Object monitor, long nanos) throws InterruptedException; }
+        private final Waiter waiter;
+
+        Handoff() { this(TimeUnit.NANOSECONDS::timedWait); }
+        Handoff(Waiter waiter) { this.waiter = waiter; }
+
+        // Checking ownership under the same monitor as take's notification avoids
+        // missing a claim made before this worker starts or after a spurious wakeup.
+        private void awaitClaim(CompletableFuture<Long> job, long deadline) throws InterruptedException {
+            synchronized (job) {
+                while (slot.get() == job) {
+                    long remaining = deadline - System.nanoTime();
+                    if (remaining <= 0) break;
+                    waiter.pause(job, remaining);
+                }
+            }
+        }
+
         void begin(Open open, Drop drop, long ttlMs) {
+            begin(open, drop, ttlMs, 0);
+        }
+
+        void begin(Open open, Drop drop, long ttlMs, int delayMs) {
             CompletableFuture<Long> job = new CompletableFuture<>();
             if (!slot.compareAndSet(null, job)) return;
+            // Charge thread startup against the delay. Never sleep on the launcher.
+            long deferUntil = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.min(350, Math.max(0, delayMs)));
             Thread worker = new Thread(() -> {
                 long handle = 0;
                 try {
+                    if (delayMs > 0) awaitClaim(job, deferUntil);
                     handle = open.run();
                     if (handle == 0) return;
-                    synchronized (job) {
-                        job.complete(handle);
-                        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ttlMs);
-                        while (slot.get() == job) {
-                            long remaining = end - System.nanoTime();
-                            if (remaining <= 0) break;
-                            TimeUnit.NANOSECONDS.timedWait(job, remaining);
-                        }
-                    }
+                    job.complete(handle);
+                    // Only the lifetime of an actual, unclaimed model counts toward expiry.
+                    awaitClaim(job, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ttlMs));
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                 } catch (Exception | LinkageError ignored) {
