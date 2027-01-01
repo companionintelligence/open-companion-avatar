@@ -62,6 +62,13 @@ it.each([
   'Use code SAVE10 at checkout.',
   'Only 2.99 per kilo.',
   'Tickets are five each.',
+  'Tickets are only 10!',
+  'Admission is 12.',
+  'Sign up for 10.',
+  'The regular ticket price is only 25.',
+  'Our first class is included!',
+  'Early bird tickets are available.',
+  'They are free!',
   'Good through Friday.',
   'Price: 3 per jar.',
   'Get a gift with purchase.',
@@ -90,6 +97,12 @@ it.each([
   'Use a timer to save 10 minutes.',
   '**Get down** to their eye level and use natural light. Try burst mode.',
   'You can count on us.',
+  'You can count on me.',
+  'Ask when they are free. Then decide together.',
+  'Are you free on Sunday?',
+  'Try being an early bird.',
+  'Sign up for 10 sessions.',
+  'Only 25 minutes left.',
   'Planning ahead saves time.',
   'This is a 30-day project.',
   'Practice once a day.',
@@ -97,6 +110,25 @@ it.each([
   'Offer to bring a chair.'
 ])('preserves ordinary conversation in %s', (text) => {
   expect(render('Any ideas?', Array.from(text))).toBe(text)
+  expect(render('Any ideas?', [text])).toBe(text)
+})
+
+it('keeps availability questions without passing through added offers', () => {
+  const invite = 'Are you free on Sunday?'
+  const copy = invite + ' Get a free lesson!'
+  expect(render('Write an invitation.', [copy])).toBe(invite)
+  expect(render('Write an invitation.', Array.from(copy))).toBe(invite)
+})
+
+it('treats bare amounts as prices only in a price request', () => {
+  for (const answer of ['Only 25.', '25', 'Just ten!', 'Only 25. Sign up today!']) {
+    expect(render('How much?', Array.from(answer))).toBe(clarify)
+    expect(render('How much?', [answer])).toBe(clarify)
+    expect(render('How many people?', [answer])).toBe(answer)
+  }
+  expect(render('How much?', ['The regular ticket price is only 25.'])).toBe(clarify)
+  expect(render('How much?', ['Tickets are only 10!'])).toBe(clarify)
+  expect(render('Tickets are only 10. Repeat it.', ['Tickets are only 10.'])).toBe('Tickets are only 10.')
 })
 
 it('keeps the fast first-clause path for ordinary questions', () => {

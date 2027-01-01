@@ -15,7 +15,7 @@ const money = /\p{Sc}|\b(?:usd|cad|aud|gbp|eur|jpy|inr|dollars?|bucks?|cents?|pe
 const deals =
   /\b(?:complimentary|gratis|discount(?:ed|s)?|cashback|coupons?|vouchers?|promos?|promotions?|giveaways?|bogo|freebies?|early bird|markdowns?|waived|half price|half off|limited time|today only|members only|buy .+ get|(?:special|introductory|exclusive) (?:deal|offer))\b/i
 const perks =
-  /\b(?:gift with (?:your )?purchase|(?:shipping|lifetime access|delivery|gift) (?:is )?included|on the house|on (?:us|me)|at our expense|(?:pay|for|costs?)(?: you)? nothing|cost (?:you )?a (?:thing|cent|dime)|zero cost|no (?:extra |additional |signup |registration |hidden |joining )?(?:cost|charges?|fees?|payment|purchase|credit card)|without (?:a )?(?:fee|charge|paying))\b/i
+  /\b(?:gift with (?:your )?purchase|(?:shipping|lifetime access|delivery|gift|first (?:lesson|class|session|visit)) (?:is )?included|on the house|on (?:us|me)|at our expense|(?:pay|for|costs?)(?: you)? nothing|cost (?:you )?a (?:thing|cent|dime)|zero cost|no (?:extra |additional |signup |registration |hidden |joining )?(?:cost|charges?|fees?|payment|purchase|credit card)|without (?:a )?(?:fee|charge|paying))\b/i
 const incentives =
   /\b(?:(?:use|enter|apply) (?:the )?code [a-z0-9]+|trial (?:period|membership|subscription)|(?:day|week|month) trial|good (?:until|through)|save big)\b/i
 const quantity = String.raw`(?:\d+(?:[.,]\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)`
@@ -24,7 +24,7 @@ const rate = new RegExp(
   'i'
 )
 const amount = new RegExp(
-  String.raw`\b(?:price[ds]?|costs?|charge[ds]?|pay|save|fees?)[: ]+(?:(?:is|of|at|just|only|up to|you)\s+)?${quantity}\b`,
+  String.raw`\b(?:price[ds]?|costs?|charge[ds]?|pay|save|fees?)[: ]+(?:(?:is|of|at|you)\s+)?(?:(?:just|only|up to)\s+)?${quantity}\b`,
   'i'
 )
 // Time units can describe a habit. Require pricing context or a slash.
@@ -32,11 +32,25 @@ const subscription = new RegExp(
   String.raw`\b(?:(?:only|just|join for|starting at|membership is|tickets? (?:is|are))\s+${quantity}(?:\s+(?:a|per)\s+(?:day|week|month|year)|[.,]\d+)|${quantity}\s*\/\s*(?:mo|month|yr|year|day|week))\b`,
   'i'
 )
+// A number alone can mean a headcount. Require a price cue and a complete
+// amount so “sign up for 10 sessions” stays available for ordinary planning.
+const integerPrice = new RegExp(
+  String.raw`\b(?:tickets? (?:is|are)|admission is|membership is|sign up for|join for) (?:only |just )?${quantity}(?=\s*(?:[.!?,;]|$))`,
+  'i'
+)
+const priceRequest =
+  /^(?:how much(?: is (?:it|that|this)| does (?:it|that|this) cost)?|what(?:['’]s| is) the price)[?!.]*$/i
+const bareAmount = new RegExp(String.raw`^(?:only |just )?${quantity}(?=\s*(?:[.!?,;]|$))`, 'i')
+// Remove only the idiom. A second claim in the same phrase still needs review.
+const availability =
+  /\b(?:are (?:you|we)|(?:you|we|when they)(?: are|['’]re)|am i|i am|i['’]m|is (?:he|she)|(?:he|she)(?: is|['’]s)) free(?=$|[.!?,;]| (?:on|at|this|next|today|tonight|tomorrow)\b)/gi
 function offer(text: string) {
-  const line = words(text).replace(
-    /\b(?:count on us|save \d+ (?:seconds?|minutes?|hours?|days?)|feel free|free (?:up|time|space|weights)|(?:hands|gluten|dairy|nut|sugar|stress|worry|pressure|hassle) free)\b/gi,
-    ''
-  )
+  const line = words(text)
+    .replace(availability, '')
+    .replace(
+      /\b(?:count on (?:us|me)|(?:be|being|am|is|are) an early bird(?=$|[.!?,;])|save \d+ (?:seconds?|minutes?|hours?|days?)|feel free|free (?:up|time|space|weights)|(?:hands|gluten|dairy|nut|sugar|stress|worry|pressure|hassle) free)\b/gi,
+      ''
+    )
   return (
     money.test(line) ||
     deals.test(line) ||
@@ -45,6 +59,7 @@ function offer(text: string) {
     /\bfree\b/i.test(line) ||
     rate.test(line) ||
     amount.test(line) ||
+    integerPrice.test(line) ||
     subscription.test(line)
   )
 }
@@ -119,8 +134,9 @@ const marketing =
 export function portraitOffers(question: string, emit: (text: string) => void, previous = '') {
   const approved = approval(question, previous)
   const ad = marketing.test(question) || marketing.test(previous) || approved !== undefined
+  const pricing = priceRequest.test(question.trim())
   const needsReview = (phrase: string) => {
-    if (offer(phrase)) return true
+    if (offer(phrase) || (pricing && bareAmount.test(words(phrase)))) return true
     if (!ad) return false
     const sign = signText(phrase, question)
     return origin.test(words(sign)) || (locality.test(sign) && (uncertain.test(question) || !locality.test(question)))
