@@ -1,4 +1,5 @@
 export const ENDPOINT_MS = 440
+const DRAFT_PAUSES_MS = [80, 96, 128]
 
 // Use 16 kHz sample counts so delayed UI work cannot extend a recording.
 // An optional snapshot can start local recognition during a pause. Only
@@ -105,10 +106,17 @@ export class VoiceGate {
     }
     if (this.active) {
       // Eighty milliseconds is the complete tail retained by clip().
-      // Reserve the last preview for a sustained pause on hesitant turns.
-      const pause = this.resume && this.attempts < 2 ? 80 : 216
+      // Once a pause has proved too short, allow two more worklet blocks
+      // for a quiet consonant, then four more. Stay ahead of the endpoint.
+      const pause = this.resume ? DRAFT_PAUSES_MS[this.attempts] : 216
       if (this.quiet >= 16 * ENDPOINT_MS) this.finish()
-      else if (this.preview && !this.snapshot && this.quiet >= 16 * pause && this.offset <= 16000 * 10) {
+      else if (
+        this.preview &&
+        this.attempts < DRAFT_PAUSES_MS.length &&
+        !this.snapshot &&
+        this.quiet >= 16 * pause &&
+        this.offset <= 16000 * 10
+      ) {
         this.snapshot = true
         const clip = this.clip()
         if (clip.length >= 4000) {

@@ -121,3 +121,30 @@ test('the host can prepare speech at the end of the retained tail and revoke on 
   feed(0, 1)
   expect(events[4]).toBeInstanceOf(Int16Array)
 })
+
+test('brief articulation gaps do not spend the final low latency draft', () => {
+  const clips: Int16Array[] = []
+  const finished: Int16Array[] = []
+  const gate = new VoiceGate(
+    (value) => {
+      if (value instanceof Int16Array) finished.push(value)
+    },
+    (clip) => clips.push(clip),
+    () => {}
+  )
+  const feed = (s: number, n: number) => {
+    for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(s))
+  }
+  feed(0.14, 40)
+  feed(0, 15)
+  feed(0.12, 135)
+  // Short gap before the last consonant of “night”.
+  feed(0, 10)
+  expect(clips).toHaveLength(1)
+  feed(0.07, 5)
+  feed(0, 12)
+  expect(clips).toHaveLength(2)
+  expect(finished).toHaveLength(0)
+  feed(0, 43)
+  expect(finished).toEqual([clips[1]])
+})
