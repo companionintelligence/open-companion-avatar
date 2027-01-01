@@ -104,7 +104,7 @@ export function start(render) {
   byId('source').textContent = source
   byId('approval').hidden = false
   byId('end').hidden = false
-  limit(75000)
+  limit(60000)
   byId('end').addEventListener('click', () => close(), options)
   for (const name of ['pagehide', 'hashchange', 'popstate', 'storage']) {
     window.addEventListener(name, () => close(), options)
