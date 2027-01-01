@@ -1,4 +1,5 @@
-import { ArrowRight, Check } from 'lucide-react'
+import { useSimpleStore } from '@hexafield/simple-store/react'
+import { ArrowRight, ArrowUpRight, Check } from 'lucide-react'
 import { useId } from 'react'
 
 import { characterName } from '../../services/characters'
@@ -7,6 +8,8 @@ import { SCENES, type SceneSpec } from '../scene/environment/scenes'
 import type { GalleryProps } from './Gallery'
 import { Group } from './Group'
 import { addressOf, titleOf } from './galleryContent'
+import { GalleryState, showSection } from './galleryState'
+import { LOCUS_SCENES } from './locusScenes'
 
 const isMuseum = (scene: SceneSpec) => scene.id.startsWith('museum-')
 const museum = SCENES.filter(isMuseum)
@@ -14,20 +17,26 @@ const worlds = SCENES.filter((scene) => isDiorama(scene.id))
 const other = SCENES.filter((scene) => !isMuseum(scene) && !isDiorama(scene.id))
 const guide = museum[0]?.host
 
+function Cover({ path }: { path: string }) {
+  return (
+    <img
+      src={`/assets/environments/${path}`}
+      alt=""
+      width={640}
+      height={400}
+      loading="lazy"
+      onError={(event) => (event.currentTarget.hidden = true)}
+    />
+  )
+}
+
 function SceneCard({ room, current }: { room: SceneSpec; current: boolean }) {
   const decade = isMuseum(room) ? room.id.slice('museum-'.length) : undefined
   const Icon = current ? Check : ArrowRight
   return (
     <li>
       <a href={addressOf(room, decade || isDiorama(room.id) ? undefined : 'scenes')} aria-current={current ? 'page' : undefined}>
-        <img
-          src={`/assets/environments/${room.id}/card.webp`}
-          alt=""
-          width={640}
-          height={400}
-          loading="lazy"
-          onError={(event) => (event.currentTarget.hidden = true)}
-        />
+        <Cover path={`${room.id}/card.webp`} />
         <strong>
           {decade && (
             <span className="gallery-decade">
@@ -44,7 +53,7 @@ function SceneCard({ room, current }: { room: SceneSpec; current: boolean }) {
   )
 }
 
-export function ScenesSection({ scene }: GalleryProps) {
+function CompanionScenes({ scene }: Pick<GalleryProps, 'scene'>) {
   const heading = useId()
   const card = (room: SceneSpec) => <SceneCard key={room.id} room={room} current={room.id === scene.id} />
   return (
@@ -63,6 +72,51 @@ export function ScenesSection({ scene }: GalleryProps) {
       <Group title="Other scenes">
         <ul className="gallery-scenes">{other.map(card)}</ul>
       </Group>
+    </>
+  )
+}
+
+function LocusScenes() {
+  const notice = useId()
+  return (
+    <>
+      <p id={notice}>Locus opens in a new tab.</p>
+      <ul className="gallery-scenes" aria-label="Locus scenes">
+        {LOCUS_SCENES.map(({ id, title, about }) => (
+          <li key={id}>
+            <a
+              href={`https://web.enterlocus.com/?scene=${id}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-describedby={notice}
+            >
+              <Cover path={`locus/${id}.webp`} />
+              <strong className="gallery-locus-title">
+                {title}
+                <ArrowUpRight size={16} aria-hidden />
+              </strong>
+              <small>{about}</small>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+export function ScenesSection({ scene }: GalleryProps) {
+  const [{ locus }] = useSimpleStore(GalleryState)
+  return (
+    <>
+      <div className="gallery-collections" role="group" aria-label="Scene collection">
+        <button type="button" aria-pressed={!locus} onClick={() => showSection('scenes', false)}>
+          Open Companion <span>{SCENES.length}</span>
+        </button>
+        <button type="button" aria-pressed={locus} onClick={() => showSection('scenes', true)}>
+          Locus <span>{LOCUS_SCENES.length}</span>
+        </button>
+      </div>
+      {locus ? <LocusScenes /> : <CompanionScenes scene={scene} />}
     </>
   )
 }

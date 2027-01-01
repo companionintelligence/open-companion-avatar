@@ -19,7 +19,7 @@ const actions = {
 }
 
 function show(section: Section, scene = sceneFor('none'), scripted = true) {
-  GalleryState.set({ here: false, open: true, pressed: true, section })
+  GalleryState.set({ locus: false, here: false, open: true, pressed: true, section })
   return render(
     <>
       <GalleryButton />
@@ -44,7 +44,7 @@ afterEach(() => setStageStatus({ ready: false }))
 
 describe('opening and closing', () => {
   it('loads when it is opened, takes the focus, and gives it back', async () => {
-    GalleryState.set({ here: false, open: false, pressed: false, section: 'people' })
+    GalleryState.set({ locus: false, here: false, open: false, pressed: false, section: 'people' })
     render(
       <>
         <GalleryButton />
@@ -73,7 +73,7 @@ describe('opening and closing', () => {
   })
 
   it('goes with the browser’s Back and Forward buttons, and its address says where it is', async () => {
-    GalleryState.set({ here: false, open: false, pressed: false, section: 'people' })
+    GalleryState.set({ locus: false, here: false, open: false, pressed: false, section: 'people' })
     render(
       <>
         <GalleryButton />
@@ -279,6 +279,54 @@ describe('voices', () => {
 })
 
 describe('the scene cards', () => {
+  it('opens Locus in its own tab without sending the page address or changing the current room', async () => {
+    history.replaceState(null, '', '/?env=kitchen&gallery=scenes&name=private')
+    show('scenes', sceneFor('kitchen'))
+    const choose = await screen.findByRole('button', { name: 'Locus 17' })
+    expect(choose).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(choose)
+    expect(choose).toHaveAttribute('aria-pressed', 'true')
+    expect(location.search).toBe('?env=kitchen&gallery=locus&name=private')
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(17)
+    for (const link of links) {
+      expect(link.getAttribute('href')).toMatch(/^https:\/\/web\.enterlocus\.com\/\?scene=[a-z-]+$/)
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+      expect(link).toHaveAccessibleDescription('Locus opens in a new tab.')
+      expect(link).not.toHaveAttribute('aria-current')
+      expect(link.querySelector('img')?.getAttribute('src')).toMatch(/^\/assets\/environments\/locus\//)
+    }
+    expect(links[0]).toHaveAccessibleName(/Ocean Line/)
+    expect(links[0]).toHaveAttribute('href', 'https://web.enterlocus.com/?scene=ocean-line')
+    expect(links[16]).toHaveAttribute('href', 'https://web.enterlocus.com/?scene=event-horizon')
+    press('Open Companion 21')
+    expect(location.search).toBe('?env=kitchen&gallery=scenes&name=private')
+    expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent('Kitchen')
+    expect(screen.getAllByRole('link')).toHaveLength(SCENES.length)
+  })
+
+  it('restores the collection with the browser history and closes without losing the room', async () => {
+    show('scenes', sceneFor('kitchen'))
+    await screen.findByRole('tablist')
+    const visit = (gallery: string) => act(() => {
+      history.replaceState(null, '', `/?env=kitchen&gallery=${gallery}`)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    visit('locus')
+    expect(selected()).toHaveTextContent('Scenes')
+    expect(screen.getByRole('button', { name: 'Locus 17', pressed: true })).toBeInTheDocument()
+    visit('scenes')
+    expect(screen.getByRole('button', { name: 'Open Companion 21', pressed: true })).toBeInTheDocument()
+    visit('locus')
+    press('Close the gallery')
+    expect(location.search).toBe('?env=kitchen')
+    press('Open the gallery')
+    expect(location.search).toBe('?env=kitchen&gallery=locus')
+    press('Close the gallery')
+    await settled()
+  })
+
   it('keeps the other scenes in order with the gallery still open', async () => {
     show('scenes', sceneFor('kitchen'))
     const other = await screen.findByRole('group', { name: 'Other scenes' })

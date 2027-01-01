@@ -8,6 +8,7 @@ import { findGroup, type DirectedConfig } from '../../services/llm/config/script
 import { SCENES, sceneFor } from '../scene/environment/scenes'
 import { FACES, SMALL_TALK, addressOf, lineOf, movesFor, ordersFor, questionsFor } from './galleryContent'
 import { SECTIONS, galleryInUrl } from './galleryState'
+import { LOCUS_SCENES } from './locusScenes'
 import { recordingsOf } from './playVoice'
 
 const scenes = SCENES.map((scene) => [scene.label, scene] as const)
@@ -87,11 +88,34 @@ it('can play the recorded introduction of every featured guide, including Oscar 
 })
 
 it('opens where an address says', () => {
-  expect(['', '?env=kitchen', '?gallery', '?gallery=voices', '?gallery=nowhere'].map(galleryInUrl)).toEqual([
+  expect(['', '?env=kitchen', '?gallery', '?gallery=voices', '?gallery=locus', '?gallery=nowhere'].map(galleryInUrl)).toEqual([
     undefined,
     undefined,
     'people',
     'voices',
+    'scenes',
     'people'
   ])
+})
+
+it('keeps a small local illustration for every featured Locus preset', () => {
+  expect(LOCUS_SCENES).toHaveLength(17)
+  expect(new Set(LOCUS_SCENES.map(({ id }) => id)).size).toBe(LOCUS_SCENES.length)
+  for (const { id } of LOCUS_SCENES) {
+    expect(id).toMatch(/^[a-z0-9-]+$/)
+    const card = readFileSync(new URL(`../../../../../assets/environments/locus/${id}.webp`, import.meta.url))
+    expect(card.toString('ascii', 8, 12)).toBe('WEBP')
+    expect(card.byteLength).toBeLessThan(40 * 1024)
+  }
+})
+
+it('lists each scene once in the review with its direct destination', () => {
+  const review = readFileSync(new URL('../../../../../docs/SCENE-AUDIT.md', import.meta.url), 'utf8')
+  const rows = review.split('\n').filter((row) => row.startsWith('| [') && /\?(env|scene)=/.test(row))
+  const entries = [
+    ...SCENES.map(({ id }) => `(https://opencompanion.org/?env=${id})`),
+    ...LOCUS_SCENES.map(({ id, title }) => `[${title}](https://web.enterlocus.com/?scene=${id})`)
+  ]
+  expect(rows).toHaveLength(entries.length)
+  for (const entry of entries) expect(rows.filter((row) => row.includes(entry)), entry).toHaveLength(1)
 })
