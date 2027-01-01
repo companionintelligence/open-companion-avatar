@@ -79,10 +79,13 @@ public final class PocketMic extends Plugin {
     // One empty recognizer per foreground page. No microphone source or audio history is
     // ever stored here. Opening, claiming and releasing the model share the decoder queue.
     private final class Standby {
-        final ScheduledFuture<?> expiry = control.schedule(() ->
-            getBridge().executeOnMainThread(() -> {
-                if (standby == this) releaseStandby();
-            }), 30, TimeUnit.SECONDS);
+        // Main thread only. The idle lease starts when the recognizer is usable.
+        // Slow model initialization must not consume the entire standby window.
+        ScheduledFuture<?> expiry;
+
+        void cancelExpiry() {
+            if (expiry != null) expiry.cancel(false);
+        }
         volatile boolean discarded;
         OfflineEar engine;
 
@@ -97,8 +100,17 @@ public final class PocketMic extends Plugin {
             }
             boolean loaded = engine != null;
             getBridge().executeOnMainThread(() -> {
-                if (!loaded && standby == this) releaseStandby();
-                prepared(call, loaded && !discarded && resumed && local());
+                boolean ready = loaded && !discarded && resumed && local();
+                if (standby == this) {
+                    if (ready) {
+                        expiry = control.schedule(() -> getBridge().executeOnMainThread(() -> {
+                            if (standby == this) releaseStandby();
+                        }), 30, TimeUnit.SECONDS);
+                    } else {
+                        releaseStandby();
+                    }
+                }
+                prepared(call, ready);
             });
         }
 
@@ -113,7 +125,7 @@ public final class PocketMic extends Plugin {
         Standby old = standby;
         standby = null;
         old.discarded = true;
-        old.expiry.cancel(false);
+        old.cancelExpiry();
         decoder.execute(old::close);
     }
 
@@ -164,7 +176,7 @@ public final class PocketMic extends Plugin {
         if (!local()) { cancel(); return; }
         if (!granted()) { finish(owner, DENIED); return; }
         if (standby != null) {
-            standby.expiry.cancel(false);
+            standby.cancelExpiry();
             owner.prepared = standby;
             standby = null;
         }
