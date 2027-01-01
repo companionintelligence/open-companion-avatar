@@ -92,12 +92,85 @@ export function measurePictures() {
       flashGrid: grid,
     }
   }
-  return { receive, report }
+  function paint(id, starts, drawn) {
+    const errors = []
+    for (const frame of drawn) {
+      if (frame.id !== id) continue
+      const phrase = audio.find(
+        (p) => p.id === id && p.offset <= frame.sample && frame.sample < p.offset + p.samples
+      )
+      assert(phrase && Number.isFinite(starts[phrase.seq]), 'No matching Web Audio phrase')
+      const scheduled = starts[phrase.seq] + (frame.sample - phrase.offset) / 24000
+      errors.push(Math.round(Math.abs(frame.at - scheduled) * 1000))
+    }
+    const count = errors.length
+    assert(count > 0, 'No timestamped canvas draws')
+    errors.sort((a, b) => a - b)
+    return {
+      count,
+      medianMs: (errors[Math.floor((count - 1) / 2)] + errors[Math.floor(count / 2)]) / 2,
+      p95Ms: errors[Math.ceil(count * 0.95) - 1],
+      maxMs: errors.at(-1),
+    }
+  }
+  return { receive, report, paint }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) await run()
 
+// Optional instrumentation inside the test tab. Carry the binary portrait
+// header through Blob and bitmap decode to the canvas, without copying JPEGs.
+// Use the output device timestamp, independent of the app's display clock.
+function observePaint() {
+  const metadata = new WeakMap()
+  let speaker
+  const start = AudioBufferSourceNode.prototype.start
+  AudioBufferSourceNode.prototype.start = function (at, ...args) {
+    if (this.buffer?.sampleRate === 24000 && window.measurements?.end) {
+      speaker = this.context
+      window.measurements.scheduled.push(at)
+    }
+    return start.call(this, at, ...args)
+  }
+  window.Blob = new Proxy(Blob, {
+    construct(target, args, receiver) {
+      const blob = Reflect.construct(target, args, receiver)
+      const jpeg = args[0]?.[0]
+      if (
+        blob.type === 'image/jpeg' &&
+        jpeg instanceof Uint8Array &&
+        jpeg.byteOffset > 1 &&
+        jpeg.byteOffset <= 128
+      ) {
+        const header = new Uint8Array(jpeg.buffer, 0, jpeg.byteOffset - 1)
+        const frame = JSON.parse(new TextDecoder().decode(header))
+        if (frame.id && Number.isSafeInteger(frame.sample)) metadata.set(blob, frame)
+      }
+      return blob
+    },
+  })
+  const decode = window.createImageBitmap.bind(window)
+  window.createImageBitmap = async (blob, ...args) => {
+    const image = await decode(blob, ...args)
+    if (metadata.has(blob)) metadata.set(image, metadata.get(blob))
+    return image
+  }
+  const draw = CanvasRenderingContext2D.prototype.drawImage
+  CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
+    const result = draw.call(this, image, ...args)
+    const frame = metadata.get(image)
+    if (frame && speaker) {
+      const stamp = speaker.getOutputTimestamp()
+      const age = (performance.now() - stamp.performanceTime) / 1000
+      if (stamp.performanceTime > 0 && age >= -0.1 && age < 0.2)
+        window.measurements.drawn.push({ id: frame.id, sample: frame.sample, at: stamp.contextTime + age })
+    }
+    return result
+  }
+}
+
 async function run() {
+  const paint = process.argv.includes('--paint')
   const origin = process.argv[2]
   const url = new URL(origin)
   assert.equal(url.origin, origin)
@@ -139,6 +212,7 @@ async function run() {
         isMobile: true,
         serviceWorkers: 'block',
       })
+      if (paint) await page.addInitScript(observePaint)
       await page.addInitScript((clip) => {
         const now = () => performance.now()
         const marks = (window.measurements = { previews: 0 })
@@ -171,7 +245,14 @@ async function run() {
           )
           window.ask = (i) => {
             const sound = sounds[i]
-            Object.assign(marks, { previews: 0, confirm: null, onset: null, starts: [] })
+            Object.assign(marks, {
+              previews: 0,
+              confirm: null,
+              onset: null,
+              starts: [],
+              scheduled: [],
+              drawn: [],
+            })
             const source = ctx.createBufferSource()
             source.buffer = sound
             source.connect(dest)
@@ -207,7 +288,9 @@ async function run() {
         await wait('Speaking')
         await page.waitForTimeout(380)
         await wait('Listening')
-        const { previews, confirm, end, onset, starts } = await page.evaluate(() => window.measurements)
+        const { previews, confirm, end, onset, starts, scheduled, drawn } = await page.evaluate(
+          () => window.measurements
+        )
         assert.match(heard?.text, questions[idx][1])
         assert(confirm > end && onset > confirm)
         const { frames, flash: sources, ...timing } = pictures.report(heard.id, starts, onset)
@@ -222,6 +305,7 @@ async function run() {
             frames,
             flash: sources,
             ...(flash && timing),
+            ...(paint && { paint: pictures.paint(heard.id, scheduled, drawn) }),
             previews,
             confirm: Math.round(confirm - end),
             afterConfirm: Math.round(onset - confirm),
@@ -240,6 +324,8 @@ async function run() {
         n,
         median: (results[Math.floor((n - 1) / 2)] + results[Math.floor(n / 2)]) / 2,
         p95: results[Math.ceil(0.95 * n) - 1],
+        max: results.at(-1),
+        under600: results.filter((ms) => ms < 600).length,
         under800: results.filter((ms) => ms < 800).length,
       })
     )

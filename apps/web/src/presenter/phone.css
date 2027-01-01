@@ -109,6 +109,13 @@ nav.pc-grid {
   place-items: center;
   object-fit: cover;
 }
+nav.pc-grid button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+nav.pc-grid button:active .pc-thumb {
+  transform: scale(0.93);
+}
 nav .pc-thumb {
   width: min(100% - 5px, clamp(35px, 5.2dvh, 47px));
 }
@@ -198,6 +205,25 @@ nav .pc-thumb {
 .pc-picture[data-pocket='true'] span {
   bottom: auto;
   top: 13px;
+}
+.pc-preparing {
+  position: absolute;
+  z-index: 1;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 42px);
+  padding: 5px 11px;
+  border-radius: 14px;
+  font-size: 12px;
+  text-align: center;
+  text-wrap: balance;
+  background: #05181dec;
+}
+.pc-preparing svg {
+  flex-shrink: 0;
+  color: var(--mint);
 }
 .pc-engine {
   position: absolute;

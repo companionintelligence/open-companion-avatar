@@ -79,51 +79,90 @@ def _measure(m):
     return amount + " " + unit + (" per hour" if symbol in ("km/h", "mph") else "")
 
 
-def delivery(text, rate):
-    """Change the reading only. The phone and dialog history keep the original text."""
-    def clock(m):
-        hour, minute, suffix = m.groups()
-        # Without a meridiem, require a clock cue. Leave ratios, scores and
-        # playback positions alone, even when the minutes look like an hour.
-        prefix = m.string[:m.start()]
-        if not suffix:
-            if not re.search(r"\b(at|by|around|until|before|after|from|it['’]s|it is)\s+$", prefix, re.I):
-                return m[0]
-            if re.search(r"\b(pause|seek|rewind|resume) at\s+$", prefix, re.I):
-                return m[0]
+_TIME = r"(2[0-3]|1\d|0\d|[1-9]):([0-5][0-9])(?:\s*([ap]\.?m))?"
+_CLOCK = re.compile(r"(?<![\w:])" + _TIME + r"(?:\s*(–|-|to|until|and)\s*" + _TIME + r")?(?![\w:])", re.I)
+
+
+def _clock(m):
+    first, minute, suffix, join, second, other, ending = m.groups()
+    # Require a clock cue or a meridiem. A video position can look exactly
+    # like an appointment, including the second time in a range.
+    prefix = m.string[:m.start()]
+    if not (suffix or ending):
+        if not re.search(r"\b(at|by|around|until|before|after|from|between|it['’]s|it is)\s+$", prefix, re.I):
+            return m[0]
+        if re.search(r"\b(pause|seek|rewind|resume|play|skip) (at|from)\s+$", prefix, re.I):
+            return m[0]
+    if (suffix and not 1 <= int(first) <= 12) or (ending and not 1 <= int(second) <= 12):
+        return m[0]
+
+    def read(hour, minute, suffix):
         hour = int(hour)
         if hour == 0 or hour > 12:
-            if suffix:
-                return m[0]
             if hour == 0 and minute == "00":
                 return "midnight"
             hour, suffix = (12, "AM") if hour == 0 else (hour - 12, "PM")
-        hour = str(hour)
-        if minute == "00":
-            return hour + (" " + suffix if suffix else " o'clock")
-        value = hour + (" oh " + minute[1] if minute.startswith("0") else " " + minute)
+        value = str(hour)
+        if minute != "00":
+            value += " oh " + minute[1] if minute.startswith("0") else " " + minute
+        elif not suffix and not join:
+            value += " o'clock"
         return value + (" " + suffix if suffix else "")
 
+    result = read(first, minute, suffix)
+    if join:
+        result += " " + ("to" if join in ("–", "-") else join) + " " + read(second, other, ending)
+    return result
+
+
+_FRACTIONS = {"½": "a half", "1/2": "a half", "¼": "a quarter", "1/4": "a quarter",
+              "¾": "three quarters", "3/4": "three quarters", "1/3": "one third", "2/3": "two thirds"}
+_RECIPE = re.compile(
+    r"(?<![\w./-])(?:(\d+)(?:\s+|(?=[½¼¾])))?(" + "|".join(_FRACTIONS)
+    + r")\s+(cups?|teaspoons?|tablespoons?|hours?)\b"
+)
+
+
+def _fraction(m):
+    whole, fraction, unit = m.groups()
+    amount = _FRACTIONS[fraction]
+    if whole:
+        return whole + " and " + amount + " " + unit
+    article = "an " if unit.startswith("h") else "a "
+    return ("half " if amount == "a half" else amount + " of ") + article + unit.rstrip("s")
+
+
+def delivery(text, rate):
+    """Change the reading only. The phone and dialog history keep the original text."""
+
     def temperature(m):
-        sign, number, unit = m.groups()
+        first, number, unit = m.groups()
         scale = "Celsius" if unit == "C" else "Fahrenheit"
-        return (("minus " if sign else "") + number +
-                (" degree " if number == "1" else " degrees ") + scale)
+        amount = first + " to " + number if first else number
+        return (re.sub(r"[-−]", "minus ", amount) +
+                (" degree " if number.lstrip("-−") == "1" else " degrees ") + scale)
 
     def link(m):
         # Read the address out loud locally. Never resolve it.
         name = m[1].rstrip(".,!?")
         return name.replace(".", " dot ").replace("/", " slash ") + m[1][len(name):]
 
+    # Decorative smiles after a complete sentence are otherwise pronounced
+    # as their full Unicode name. Preserve symbols inside the sentence.
+    text = re.sub(r"(?<=[.?!])\s*[🙂😊😁😄😀😉☺️]+$", "", text)
+    text = _RECIPE.sub(_fraction, text)
     text = _MEASURE.sub(_measure, text)
     text = re.sub(r"https?://([\w./-]+)", link, text, flags=re.I)
-    text = re.sub(r"(?<![\w:])(2[0-3]|1\d|0\d|[1-9]):([0-5][0-9])(?:\s*([ap]\.?m))?(?![\w:])",
-                  clock, text, flags=re.I)
+    text = _CLOCK.sub(_clock, text)
     text = re.sub(r"(?<![\w:])(1[0-2]|[1-9])([ap]m)\b", r"\1 \2", text, flags=re.I)
+    text = re.sub(r"(\d [ap]m)\s*[–-]\s*(?=\d{1,2} [ap]m\b)", r"\1 to ", text, flags=re.I)
     # Misaki can drop the entire number in a signed temperature or read a
     # range as two unrelated numbers. Expand before generating mouth cues.
+    text = re.sub(r"(?<![\w.])(?:([-−]?\d+(?:\.\d+)?)\s*[–-]\s*)?([-−]?\d+(?:\.\d+)?)\s*°\s*([CF])\b",
+                  temperature, text)
+    text = re.sub(r"(?<![\w./:-])(\d+)-(?=\d+\s+(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b)",
+                  r"\1 to ", text)
     text = re.sub(r"(?<=\d)\s*–\s*(?=\d)", " to ", text)
-    text = re.sub(r"(?<![\w.])([-−]?)(\d+(?:\.\d+)?)\s*°\s*([CF])\b", temperature, text)
     text = re.sub(r"\be\.g\.(?=[\s,])", "for example", text, flags=re.I)
     text = re.sub(r"\bi\.e\.(?=[\s,])", "that is", text, flags=re.I)
     text = re.sub(r"(?<=\w)\s*[—–]\s*(?=\w)", ", ", text)
@@ -229,6 +268,11 @@ def _bank(directory, encode, rates, calls):
         styles = packs[voice]
         pronounce = pronouncers[voice.startswith("b")]
         units = [c for c in pronounce(text)[0] if c in vocab]
+        # Misaki consumes the final period in e.g. "8 a.m." and "the U.S."
+        # Restore its sentence contour before Kokoro generates audio and cues.
+        if (calls and 0 < len(units) < len(styles) and "." in vocab
+                and units[-1] != "." and re.search(r"\b(?:[a-z]\.){2,}$", text, re.I)):
+            units.append(".")
         if not 0 < len(units) <= len(styles):
             raise ValueError("Invalid phoneme count")
         ids = np.array([[0, *(vocab[c] for c in units), 0]], dtype=np.int64)

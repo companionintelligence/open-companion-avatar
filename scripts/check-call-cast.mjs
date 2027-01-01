@@ -15,6 +15,33 @@ const browser = await chromium.launch({
 })
 const button = (p, name) => p.getByRole('button', { name, exact: true })
 const wait = (p, phase) => p.locator('.phone-call[data-phase="' + phase + '"]').waitFor({ timeout: 35000 })
+const live = (p) => p.locator('.pc-picture[data-live="true"]').waitFor({ timeout: 35000 })
+const greeting = 'Say hello in two words.'
+
+async function firstGuestVoice(page, guest) {
+  // Submit at the first reservation. A fast fit can also win this race.
+  await wait(page, 'Ready')
+  const input = page.getByRole('textbox', { name: 'Message Remy' })
+  await input.fill(greeting)
+  const poster = await page.locator('.pc-picture[data-live="false"] img[src^="data:"]').isVisible()
+  await input.press('Enter')
+  await wait(page, 'Speaking')
+  assert(guest.id && guest.asked >= guest.ready && guest.received >= guest.asked)
+  const clip = guest.clip
+  assert.equal(clip.id, guest.id)
+  assert.equal(clip.seq, 0)
+  assert.equal(clip.offset, 0)
+  assert.equal(clip.rate, 24000)
+  assert(clip.text.trim())
+  const pcm = Buffer.from(clip.pcm, 'base64')
+  assert.equal(pcm.toString('base64'), clip.pcm)
+  assert(pcm.length >= 480 && pcm.length % 2 === 0)
+  let peak = 0
+  for (let i = 0; i < pcm.length; i += 2) peak = Math.max(peak, Math.abs(pcm.readInt16LE(i)))
+  assert(peak > 256, 'Expected audible speech from the first guest reservation')
+  await wait(page, 'Ready')
+  return poster
+}
 
 async function run(mode) {
   const page = await browser.newPage({
@@ -26,6 +53,7 @@ async function run(mode) {
   const errors = []
   const frames = []
   const pictures = new Set()
+  const guest = {}
   let meta,
     speech = 0,
     count = 0
@@ -46,20 +74,38 @@ async function run(mode) {
   })
   page.on('websocket', (ws) => {
     assert.equal(ws.url(), origin.replace(/^http/, 'ws') + '/session')
+    let uploaded = false
     ws.on('framesent', ({ payload }) => {
-      if (typeof payload === 'string' && JSON.parse(payload).op === 'boot') {
+      if (typeof payload !== 'string') return
+      const request = JSON.parse(payload)
+      if (request.op === 'boot') {
         count++
-        meta = JSON.parse(payload).profile
+        meta = request.profile
+        uploaded = mode === 'photo' && !!meta?.photo
+        if (uploaded) guest.boot = performance.now()
       }
+      if (uploaded && request.op === 'ask' && request.text === greeting) guest.asked = performance.now()
     })
     ws.on('framereceived', ({ payload }) => {
       if (Buffer.isBuffer(payload)) {
         const header = JSON.parse(payload.subarray(0, payload.indexOf(10)))
-        if (header.id) {
+        // Only the original wave turn can satisfy the animation checks.
+        if (header.id && header.id !== guest.id) {
           frames.push(header)
           pictures.add(payload.length)
         }
-      } else if (JSON.parse(payload).event === 'speech') speech++
+        return
+      }
+      const packet = JSON.parse(payload)
+      if (uploaded && packet.event === 'ready' && !guest.id) {
+        guest.id = packet.id
+        guest.ready = performance.now()
+      }
+      if (packet.event !== 'speech') return
+      if (uploaded && packet.id === guest.id) {
+        guest.received ??= performance.now()
+        guest.clip ??= packet
+      } else speech++
     })
   })
   const snapshot = (tag) =>
@@ -94,7 +140,23 @@ async function run(mode) {
     }
     await button(dialog, 'Start call').click()
     await dialog.waitFor({ state: 'detached' })
-    await wait(page, 'Ready')
+    if (mode === 'photo') {
+      const [poster, firstLive] = await Promise.all([
+        firstGuestVoice(page, guest),
+        live(page).then(() => performance.now()),
+      ])
+      console.log({
+        mode,
+        posterAtAsk: poster,
+        readyMs: Math.round(guest.ready - guest.boot),
+        firstVoiceMs: Math.round(guest.received - guest.boot),
+        replyMs: Math.round(guest.received - guest.asked),
+        firstLiveMs: Math.round(firstLive - guest.boot),
+      })
+    } else {
+      await wait(page, 'Ready')
+      if (mode !== 'flash' && mode !== 'body') await live(page)
+    }
     assert.equal(count, 2)
     if (mode === 'flash' || mode === 'body') assert(meta[mode])
     else assert(meta.photo && meta.displayName === (mode === 'photo' ? 'Remy' : mode))

@@ -99,8 +99,19 @@ export type CallPreferences = {
   clone?: string
 }
 
+// A private page can reuse a sleeping, silent renderer during a switch.
+// Never persist this capability in a profile, storage, history or the URL.
+let phoneVisit: string | undefined
+
+// A rapid switch can leave the page between sockets when the caller hangs up.
+export function endPhoneVisit() {
+  phoneVisit = undefined
+}
+
 export class PresenterSession<A extends CallActor = ActorName> {
   private readonly phone = isPhoneCall()
+  private readonly visit = this.phone ? (phoneVisit ??= crypto.randomUUID()) : undefined
+  private switching = false
   private readonly route = this.phone ? 'dedicated' : presenterRoute()
   private socket: WebSocket
   private context: AudioContext
@@ -201,10 +212,12 @@ export class PresenterSession<A extends CallActor = ActorName> {
       throw error
     }
     if (this.live) this.socket.binaryType = 'arraybuffer'
-    this.socket.onopen = () =>
+    this.socket.onopen = () => {
+      if (this.disposed) return
       this.socket.send(
         JSON.stringify({
           op: 'boot',
+          visit: this.visit,
           binaryPortraits: this.phone || undefined,
           profile: this.phone ? preferences : undefined,
           reducedMotion: this.phone
@@ -216,6 +229,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
           progressive: true,
         }),
       )
+    }
     this.socket.onmessage = (e) => {
       try {
         if (this.live && e.data instanceof ArrayBuffer) {
@@ -916,8 +930,21 @@ export class PresenterSession<A extends CallActor = ActorName> {
     this.update({ phase: 'Offline', caption: '', error, video: false, handsFree: false })
     this.close()
   }
+  park() {
+    if (this.disposed) return
+    this.switching = !!this.visit
+    if (this.visit && this.socket.readyState === 1) {
+      try {
+        this.socket.send(JSON.stringify({ op: 'park' }))
+      } catch {
+        // A lost socket cannot reserve a camera.
+      }
+    }
+    this.close()
+  }
   close() {
     if (this.disposed) return
+    if (!this.switching && this.visit === phoneVisit) endPhoneVisit()
     this.disposed = true
     this.stopAudio()
     clearTimeout(this.deadline)

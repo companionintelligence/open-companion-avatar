@@ -64,9 +64,11 @@ export class PhonePortrait {
       if (!Number.isSafeInteger(sample) || sample <= this.last || sample >= 60 * 24000) return
       this.last = sample
       this.idle = undefined
-      // Allow enough room for the opening shapes to reach a high-latency
-      // headset. Shrink again when its latency drops, even on a stalled tab.
-      const capacity = Math.min(20, Math.max(12, Math.ceil(outputDelay * 30) + 3))
+      // A confirmed preview can release eight pictures at once (six plus
+      // two ahead for FlashHead). Reserve two more for audio startup and
+      // paint, then one per 28 ms of device delay at the host's fastest rate.
+      const delay = Number.isFinite(outputDelay) ? outputDelay : 0
+      const capacity = Math.min(28, Math.max(12, 8 + 2 + Math.ceil(delay / 0.028)))
       while (this.frames.length >= capacity) this.frames.shift()?.image?.close()
       this.frames.push({ sample, jpeg })
     }

@@ -12,6 +12,7 @@ export class VoiceGate {
   private readonly preview?: (clip: Int16Array) => void
   private readonly resume?: () => void
   private attempts = 0
+  private lastPreview = 0
   private voiced = 0
   private quiet = 0
   private near = 0
@@ -38,7 +39,7 @@ export class VoiceGate {
     this.samples.fill(0, 0, this.offset)
     this.near = this.voiced = this.quiet = this.offset = 0
     this.active = false
-    this.attempts = 0
+    this.attempts = this.lastPreview = 0
     this.snapshot = false
   }
   private clip() {
@@ -108,7 +109,10 @@ export class VoiceGate {
       // Eighty milliseconds is the complete tail retained by clip().
       // Once a pause has proved too short, allow two more worklet blocks
       // for a quiet consonant, then four more. Stay ahead of the endpoint.
-      const pause = this.resume ? DRAFT_PAUSES_MS[this.attempts] : 216
+      // A sustained new phrase is distinct from two nearby articulation
+      // gaps. Start its last preview as soon as the full tail is captured.
+      const fresh = this.attempts === 2 && this.offset - this.quiet - this.lastPreview >= 16000 * .55
+      const pause = this.resume ? DRAFT_PAUSES_MS[fresh ? 0 : this.attempts] : 216
       if (this.quiet >= 16 * ENDPOINT_MS) this.finish()
       else if (
         this.preview &&
@@ -120,6 +124,7 @@ export class VoiceGate {
         this.snapshot = true
         const clip = this.clip()
         if (clip.length >= 4000) {
+          this.lastPreview = this.offset
           this.attempts++
           this.preview(clip)
         }

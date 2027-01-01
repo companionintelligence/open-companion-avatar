@@ -90,12 +90,40 @@ def room_onnx(engine, voice_path):
     return synthesize
 
 
+def _call_activity(audio, active, units, lengths):
+    # A few low-level clicks in the model's initial silence or final
+    # punctuation can add hundreds of milliseconds to a short phrase. Use
+    # the predicted padding as a hard limit, never gate the speech itself.
+    def sparse(indices):
+        audible = np.abs(audio[indices]) >= .01
+        # Keep even quiet onsets and releases with 1.5 ms of activity
+        # in a rolling 10 ms window. Count crossings in either direction.
+        audible[:-35] |= np.abs(indices[35:] - indices[:-35]) < 240
+        return int(audible.argmax()) if audible.any() else len(indices)
+
+    lead = lengths[0] * 600
+    trailing = lengths[-1] + (lengths[-2] if units and units[-1] in ",.;:!?" else 0)
+    begin = sparse(active[:active.searchsorted(lead)])
+    stop = len(active) - sparse(active[active.searchsorted(len(audio) - trailing * 600):][::-1])
+    if begin >= stop:
+        return active
+    # A difference shorter than a picture is not worth changing, especially
+    # near faint fricatives. Retain the normal pre-roll and breath below.
+    if active[begin] - active[0] < 960:
+        begin = 0
+    if active[-1] - active[stop - 1] < 960:
+        stop = len(active)
+    return active[begin:stop]
+
+
 def timed_clip(audio, units, lengths, tail=1700, *, call=False):
     if len(lengths) != len(units)+2 or sum(lengths)*600 != len(audio) or not np.isfinite(audio).all():
         raise ValueError("Misaligned speech")
     active = np.flatnonzero(np.abs(audio) > 0.003)
     if not len(active):
         raise ValueError("Silent response")
+    if call:
+        active = _call_activity(audio, active, units, lengths)
     start = max(0, int(active[0])-480)
     end = min(len(audio), int(active[-1])+tail)
     cursor = lengths[0]*600-start

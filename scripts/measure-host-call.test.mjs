@@ -80,3 +80,18 @@ test('an all-Pocket reply never reports a flash time or exact frames', () => {
   assert.equal(result.flashGrid.exact, 0)
   assert.equal(result.flashGrid.expected, 2)
 })
+
+test('paint delay matches the audible clock across phrase gaps and excludes other calls', () => {
+  const turn = measurePictures()
+  turn.receive(speech(0, 0, 1920))
+  turn.receive(speech(1, 1920, 1440))
+  const drawn = [
+    { id, sample: 960, at: 1.052 },
+    { id, sample: 1920, at: 2.01 },
+    { id, sample: 2880, at: 2.065 },
+    { id: 'old', sample: 0, at: 3 },
+  ]
+  assert.deepEqual(turn.paint(id, [1, 2], drawn), { count: 3, medianMs: 12, p95Ms: 25, maxMs: 25 })
+  assert.throws(() => turn.paint(id, [1], drawn))
+  assert.throws(() => turn.paint(id, [1, 2], []))
+})

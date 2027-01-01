@@ -72,7 +72,12 @@ async function* reply(model, name, history, question, signal, profile) {
     care +
     character(name, profile)
   const notes = profile.memory
-    ? [{ role: 'user', content: 'My saved preferences for this conversation: ' + profile.memory }]
+    ? [
+        {
+          role: 'user',
+          content: 'My saved preferences for this conversation: ' + profile.memory,
+        },
+      ]
     : []
   const result = await ollama(
     'chat',
@@ -123,12 +128,14 @@ function release(renderer) {
   }
 }
 
-export function serveCall(ws, { createRenderer, model, capabilities }) {
+export function serveCall(ws, { createRenderer, model, capabilities, clearVisit }) {
   const connection = new AbortController()
   const { signal } = connection
   const history = []
   let renderer, actor, profile, current, deadline
   let phase
+  let visit
+  let switching = false
   let binaryPortraits = false
   let fault = 'protocol'
 
@@ -140,6 +147,7 @@ export function serveCall(ws, { createRenderer, model, capabilities }) {
     current = undefined
     history.length = 0
     release(renderer)
+    if (visit && !switching) clearVisit?.(visit)
   }
   function fail(code) {
     if (signal.aborted) return
@@ -196,7 +204,7 @@ export function serveCall(ws, { createRenderer, model, capabilities }) {
     actor = name
     fault = 'renderer'
     await Promise.all([
-      createRenderer(name, portrait, signal, profile).then((value) => {
+      createRenderer(name, portrait, signal, profile, visit).then((value) => {
         if (signal.aborted) release(value)
         else renderer = value
       }),
@@ -327,7 +335,11 @@ export function serveCall(ws, { createRenderer, model, capabilities }) {
         {
           id,
           offset,
-          ...(profile.body && !offset && /\b(?:wave|waving|say hi)\b/i.test(question) && { gesture: 'wave' }),
+          ...(profile.body &&
+            !offset &&
+            /\b(?:wave|waving|say hi)\b/i.test(question) && {
+              gesture: 'wave',
+            }),
           ...(profile.style && { style: profile.style }),
           ...(profile.reducedMotion && { reducedMotion: true }),
         },
@@ -362,10 +374,22 @@ export function serveCall(ws, { createRenderer, model, capabilities }) {
         return fail('protocol')
       const p = binary ? null : JSON.parse(data.toString())
       if (phase === 'boot' && p?.op === 'boot' && actors.has(p.name)) {
+        if (
+          typeof p.visit === 'string' &&
+          /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(p.visit)
+        )
+          visit = p.visit
         profile = callProfile(p.name, p.profile, capabilities)
         profile.reducedMotion = p.reducedMotion === true
         binaryPortraits = p.binaryPortraits === true
         return void boot(p.name).catch(() => fail('renderer'))
+      }
+      if (p?.op === 'park' && visit) {
+        switching = true
+        if (phase === 'ready' && !history.length && !current.previews && !current.question) renderer?.park?.()
+        stop()
+        ws.close()
+        return
       }
       if (phase === 'ready' && current.expecting) {
         if (!binary || data.length > 320000) return fail('protocol')

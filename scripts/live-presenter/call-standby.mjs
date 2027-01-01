@@ -104,7 +104,11 @@ export function rendererStandby(renderer, enabled, names = ['mara'], { depth = 1
         try {
           const browser = await slot.pending
           slot.controller.signal.throwIfAborted()
-          await browser.startCapture(send, { photo: profile.photo, reducedMotion: profile.reducedMotion })
+          await browser.startCapture(send, {
+            photo: profile.photo,
+            ...(profile.fit && { fit: profile.fit }),
+            reducedMotion: profile.reducedMotion,
+          })
           slot.controller.signal.throwIfAborted()
           slot.onFailure = onFailure
           return browser

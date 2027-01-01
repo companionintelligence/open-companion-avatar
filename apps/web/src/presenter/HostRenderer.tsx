@@ -10,7 +10,7 @@ import { measureLips } from './measureLips'
 import { phraseExpression } from './phraseExpression'
 import type { CallPreferences } from './session'
 import { cueSpeech } from './hostPlayback'
-import { makeMara } from './hostMara'
+import { makeMara, type PhotoFit } from './hostMara'
 
 type Clip = { pcm: string; timings?: LineTimings }
 type Delivery = { gesture?: 'wave'; style?: CallPreferences['style']; reducedMotion?: boolean }
@@ -24,12 +24,13 @@ declare global {
         actor: Actor
         native: boolean
         photo?: string
+        fit?: PhotoFit
         guestStandby?: boolean
         body?: boolean
         reducedMotion?: boolean
       }) => Promise<void>
       appear: (visible: boolean) => Promise<void>
-      change: (jpeg: string) => Promise<void>
+      change: (jpeg: string, fit?: PhotoFit) => Promise<void>
       listen: (pcm: string) => Promise<string>
       speak: (turn: { id: number; text: string; clip?: Clip } & Delivery) => Promise<void>
       stop: (id: number) => void
@@ -124,11 +125,11 @@ if (location.hostname === '127.0.0.1' && typeof window.deliverAudio === 'functio
   let active: { id: number; controller: AbortController } | undefined
   let face: Awaited<ReturnType<typeof makeGaussian | typeof makeMara>>
   window.studio = {
-    async open({ actor: name, native, photo, guestStandby, body, reducedMotion }) {
+    async open({ actor: name, native, photo, fit, guestStandby, body, reducedMotion }) {
       const stage = document.getElementById('stage')!
       const [loaded] = await Promise.all([
         name === 'mara'
-          ? makeMara(stage, native, photo, guestStandby)
+          ? makeMara(stage, native, photo, guestStandby, fit)
           : makeGaussian(stage, name, native, body, reducedMotion),
         ears.loadRecognizer(() => {}),
       ])
@@ -137,9 +138,9 @@ if (location.hostname === '127.0.0.1' && typeof window.deliverAudio === 'functio
     appear(visible) {
       return face.appear(visible)
     },
-    async change(jpeg) {
+    async change(jpeg, fit) {
       if (!('change' in face)) throw Error('A photo requires a Pocket renderer')
-      await face.change(jpeg)
+      await face.change(jpeg, fit)
     },
     listen(pcm) {
       return ears.transcribe(decode(pcm))

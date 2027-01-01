@@ -4,7 +4,7 @@ import http from 'node:http'
 import test from 'node:test'
 import WebSocket from 'ws'
 import { chromium } from 'playwright'
-import { privateRenderer } from './call-renderer.mjs'
+import { motionRequest, privateRenderer } from './call-renderer.mjs'
 import { callHost } from './call-host.mjs'
 import { rendererStandby } from './call-standby.mjs'
 
@@ -12,6 +12,32 @@ const origin = 'https://host.example.ts.net:15847'
 const assets = 'http://127.0.0.1:15857'
 const html = '<html><head></head></html>'
 const host = new URL(origin).host
+
+test('compact speech expands to the exact native input, bounded by the original 110-frame window', () => {
+  const full = Buffer.alloc(70800 * 4)
+  const pose = {
+    cond: Buffer.alloc(6320 * 4).toString('base64'),
+    kp: Buffer.alloc(265 * 4).toString('base64'),
+  }
+  const reconstruct = (soundAt, sound) => motionRequest({ ...pose, soundAt, sound })
+  const silence = full.toString('base64')
+  assert.deepEqual(reconstruct(70800, ''), { ...pose, sound: silence })
+  for (const start of [0, 23457, 70797]) {
+    full.fill(0)
+    full.writeFloatLE(-0, start * 4)
+    full.writeFloatLE(-0.123, start * 4 + 4)
+    full.writeFloatLE(1e-41, start * 4 + 8)
+    const middle = full.subarray(start * 4, start * 4 + 12).toString('base64')
+    assert.deepEqual(reconstruct(start, middle), { ...pose, sound: full.toString('base64') })
+  }
+  assert.deepEqual(reconstruct(0, silence), { ...pose, sound: silence })
+  assert.deepEqual(motionRequest({ ...pose, sound: silence }), { ...pose, sound: silence })
+  for (const at of [null, -1, 0.5, 2, '3', 70803, Infinity, NaN, Number.MAX_SAFE_INTEGER])
+    assert.throws(() => reconstruct(at, ''))
+  for (const invalid of [null, {}, 'A', 'A'.repeat(377616)]) assert.throws(() => reconstruct(0, invalid))
+  assert.throws(() => reconstruct(3, silence))
+  assert.throws(() => motionRequest({ ...pose, sound: '' }))
+})
 
 test('only a canonical Tailscale HTTPS origin or loopback can run the phone app', () => {
   for (const bad of [
@@ -216,7 +242,7 @@ test('disconnecting while claiming a standby never spawns a replacement for that
 function fakeRenderer(t) {
   const commands = []
   const cdp = Object.assign(new EventEmitter(), {
-    send: async (cmd, params) => commands.push(params.state ?? cmd),
+    send: async (cmd) => commands.push(cmd),
   })
   let animated
   let opened
@@ -231,6 +257,7 @@ function fakeRenderer(t) {
     evaluate: async (_fn, data) => {
       if (typeof data === 'boolean') return commands.push(data ? 'show' : 'hide')
       if (typeof data === 'string') return commands.push({ photo: data })
+      if (!data.actor && data.photo) return commands.push(data)
       if (data.actor) opened = data
       if (!data.id) return
       animated = data.clip
@@ -247,6 +274,7 @@ function fakeRenderer(t) {
     commands,
     launch,
     cdp,
+    page,
     voice,
     signal,
     create: privateRenderer(assets, assert.fail, voice),
@@ -320,6 +348,71 @@ test('fresh guest loads its photo at open and never changes it again', async (t)
   await create('mara', assert.fail, signal, { photo: '/9j/2Q==', reducedMotion: true })
   assert.equal(opened().photo, '/9j/2Q==')
   assert.deepEqual(commands, ['Page.startScreencast'])
+})
+
+for (const cold of [true, false]) {
+  test(
+    'quiet ' + (cold ? 'fresh' : 'standby') + ' renderer resumes with one sender and a fresh clock',
+    async (t) => {
+      const { commands, signal, create, cdp } = fakeRenderer(t)
+      const before = t.mock.fn()
+      const after = t.mock.fn()
+      const renderer = await create('mara', cold ? before : undefined, signal)
+      if (!cold) await renderer.startCapture(before)
+      const event = 'Page.screencastFrame'
+      const stale = cdp.listeners(event)[0]
+      const packet = { sessionId: 7, data: 'one', metadata: { timestamp: Date.now() / 1000 } }
+      cdp.emit(event, packet)
+      assert.equal(before.mock.calls.length, 1)
+      await renderer.pauseCapture()
+      assert.equal(cdp.listenerCount(event), 0)
+      assert.deepEqual(commands.slice(-2), ['Page.stopScreencast', 'hide'])
+      await assert.rejects(renderer.startCapture(after, { photo: 'different' }))
+      await renderer.startCapture(after)
+      assert.deepEqual(commands.slice(-2), ['show', 'Page.startScreencast'])
+      assert.equal(cdp.listenerCount(event), 1)
+      stale({ ...packet, data: 'old' })
+      cdp.emit(event, { ...packet, data: 'new' })
+      assert.equal(before.mock.calls.length, 1)
+      assert.deepEqual(
+        after.mock.calls.map((call) => call.arguments[0]),
+        ['new']
+      )
+      renderer.close()
+      assert.equal(cdp.listenerCount(event), 0)
+      await assert.rejects(renderer.startCapture(after))
+    }
+  )
+}
+
+test('private media activity permanently disqualifies a renderer from quiet switching', async (t) => {
+  const { signal, create } = fakeRenderer(t)
+  for (const action of ['prepare', 'transcribe', 'speak']) {
+    const view = await create('mara', assert.fail, signal)
+    if (action === 'prepare') await view.prepare('Hi.', signal)
+    if (action === 'transcribe') await view.transcribe(Buffer.alloc(2), signal)
+    if (action === 'speak') await view.speak('Hi.', () => {}, signal, { id: 'turn', offset: 0 })
+    await assert.rejects(view.pauseCapture())
+    view.close()
+  }
+})
+
+test('a fitted guest stays on the local pipe, and a callback cannot survive a pause', async (t) => {
+  const { commands, signal, create, opened, page } = fakeRenderer(t)
+  const learnt = t.mock.fn()
+  const photo = '/9j/2Q=='
+  const first = await create('mara', assert.fail, signal, { photo, fit: { learnt } })
+  assert.deepEqual(opened().fit, { learn: true })
+  await page.deliverFit('YQ==')
+  assert.equal(learnt.mock.calls.length, 1)
+  await first.pauseCapture()
+  await page.deliverFit('Yg==')
+  assert.equal(learnt.mock.calls.length, 1)
+  first.close()
+  const next = await create('mara', undefined, signal)
+  await next.startCapture(assert.fail, { photo, fit: { made: 'YQ==', learnt } })
+  assert.deepEqual(commands.at(-3), { photo, fit: { made: 'YQ==' } })
+  next.close()
 })
 
 test('opening Jane before selecting Mara keeps the Mara standby', async (t) => {

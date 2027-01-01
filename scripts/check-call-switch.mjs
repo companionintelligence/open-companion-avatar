@@ -1,10 +1,15 @@
-// Opt in with node scripts/check-call-switch.mjs ORIGIN [switch-budget-ms].
+// Opt in with node scripts/check-call-switch.mjs ORIGIN [switch-budget-ms] [--rapid] [--during-fit].
+// --rapid isolates two-preset revisits and connection churn.
+// --during-fit leaves and rejoins the same guest during its first fit.
 // One phone tab, no microphone or chat. Uses the bundled fictional Ari portrait.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
-const [origin, limit] = process.argv.slice(2)
+const args = process.argv.slice(2)
+const rapidOnly = args.includes('--rapid')
+const duringFit = args.includes('--during-fit')
+const [origin, limit] = args.filter((arg) => arg !== '--rapid' && arg !== '--during-fit')
 const url = new URL(origin)
 assert.equal(url.origin, origin)
 assert(
@@ -17,9 +22,11 @@ if (limit !== undefined) assert(Number.isFinite(Number(limit)) && Number(limit) 
 // Playwright round trips. Neither a poster nor a ready packet counts as a
 // live picture. Wait for a decoded, visible and nonblank canvas as well.
 function observe() {
+  let visit
+  window.connectionLog = []
   function start(started) {
     const old = document.querySelector('.pc-picture canvas')
-    const result = { started }
+    const result = { started, boots: 0 }
     window.currentSwitch = result
     function frame() {
       if (window.currentSwitch !== result) return
@@ -65,7 +72,9 @@ function observe() {
   document.addEventListener(
     'click',
     (event) => {
-      if (event.target.closest('nav.pc-grid button:not(.pc-edit), .pc-apply .pc-primary'))
+      if (
+        event.target.closest('nav.pc-grid button:not(.pc-edit, [aria-current=true]), .pc-apply .pc-primary')
+      )
         start(performance.now())
     },
     true,
@@ -78,6 +87,8 @@ function observe() {
       super(...args)
       this.measurement = window.currentSwitch
       const current = this.measurement
+      this.attempt = { boots: 0, parks: 0, stale: false }
+      window.connectionLog.push(this.attempt)
       this.addEventListener('message', ({ data }) => {
         if (data instanceof ArrayBuffer) {
           const bytes = new Uint8Array(data)
@@ -94,7 +105,14 @@ function observe() {
     send(data) {
       if (typeof data === 'string') {
         const packet = JSON.parse(data)
+        if (packet.op === 'park') this.attempt.parks++
         if (packet.op === 'boot') {
+          visit ??= packet.visit
+          if (!visit || visit !== packet.visit)
+            this.measurement.failure = 'Lost private visit during a switch'
+          this.attempt.boots++
+          this.attempt.stale ||= this.measurement !== window.currentSwitch
+          this.measurement.boots++
           this.measurement.actor = packet.name
           this.measurement.custom = !!packet.profile?.photo
         }
@@ -143,20 +161,30 @@ try {
 
   async function measure(name, mode) {
     const interrupted = mode === 'interrupted'
+    const guest = name === 'Guest'
     if (mode === 'open') await page.goto(origin + '/call?presenter=jane')
-    else if (mode === 'photo') await button(page.getByRole('dialog'), 'Start call').tap()
-    else await button(page.getByRole('navigation'), name).tap()
+    else if (guest) {
+      await button(page, 'All avatars and settings').tap()
+      const dialog = page.getByRole('dialog')
+      await dialog
+        .locator('input[type=file]')
+        .setInputFiles(fileURLToPath(new URL('../apps/web/src/presenter/cast/ari.jpg', import.meta.url)))
+      await dialog.getByRole('checkbox', { name: /This is my face/ }).check()
+      await dialog.locator('input[type=text]').fill(name)
+      await button(dialog, 'Start call').tap()
+      assert(!page.url().includes(name))
+    } else if (mode !== 'spam') await button(page.getByRole('navigation'), name).tap()
     await page.waitForFunction(
-      (partial) => {
+      (step) => {
         const result = window.currentSwitch
         return (
           result.failure ||
-          (partial
+          (step === 'interrupted'
             ? result.visibleMs !== undefined
-            : result.readyMs !== undefined && result.opaqueMs !== undefined)
+            : result.readyMs !== undefined && (step === 'fitting' || result.opaqueMs !== undefined))
         )
       },
-      interrupted,
+      mode,
       { timeout: 35000 },
     )
     const result = await page.evaluate(() => {
@@ -167,10 +195,15 @@ try {
       result
     assert(!failure, name + ' ' + failure)
     assert.equal(label, name)
-    rows.push({ mode, name, visibleMs, readyMs, jpegMs, liveMs, opaqueMs })
+    rows.push({ mode, name, boots: result.boots, visibleMs, readyMs, jpegMs, liveMs, opaqueMs })
     if (interrupted) return
-    assert.equal(actor, mode === 'photo' ? 'mara' : name.toLowerCase())
-    assert.equal(custom, mode === 'photo')
+    assert.equal(result.boots, 1, 'Expected one boot for ' + name)
+    assert.equal(actor, guest ? 'mara' : name.toLowerCase())
+    assert.equal(custom, guest)
+    if (mode === 'fitting') {
+      assert(reserved && visibleMs !== undefined && jpegMs === undefined, 'Expected the guest to be fitting')
+      return
+    }
     assert(
       reserved && jpegMs !== undefined && jpegMs <= liveMs,
       'Missing current host picture or reservation',
@@ -185,25 +218,66 @@ try {
   }
 
   await measure('Jane', 'open')
-  for (const name of ['Jack', 'John', 'Sasha', 'Mara']) await measure(name, 'switch')
-  await button(page, 'All avatars and settings').tap()
-  const dialog = page.getByRole('dialog')
-  await dialog
-    .locator('input[type=file]')
-    .setInputFiles(fileURLToPath(new URL('../apps/web/src/presenter/cast/ari.jpg', import.meta.url)))
-  await dialog.getByRole('checkbox', { name: /This is my face/ }).check()
-  await dialog.locator('input[type=text]').fill('Guest')
-  await measure('Guest', 'photo')
-  assert(!page.url().includes('Guest'))
-  for (const name of ['Mara', 'Jack', 'John', 'Sasha', 'Jane']) await measure(name, 'return')
-  // Deliberately abandon in-flight connections as soon as a face is visible.
-  for (const name of ['Mara', 'John', 'Jane']) await measure(name, 'interrupted')
-  await measure('Jack', 'burst')
+  if (!rapidOnly) {
+    for (const name of ['Jack', 'John', 'Sasha', 'Mara']) await measure(name, 'switch')
+    if (duringFit) {
+      await measure('Guest', 'fitting')
+      await measure('Mara', 'return')
+    }
+    await measure('Guest', 'photo')
+    await measure('Mara', 'return')
+    await measure('Guest', 'return')
+    for (const name of ['Jack', 'John', 'Sasha', 'Jane']) await measure(name, 'return')
+    // Real taps, abandoning in-flight connections as soon as a face is visible.
+    for (const name of ['Mara', 'John', 'Jane']) await measure(name, 'interrupted')
+    await measure('Jack', 'burst')
+  }
+
+  // Exhaust any two-spare pool. Each completed selection must get its own boot.
+  for (let i = 0; i < 4; i++) {
+    await measure('Mara', 'repeat')
+    await measure('Jane', 'repeat')
+  }
+
+  // Exercise taps within one network turn, regardless of how fast a parked
+  // renderer answers. Let each React update commit before the next click.
+  const before = await page.evaluate(async () => {
+    const count = window.connectionLog.length
+    const presets = [...document.querySelectorAll('nav.pc-grid button:not(.pc-edit)')]
+    for (const name of ['Mara', 'Mara', 'Jane', 'Mara', 'Jane', 'Mara', 'Jane', 'Jane']) {
+      const selected = presets.find((b) => b.textContent.trim() === name)
+      const same = selected.hasAttribute('aria-current')
+      const previous = document.querySelector('.pc-picture canvas')
+      selected.click()
+      await Promise.resolve()
+      const poster = document.querySelector('.pc-picture img:not([hidden])')
+      if (!poster?.complete || !poster.naturalWidth || poster.src !== selected.querySelector('img').src)
+        throw Error('Expected immediate poster for ' + name)
+      if ((previous === document.querySelector('.pc-picture canvas')) !== same)
+        throw Error('Unexpected canvas reuse or replacement for ' + name)
+    }
+    return count
+  })
+  await measure('Jane', 'spam')
+  const log = await page.evaluate(() => window.connectionLog)
+  const rapid = log.slice(before)
+  assert(rapid.length >= 1 && rapid.length <= 2, 'Intermediate taps created superfluous sessions')
+  assert(
+    log.every((entry) => !entry.stale && entry.boots <= 1),
+    'Stale or duplicate session boot',
+  )
+  assert(
+    log.slice(0, -1).every((entry) => entry.boots === entry.parks),
+    'A booted presenter was not parked on selection',
+  )
+  const boots = rapid.reduce((n, entry) => n + entry.boots, 0)
+  assert.equal(boots, 1, 'Only the final same-turn selection should boot')
+  console.log('Rapid sequence', { taps: 8, sockets: rapid.length, boots })
   assert.equal(navigations, 1, 'The picker reloaded the phone page')
   await button(page, 'End call').tap()
   assert.deepEqual(issues, [])
   if (limit !== undefined) {
-    for (const row of rows.filter((r) => ['switch', 'return', 'burst'].includes(r.mode))) {
+    for (const row of rows.filter((r) => ['switch', 'return', 'burst', 'repeat', 'spam'].includes(r.mode))) {
       assert(Math.max(row.liveMs, row.readyMs) < Number(limit), row.mode + ' ' + row.name + ' over budget')
     }
   }

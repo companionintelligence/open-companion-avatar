@@ -30,7 +30,12 @@ function call(t, opts = {}) {
     requests.push({ url, init, body })
     if (url.endsWith('/show')) return Response.json(opts.show?.() ?? show)
     if (url.endsWith('/generate'))
-      return Response.json({ model, done: true, done_reason: 'load', response: '' })
+      return Response.json({
+        model,
+        done: true,
+        done_reason: 'load',
+        response: '',
+      })
     return (
       opts.chat?.(init.signal) ?? new Response(row('Two plus two is four. ') + row('Try another one!', true))
     )
@@ -43,9 +48,10 @@ function call(t, opts = {}) {
   }
   serveCall(ws, {
     model: opts.model ?? model,
-    createRenderer: async (name, send, signal) => {
+    clearVisit: opts.clearVisit,
+    createRenderer: async (name, send, signal, profile, visit) => {
       portrait = send
-      return opts.create?.(name, signal, renderer) ?? renderer
+      return opts.create?.(name, signal, renderer, visit) ?? renderer
     },
   })
   const send = (p) =>
@@ -345,7 +351,12 @@ test('speak complete opening clauses and match each portrait to its turn and aud
   c.portrait('late', id, 12240)
   assert.deepEqual(
     c.sent.filter((p) => p.event === 'portrait'),
-    [24, 12024].map((sample) => ({ event: 'portrait', jpeg: 'live', id, sample }))
+    [24, 12024].map((sample) => ({
+      event: 'portrait',
+      jpeg: 'live',
+      id,
+      sample,
+    }))
   )
 })
 
@@ -522,7 +533,10 @@ test('a phone may negotiate raw JPEGs with the same turn and sample clock', asyn
 
 test('drafts verify local weights even before confirmation and reject a remote substitution', async (t) => {
   let details = show
-  const c = call(t, { show: () => details, renderer: { prepare: assert.fail } })
+  const c = call(t, {
+    show: () => details,
+    renderer: { prepare: assert.fail },
+  })
   await tick()
   details = { ...show, remote_model: 'remote' }
   const id = c.sent[1].id
@@ -568,7 +582,13 @@ test('expire an abandoned draft, then accept the confirmed recording without rev
 
 test('user notes stay out of the system role, model selection and later sessions', async (t) => {
   const c = call(t, {
-    boot: { profile: { displayName: 'Fern', style: 'warm', memory: 'My garden has orchids.' } },
+    boot: {
+      profile: {
+        displayName: 'Fern',
+        style: 'warm',
+        memory: 'My garden has orchids.',
+      },
+    },
   })
   await tick()
   c.send({ op: 'ask', text: 'What am I growing?' })
@@ -582,7 +602,9 @@ test('user notes stay out of the system role, model selection and later sessions
 })
 
 test('profile choices cannot launch a model, worker or arbitrary image URL', async (t) => {
-  const c = call(t, { boot: { profile: { photo: 'https://invalid.example/' } } })
+  const c = call(t, {
+    boot: { profile: { photo: 'https://invalid.example/' } },
+  })
   await tick()
   assert.equal(c.requests.length, 0)
   assert.deepEqual(c.events(), ['failure'])
@@ -595,7 +617,11 @@ test('standby checks local weights before extending the call model lifetime', as
   await warm(model, new AbortController().signal, true)
   assert(c.requests.at(-2).url.endsWith('/show'))
   assert(c.requests.at(-1).url.endsWith('/generate'))
-  assert.deepEqual(c.requests.at(-1).body, { model, stream: false, keep_alive: '1h' })
+  assert.deepEqual(c.requests.at(-1).body, {
+    model,
+    stream: false,
+    keep_alive: '1h',
+  })
 })
 
 test('a dedicated call worker stays on loopback and primes decoding before the first question', async (t) => {
@@ -614,9 +640,10 @@ test('a dedicated call worker stays on loopback and primes decoding before the f
   assert.equal(c.requests.length, 0)
   process.env.CALL_OLLAMA_PORT = '16666'
   await warm(model, signal, true)
-  assert.deepEqual(c.requests.map(({ url }) => url), ['show', 'generate', 'chat'].map(
-    (route) => 'http://127.0.0.1:16666/api/' + route
-  ))
+  assert.deepEqual(
+    c.requests.map(({ url }) => url),
+    ['show', 'generate', 'chat'].map((route) => 'http://127.0.0.1:16666/api/' + route)
+  )
   assert.equal(c.requests.at(-1).body.options.num_predict, 1)
   assert.equal(c.requests.at(-1).body.messages.length, 1)
   assert.deepEqual(c.sent, [])
@@ -626,4 +653,78 @@ test('a dedicated call worker stays on loopback and primes decoding before the f
   await tick()
   assert.equal(c.requests.filter(({ url }) => url.endsWith('/chat')).length, 2)
   assert.ok(c.requests.every(({ url }) => url.startsWith('http://127.0.0.1:16666/api/')))
+})
+
+const visit = 'aaaaaaaa-aaaa-4aaa-baaa-aaaaaaaaaaaa'
+
+test('only an explicit switch can detach an untouched renderer and retain the private visit', async (t) => {
+  const events = []
+  const c = call(t, {
+    boot: { visit },
+    create: (_name, _signal, _renderer, id) => {
+      events.push(id)
+    },
+    clearVisit: () => events.push('clear'),
+    renderer: {
+      park: () => events.push('park'),
+      close: () => events.push('close'),
+    },
+  })
+  await tick()
+  c.send({ op: 'park' })
+  c.send({ op: 'boot', name: 'mara', visit })
+  assert.deepEqual(events, [visit, 'park', 'close'])
+  assert.equal(c.ws.readyState, 3)
+})
+
+test('disconnect drops a private visit, even if the renderer was never used', async (t) => {
+  const cleared = []
+  const c = call(t, { boot: { visit }, clearVisit: (id) => cleared.push(id) })
+  await tick()
+  c.ws.close()
+  c.ws.close()
+  assert.deepEqual(cleared, [visit])
+})
+
+test('an invalid visit cannot retain a camera on disconnect', async (t) => {
+  const ids = []
+  let parked = false
+  const c = call(t, {
+    boot: { visit: 'shared' },
+    create: (_name, _signal, _renderer, id) => {
+      ids.push(id)
+    },
+    renderer: {
+      park: () => {
+        parked = true
+      },
+    },
+  })
+  await tick()
+  c.send({ op: 'park' })
+  assert.deepEqual(ids, [undefined])
+  assert.equal(parked, false)
+  assert.equal(c.closed(), 1)
+})
+
+test('a preview makes the renderer ineligible for reuse, even if the draft is withdrawn', async (t) => {
+  let parked = false
+  const c = call(t, {
+    boot: { visit },
+    renderer: {
+      park: () => {
+        parked = true
+      },
+    },
+  })
+  await tick()
+  const id = c.sent[1].id
+  c.send({ op: 'preview', id, seq: 1 })
+  c.send(Buffer.alloc(16000, 10))
+  await tick()
+  c.send({ op: 'forget', id, seq: 1 })
+  assert.equal(c.ws.readyState, 1)
+  c.send({ op: 'park' })
+  assert.equal(parked, false)
+  assert.equal(c.closed(), 1)
 })

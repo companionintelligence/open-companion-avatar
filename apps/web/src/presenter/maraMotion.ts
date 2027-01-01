@@ -10,6 +10,7 @@ type Speech = { done?: boolean; at: number; n: number; sound: Float32Array }
 type Plan = (sound: Float32Array, skip: number, count: number, pose: Inputs) => Promise<Result>
 type Bridge = (payload: {
   sound: string
+  soundAt?: number
   cond: string
   kp: string
 }) => Promise<{ lips: string; motion: string }>
@@ -37,12 +38,27 @@ function encode(values: Float32Array) {
   for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192))
   return btoa(raw)
 }
+
+// Pocket's history and lookahead are often silent. Trim only all-zero
+// words (including neither negative zero nor quiet consonants). Three
+// Float32s occupy exactly 16 base64 characters, with no internal padding.
+export function encodeWave(sound: Float32Array) {
+  const bits = new Uint32Array(sound.buffer, sound.byteOffset, sound.length)
+  let start = 0
+  let end = bits.length
+  while (start < end && !bits[start]) start++
+  while (end > start && !bits[end - 1]) end--
+  const soundAt = start - (start % 3)
+  return { soundAt, sound: encode(sound.subarray(soundAt, Math.ceil(end / 3) * 3)) }
+}
+
 function floats(input: string, size: number) {
   if (input.length !== 4 * Math.ceil((size * 4) / 3)) throw Error('Bad motion length')
   const decode = (Uint8Array as typeof Uint8Array & { fromBase64?: (input: string) => Uint8Array }).fromBase64
   const bytes = decode ? decode(input) : Uint8Array.from(atob(input), (c) => c.charCodeAt(0))
   const output = new Float32Array(bytes.buffer)
-  if (output.length !== size || !output.every(Number.isFinite)) throw Error('Bad motion tensor')
+  if (output.length !== size) throw Error('Bad motion tensor')
+  for (let i = 0; i < size; i++) if (!Number.isFinite(output[i])) throw Error('Bad motion tensor')
   return output
 }
 
@@ -56,13 +72,15 @@ export function motionWave(talks: Speech[], frame: number, count: number) {
   const samples = new Float32Array(count * 640 + 400)
   for (const { sound, n, at } of talks) {
     const base = (frame - at) * 960
+    if (base >= n + 12) continue
     for (let i = Math.max(0, Math.ceil((-base - 12) / 1.5)); i < samples.length; i++) {
-      const middle = base + i * 1.5
-      const first = Math.ceil(middle - 12)
+      // Half-sample units keep both polyphase filters on integer indices.
+      const middle = 2 * base + i * 3
+      const first = Math.max(0, (middle - 23) >> 1)
       if (first >= n) break
-      const end = Math.min(n - 1, Math.floor(middle + 12))
+      const end = Math.min(n - 1, (middle + 24) >> 1)
       let sum = 0
-      for (let j = Math.max(0, first); j <= end; j++) sum += sound[j] * kernel[24 + 2 * (j - middle)]
+      for (let j = first, k = 24 + 2 * first - middle; j <= end; j++, k += 2) sum += sound[j] * kernel[k]
       samples[i] += sum
     }
   }
@@ -122,9 +140,11 @@ export async function enableMotion(live: MotionRuntime | undefined, request?: Br
       count > 80
     )
       throw Error('Unexpected Pocket motion window')
-    const result = await request({ sound: encode(sound), kp: encode(pose.kp), cond: encode(pose.cond) })
-    const lips = floats(result.lips, 110 * 6)
     const frame = windows.get(sound)
+    // Keep the full-sized startup probe to budget for a dense speech window.
+    const wave = frame === undefined ? { sound: encode(sound) } : encodeWave(sound)
+    const result = await request({ ...wave, kp: encode(pose.kp), cond: encode(pose.cond) })
+    const lips = floats(result.lips, 110 * 6)
     if (frame !== undefined) {
       for (const speech of live.talks) {
         const cues = guides.get(speech)

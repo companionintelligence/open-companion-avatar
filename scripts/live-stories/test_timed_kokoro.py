@@ -193,6 +193,55 @@ class JuneTests(unittest.TestCase):
         ]:
             self.assertEqual(delivery(source, 1.)[0], spoken)
 
+    def test_call_clock_ranges_read_both_times_and_keep_playback_positions(self):
+        from timed_kokoro import delivery
+        for source, spoken in [
+            ("I'm free from 9:00 to 11:00.", "I'm free from 9 to 11."),
+            ("Between 8:05 and 10:30?", "Between 8 oh 5 and 10 30?"),
+            ("Open 9am–5pm.", "Open 9 am to 5 pm."),
+            ("From 14:00–16:15.", "From 2 PM to 4 15 PM."),
+            ("Try 9:30-10:30 AM.", "Try 9 30 to 10 30 AM."),
+            ("Compare 1:30 and 2:30 ratios.", "Compare 1:30 and 2:30 ratios."),
+            ("Play from 1:05 to 1:30.", "Play from 1:05 to 1:30."),
+            ("Pause at 1:23:45.", "Pause at 1:23:45."),
+        ]:
+            self.assertEqual(delivery(source, 1.)[0], spoken)
+
+    def test_call_fractions_and_duration_ranges_preserve_other_slashes_and_hyphens(self):
+        from timed_kokoro import delivery
+        for source, spoken in [
+            ("Add 1/2 cup of milk.", "Add half a cup of milk."),
+            ("Use 2½ cups.", "Use 2 and a half cups."),
+            ("Add 1 1/4 teaspoons.", "Add 1 and a quarter teaspoons."),
+            ("Wait 3/4 hour.", "Wait three quarters of an hour."),
+            ("It takes 5-10 minutes.", "It takes 5 to 10 minutes."),
+            ("It’s 5-10°C.", "It’s 5 to 10 degrees Celsius."),
+            ("Expect −10–−5°C.", "Expect minus 10 to minus 5 degrees Celsius."),
+            ("Order A-5-10, due 1/2/27.", "Order A-5-10, due 1/2/27."),
+            ("Subtract 5-3.", "Subtract 5-3."),
+            ("A 5-minute walk.", "A 5-minute walk."),
+        ]:
+            self.assertEqual(delivery(source, 1.)[0], spoken)
+
+    def test_call_decorative_smiles_do_not_become_extra_words_or_change_question_pitch(self):
+        from timed_kokoro import delivery
+        self.assertEqual(delivery("Are you ready?😊", 1.), delivery("Are you ready?", 1.))
+        self.assertEqual(delivery("Of course! 🙂", 1.), delivery("Of course!", 1.))
+        self.assertEqual(delivery("What does 😊 mean?", 1.)[0], "What does 😊 mean?")
+        self.assertEqual(delivery("Pick 😊.", 1.)[0], "Pick 😊.")
+
+    def test_call_abbreviation_keeps_a_single_sentence_boundary_in_the_model_input(self):
+        root = Path(os.environ["AVATAR_JUNE_ONNX_DIR"])
+        (root / "tokenizer.json").write_text(json.dumps({"model": {"vocab": {"a": 1, ".": 2}}}))
+        def predict(outputs, inputs):
+            count = inputs["input_ids"].size
+            return np.full(600 * count, .1), np.ones(count)
+        self.session.run.side_effect = predict
+        for pronounced in ("a", "a."):
+            with patch("timed_kokoro._english", return_value=lambda text: (pronounced, [])):
+                row = self.call_bank()({"text": "At 8 a.m.", "voice": "af_heart"})
+                self.assertEqual("".join(p[1] for p in row["ipa"]), "a.")
+
     def test_call_measurements_expand_without_changing_dates_or_identifiers(self):
         from timed_kokoro import delivery
         for source, spoken in [
@@ -292,6 +341,26 @@ class JuneTests(unittest.TestCase):
         self.assertAlmostEqual(samples[1400] / 32767, -.96, places=4)
         self.assertAlmostEqual(samples[0] / 32767, .05 * .96 / 1.5, places=4)
         self.assertEqual(len(samples), len(wave))
+
+    def test_call_isolated_noise_in_model_padding_cannot_add_a_false_pause(self):
+        wave = np.zeros(24000, dtype=np.float32)
+        wave[6000:6200] = .005  # soft onset before the first predicted phoneme
+        wave[7200:13800] = .18
+        wave[13800:15300] = .005
+        noisy = wave.copy()
+        noisy[1100:1112] = .007
+        noisy[21300:21312] = -.006
+        def render(audio):
+            return speech.timed_clip(audio, ["s", "a", ","], [12, 8, 8, 8, 4], tail=1440, call=True)
+        clean = render(wave)
+        self.assertEqual(render(noisy), clean)
+        self.assertAlmostEqual(clean["ipa"][0][0], .07)
+        # Never erase a short strong peak or a sustained quiet release.
+        noisy[1100] = .025
+        noisy[21300:21500] = -.005
+        longer = render(noisy)
+        self.assertGreater(longer["ipa"][0][0], clean["ipa"][0][0])
+        self.assertGreater(len(longer["pcm"]), len(clean["pcm"]))
 
     def test_missing_dictionary_or_untimed_model_stops_startup(self):
         self.packaged.return_value = False

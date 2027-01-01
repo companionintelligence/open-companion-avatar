@@ -1,3 +1,6 @@
+import { createElement } from 'react'
+import { act, fireEvent, render } from '@testing-library/react'
+import { PhoneCall } from './PhoneCall'
 import { afterEach, expect, test, vi } from 'vitest'
 import { isPhoneCall, PresenterSession } from './session'
 import { MAX_WAIT } from './turn'
@@ -115,6 +118,7 @@ function studio(voiceFirst = false, actor: 'john' | 'mara' = 'john') {
     portrait,
     session,
     socket,
+    latestSocket: () => Socket.current,
     state,
     ready,
     submit,
@@ -1096,6 +1100,23 @@ test('the phone stream requires the dedicated route, private marker and secure t
   expect(isPhoneCall()).toBe(false)
 })
 
+test('picker visits stay in memory only until the call is ended and cannot boot a stale socket', () => {
+  const first = call()
+  const visit = first.controls()[0].visit
+  expect(visit).toMatch(/^[a-f\d-]{36}$/)
+  Object.assign(first.socket, { readyState: 1 })
+  first.session.park()
+  first.socket.onopen()
+  expect(first.controls().map((m) => m.op)).toEqual(['boot', 'park'])
+  expect(first.socket.close).toHaveBeenCalledOnce()
+  const second = call()
+  expect(second.controls()[0].visit).toBe(visit)
+  second.session.close()
+  const next = call()
+  expect(next.controls()[0].visit).not.toBe(visit)
+  next.session.close()
+})
+
 test('phone text resumes audio without microphone access and queues behind a fresh reservation', async () => {
   const s = call()
   expect(s.controls()[0]).toMatchObject({ op: 'boot', name: 'mara' })
@@ -1565,3 +1586,61 @@ test.each(['unavailable', 'all-zero'])('%s device timestamps fall back to output
   expect(s.state()?.phase).toBe('Speaking')
   s.session.close()
 })
+
+test.each(['hangup', 'pagehide', 'unmount', 'failed startup'])(
+  'a new visit after %s without a live socket',
+  (action) => {
+    const originalPath = location.pathname + location.search
+    const originalTitle = document.title
+    const marker = callHost()
+    const s = studio()
+    s.session.close()
+    const boot = () => {
+      const socket = s.latestSocket()
+      socket.onopen()
+      return JSON.parse(socket.send.mock.calls[0][0] as string).visit
+    }
+    let page = render(createElement(PhoneCall))
+    const click = (name: string) => fireEvent.click(page.getByRole('button', { name }))
+    try {
+      const visit = boot()
+      expect(visit).toBeTruthy()
+      click('Jane')
+      expect(boot()).toBe(visit)
+      if (action === 'failed startup') {
+        const audio = AudioContext
+        vi.stubGlobal(
+          'AudioContext',
+          class {
+            constructor() {
+              throw Error('No audio')
+            }
+          },
+        )
+        try {
+          click('John')
+          act(() => vi.advanceTimersByTime(200))
+        } finally {
+          vi.stubGlobal('AudioContext', audio)
+        }
+      } else {
+        click('John')
+        if (action === 'hangup') click('End call')
+        if (action === 'pagehide') fireEvent(window, new Event('pagehide'))
+        if (action === 'unmount') {
+          page.unmount()
+          page = render(createElement(PhoneCall))
+        }
+      }
+      if (action !== 'unmount') click('Reconnect')
+      const next = boot()
+      expect(next).toBeTruthy()
+      expect(next).not.toBe(visit)
+    } finally {
+      page.unmount()
+      marker.remove()
+      history.replaceState(null, '', originalPath)
+      document.title = originalTitle
+    }
+  },
+)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   AudioLines,
@@ -11,11 +11,12 @@ import {
   Square,
   X,
 } from 'lucide-react'
-import { PresenterSession, type CallActor, type State } from './session'
+import { endPhoneVisit, PresenterSession, type CallActor, type State } from './session'
 import { CallPicker, Portrait } from './CallPicker'
 import { callFeatures, cast, names, preset, preview, type Profile } from './callProfiles'
 import './phone.css'
 
+const rapidTapMs = 110
 const initial: State = { phase: 'Connecting', error: '', caption: '', idle: false, video: false }
 
 export function PhoneCall() {
@@ -27,7 +28,7 @@ export function PhoneCall() {
     }
     return preset(actor)
   })
-  const [connection, setConnection] = useState(0)
+  const [connection, setConnection] = useState({ key: 0, tapped: -Infinity, settle: false })
   const [picker, setPicker] = useState(false)
   const { actor, prefs } = profile
   const name = prefs.displayName ?? names[actor]
@@ -38,16 +39,30 @@ export function PhoneCall() {
   const [text, setText] = useState('')
   const [ended, setEnded] = useState(false)
 
-  function choose(next: Profile) {
+  // This lifetime spans preset switches, including the wait before a new
+  // socket starts. A hangup or page exit revokes it even during that wait.
+  useEffect(() => endPhoneVisit, [])
+  const endCall = useCallback(() => {
+    endPhoneVisit()
     session.current?.close()
+    setEnded(true)
+  }, [])
+
+  function choose(next: Profile, presetTap = false) {
+    // The first selection is immediate. Coalesce only rapid taps replacing
+    // an unfinished preset. The poster and selection always change together.
+    const tapped = presetTap ? performance.now() : -Infinity
+    const unfinished = state.phase === 'Connecting' || (state.phase === 'Ready' && !state.idle)
+    const settle = presetTap && !ended && unfinished && tapped - connection.tapped < rapidTapMs
+    session.current?.park()
     // Profiles and the Mara preset share an actor. Give every connection its
     // own canvas so even a late decode cannot draw into the next call.
-    setConnection((previous) => previous + 1)
+    setConnection((previous) => ({ key: previous.key + 1, tapped, settle }))
     setPicker(false)
     setEnded(false)
     setText('')
     setState(initial)
-    setProfile({ ...next, prefs: { ...next.prefs } })
+    setProfile(next)
     // Only the public preset enters history. Personal settings are
     // reselected in the picker, including after a full page reload.
     const route = '/call?presenter=' + next.actor
@@ -56,38 +71,53 @@ export function PhoneCall() {
 
   useEffect(() => {
     document.title = prefs.photo || prefs.displayName ? 'Companion call' : names[actor] + ' · Companion call'
-    let call: PresenterSession<CallActor>
-    try {
-      const target = canvas.current!
-      const update = (next: State) => {
-        if (canvas.current === target) setState(next)
-      }
-      session.current = call = new PresenterSession(actor, target, update, undefined, false, prefs)
-    } catch {
-      setState({ ...initial, phase: 'Offline', error: 'Check your browser’s audio settings and reconnect.' })
-      return
+    if (ended) return
+    const target = canvas.current!
+    let stopped = false
+    let pending: number | undefined
+    const stop = () => {
+      if (stopped) return
+      stopped = true
+      clearTimeout(pending)
+      session.current?.close()
+      session.current = undefined
     }
     const end = () => {
-      call.close()
-      setEnded(true)
+      stop()
+      endCall()
     }
     const hide = () => {
       if (document.hidden) end()
     }
+    const connect = () => {
+      if (stopped || canvas.current !== target) return
+      if (document.hidden) return end()
+      const update = (next: State) => {
+        if (!stopped && canvas.current === target) setState(next)
+      }
+      try {
+        session.current = new PresenterSession(actor, target, update, undefined, false, prefs)
+      } catch {
+        endPhoneVisit()
+        update({ ...initial, phase: 'Offline', error: 'Check your browser’s audio settings and reconnect.' })
+      }
+    }
     document.addEventListener('visibilitychange', hide)
     window.addEventListener('pagehide', end)
+    if (connection.settle) pending = window.setTimeout(connect, rapidTapMs)
+    else connect()
     return () => {
       document.removeEventListener('visibilitychange', hide)
       window.removeEventListener('pagehide', end)
-      call.close()
-      session.current = undefined
+      stop()
     }
-  }, [actor, prefs])
+  }, [actor, prefs, connection, ended, endCall])
 
   const { phase, idle, handsFree, caption, error } = state
   const ready = phase === 'Ready'
   const offline = phase === 'Offline' || ended
   const replying = phase === 'Thinking' || phase === 'Speaking'
+  const preparingFace = prefs.photo && !idle && !offline && (ready || phase === 'Listening' || replying)
   const instructions = {
     Connecting: 'Connecting to your host…',
     Ready: 'Ask one question or start a hands-free call.',
@@ -105,14 +135,7 @@ export function PhoneCall() {
           <ShieldCheck size={16} /> Private host
         </span>
         {!offline && (
-          <button
-            type="button"
-            aria-label="End call"
-            onClick={() => {
-              session.current?.close()
-              setEnded(true)
-            }}
-          >
+          <button type="button" aria-label="End call" onClick={endCall}>
             <PhoneOff size={18} />
           </button>
         )}
@@ -123,7 +146,8 @@ export function PhoneCall() {
             key={id}
             aria-current={actor === id && !custom ? 'true' : undefined}
             onClick={() => {
-              if (actor !== id || custom || offline) choose(preset(id))
+              if (actor !== id || custom) choose(preset(id), true)
+              else if (offline) choose(profile)
             }}
           >
             <Portrait profile={preset(id)} />
@@ -136,10 +160,7 @@ export function PhoneCall() {
           aria-haspopup="dialog"
           aria-label="All avatars and settings"
           onClick={() => {
-            if (!ready && !offline) {
-              session.current?.close()
-              setEnded(true)
-            }
+            if (!ready && !offline) endCall()
             setPicker(true)
           }}
         >
@@ -161,8 +182,8 @@ export function PhoneCall() {
           const image = preview(preset(key))
           return image && <img key={key} src={image} hidden={actor !== key || !!prefs.photo} alt="" />
         })}
-        {prefs.photo && <img key={'photo-' + connection} src={preview(profile)} alt="" />}
-        <canvas key={connection} ref={canvas} aria-label={name + ' portrait'} width={448} height={448} />
+        {prefs.photo && <img key={'photo-' + connection.key} src={preview(profile)} alt="" />}
+        <canvas key={connection.key} ref={canvas} aria-label={name + ' portrait'} width={448} height={448} />
         <strong>{name}</strong>
         {prefs.flash && !offline && (
           <small className="pc-engine">
@@ -173,8 +194,14 @@ export function PhoneCall() {
                 : 'FlashHead…'}
           </small>
         )}
+        {preparingFace && (
+          <small className="pc-preparing" aria-live="polite">
+            <LoaderCircle className="pc-spinner" size={14} aria-hidden="true" />
+            You can talk while the face loads.
+          </small>
+        )}
         <span role="status">
-          {!idle && !offline && (
+          {!idle && !offline && !preparingFace && (
             <LoaderCircle className="pc-spinner" size={14} aria-label="Loading portrait" />
           )}
           {handsFree && !offline && <Mic size={16} />}

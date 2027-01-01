@@ -1,5 +1,48 @@
 import { expect, test, vi } from 'vitest'
-import { enableMotion, motionWave, type MotionRuntime } from './maraMotion'
+import { enableMotion, encodeWave, motionWave, type MotionRuntime } from './maraMotion'
+
+test('wire compression removes only exact zero samples and keeps both ends of the active span', () => {
+  const storage = new Float32Array(70804).fill(1)
+  const sound = storage.subarray(2, 70802)
+  const all = () => {
+    const { soundAt, sound: encoded } = encodeWave(sound)
+    const restored = Buffer.alloc(70800 * 4)
+    Buffer.from(encoded, 'base64').copy(restored, soundAt * 4)
+    expect(restored.equals(Buffer.from(sound.buffer, sound.byteOffset, sound.byteLength))).toBe(true)
+    expect(soundAt % 3).toBe(0)
+    expect(encoded.length % 16).toBe(0)
+    return encoded.length
+  }
+  expect(all()).toBe(377600)
+  sound.fill(0)
+  expect(all()).toBe(0)
+  for (const edge of [0, 1, 2, 19511, 70797, 70798, 70799]) {
+    sound[edge] = -0
+    expect(all()).toBe(16)
+    sound[edge] = 1e-41
+    expect(all()).toBe(16)
+    sound[edge] = 0
+  }
+  sound[554] = 1
+  sound[5744] = -0.4
+  expect(all()).toBeLessThan(30000)
+})
+
+test('rejects a nonfinite final motion sample and uses the original planner', async () => {
+  const { live, native, original } = fixture()
+  await enableMotion(live, native)
+  const motion = new Float32Array(21200)
+  motion[21199] = Infinity
+  native.mockResolvedValueOnce({
+    lips: btoa('\0'.repeat(660 * 4)),
+    motion: Buffer.from(motion.buffer).toString('base64'),
+  })
+  await live.mouth.ask(new Float32Array(70800), 25, 80, {
+    cond: new Float32Array(6320),
+    kp: new Float32Array(265),
+  })
+  expect(original).toHaveBeenCalledOnce()
+})
 
 function fixture() {
   const native = vi.fn(async () => ({

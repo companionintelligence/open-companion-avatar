@@ -6,12 +6,19 @@ import type { CallActor, CallPreferences, State } from './session'
 
 let engine: State['engine']
 let cold = false
-const calls: { actor: CallActor; prefs: CallPreferences; close: () => void; sink: (state: State) => void }[] =
-  []
+const calls: {
+  actor: CallActor
+  prefs: CallPreferences
+  close: () => void
+  park: () => void
+  sink: (state: State) => void
+}[] = []
 const connected: State = { phase: 'Ready', idle: false, video: false, error: '', caption: '' }
 vi.mock('./session', () => ({
+  endPhoneVisit: vi.fn(),
   PresenterSession: class {
     close = vi.fn()
+    park = vi.fn()
     constructor(
       actor: CallActor,
       _canvas: unknown,
@@ -20,7 +27,7 @@ vi.mock('./session', () => ({
       _voiceFirst: boolean,
       prefs: CallPreferences,
     ) {
-      calls.push({ actor, prefs, close: this.close, sink })
+      calls.push({ actor, prefs, close: this.close, park: this.park, sink })
       if (!cold) sink({ phase: 'Ready', idle: true, video: true, error: '', caption: '', engine })
     }
   },
@@ -58,6 +65,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   features.remove()
   calls.length = 0
   engine = undefined
@@ -229,6 +237,7 @@ it('keeps only the default voice when no voice bank is installed', () => {
 })
 
 it('keeps the selected face visible while cold without reporting a live picture or a ready call early', () => {
+  vi.useFakeTimers()
   cold = true
   render(<PhoneCall />)
   const nav = within(screen.getByRole('navigation'))
@@ -247,7 +256,9 @@ it('keeps the selected face visible while cold without reporting a live picture 
     expect(screen.queryByText('Earlier reply')).toBeNull()
     expect(screen.getByRole('button', { name: 'Hands free' }).hasAttribute('disabled')).toBe(true)
   }
+  act(() => vi.advanceTimersByTime(150))
   const current = calls.at(-1)!
+  expect(current.actor).toBe('jane')
   act(() => current.sink(connected))
   expect(screen.getByRole('status').textContent).toBe('Ready')
   expect(image()).toContain('orb-jane.webp')
@@ -281,4 +292,121 @@ it('drops private pixels from a previous Mara session even when returning to the
   act(() => privateCall.sink({ ...connected, idle: true }))
   expect(screen.getByRole('status').textContent).toBe('Connecting')
   expect(document.querySelector('.pc-picture')?.getAttribute('data-live')).toBe('false')
+})
+
+function tap(name: string) {
+  fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name }))
+}
+
+it('shows every tap but starts only the first and last connections of a cold burst', () => {
+  vi.useFakeTimers()
+  render(<PhoneCall />)
+  cold = true
+  tap('Jack')
+  expect(calls.map((call) => call.actor)).toEqual(['jane', 'jack'])
+  expect(calls[0].park).toHaveBeenCalledOnce()
+  const first = calls.at(-1)!
+  for (const name of ['John', 'Sasha', 'John', 'Sasha', 'John', 'Jack', 'Sasha', 'Sasha']) {
+    act(() => vi.advanceTimersByTime(25))
+    tap(name)
+    expect(document.querySelector('.pc-picture img:not([hidden])')?.getAttribute('src')).toContain(
+      'orb-' + name.toLowerCase(),
+    )
+    expect(screen.getByRole('status').textContent).toBe('Connecting')
+    expect(calls).toHaveLength(2)
+  }
+  act(() => first.sink({ ...connected, idle: true }))
+  expect(screen.getByRole('status').textContent).toBe('Connecting')
+  act(() => vi.advanceTimersByTime(150))
+  expect(calls.map((call) => call.actor)).toEqual(['jane', 'jack', 'sasha'])
+  tap('Sasha')
+  act(() => vi.advanceTimersByTime(500))
+  expect(calls).toHaveLength(3)
+  // Even if Sasha is still cold, a later tap should start right away.
+  tap('Jack')
+  expect(calls).toHaveLength(4)
+})
+
+it.each(['end', 'picker', 'pagehide', 'hidden', 'unmount'])('cancels a pending switch on %s', (action) => {
+  vi.useFakeTimers()
+  render(<PhoneCall />)
+  cold = true
+  tap('Jack')
+  tap('John')
+  if (action === 'picker') openPicker()
+  else if (action === 'hidden') {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    fireEvent(document, new Event('visibilitychange'))
+  } else if (action === 'pagehide') fireEvent(window, new Event('pagehide'))
+  else if (action === 'end') fireEvent.click(screen.getByRole('button', { name: 'End call' }))
+  else cleanup()
+  act(() => vi.advanceTimersByTime(500))
+  expect(calls.map((call) => call.actor)).toEqual(['jane', 'jack'])
+  if (action === 'end') {
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+    expect(calls.at(-1)?.actor).toBe('john')
+  }
+})
+
+it('connects completed revisits immediately and keeps the chosen profile on same-presenter retry', () => {
+  vi.useFakeTimers()
+  history.replaceState(null, '', '/call?presenter=jane&renderer=flash')
+  render(<PhoneCall />)
+  const previous = document.querySelector('canvas')
+  act(() => calls[0].sink({ ...connected, phase: 'Offline' }))
+  tap('Jane')
+  expect(calls.at(-1)?.prefs).toEqual({ flash: true })
+  expect(document.querySelector('canvas')).not.toBe(previous)
+  for (const name of ['Jack', 'Jane', 'Jack', 'Jane', 'Jack', 'Jane']) {
+    const before = calls.length
+    tap(name)
+    expect(calls).toHaveLength(before + 1)
+    expect(calls.at(-1)?.actor).toBe(name.toLowerCase())
+  }
+  act(() => vi.advanceTimersByTime(500))
+  expect(calls).toHaveLength(8)
+})
+
+it('ends an active session without parking and retries with a fresh canvas', () => {
+  render(<PhoneCall />)
+  const canvas = document.querySelector('canvas')
+  fireEvent.click(screen.getByRole('button', { name: 'End call' }))
+  expect(calls[0].close).toHaveBeenCalled()
+  expect(calls[0].park).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+  expect(calls.map((call) => call.actor)).toEqual(['jane', 'jane'])
+  expect(document.querySelector('canvas')).not.toBe(canvas)
+  expect(calls[0].park).not.toHaveBeenCalled()
+  fireEvent(window, new Event('pagehide'))
+  expect(calls[1].close).toHaveBeenCalled()
+  expect(calls[1].park).not.toHaveBeenCalled()
+})
+
+it('distinguishes voice readiness from guest animation without covering the conversation', () => {
+  cold = true
+  saveProfile({ actor: 'mara', prefs: { displayName: 'Guest', photo: '/9j/2Q==' } })
+  render(<PhoneCall />)
+  const hint = () => screen.queryByText('You can talk while the face loads.')
+  act(() => calls[0].sink(connected))
+  expect(hint()).toBeNull()
+  const panel = openPicker()
+  fireEvent.click(panel.getByRole('button', { name: 'Guest' }))
+  fireEvent.click(panel.getByRole('button', { name: 'Save and call' }))
+  const guest = calls.at(-1)!
+  expect(hint()).toBeNull()
+  for (const phase of ['Ready', 'Listening', 'Thinking', 'Speaking'] as const) {
+    act(() => guest.sink({ ...connected, phase, caption: 'Good morning.' }))
+    expect(hint()).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe(phase)
+    expect(screen.getByText('Good morning.')).toBeTruthy()
+  }
+  for (const phase of ['Opening mic', 'Offline'] as const) {
+    act(() => guest.sink({ ...connected, phase }))
+    expect(hint()).toBeNull()
+  }
+  act(() => guest.sink({ ...connected, idle: true }))
+  expect(hint()).toBeNull()
+  act(() => guest.sink(connected))
+  fireEvent.click(screen.getByRole('button', { name: 'End call' }))
+  expect(hint()).toBeNull()
 })

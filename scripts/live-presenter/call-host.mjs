@@ -8,6 +8,9 @@ import { privateRenderer } from './call-renderer.mjs'
 import { loadCallVoice, loadCallMotion } from './call-voice.mjs'
 import { loadCallAsr } from './call-asr.mjs'
 import { loadClones } from './call-clones.mjs'
+import { guestVoice } from './call-guest.mjs'
+import { returnPool } from './call-return.mjs'
+import { openingCamera } from './call-opening.mjs'
 import { loadFlash } from './call-flash.mjs'
 import { guestCast } from './call-profiles.mjs'
 import { serveCall, warm } from './call-session.mjs'
@@ -98,7 +101,11 @@ export function callHost({
         )
       )
   })
-  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 640000 })
+  const wss = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: 640000,
+  })
   const renderer = (fail) => privateRenderer(assets, fail, synthesize, motion, recognize)
   const preload = [...(standby ? ['mara'] : []), ...(castStandby ? ['jane', 'jack', 'john', 'sasha'] : [])]
   const pool =
@@ -108,6 +115,7 @@ export function callHost({
       body: castStandby && body,
       photos: castStandby && photos,
     })
+  const visits = returnPool(pool ? pool.create : renderer)
   if (pool) server.once('listening', pool.warm)
   if (castStandby) {
     // Keep only the host's validated GGUF tag ready between calls. A missed
@@ -149,12 +157,23 @@ export function callHost({
       })
       ws.once('close', () => clearInterval(timer))
       const fail = () => ws.terminate()
-      const reserve = (pool ? pool.create : renderer)(fail)
-      const createRenderer = async (actor, send, signal, profile = {}) => {
+      const createRenderer = async (actor, send, signal, profile = {}, visit) => {
         const lease = profile.flash ? flash?.take() : undefined
         if (lease) signal.addEventListener('abort', () => lease.close(), { once: true })
         const deliver = lease ? (jpeg, id, sample) => lease.deliver(send, jpeg, id, sample) : send
-        const view = await reserve(actor, deliver, signal, profile)
+        const camera = actor === 'mara' && synthesize && !profile.clone ? openingCamera(deliver) : undefined
+        const { ready: pending, park } = visits.checkout(
+          visit,
+          fail,
+          actor,
+          camera?.frame ?? deliver,
+          signal,
+          profile
+        )
+        const view =
+          visit && profile.photo && recognize && synthesize && !profile.clone
+            ? guestVoice(pending, recognize, signal, fail, park)
+            : await pending
         const prepare = profile.clone
           ? (text, turn) => clones.speak(profile.clone, text, turn)
           : synthesize && ((text, turn) => synthesize(profile.voice ?? actor, text, turn, profile.style))
@@ -168,24 +187,34 @@ export function callHost({
                 const clip = await prepare(text, turn)
                 turn.throwIfAborted()
                 lease?.preview(clip, turn)
+                if (!view.fitting) camera?.preview(view, text, clip, turn)
                 return clip
               },
           async speak(text, audio, turn, position, prepared) {
             const clip = prepared ?? (await prepare(text, turn))
             turn.throwIfAborted()
             lease?.begin(position, clip.pcm, turn, prepared)
+            if (prepared && camera && (await camera.confirm(clip, position.id, audio))) return
+            turn.throwIfAborted()
             await view.speak(text, audio, turn, position, clip)
           },
         }
       }
       connect(ws, {
         createRenderer,
+        clearVisit: visits.clear,
         model,
-        capabilities: { photos, body, flash: flash ? ['mara'] : [], clones: clones?.names },
+        capabilities: {
+          photos,
+          body,
+          flash: flash ? ['mara'] : [],
+          clones: clones?.names,
+        },
       })
     })
   })
   server.on('close', () => {
+    visits.close()
     if (pool) pool.close()
     flash?.close()
     clones?.close()

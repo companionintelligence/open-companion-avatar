@@ -148,3 +148,29 @@ test('brief articulation gaps do not spend the final low latency draft', () => {
   feed(0, 43)
   expect(finished).toEqual([clips[1]])
 })
+
+test('a full new stretch of speech can use the last preview at 80 ms without shortening confirmation', () => {
+  const clips: Int16Array[] = []
+  const finished: Int16Array[] = []
+  const gate = new VoiceGate(
+    (value) => { if (value instanceof Int16Array) finished.push(value) },
+    (clip) => clips.push(clip),
+    () => {}
+  )
+  const feed = (level: number, n: number) => {
+    for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(level))
+  }
+  feed(.12, 50)
+  feed(0, 14)
+  feed(.11, 50)
+  feed(0, 13)
+  feed(.15, 90)
+  feed(0, 9)
+  expect(clips).toHaveLength(2)
+  feed(0, 1)
+  expect(clips).toHaveLength(3)
+  feed(0, 44)
+  expect(finished).toHaveLength(0)
+  feed(0, 1)
+  expect(finished).toEqual([clips[2]])
+})
