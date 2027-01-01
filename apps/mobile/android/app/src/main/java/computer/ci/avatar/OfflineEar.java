@@ -11,6 +11,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.json.JSONObject;
@@ -99,11 +102,74 @@ public final class OfflineEar implements AutoCloseable {
         } finally { cleanup(tmp); }
     }
 
+    // A native launcher may call this once after the visitor explicitly chooses
+    // offline speech. No decoder, microphone or previous utterance is shared.
+    private static final Handoff pending = new Handoff();
+    public static void prepare(Context context) {
+        Context app = context.getApplicationContext();
+        pending.begin(() -> openModel(app), OfflineEar::dropModel, 30000L);
+    }
+
+    static final class Handoff {
+        interface Open { long run() throws Exception; }
+        interface Drop { void run(long handle); }
+        private final AtomicReference<CompletableFuture<Long>> slot = new AtomicReference<>();
+
+        void begin(Open open, Drop drop, long ttlMs) {
+            CompletableFuture<Long> job = new CompletableFuture<>();
+            if (!slot.compareAndSet(null, job)) return;
+            Thread worker = new Thread(() -> {
+                long handle = 0;
+                try {
+                    handle = open.run();
+                    if (handle == 0) return;
+                    synchronized (job) {
+                        job.complete(handle);
+                        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ttlMs);
+                        while (slot.get() == job) {
+                            long remaining = end - System.nanoTime();
+                            if (remaining <= 0) break;
+                            TimeUnit.NANOSECONDS.timedWait(job, remaining);
+                        }
+                    }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                } catch (Exception | LinkageError ignored) {
+                    // The regular worker retries using its own normal error path.
+                } finally {
+                    job.complete(0L);
+                    if (slot.compareAndSet(job, null) && handle != 0) drop.run(handle);
+                }
+            }, "Pocket speech preload");
+            try {
+                worker.start();
+            } catch (RuntimeException unavailable) {
+                slot.compareAndSet(job, null);
+                job.complete(0L);
+            }
+        }
+
+        // Called only on the attached speech worker. Claim before waiting so
+        // expiration and adoption cannot both take ownership of the handle.
+        long take() {
+            CompletableFuture<Long> job = slot.getAndSet(null);
+            if (job == null) return 0;
+            synchronized (job) { job.notifyAll(); }
+            return job.join();
+        }
+    }
+
+    private static long openModel(Context app) throws Exception {
+        System.loadLibrary("pocket_ears");
+        long opened = loadModel(unpack(app).getAbsolutePath());
+        if (opened == 0) throw new IOException();
+        return opened;
+    }
+
     public void warm() throws Exception {
         if (model != 0) return;
-        System.loadLibrary("pocket_ears");
-        model = loadModel(unpack(app).getAbsolutePath());
-        if (model == 0) throw new IOException();
+        model = pending.take();
+        if (model == 0) model = openModel(app);
     }
     public void start() throws Exception {
         warm();
