@@ -72,7 +72,7 @@ private struct JuneLine: Decodable {
         let pcm: Data
     }
     let route: Route?
-    let ready, done: Bool?
+    let ready, done, speechStart, loaded: Bool?
     let query, text, error, safety: String?
     let speech: Speech?
     let elapsed: Int?
@@ -90,6 +90,8 @@ private struct JuneLine: Decodable {
     private var current = UUID()
     private var job: Task<Void, Never>?
     private var timer: Task<Void, Never>?
+    private var speechStart = false
+    private var hint: Task<Void, Never>?
     private var pending = 0
     private var complete = false
     var level: Float { phase == .speaking ? audio.level : 0 }
@@ -123,13 +125,16 @@ private struct JuneLine: Decodable {
         cancel()
         id = UUID()
         phase = .connecting
-        caption = "Warming up speech and Qwen4…"
+        caption = "Preparing voice…"
         submit(["prepare": true], prepare: true)
     }
     func cancel() {
         current = UUID()
         job?.cancel()
         job = nil
+        hint?.cancel()
+        hint = nil
+        speechStart = false
         timer?.cancel()
         timer = nil
         audio.interrupt()
@@ -164,9 +169,10 @@ private struct JuneLine: Decodable {
         job = Task { [weak self] in
             guard let self else { return }
             do {
-                try await audio.beginMic()
+                try await audio.beginMic(detectSpeech: speechStart)
                 try Task.checkCancellation()
                 phase = .listening
+                monitorSpeech()
                 caption = "Listening · Tap Send when you finish"
                 timer = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(15))
@@ -180,7 +186,44 @@ private struct JuneLine: Decodable {
             }
         }
     }
+    // Enabled only by the authenticated gateway. Loading has its own task:
+    // stopping the mic, sending audio and playing a reply never wait on it.
+    private func monitorSpeech(replay: Bool = false) {
+        guard speechStart else { return }
+        hint = Task { [weak self] in
+            var loud = 0
+            do {
+                while let self, self.speechStart {
+                    try Task.checkCancellation()
+                    if replay {
+                        loud = self.audio.level >= 0.036 ? loud + 1 : 0
+                        if loud >= 2 { break }
+                    } else if self.audio.heardSpeech {
+                        break
+                    }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                guard let self, speechStart else { return }
+                speechStart = false
+                #if targetEnvironment(simulator)
+                    if demo != nil { trace(["event": "speechStart"]) }
+                #endif
+                for try await row in JuneStream.lines(try request(["speechStart": true])) {
+                    try Task.checkCancellation()
+                    #if targetEnvironment(simulator)
+                        if demo != nil {
+                            let loaded = try JSONDecoder().decode(JuneLine.self, from: row).loaded == true
+                            trace(["event": "load", "loaded": loaded])
+                        }
+                    #endif
+                }
+            } catch {
+                // The hint is optional. Only a verified real turn may update the UI.
+            }
+        }
+    }
     private func send(_ samples: Data) throws {
+        speechStart = false
         guard (8000...480000).contains(samples.count) else { throw URLError(.zeroByteResource) }
         question = ""
         phase = .thinking
@@ -210,6 +253,7 @@ private struct JuneLine: Decodable {
                     guard event.error == nil, !finished else { throw URLError(.badServerResponse) }
                     if prepare {
                         guard event.ready == true else { throw URLError(.badServerResponse) }
+                        speechStart = event.speechStart == true
                         finished = true
                     } else if let safety = event.safety {
                         guard !verified, event.done == true, event.route == nil, event.speech == nil,
@@ -350,6 +394,7 @@ private struct JuneLine: Decodable {
                     try audio.play(
                         visitor, rate: 16000,
                         onStart: { [weak self] start in
+                            self?.monitorSpeech(replay: true)
                             self?.record("visitor", start: start, pcm: visitor, rate: 16000, index: 0, text: "")
                         }, onEnd: { [weak self] in self?.visitorDone = true })
                     for _ in 0..<1500 where !visitorDone { try await Task.sleep(for: .milliseconds(8)) }

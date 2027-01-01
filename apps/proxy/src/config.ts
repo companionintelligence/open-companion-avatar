@@ -25,6 +25,7 @@ export interface ResolvedConfig {
    * a reply waits for a model load. 4096 keeps a small model small.
    */
   ollamaNumCtx: number | null
+  speechLoad?: boolean
   openaiUrl: string
   openaiApiKey: string
   openaiModel: string
@@ -200,6 +201,7 @@ export function resolveConfig(env: NodeJS.ProcessEnv = process.env): ResolvedCon
     ollamaUrl: stripTrailingSlash(env.APP_OLLAMA_URL ?? 'http://host.docker.internal:11434'),
     ollamaModel: env.APP_OLLAMA_MODEL ?? 'gemma3:1b',
     ollamaNumCtx,
+    speechLoad: env.APP_SPEECH_LOAD === '1',
     openaiUrl: stripTrailingSlash(env.APP_OPENAI_URL ?? 'https://api.openai.com/v1'),
     openaiApiKey,
     openaiModel: env.APP_OPENAI_MODEL ?? 'gpt-4o-mini',

@@ -11,6 +11,8 @@ interface UseVADServiceProps {
   config?: Partial<VADConfig>
   onVADResult?: (result: VADResult) => void
   onSpeechStart?: () => void
+  shortTurns?: boolean
+  onMisfire?: () => void
   onConfirmedSpeech?: () => void
   onSpeechEnd?: (audio: ArrayBuffer) => void
   /** The mic was wanted and could not be opened. Nothing is listening, and nothing retries. */
@@ -21,6 +23,7 @@ interface UseVADServiceProps {
 const loadMicVAD = async (
   streams: MicStreamHooks,
   handlers: {
+    shortTurns?: boolean
     threshold: number
     isWanted: () => boolean
     onResult: (result: VADResult) => void
@@ -49,8 +52,8 @@ const loadMicVAD = async (
       startOnLoad: false,
       positiveSpeechThreshold: threshold,
       minSpeechMs: 300,
-      // 24 Silero v5 frames. Leave room for a pause between clauses.
-      redemptionMs: 768,
+      // 14 Silero frames for the opt-in conversational worker, 24 for general dictation.
+      redemptionMs: handlers.shortTurns ? 448 : 768,
       onSpeechRealStart: () => {
         if (isWanted()) handlers.onConfirmedSpeech()
       },
@@ -99,6 +102,8 @@ export const useVADService = ({
   config: configPartial = {},
   onVADResult,
   onSpeechStart,
+  onMisfire,
+  shortTurns,
   onConfirmedSpeech,
   onSpeechEnd,
   onUnavailable
@@ -112,9 +117,9 @@ export const useVADService = ({
   // callbacks once, when it is made. Both are read through this ref, so an event runs the current
   // render's handlers, the actions below keep one identity, and a render never starts or loads
   // anything.
-  const latestRef = useRef({ config, onVADResult, onSpeechStart, onConfirmedSpeech, onSpeechEnd, onUnavailable })
+  const latestRef = useRef({ config, onVADResult, onSpeechStart, onMisfire, shortTurns, onConfirmedSpeech, onSpeechEnd, onUnavailable })
   useLayoutEffect(() => {
-    latestRef.current = { config, onVADResult, onSpeechStart, onConfirmedSpeech, onSpeechEnd, onUnavailable }
+    latestRef.current = { config, onVADResult, onSpeechStart, onMisfire, shortTurns, onConfirmedSpeech, onSpeechEnd, onUnavailable }
   })
 
   useEffect(()=>{console.log("set listening" , isListening)},[isListening])
@@ -131,6 +136,7 @@ export const useVADService = ({
     const created = createMicVADController({
       load: (streams) =>
         loadMicVAD(streams, {
+          shortTurns: latestRef.current.shortTurns,
           threshold: latestRef.current.config.vadThreshold,
           isWanted: () => created.isWanted(),
           onResult: handleVADResult,
@@ -143,7 +149,10 @@ export const useVADService = ({
             setIsDetecting(false)
             latestRef.current.onSpeechEnd?.(audio)
           },
-          onMisfire: () => setIsDetecting(false)
+          onMisfire: () => {
+            setIsDetecting(false)
+            latestRef.current.onMisfire?.()
+          }
         }),
       onListeningChange: setIsListening,
       onUnavailable: (error) => latestRef.current.onUnavailable?.(error)

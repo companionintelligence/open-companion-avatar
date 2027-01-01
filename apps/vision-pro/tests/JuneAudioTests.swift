@@ -63,6 +63,21 @@ import Foundation
         for rate: Double in [16000, 44100, 48000] {
             let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
             let stamp = AVAudioTime(sampleTime: 0, atRate: rate)
+            let gate = try JuneCapture(rate: rate, detectSpeech: true)
+            let off = try JuneCapture(rate: rate)
+            let half = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate / 100))!
+            half.frameLength = half.frameCapacity
+            // 10 ms callbacks cross both analysis windows. Silence and a single
+            // transient must not start the hint, and the default remains off.
+            for (index, amplitude) in [0, 0, 0.05, 0.05, 0, 0, 0.03, 0.03, 0.03, 0.03, 0].enumerated() {
+                for i in 0..<Int(half.frameLength) { half.floatChannelData![0][i] = Float(amplitude) }
+                gate.tap(half, stamp)
+                off.tap(half, stamp)
+                precondition(gate.heardSpeech == (index >= 9) && !off.heardSpeech)
+            }
+            let withGate = try gate.pcm()
+            let withoutGate = try off.pcm()
+            precondition(withGate == withoutGate)
             let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate))!
             buffer.frameLength = buffer.frameCapacity
             let channel = buffer.floatChannelData![0]

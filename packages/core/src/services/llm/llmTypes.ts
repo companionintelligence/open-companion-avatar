@@ -1,5 +1,6 @@
 import type { WebWorkerMLCEngine } from '@mlc-ai/web-llm'
 
+import type { SpeechTurn } from './models/speechTurn'
 import type { EmotionType } from '../emote/emoteTypes'
 import type { LatestInterrupt } from './llmInterrupt'
 import type { ActivationState } from './config/llmConfig'
@@ -77,6 +78,7 @@ export interface LLMStatusUpdate {
 }
 
 export interface LLMPerformRequest {
+  speechTurn?: SpeechTurn
   /** Explicit guide picks are local only. A stale or invalid pick never falls through to a model. */
   roomFactId?: string
   text: string
@@ -87,6 +89,7 @@ export interface LLMPerformRequest {
 }
 
 export interface LLMParams {
+  speechTurn?: SpeechTurn
   userMessage: string
   interrupt: number
   messages: LLMMessage[]
