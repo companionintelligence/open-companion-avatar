@@ -57,7 +57,7 @@ export function privateRenderer(assets, onFailure, synthesize, motion, recognize
   const url = new URL(assets)
   if (url.origin !== assets || url.protocol !== 'http:' || url.hostname !== '127.0.0.1')
     throw Error('Expected loopback assets')
-  return async (name, sendPortrait, signal) => {
+  return async (name, sendPortrait, signal, profile = {}) => {
     signal.throwIfAborted()
     const browser = await chromium.launch({
       // A persistent standby must not intercept the service manager's
@@ -125,6 +125,8 @@ export function privateRenderer(assets, onFailure, synthesize, motion, recognize
       await page.evaluate((options) => window.studio.open(options), {
         actor: name,
         native: Boolean(synthesize),
+        ...(profile.photo ? { photo: profile.photo } : {}),
+        ...(profile.body ? { body: true, reducedMotion: profile.reducedMotion } : {}),
       })
       const cdp = await page.context().newCDPSession(page)
       // Capture the compositor, including the GPU worker's offscreen canvas
@@ -171,7 +173,14 @@ export function privateRenderer(assets, onFailure, synthesize, motion, recognize
             { once: true }
           )
           try {
-            await page.evaluate((line) => window.studio.speak(line), { id, text, clip })
+            await page.evaluate((line) => window.studio.speak(line), {
+              id,
+              text,
+              clip,
+              gesture: position.gesture,
+              style: position.style,
+              reducedMotion: position.reducedMotion,
+            })
             turn.throwIfAborted()
           } finally {
             if (current?.id === id) current = undefined

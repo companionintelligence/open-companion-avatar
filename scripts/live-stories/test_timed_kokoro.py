@@ -97,6 +97,17 @@ class JuneTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 synth(self.phrase)
 
+    def test_call_style_controls_delivery_without_retiming_output(self):
+        speak = self.call_bank()
+        rates = []
+        for style in ("calm", "warm", None, "direct", "bright"):
+            result = speak({"text": "ab", "voice": "bf_emma", "style": style})
+            rates.append(float(self.session.run.call_args.args[1]["speed"][0]))
+            self.assertEqual(result["rate"], 24000)
+        self.assertEqual(sorted(set(rates)), rates)
+        with self.assertRaises(ValueError):
+            speak({"text": "ab", "voice": "bf_emma", "style": "unlisted"})
+
     def call_bank(self):
         from timed_kokoro import call_voices
         root = Path(os.environ["AVATAR_JUNE_ONNX_DIR"])

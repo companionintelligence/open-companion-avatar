@@ -8,6 +8,7 @@ import { MAX_WAIT, PictureTurn, openingExtension, videoLead, type ActorName } fr
 
 export type Phase = 'Connecting' | 'Ready' | 'Opening mic' | 'Listening' | 'Thinking' | 'Speaking' | 'Offline'
 export type State = {
+  engine?: 'flash' | 'pocket'
   handsFree?: boolean
   phase: Phase
   caption: string
@@ -32,6 +33,7 @@ type Line = {
 }
 type Packet = Speech & {
   event: string
+  engine?: 'flash' | 'pocket'
   code?: string
   id: string
   canInterrupt?: boolean
@@ -86,6 +88,17 @@ function callProblem(code?: string) {
 }
 
 export type CallActor = ActorName | 'mara'
+export type CallPreferences = {
+  displayName?: string
+  voice?: CallActor
+  style?: 'warm' | 'bright' | 'calm' | 'direct'
+  memory?: string
+  photo?: string
+  flash?: boolean
+  body?: boolean
+  clone?: string
+}
+
 export class PresenterSession<A extends CallActor = ActorName> {
   private readonly phone = isPhoneCall()
   private readonly route = this.phone ? 'dedicated' : presenterRoute()
@@ -155,6 +168,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     sink: (s: State) => void,
     portrait?: HTMLCanvasElement,
     voiceFirst = false,
+    preferences?: CallPreferences,
   ) {
     this.voiceFirst = voiceFirst
     this.actor = actor
@@ -192,6 +206,10 @@ export class PresenterSession<A extends CallActor = ActorName> {
         JSON.stringify({
           op: 'boot',
           binaryPortraits: this.phone || undefined,
+          profile: this.phone ? preferences : undefined,
+          reducedMotion: this.phone
+            ? window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+            : undefined,
           name: actor,
           run: 'private-' + crypto.randomUUID(),
           flash: true,
@@ -305,6 +323,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     }
     if (p.event === 'intro') {
       if (this.primed || p.via !== this.route) throw Error()
+      if (this.phone && (p.engine === 'flash' || p.engine === 'pocket')) this.update({ engine: p.engine })
       this.interruptible = p.canInterrupt === true
       this.pauseRecognition = this.phone && p.pauseRecognition === true
       this.localDraft = this.pauseRecognition && p.localDraft === true

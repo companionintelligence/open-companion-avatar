@@ -1,9 +1,12 @@
-// This slot only ever contains an unused renderer. It is removed before
-// the first await on checkout. A caller's browser is never returned here.
-export function maraStandby(renderer, idle, roomForSpare = () => false) {
-  let spare,
-    timer,
-    closed = false
+// One *unused* browser per enabled preset. Start them serially, while idle.
+// The first caller removes its own slot before any await. The host disposes
+// the browser at disconnect and never returns it to the standby pool.
+export function rendererStandby(renderer, idle, names = ['mara'], spareLimit = () => 0) {
+  const slots = new Map()
+  const retryAt = new Map()
+  let loading = false
+  let timer
+  let closed = false
 
   function schedule(delay = 250) {
     clearTimeout(timer)
@@ -11,34 +14,56 @@ export function maraStandby(renderer, idle, roomForSpare = () => false) {
   }
 
   function warm() {
-    if (closed || spare || !idle()) return
+    if (closed || loading || !idle()) return
+    const now = Date.now()
+    const name = names.find((actor) => !slots.has(actor) && !(retryAt.get(actor) > now))
+    if (!name) {
+      if (retryAt.size) schedule(Math.min(...retryAt.values()) - now)
+      return
+    }
+    retryAt.delete(name)
     const controller = new AbortController()
     const slot = { controller }
-    spare = slot
+    slots.set(name, slot)
+    loading = true
     function failed() {
       if (controller.signal.aborted) return
       controller.abort()
-      if (spare === slot) {
-        spare = undefined
-        // The asset server can still be coming up on host startup.
-        schedule(30000)
+      if (slots.get(name) === slot) {
+        slots.delete(name)
+        // A missing device or asset should not delay the rest of the cast.
+        retryAt.set(name, Date.now() + 30000)
+        schedule()
       } else slot.onFailure?.()
     }
     const timeout = setTimeout(failed, 25000).unref()
-    slot.pending = renderer(failed)('mara', undefined, controller.signal)
+    slot.pending = renderer(failed)(name, undefined, controller.signal)
       .catch(failed)
-      .finally(() => clearTimeout(timeout))
+      .finally(() => {
+        clearTimeout(timeout)
+        loading = false
+        if (slots.size < names.length) schedule()
+      })
+  }
+
+  // Duplicate actor requests and custom portraits need a fresh browser.
+  // Give those calls priority over spares, keeping Mara for last.
+  function trim() {
+    const limit = Math.max(0, spareLimit())
+    for (let i = names.length - 1; i >= 0 && slots.size > limit; i--) {
+      const slot = slots.get(names[i])
+      if (!slot) continue
+      slots.delete(names[i])
+      slot.controller.abort()
+    }
   }
 
   function create(onFailure) {
     return async (name, send, signal) => {
       signal.throwIfAborted()
-      // The default phone page opens Jane. Keep the sleeping page for
-      // a switch to Mara unless both renderer slots are needed.
-      if (name !== 'mara' && spare && roomForSpare()) return renderer(onFailure)(name, send, signal)
-      const slot = spare
-      spare = undefined
-      if (slot && name === 'mara') {
+      const slot = slots.get(name)
+      slots.delete(name)
+      if (slot) {
         const cancel = () => slot.controller.abort()
         signal.addEventListener('abort', cancel, { once: true })
         try {
@@ -53,7 +78,8 @@ export function maraStandby(renderer, idle, roomForSpare = () => false) {
           cancel()
           signal.throwIfAborted()
         }
-      } else slot?.controller.abort()
+      }
+      trim()
       return renderer(onFailure)(name, send, signal)
     }
   }
@@ -61,8 +87,8 @@ export function maraStandby(renderer, idle, roomForSpare = () => false) {
   function close() {
     closed = true
     clearTimeout(timer)
-    spare?.controller.abort()
-    spare = undefined
+    for (const slot of slots.values()) slot.controller.abort()
+    slots.clear()
   }
-  return { warm, create, schedule, close }
+  return { warm, create, schedule, trim, close }
 }

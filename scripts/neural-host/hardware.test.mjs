@@ -37,3 +37,18 @@ it('never lets a destination pass for an SSH option', () => {
   expect(DESTINATION.test('me@gpu-box.local')).toBe(true)
   expect(() => detectHost('-oProxyCommand=x')).toThrow('SSH destination')
 })
+
+it('keeps identical discrete Radeons separate and pairs memory rows with their own render devices', () => {
+  const memory = '25753026560 4294967296 268435456000 0'
+  const { gpus } = parse(fixture('linux-radeon-8060s')
+    .replace('AMD RYZEN AI MAX+ 395 w/ Radeon 8060S', 'AMD Ryzen Threadripper')
+    .replace('2147483648 2116943872 117519155200 47959347200', [
+      memory + ' 110000 AMD Radeon RX 7900 XTX',
+      memory + ' 110000 AMD Radeon RX 7900 XTX',
+      '12884901888 2147483648 268435456000 0 100300',
+    ].join('\n')))
+  expect(gpus).toEqual([
+    ...Array(2).fill({ accelerator: 'rocm', name: 'AMD Radeon RX 7900 XTX (gfx1100)', memoryMB: 24560, freeMB: 20464, shared: false, ready: true }),
+    { accelerator: 'rocm', name: 'AMD graphics (gfx1030)', memoryMB: 12288, freeMB: 10240, shared: false, ready: true },
+  ])
+})

@@ -5,7 +5,42 @@ import io
 import json
 import unittest
 
-from stream import Turns
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from stream import Turns, select_gpu
+
+
+class DeviceTest(unittest.TestCase):
+    def test_one_worker_per_selected_gpu(self):
+        cuda = Mock()
+        cuda.device_count.return_value = 2
+        cuda.get_device_properties.side_effect = [
+            SimpleNamespace(gcnArchName="gfx1100:xnack-"),
+            SimpleNamespace(gcnArchName="gfx1151"),
+        ]
+        torch = SimpleNamespace(version=SimpleNamespace(hip="6.4"), cuda=cuda)
+        self.assertEqual(select_gpu(torch, 1, "gfx1100"), "gfx1100")
+        cuda.get_device_properties.assert_called_once_with(1)
+        cuda.set_device.assert_called_once_with(1)
+        with self.assertRaises(RuntimeError):
+            select_gpu(torch, 0, "gfx1100")
+        for index in (-1, 2):
+            with self.assertRaises(RuntimeError):
+                select_gpu(torch, index, "gfx1100")
+        cuda.set_device.assert_called_once_with(1)
+
+    def test_no_unsupported_device_or_runtime(self):
+        cuda = Mock()
+        cuda.device_count.return_value = 1
+        cuda.get_device_properties.return_value = SimpleNamespace(gcnArchName="gfx1030")
+        torch = SimpleNamespace(version=SimpleNamespace(hip="6.4"), cuda=cuda)
+        with self.assertRaises(RuntimeError):
+            select_gpu(torch, 0)
+        torch.version.hip = None
+        with self.assertRaises(RuntimeError):
+            select_gpu(torch, 0)
+        cuda.set_device.assert_not_called()
 
 
 class StreamTest(unittest.TestCase):

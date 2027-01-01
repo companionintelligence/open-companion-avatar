@@ -9,11 +9,12 @@ let buffer = Buffer.alloc(0)
 let stopped
 let samples = 0
 function draw(id, count) {
+  const turn = lines ? id.replace(/\.[0-9a-z]+$/, '') : id
   if (id.startsWith('crash')) process.exit(3)
   // A held turn waits for its stop, like one that was interrupted while it drew.
   const total = id.startsWith('hold') ? 1 : Math.ceil(count / 960)
   for (let index = 0; index < total; index++)
-    say(lines ? { event: 'frame', id, seq: index, pts_ms: index * 40 } : { op: 'frame', id, index }, id + ':' + index)
+    say(lines ? { event: 'frame', id, seq: index, pts_ms: index * 40 } : { op: 'frame', id, index }, turn + ':' + index)
   if (!id.startsWith('hold')) say(lines ? { event: 'end', id, frames: total } : { op: 'done', id })
 }
 process.stdin.on('data', (chunk) => {

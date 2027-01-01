@@ -12,9 +12,21 @@ assert(
   (url.protocol === 'https:' && url.hostname.endsWith('.ts.net')) ||
     (url.protocol === 'http:' && url.hostname === '127.0.0.1')
 )
-const runs = Number(process.argv[3] ?? 5)
+const actors = process.argv.includes('--cast') ? ['jane', 'jack', 'john', 'sasha', 'mara'] : ['mara']
+const conversation = process.argv.includes('--conversation')
+const runs = Number(process.argv.slice(3).find((x) => !x.startsWith('--')) ?? (conversation ? 1 : 5))
 assert(Number.isInteger(runs) && runs > 0 && runs <= 30)
-const clip = readFileSync(new URL('../assets/voices/jane/4e04b031.mp3', import.meta.url)).toString('base64')
+const questions = [
+  ['4e04b031', /designer.*begin/i],
+  ['59679ba3', /sketch.*colors?/i],
+  ['b9408672', /orange sky/i],
+  ['5b163b97', /click/i],
+  ['a3d803f3', /opening night/i],
+].slice(0, conversation ? 5 : 1)
+const results = []
+const clip = questions.map(([id]) =>
+  readFileSync(new URL('../assets/voices/jane/' + id + '.mp3', import.meta.url)).toString('base64')
+)
 const browser = await chromium.launch({
   args: [
     '--disable-webgl',
@@ -24,8 +36,10 @@ const browser = await chromium.launch({
   ],
 })
 try {
-  for (let i = 0; i < runs; i++) {
-    if (i) await delay(8000)
+  for (let i = 0; i < runs * actors.length; i++) {
+    const actor = actors[i % actors.length]
+    const flash = actor === 'mara' && process.argv.includes('--flash')
+    if (i && i % actors.length === 0) await delay(8000)
     const page = await browser.newPage({
       viewport: { width: 390, height: 844 },
       hasTouch: true,
@@ -57,8 +71,12 @@ try {
         const ctx = new AudioContext({ sampleRate: 48000 })
         await ctx.resume()
         const dest = ctx.createMediaStreamDestination()
-        const sound = await ctx.decodeAudioData(Uint8Array.from(atob(clip), (x) => x.charCodeAt(0)).buffer)
-        window.ask = () => {
+        const sounds = await Promise.all(
+          clip.map((c) => ctx.decodeAudioData(Uint8Array.from(atob(c), (x) => x.charCodeAt(0)).buffer))
+        )
+        window.ask = (i) => {
+          const sound = sounds[i]
+          Object.assign(marks, { previews: 0, confirm: null, onset: null })
           const source = ctx.createBufferSource()
           source.buffer = sound
           source.connect(dest)
@@ -70,6 +88,7 @@ try {
       }
     }, clip)
     let heard,
+      sources = 0,
       frames = 0
     page.on('websocket', (ws) => {
       assert.equal(ws.url(), origin.replace(/^http/, 'ws') + '/session')
@@ -78,35 +97,61 @@ try {
           ? { event: 'portrait', ...JSON.parse(payload.subarray(0, payload.indexOf(10))) }
           : JSON.parse(payload)
         if (p.event === 'heard') heard = p.text
-        if (p.event === 'portrait' && p.id) frames++
+        if (p.event === 'portrait' && p.id) {
+          frames++
+          if (p.source === 'flash') sources++
+        }
       })
     })
     const wait = (phase) =>
       page.locator('.phone-call[data-phase="' + phase + '"]').waitFor({ timeout: 30000 })
-    await page.goto(origin + '/call?presenter=mara')
+    await page.goto(origin + '/call?presenter=' + actor + (flash ? '&renderer=flash' : ''))
     await wait('Ready')
     const ready = Math.round(await page.evaluate(() => performance.now()))
     await page.getByRole('button', { name: 'Hands free', exact: true }).click()
     await wait('Listening')
-    await page.evaluate(() => window.ask())
-    await wait('Speaking')
-    await page.waitForTimeout(380)
-    const { previews, confirm, end, onset } = await page.evaluate(() => window.measurements)
-    assert.match(heard, /designer/i)
-    assert.match(heard, /begin/i)
-    assert(frames > 2 && onset > end)
-    console.log(
-      JSON.stringify({
-        ready,
-        previews,
-        confirm: Math.round(confirm - end),
-        afterConfirm: Math.round(onset - confirm),
-        total: Math.round(onset - end),
-      })
-    )
+    for (let idx = 0; idx < clip.length; idx++) {
+      frames = 0
+      sources = 0
+      heard = undefined
+      await page.evaluate((i) => window.ask(i), idx)
+      await wait('Speaking')
+      await page.waitForTimeout(380)
+      const { previews, confirm, end, onset } = await page.evaluate(() => window.measurements)
+      assert.match(heard, questions[idx][1])
+      assert(confirm > end && onset > confirm)
+      await wait('Listening')
+      assert(frames > 2)
+      if (flash) assert(sources > 2, 'FlashHead did not contribute enough frames')
+      results.push(Math.round(onset - end))
+      console.log(
+        JSON.stringify({
+          actor,
+          turn: idx + 1,
+          ready,
+          frames,
+          flash: sources,
+          previews,
+          confirm: Math.round(confirm - end),
+          afterConfirm: Math.round(onset - confirm),
+          total: Math.round(onset - end),
+        })
+      )
+      if (idx + 1 < clip.length) await page.waitForTimeout(330)
+    }
     await page.getByRole('button', { name: 'End call' }).click()
     await page.close()
   }
+  results.sort((a, b) => a - b)
+  const n = results.length
+  console.log(
+    JSON.stringify({
+      n,
+      median: (results[Math.floor((n - 1) / 2)] + results[Math.floor(n / 2)]) / 2,
+      p95: results[Math.ceil(0.95 * n) - 1],
+      under800: results.filter((ms) => ms < 800).length,
+    })
+  )
 } finally {
   await browser.close()
 }

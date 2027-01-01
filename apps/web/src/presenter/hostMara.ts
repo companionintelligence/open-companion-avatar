@@ -66,10 +66,13 @@ async function warm(worker: Worker) {
   worker.onerror = worker.onmessage = null
 }
 
-export async function makeMara(element: HTMLElement, externalVoice = false) {
+export async function makeMara(element: HTMLElement, externalVoice = false, photo?: string) {
   const sdk = await pocketSDK()
   const worker = externalVoice ? undefined : new Worker('/pocket/assets/nano-0IiatWPF.js', { type: 'module' })
-  const loading = sdk.createAvatar(element, { character: 'mara', thrifty: true, voice, progress: () => {} })
+  const identity = photo
+    ? { photo: new Blob([Uint8Array.from(atob(photo), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }) }
+    : { character: 'mara' as const }
+  const loading = sdk.createAvatar(element, { ...identity, thrifty: true, voice, progress: () => {} })
   const [face] = await Promise.all([loading as Promise<Follower>, worker && warm(worker)]).catch((error) => {
     worker?.terminate()
     void loading.then(

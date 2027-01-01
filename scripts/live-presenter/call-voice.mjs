@@ -11,7 +11,7 @@ const voices = new Map([
 ])
 
 export function timedVoice(worker) {
-  return async (actor, text, signal) => {
+  return async (actor, text, signal, style) => {
     signal.throwIfAborted()
     const voice = voices.get(actor)
     if (!voice) throw Error('Unknown presenter')
@@ -24,7 +24,7 @@ export function timedVoice(worker) {
     })
     let reply
     try {
-      reply = await Promise.race([worker.call({ voice, text }, signal), interrupted])
+      reply = await Promise.race([worker.call({ voice, text, ...(style && { style }) }, signal), interrupted])
       signal.throwIfAborted()
     } finally {
       signal.removeEventListener('abort', cancel)

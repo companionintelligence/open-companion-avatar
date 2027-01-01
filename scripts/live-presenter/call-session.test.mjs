@@ -565,3 +565,35 @@ test('expire an abandoned draft, then accept the confirmed recording without rev
   assert.deepEqual(c.events(), ['intro', 'ready', 'heard', 'speech', 'speech', 'spoken'])
   assert.equal(c.chats().length, 2)
 })
+
+test('user notes stay out of the system role, model selection and later sessions', async (t) => {
+  const c = call(t, {
+    boot: { profile: { displayName: 'Fern', style: 'warm', memory: 'My garden has orchids.' } },
+  })
+  await tick()
+  c.send({ op: 'ask', text: 'What am I growing?' })
+  await tick()
+  const messages = c.chats()[0]
+  assert.match(messages[0].content, /Fern/)
+  assert.doesNotMatch(messages[0].content, /orchids/)
+  assert.equal(messages[1].role, 'user')
+  assert.match(messages[1].content, /orchids/)
+  assert.equal(messages.at(-1).content, 'What am I growing?')
+})
+
+test('profile choices cannot launch a model, worker or arbitrary image URL', async (t) => {
+  const c = call(t, { boot: { profile: { photo: 'https://invalid.example/' } } })
+  await tick()
+  assert.equal(c.requests.length, 0)
+  assert.deepEqual(c.events(), ['failure'])
+})
+
+test('standby checks local weights before extending the call model lifetime', async (t) => {
+  const { warm } = await import('./call-session.mjs')
+  const c = call(t)
+  await tick()
+  await warm(model, new AbortController().signal, true)
+  assert(c.requests.at(-2).url.endsWith('/show'))
+  assert(c.requests.at(-1).url.endsWith('/generate'))
+  assert.deepEqual(c.requests.at(-1).body, { model, stream: false, keep_alive: '1h' })
+})

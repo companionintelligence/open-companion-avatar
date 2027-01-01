@@ -4,23 +4,32 @@ import type { LineTimings } from '@ci-avatar/core/components/duet'
 import { createRoot } from 'react-dom/client'
 import { voice, warmVoices } from '../ensemble/voices'
 import { Dictation } from '../neural/dictation'
-import { Gaussian } from '../neural/Gaussian'
-import { voicesByHead, type Speech } from '../neural/voice'
+import { Gaussian, type GaussianSpeech } from '../neural/Gaussian'
+import { voicesByHead } from '../neural/voice'
 import { measureLips } from './measureLips'
+import { phraseExpression } from './phraseExpression'
+import type { CallPreferences } from './session'
 import { cueSpeech } from './hostPlayback'
 import { makeMara } from './hostMara'
 
 type Clip = { pcm: string; timings?: LineTimings }
+type Delivery = { gesture?: 'wave'; style?: CallPreferences['style']; reducedMotion?: boolean }
 type Actor = keyof typeof voicesByHead | 'mara'
 declare global {
   interface Window {
     deliverAudio: (id: number, start: number, clip?: Clip) => Promise<void>
     rendererFailed: () => void
     studio: {
-      open: (options: { actor: Actor; native: boolean }) => Promise<void>
+      open: (options: {
+        actor: Actor
+        native: boolean
+        photo?: string
+        body?: boolean
+        reducedMotion?: boolean
+      }) => Promise<void>
       appear: (visible: boolean) => Promise<void>
       listen: (pcm: string) => Promise<string>
-      speak: (turn: { id: number; text: string; clip?: Clip }) => Promise<void>
+      speak: (turn: { id: number; text: string; clip?: Clip } & Delivery) => Promise<void>
       stop: (id: number) => void
     }
   }
@@ -48,15 +57,24 @@ function decode(pcm: string) {
   return samples
 }
 
-async function makeGaussian(stage: HTMLElement, name: keyof typeof voicesByHead, native: boolean) {
+async function makeGaussian(
+  stage: HTMLElement,
+  name: keyof typeof voicesByHead,
+  native: boolean,
+  body?: boolean,
+  reducedMotion?: boolean
+) {
   const root = createRoot(stage)
   const cast = { people: [{ voice: voicesByHead[name] }] }
-  const show = (speech: (Speech & { lips: ReturnType<typeof measureLips> }) | null, onReady?: () => void) =>
+  const show = (speech: GaussianSpeech | null, onReady?: () => void, paused = false) =>
     root.render(
       <Gaussian
         name={name}
         speech={speech}
         thinking={false}
+        paused={paused}
+        body={body}
+        reducedMotion={reducedMotion}
         onReady={onReady}
         onError={window.rendererFailed}
       />
@@ -65,12 +83,16 @@ async function makeGaussian(stage: HTMLElement, name: keyof typeof voicesByHead,
   let until = 0
   const decoder = new OfflineAudioContext(1, 1, 24000)
   return {
+    // Keep the uploaded splats and shader programs. Wait for React to
+    // commit the frame-loop change before starting the browser capture.
+    appear: (visible: boolean) => new Promise<void>((ready) => show(null, ready, !visible)),
     async speak(
       text: string,
       onAudio: (buffer: AudioBuffer, at: number, timings?: LineTimings) => void,
       signal: AbortSignal,
       provided?: AudioBuffer,
-      timings?: LineTimings
+      timings?: LineTimings,
+      delivery: Delivery = {}
     ) {
       const buffer = provided ?? (await decoder.decodeAudioData(await voice(cast, 0, text, signal)))
       const lips = measureLips(text, buffer, timings)
@@ -79,7 +101,13 @@ async function makeGaussian(stage: HTMLElement, name: keyof typeof voicesByHead,
         onAudio(buffer, at, lips.timings)
       )
       until = start + buffer.duration * 1000
-      show({ text, start, duration: buffer.duration, lips })
+      // Standbys have no caller preferences until claimed. Preserve a quiet
+      // caller's setting during the silent gaps and after an interruption.
+      reducedMotion = delivery.reducedMotion ?? reducedMotion
+      const expression = reducedMotion
+        ? undefined
+        : phraseExpression(text, buffer.duration, lips.sample, delivery.style)
+      show({ text, start, duration: buffer.duration, lips, gesture: delivery.gesture, expression })
     },
     close: () => root.unmount(),
     reset() {
@@ -94,22 +122,23 @@ if (location.hostname === '127.0.0.1' && typeof window.deliverAudio === 'functio
   let active: { id: number; controller: AbortController } | undefined
   let face: Awaited<ReturnType<typeof makeGaussian | typeof makeMara>>
   window.studio = {
-    async open({ actor: name, native }) {
+    async open({ actor: name, native, photo, body, reducedMotion }) {
       const stage = document.getElementById('stage')!
       const [loaded] = await Promise.all([
-        name === 'mara' ? makeMara(stage, native) : makeGaussian(stage, name, native),
+        name === 'mara'
+          ? makeMara(stage, native, photo)
+          : makeGaussian(stage, name, native, body, reducedMotion),
         ears.loadRecognizer(() => {}),
       ])
       face = loaded
     },
     appear(visible) {
-      if (!('appear' in face)) throw Error('Only Mara supports standby')
       return face.appear(visible)
     },
     listen(pcm) {
       return ears.transcribe(decode(pcm))
     },
-    async speak({ id, text, clip }) {
+    async speak({ id, text, clip, ...delivery }) {
       let supplied: AudioBuffer | undefined
       if (clip) {
         const samples = decode(clip.pcm)
@@ -131,7 +160,8 @@ if (location.hostname === '127.0.0.1' && typeof window.deliverAudio === 'functio
         },
         controller.signal,
         supplied,
-        clip?.timings
+        clip?.timings,
+        delivery
       )
       await delivered
     },

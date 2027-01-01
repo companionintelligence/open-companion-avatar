@@ -11,6 +11,8 @@ export interface PortraitSignal {
   focus?: THREE.Vector3
   /** Current smoothed look from the active skeleton, before blink or speech. */
   emotionTargets?: Readonly<Record<string, number>>
+  /** Phrase cues sampled on the audio clock. The two angles are in radians. */
+  expression?: { pitch: number; roll: number; smile: number }
   audio: AudioLipSyncState | null
   text: string
   startTime: number

@@ -32,13 +32,15 @@ export type MotionRuntime = {
 
 function encode(values: Float32Array) {
   const bytes = new Uint8Array(values.buffer, values.byteOffset, values.byteLength)
+  if ('toBase64' in bytes && typeof bytes.toBase64 === 'function') return bytes.toBase64() as string
   let raw = ''
   for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192))
   return btoa(raw)
 }
 function floats(input: string, size: number) {
   if (input.length !== 4 * Math.ceil((size * 4) / 3)) throw Error('Bad motion length')
-  const bytes = Uint8Array.from(atob(input), (c) => c.charCodeAt(0))
+  const decode = (Uint8Array as typeof Uint8Array & { fromBase64?: (input: string) => Uint8Array }).fromBase64
+  const bytes = decode ? decode(input) : Uint8Array.from(atob(input), (c) => c.charCodeAt(0))
   const output = new Float32Array(bytes.buffer)
   if (output.length !== size || !output.every(Number.isFinite)) throw Error('Bad motion tensor')
   return output

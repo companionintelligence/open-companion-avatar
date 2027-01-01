@@ -117,6 +117,30 @@ The [acceptance script](../check-host-call.mjs) needs ffmpeg. It uses bundled sp
 
 The [Mara benchmark](../measure-host-call.mjs) opens fresh mobile Chromium sessions and injects a bundled question using Web Audio. Allow eight seconds between sessions for standby. `ready` measures navigation to the ready UI. `total` measures from the last input sample above 0.01 to the first scheduled 24 kHz response sample above 160/32768, including pause detection. `confirm` and `afterConfirm` give the two portions of that interval when the phone confirms a draft. All times are milliseconds. A run on the host through the private HTTPS address excludes the physical handset, its speakers and the cellular leg.
 
+## One picker for calls
+
+Use **All** on the phone to change a face, voice, speaking style or name. The [picker tests](../../apps/web/src/presenter/PhoneCall.dom.test.tsx) cover photo permission, availability and optional saving. **Start call** opens a fresh conversation. Saved profiles, including the portrait and notes, use this browser’s local storage. Anyone with access to that browser profile can read them. Delete a saved profile in the picker to remove it. Notes are explicit preferences, separate from the four recent exchanges in the current connection. See the [profile and session tests](call-session.test.mjs).
+
+Set the options you want on the host before starting the gateway. Leave them unset to keep the smaller installation.
+
+```sh
+export CALL_CAST_STANDBY=1 CALL_PHOTOS=1 CALL_BODIES=1
+# Optional for Mara with native Kokoro and the local AMD launcher
+export CALL_FLASHHEAD=/absolute/path/to/launch CALL_FLASH_GPUS=0,1
+```
+
+- [Standby](call-host.test.mjs) starts a separate, unused renderer for each of the five presets when idle and refreshes the [local chat model](call-session.test.mjs). Each connection consumes its slot. Reconnecting immediately or using the same actor twice can require a fresh load. Extra portraits and full-body views also load on demand.
+- [Photo calls](../check-call-cast.mjs) include the 18 fictional adult portraits in [cast](../../apps/web/src/presenter/cast), generated offline with RealVisXL V5.0 Lightning (revision `f4454158cedaab9f0688c199561d6c92525f3a85`). The installer needs no image generator. Use a centered portrait you have permission to animate. The phone crops and re-encodes it, then sends the square JPEG and selected settings to this host for the call. The [host](call-profiles.test.mjs) accepts no image URLs. These portraits use Pocket. The four [animated body rigs](../../packages/core/src/components/neural/callMotion.node.test.ts) work with Jane, Jack, John and Sasha. [Expression tests](../../apps/web/src/presenter/phraseExpression.node.test.ts) cover speech emphasis and reduced motion.
+- Install [native voices](#timed-kokoro-voices) to use all five voice choices. See [optional consented voices](CLONES.md) for private references. Cloning can add seconds. The gateway does not synthesize provisional speech in a cloned voice.
+- For FlashHead, use the [AMD launcher](../../docs/NEURAL-PLUGINS.md#flashhead-on-amd) with its models installed locally. Use `CALL_FLASH_GPUS=0` for a single card. The [pool tests](call-profiles.test.mjs) cover individual GPU reservations and stale pictures. Each worker holds Mara on its own GPU. Open `/call?presenter=mara&renderer=flash` once ready or choose FlashHead in **All**. The [gateway](call-host.mjs) keeps Pocket on the same speech clock for listening, startup and late frames. The FlashHead badge indicates the worker assigned at connection.
+
+Run these [gallery](../check-call-cast.mjs) and [timing](../measure-host-call.mjs) checks against a configured private host. The second uses five different recordings in one hands-free call. It requires FlashHead pictures on every turn and reports the median, nearest-rank p95 and count below 800 ms. Add `--cast` to repeat the same questions with every preset. Use more runs to characterize the tail.
+
+```sh
+node scripts/check-call-cast.mjs https://your-host.your-tailnet.ts.net:15847
+node scripts/measure-host-call.mjs https://your-host.your-tailnet.ts.net:15847 1 --flash --conversation
+```
+
 ## Data flow and limits
 
 - The [phone](../../apps/web/src/presenter/PhoneCall.tsx) captures English speech in short turns, plays 24 kHz audio and draws a live JPEG stream. Hands-free mode keeps the microphone open while connected. The [voice gate](../../apps/web/src/presenter/voiceGate.ts) bounds each utterance to 19 seconds. Use headphones if the speaker triggers interruptions.

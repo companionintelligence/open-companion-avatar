@@ -163,6 +163,16 @@ def _bank(directory, encode, rates, calls):
         rate = rates[voice]
         if calls:
             text, rate, tail = delivery(text, rate)
+            # Shape timing inside Kokoro, so every mouth cue uses the
+            # duration generated for this reading, including quiet speech.
+            cadence = {None: (1., 1.), "bright": (1.045, .8), "direct": (1.025, .7),
+                       "warm": (.98, 1.08), "calm": (.94, 1.3)}
+            style = req.get("style")
+            if style not in cadence:
+                raise ValueError("Unknown delivery style")
+            speed, pause = cadence[style]
+            rate *= speed
+            tail = round(tail * pause)
         styles = packs[voice]
         pronounce = pronouncers[voice.startswith("b")]
         units = [c for c in pronounce(text)[0] if c in vocab]

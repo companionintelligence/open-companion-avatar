@@ -1,0 +1,214 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { PhoneCall } from './PhoneCall'
+import { callFeatures, forgetProfile, portraitJPEG, saveProfile, savedCast, validName } from './callProfiles'
+import type { CallActor, CallPreferences, State } from './session'
+
+let engine: State['engine']
+const calls: { actor: CallActor; prefs: CallPreferences; close: () => void }[] = []
+vi.mock('./session', () => ({
+  PresenterSession: class {
+    close = vi.fn()
+    constructor(
+      actor: CallActor,
+      _canvas: unknown,
+      sink: (state: State) => void,
+      _portrait: unknown,
+      _voiceFirst: boolean,
+      prefs: CallPreferences,
+    ) {
+      calls.push({ actor, prefs, close: this.close })
+      sink({ phase: 'Ready', idle: true, video: true, error: '', caption: '', engine })
+    }
+  },
+}))
+
+const features = document.createElement('script')
+features.id = 'call-features'
+features.type = 'application/json'
+
+beforeEach(() => {
+  const proto = HTMLDialogElement.prototype
+  Object.defineProperties(proto, {
+    showModal: {
+      configurable: true,
+      value() {
+        this.setAttribute('open', '')
+      },
+    },
+    close: {
+      configurable: true,
+      value() {
+        this.removeAttribute('open')
+      },
+    },
+  })
+  features.textContent = JSON.stringify({ flash: ['jane'], photos: true, body: true, clones: ['Kit'] })
+  document.body.append(features)
+  history.replaceState(null, '', '/call?presenter=jane')
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw Error('offline')
+    }),
+  )
+})
+afterEach(() => {
+  cleanup()
+  features.remove()
+  calls.length = 0
+  engine = undefined
+  localStorage.clear()
+  history.replaceState(null, '', '/')
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+function openPicker() {
+  fireEvent.click(screen.getByRole('button', { name: 'All avatars and settings' }))
+  return within(screen.getByRole('dialog'))
+}
+
+it('switches the five presenters on the same page, releases the old call and keeps sharing opt-in', () => {
+  render(<PhoneCall />)
+  const nav = within(screen.getByRole('navigation'))
+  expect(calls[0].actor).toBe('jane')
+  for (const name of ['Mara', 'John', 'Jack', 'Sasha']) {
+    const previous = calls.at(-1)!
+    fireEvent.click(nav.getByRole('button', { name }))
+    expect(previous.close).toHaveBeenCalled()
+    expect(calls.at(-1)?.actor).toBe(name.toLowerCase())
+    expect(location.search).toBe('?presenter=' + name.toLowerCase())
+  }
+  const panel = openPicker()
+  expect(panel.queryByRole('button', { name: 'FlashHead' })).toBeNull()
+  fireEvent.click(panel.getByRole('button', { name: 'Jane' }))
+  fireEvent.click(panel.getByRole('button', { name: 'Full body' }))
+  fireEvent.click(panel.getByRole('button', { name: 'FlashHead' }))
+  fireEvent.change(panel.getByLabelText('Name'), { target: { value: 'Zoë' } })
+  fireEvent.change(panel.getByLabelText('Voice'), { target: { value: 'clone:Kit' } })
+  fireEvent.change(panel.getByLabelText('Personality'), { target: { value: 'warm' } })
+  fireEvent.change(panel.getByLabelText(/Memory/), { target: { value: 'Our dog is Mo.' } })
+  expect(calls).toHaveLength(5)
+  fireEvent.click(panel.getByRole('button', { name: 'Start call' }))
+  expect(calls.at(-1)?.prefs).toEqual({
+    displayName: 'Zoë',
+    clone: 'Kit',
+    style: 'warm',
+    memory: 'Our dog is Mo.',
+    flash: true,
+  })
+  expect(location.search).toBe('?presenter=jane&renderer=flash')
+  expect(document.title).not.toContain('Zoë')
+  expect(localStorage.length).toBe(0)
+})
+
+it('stores a chosen profile only on request and never sends it from a deep link', () => {
+  render(<PhoneCall />)
+  const panel = openPicker()
+  fireEvent.change(panel.getByLabelText('Name'), { target: { value: 'River' } })
+  fireEvent.change(panel.getByLabelText(/Memory/), { target: { value: 'Green' } })
+  fireEvent.click(panel.getByLabelText(/Save this avatar/))
+  fireEvent.click(panel.getByRole('button', { name: 'Save and call' }))
+  cleanup()
+  render(<PhoneCall />)
+  expect(calls.at(-1)?.prefs).toEqual({})
+  const saved = openPicker()
+  fireEvent.click(saved.getByRole('button', { name: 'River' }))
+  expect((saved.getByLabelText(/Memory/) as HTMLTextAreaElement).value).toBe('Green')
+  fireEvent.click(saved.getByRole('button', { name: 'Remove saved avatar' }))
+  fireEvent.click(saved.getByRole('button', { name: /Confirm removal/ }))
+  expect(localStorage.length).toBe(0)
+})
+
+it('only sends a private photo after permission and explicit selection, re-encoded without the original file', async () => {
+  const image = { width: 810, height: 1280, close: vi.fn() }
+  vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(image))
+  const drawImage = vi.fn()
+  const canvas: { getContext(type: '2d'): Pick<CanvasRenderingContext2D, 'drawImage'> | null } =
+    HTMLCanvasElement.prototype
+  vi.spyOn(canvas, 'getContext').mockReturnValue({ drawImage })
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,/9j/2Q==')
+  render(<PhoneCall />)
+  const panel = openPicker()
+  const file = new File(['EXIF'], 'location.jpg', { type: 'image/jpeg' })
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } })
+  const permission = await panel.findByRole('checkbox', { name: /my face/ })
+  expect(drawImage).toHaveBeenCalledWith(image, 0, 235, 810, 810, 0, 0, 512, 512)
+  expect(image.close).toHaveBeenCalledOnce()
+  const call = panel.getByRole('button', { name: 'Start call' })
+  expect(call.hasAttribute('disabled')).toBe(true)
+  expect(calls).toHaveLength(1)
+  fireEvent.change(panel.getByLabelText('Name'), { target: { value: 'Robin' } })
+  fireEvent.click(permission)
+  fireEvent.click(call)
+  expect(calls.at(-1)?.prefs).toEqual({ displayName: 'Robin', photo: '/9j/2Q==' })
+  expect(calls.at(-1)?.actor).toBe('mara')
+  expect(localStorage.length).toBe(0)
+})
+
+it('accepts only same-origin gallery entries, disables unavailable modes and rejects malformed images', async () => {
+  const guest = { name: 'Ari', photo: '/assets/presenter/cast/ari.jpg', voice: 'jane' }
+  features.textContent = JSON.stringify({
+    photos: true,
+    cast: [
+      guest,
+      { ...guest, photo: 'https://example.com/a.jpg' },
+      { ...guest, photo: '/assets/presenter/cast/../a.jpg' },
+    ],
+  })
+  expect(callFeatures().cast).toEqual([guest])
+  expect(validName('Name\nchange')).toBe(false)
+  expect(validName('अमन')).toBe(true)
+  expect(validName('Ana-María')).toBe(true)
+  const saved = saveProfile({ actor: 'jane', prefs: { flash: true, clone: 'Kit' } })
+  expect(savedCast({}).list[0].prefs).toEqual({})
+  forgetProfile(saved.id)
+  await expect(portraitJPEG(new Blob([], { type: 'image/svg+xml' }))).rejects.toThrow(/JPEG/)
+})
+
+it('accepts FlashHead shortcuts only for announced presets and refreshes warmup status on picker open', async () => {
+  history.replaceState(null, '', '/call?presenter=mara&renderer=flash')
+  const refresh = vi.fn(async () => Response.json({ flash: ['mara'] }))
+  vi.stubGlobal('fetch', refresh)
+  render(<PhoneCall />)
+  expect(calls[0].prefs).toEqual({})
+  expect(refresh).not.toHaveBeenCalled()
+  const panel = openPicker()
+  await panel.findByRole('button', { name: 'FlashHead' })
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(refresh).toHaveBeenCalledWith('/call?features=1', expect.objectContaining({ cache: 'no-store' }))
+  cleanup()
+  features.textContent = JSON.stringify({ flash: ['mara'] })
+  engine = 'flash'
+  render(<PhoneCall />)
+  expect(calls.at(-1)?.prefs).toEqual({ flash: true })
+  expect(screen.getByText('FlashHead')).toBeTruthy()
+  cleanup()
+  engine = 'pocket'
+  render(<PhoneCall />)
+  expect(screen.getByText('Pocket backup')).toBeTruthy()
+  expect(screen.getByRole('link', { name: /Steve Darlow/ })).toBeTruthy()
+})
+
+it('updates saved FlashHead options when the host finishes loading or loses the renderer', async () => {
+  const refresh = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ flash: ['mara'] }))
+    .mockResolvedValueOnce(Response.json({ flash: [] }))
+  vi.stubGlobal('fetch', refresh)
+  saveProfile({ actor: 'mara', prefs: { displayName: 'Ria', flash: true } })
+  render(<PhoneCall />)
+  const panel = openPicker()
+  await panel.findByRole('button', { name: /FlashHead with Mara/ })
+  fireEvent.click(panel.getByRole('button', { name: 'Ria' }))
+  expect(panel.getByRole('button', { name: 'FlashHead' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(panel.getByRole('button', { name: 'Save and call' }))
+  expect(calls.at(-1)?.prefs.flash).toBe(true)
+  features.textContent = JSON.stringify({ flash: ['mara'] })
+  const next = openPicker()
+  await waitFor(() => expect(next.queryByRole('button', { name: 'FlashHead' })).toBeNull())
+  fireEvent.click(next.getByRole('button', { name: 'Ria' }))
+  fireEvent.click(next.getByRole('button', { name: 'Save and call' }))
+  expect(calls.at(-1)?.prefs.flash).toBeUndefined()
+})
