@@ -239,6 +239,7 @@ public final class PocketMic extends Plugin {
         volatile int turn;
         OfflineEar ear;
         boolean primed, prepareNext;
+        PocketTurnPriority priority;
         long finishedAt;
         final PocketEndpoint.Packets packets = new PocketEndpoint.Packets();
         long queued, peakQueue, decodeTime, decodeCpu, decoderStart, onsetWait;
@@ -313,6 +314,7 @@ public final class PocketMic extends Plugin {
                     }
                 } finally {
                     cancelled = true;
+                    releasePriority();
                     packets.clear();
                     source.stop();
                     try { reader.join(); } finally { source.close(); }
@@ -353,7 +355,13 @@ public final class PocketMic extends Plugin {
             primed = true;
         }
 
+        private void releasePriority() {
+            if (priority != null) priority.close();
+            priority = null;
+        }
+
         @Override public void begin() throws Exception {
+            priority = PocketTurnPriority.acquire();
             prepareNext = false;
             turn++;
             peakQueue = queued;
@@ -387,6 +395,7 @@ public final class PocketMic extends Plugin {
             packets.clear();
             String text = valid ? ear.finish() : "";
             long finalized = System.nanoTime();
+            releasePriority();
             if (text.isEmpty()) {
                 dispatch(event("misfire", null), 0);
             } else {

@@ -17,7 +17,7 @@ final class PocketReplyWork {
     <T> T run(String op, Callable<T> work) throws Exception {
         if (!"begin".equals(op) && !"next".equals(op) && !"speech".equals(op)) return work.call();
         active.incrementAndGet();
-        try {
+        try (PocketTurnPriority ignored = PocketTurnPriority.acquire()) {
             return work.call();
         } finally {
             // Publish the grace period before releasing the last worker.
