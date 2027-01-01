@@ -64,6 +64,9 @@ The [17 featured presets](https://github.com/EnterLocus/locus-web/blob/c0ca79f48
 
 Choose a title to visit with an avatar. Try the two lines beside it, then say “Turn on the signal”. The [visit tests](../packages/core/src/components/scene/environment/locus/visit.node.test.ts) exercise the walks, story answers and lamp in each scene.
 
+For free conversation, choose **Live AI** on the tour panel before entering VR. The [guide tests](../packages/core/src/components/scene/environment/locus/personas.node.test.ts) check each companion and scene objective. The [hosted dialogue tests](../apps/web/src/ensemble/locus.node.test.ts) check the context sent to Cloudflare Workers AI, including the current signal, the visitor’s message and up to six recent exchanges. [Saving history](../packages/core/src/services/llm/locusChat.dom.test.ts) in this browser is optional. Enable **Remember our conversation** to resume a saved visit, or choose **Forget conversation** to clear it.
+
+
 **Original** opens the same preset on web.enterlocus.com. The observations and suggestions refer to that viewer, which uses its own starting camera. We checked its opening frames in desktop Chromium at 880 × 550 with sound off, matching the room and view IDs and waiting for the loading cover to fade.
 
 | Visit | Ask your companion | Original opening view | Suggested improvement |

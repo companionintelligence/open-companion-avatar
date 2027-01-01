@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { PerspectiveCamera, Vector3 } from 'three'
 import type { Action, Point } from '@ci-avatar/engine/walk'
 
+import { LOCUS_SCENES } from '../../gallery/locusScenes'
+import { dioramaView } from '../environment/dioramas/view'
+import { locusVisit } from '../environment/locus/visit'
+import { worlds } from '../environment/scenes/worlds'
 import {
   Onlooker, carry, conversationView, fitConversation, lookAngles, wasDrag, type Anchor, type Lens, type Subject
 } from './onlooker'
@@ -154,6 +158,64 @@ describe('the flat-screen camera', () => {
     const rise = (height: number) => Math.atan2(height - picture.camera.y, apart(picture))
     return Math.tan(rise(head * 1.12) - rise(picture.target.y)) / half
   }
+
+  it.each(worlds)('frames the first action after the opening cast shot in $id on a phone', ({ stage, look }) => {
+    const aspect = 390 / 844
+    const opening = dioramaView(aspect, 0)
+    const { start } = stage
+    const place = ([x, y, z]: number[]) => ({ x: start.x + x, y, z: start.z + z })
+    const picture = { camera: place(opening.position), target: place(opening.target) }
+    const through = { ...phone, wide: half * aspect, landmark: look.landmark }
+    const eye = new Onlooker()
+    run(eye, picture, 1, { ...standing, ...start }, phone)
+    const [parcel, , receiver] = stage.things
+    hear(eye, picture, { do: 'fetch', what: parcel.id, to: receiver.id })
+    walk(eye, picture, start, parcel.stand!, through)
+    walk(eye, picture, parcel.stand!, receiver.stand!, through)
+    hear(eye, picture, { do: 'use', what: receiver.id, on: true })
+    const [x, y, z] = receiver.at
+    const actor = { ...standing, ...receiver.stand!, shows: { x, y, z, size: receiver.size } }
+    run(eye, picture, 1, actor, through)
+    for (const side of [-0.28, 0.28]) {
+      expect(Math.abs(seen(picture, { ...actor, x: actor.x + side, y: 1.25 }, through).x)).toBeLessThan(0.95)
+    }
+    const edge = receiver.size![0] / 2
+    for (const side of [-edge, edge]) {
+      expect(Math.abs(seen(picture, { x: x + side, y, z }, through).x)).toBeLessThan(1)
+    }
+  })
+
+  it.each(LOCUS_SCENES)('keeps the guide and signal in the portrait frame in $title', ({ id }) => {
+    const { stage, look } = locusVisit(id)
+    const picture = {
+      camera: { x: 0, y: standing.head, z: look.portraitCameraDistance },
+      target: { x: 0, y: standing.head - look.portraitCameraTargetDrop, z: 0 }
+    }
+    const eye = new Onlooker()
+    const [viewpoint, lamp] = stage.things
+    run(eye, picture, 1, standing, phone)
+    hear(eye, picture, { do: 'show', what: viewpoint.id })
+    walk(eye, picture, stage.start, viewpoint.stand!, phone)
+    hear(eye, picture, { do: 'use', what: lamp.id, on: true })
+    walk(eye, picture, viewpoint.stand!, lamp.stand!, phone)
+    const [x, y, z] = lamp.at
+    const guide = { ...standing, ...lamp.stand!, shows: { x, y, z, size: lamp.size } }
+    run(eye, picture, 1, guide, phone)
+    expect(Math.abs(seen(picture, { ...guide, y: guide.head }, phone).x)).toBeLessThan(0.8)
+    expect(Math.abs(seen(picture, guide.shows, phone).x)).toBeLessThan(0.95)
+  })
+
+  it('leaves a portrait orbit alone when the visitor takes over during a world action', () => {
+    const eye = new Onlooker()
+    const picture = view()
+    const through = { ...phone, landmark: worlds[0].look.landmark }
+    hear(eye, picture, go)
+    run(eye, picture, 1, standing, through)
+    eye.grasp()
+    picture.target.x = 0.24
+    run(eye, picture, 1, standing, through)
+    expect(picture.target.x).toBeCloseTo(0.24)
+  })
 
   it('keeps the mill blades and the visitor’s feet in view at the end of a trail', () => {
     const eye = new Onlooker()

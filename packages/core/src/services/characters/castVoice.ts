@@ -1,3 +1,5 @@
+import type { LocusId } from '../../components/gallery/locusScenes'
+import { locusVoice } from './locusVoice'
 import type { TTSConfig } from '../tts/ttsConfig'
 import { DEFAULT_VITS_VOICE } from '../tts/vitsVoice'
 import { AvatarOptions } from '../../components/scene/avatar/AvatarOptions'
@@ -14,7 +16,16 @@ export const greg: Character = {
   voice: { kokoro: 'am_echo', gender: 'male', accent: 'en-US' }
 }
 
-export function sceneVoice(settings: TTSConfig, avatar: string, host: string | undefined, scripted: boolean) {
+export function sceneVoice(
+  settings: TTSConfig, avatar: string, host: string | undefined, scripted: boolean, locus?: LocusId
+) {
+  if (locus) {
+    const person = avatar === greg.source ? greg : characterFor(avatar)
+    const base = castVoice(settings, person, false)
+    // castVoice returns the original settings for an explicit speaker or an unsupported engine.
+    if (person && base === settings) return settings
+    return locusVoice(base, avatar, person?.id)
+  }
   if (!host && scripted && settings.mode === 'browser' && avatar === greg.source)
     return castVoice(settings, greg, true)
   const character = characterFor(avatar)

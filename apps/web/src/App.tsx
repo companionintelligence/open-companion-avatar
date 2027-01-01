@@ -8,6 +8,7 @@ import { DioramaControls } from './DioramaControls'
 import { useWorldStory } from './useWorldStory'
 import { useTouchscreen } from './touch/useTouchscreen'
 import { TouchControls } from './touch/TouchControls'
+import { useLocusConversation } from './useLocusConversation'
 import { SceneConsole } from './SceneConsole'
 import type { XRStore } from '@react-three/xr'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -296,7 +297,7 @@ export const App = () => {
       tts: actor ? castVoice({
         ...ttsSettings, voice: '', recordings: undefined,
         pocketTts: ttsSettings.pocketTts && { ...ttsSettings.pocketTts, voice: '' }
-      }, actor.character, false) : sceneVoice(ttsSettings, selectedModel, scene?.host, llmSettings.llm_provider === 'script'),
+      }, actor.character, false) : sceneVoice(ttsSettings, selectedModel, scene?.host, llmSettings.llm_provider === 'script', scene?.locus),
       stt: sttSettings,
       autoSubmitEnabled: appState.autoSubmitEnabled,
       bargeInEnabled: appState.bargeInEnabled,
@@ -342,6 +343,10 @@ export const App = () => {
     // Words from before the lost ones may still arrive, and so may the reply to them. Neither ends the notice.
     onNextInput: () => setMicProblem((problem) => (problem === 'unheard' ? null : problem))
   })
+  const guide = useLocusConversation(
+    !studio && !inRoom && !showOnboarding && llmSettings.llm_provider === 'script' ? scene?.locus : undefined,
+    selectedModel, agent.actions
+  )
   useEffect(() => {
     if (appState.microphone) setMicProblem(null)
   }, [appState.microphone])
@@ -561,6 +566,7 @@ export const App = () => {
         )}
         {!company && (scene && tour ? !controlsOpen && <SceneConsole
           scene={scene}
+          guide={guide}
           host={avatarName ?? 'Your guide'}
           framing={framing}
           onFramingChange={setFraming}
@@ -593,7 +599,7 @@ export const App = () => {
             messages={agent.state.messages.map((id) => 
               agent.services.conversation.actions.getMessagebyId(id)
             )}
-            activationState={sessionState}
+            activationState={guide?.session ? 'chat-only' : sessionState}
             onReport={handleReport}
           />
         </div>
