@@ -1,6 +1,7 @@
-"""Exercise June's timestamped worker without downloading models or opening a socket."""
+"""Exercise timestamped voices without downloading models or opening a socket."""
 import base64
 import json
+import os
 import tempfile
 import unittest
 from concurrent.futures import Future
@@ -31,6 +32,7 @@ class JuneTests(unittest.TestCase):
         self.early = Mock(return_value=lambda text: (text[::-1], None))
         misaki = Stub(en=en, espeak=Stub(EspeakFallback=Mock(), EspeakG2P=self.early))
         ort = Stub(SessionOptions=Mock(), InferenceSession=Mock(return_value=self.session))
+        self.ort = ort
         self.modules = patch.dict("sys.modules", onnxruntime=ort, misaki=misaki)
         self.modules.start()
         self.addCleanup(self.modules.stop)
@@ -94,6 +96,24 @@ class JuneTests(unittest.TestCase):
             self.session.run.return_value = audio, np.array(frames)
             with self.assertRaises(ValueError):
                 synth(self.phrase)
+
+    def test_call_voices_share_one_model_and_match_the_language_and_duration(self):
+        from timed_kokoro import call_voices
+        root = Path(os.environ["AVATAR_JUNE_ONNX_DIR"])
+        for name in ("af_heart", "am_michael", "bm_george", "af_bella"):
+            np.ones((510, 256), dtype="<f4").tofile(root / ("voices/" + name + ".bin"))
+        with patch("timed_kokoro._english", side_effect=lambda british: (
+            lambda text: ("ab" if british else "ba", []))) as g2p:
+            speak = call_voices(str(root), speech.timed_clip)
+            for voice in ("af_heart", "bf_emma", "am_michael", "bm_george", "af_bella"):
+                audio = speak({"text": "A greeting!", "voice": voice})
+                self.assertEqual(audio["ipa"][0][1], "a" if voice.startswith("b") else "b")
+                self.assertEqual(audio["rate"], 24000)
+                self.assertEqual(len(base64.b64decode(audio["pcm"])), 6000)
+            self.assertEqual(g2p.call_count, 2)
+            self.ort.InferenceSession.assert_called_once()
+            with self.assertRaises(ValueError):
+                speak({"text": "No.", "voice": "../unknown"})
 
     def test_missing_dictionary_or_untimed_model_stops_startup(self):
         self.packaged.return_value = False

@@ -1,0 +1,124 @@
+// AudioContext.currentTime is the render clock. Bluetooth and other output
+// buffers can put the listener several pictures behind it.
+export function audibleTime(context: AudioContext) {
+  const now = context.currentTime
+  const stamp = context.getOutputTimestamp?.()
+  if (stamp?.contextTime && stamp.performanceTime) {
+    const age = (performance.now() - stamp.performanceTime) / 1000
+    const played = stamp.contextTime + age
+    if (age >= 0 && age < 0.2 && played <= now && now - played <= 0.5) return played
+  }
+  const latency = (context.outputLatency || 0) + (context.baseLatency || 0)
+  return Math.max(0, now - Math.min(0.5, Math.max(0, latency)))
+}
+
+type Frame = { sample: number; jpeg?: string; image?: ImageBitmap }
+
+// The live host uses the same 24 kHz sample offsets for picture and sound.
+// Decode ahead, but present only when the audio device reaches that sample.
+// Legacy hosts and idle blinks retain the single latest untagged JPEG.
+export class PhonePortrait {
+  private frames: Frame[] = []
+  private last = -1
+  private idle?: string
+  private decoding = false
+
+  private readonly decode: (jpeg: string) => Promise<ImageBitmap>
+  private readonly draw: (image: ImageBitmap) => void
+
+  constructor(decode: (jpeg: string) => Promise<ImageBitmap>, draw: (image: ImageBitmap) => void) {
+    this.decode = decode
+    this.draw = draw
+  }
+
+  push(jpeg: string, sample?: number) {
+    if (typeof jpeg !== 'string' || !jpeg || jpeg.length > 3000000) return
+    if (sample === undefined) this.idle = jpeg
+    else {
+      if (!Number.isSafeInteger(sample) || sample <= this.last || sample >= 60 * 24000) return
+      this.last = sample
+      this.idle = undefined
+      // 400 ms at 30 fps. Never keep a whole turn on a stalled phone.
+      if (this.frames.length >= 12) this.frames.shift()?.image?.close()
+      this.frames.push({ sample, jpeg })
+    }
+    void this.pump()
+  }
+
+  private async pump() {
+    if (this.decoding) return
+    this.decoding = true
+    for (;;) {
+      const frames = this.frames
+      const next = frames.find((frame) => frame.jpeg)
+      const jpeg = next?.jpeg ?? (this.last < 0 ? this.idle : undefined)
+      if (!jpeg) break
+      if (next) next.jpeg = undefined
+      else this.idle = undefined
+      let image: ImageBitmap | undefined
+      try {
+        image = await this.decode(jpeg)
+        if (
+          frames !== this.frames ||
+          !image.width ||
+          !image.height ||
+          image.width > 2048 ||
+          image.height > 2048
+        )
+          continue
+        if (!next) {
+          if (this.last < 0) this.draw(image)
+        } else if (frames.includes(next)) {
+          next.image = image
+          image = undefined
+        }
+      } catch {
+        // A damaged picture cannot hold up sound or the next decode.
+      } finally {
+        image?.close()
+        if (next && !next.image) {
+          const index = frames.indexOf(next)
+          if (index >= 0) frames.splice(index, 1)
+        }
+      }
+    }
+    this.decoding = false
+  }
+
+  paint(sample: number) {
+    // A network burst or missed paint can make several images due at once.
+    // Skip compressed backlog, keeping a decode already in flight and the
+    // newest due frame. Never replay stale mouth poses after a long stall.
+    for (let i = this.frames.length - 2; i >= 0; i--) {
+      if (this.frames[i].jpeg && this.frames[i + 1].sample <= sample) this.frames.splice(i, 1)
+    }
+    let due: ImageBitmap | undefined
+    while (this.frames.length && this.frames[0].sample <= sample) {
+      const first = this.frames[0]
+      const stale = sample - first.sample > 24000 * 0.12
+      if (!stale && !first.image) break
+      this.frames.shift()
+      if (stale) first.image?.close()
+      else if (first.image) {
+        due?.close()
+        due = first.image
+      }
+    }
+    if (!due) return
+    try {
+      this.draw(due)
+    } catch {
+      // A transient canvas error must not stop the playback clock.
+    } finally {
+      due.close()
+    }
+  }
+
+  reset(discardIdle: boolean) {
+    for (const frame of this.frames) frame.image?.close()
+    this.frames = []
+    this.last = -1
+    if (discardIdle) this.idle = undefined
+    else void this.pump()
+  }
+}

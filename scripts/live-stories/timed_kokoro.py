@@ -1,4 +1,4 @@
-"""Offline June-only worker. No Hub calls, PyTorch checkpoint loader or synthetic warm-up."""
+"""Offline timestamped voices for June and private calls. No Hub calls, PyTorch checkpoint loader or synthetic warm-up."""
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -7,12 +7,12 @@ from pathlib import Path
 import numpy as np
 
 
-def _english():
+def _english(british=True):
     from misaki import en, espeak
     # Misaki may try a network install if the dictionary is missing.
     if not en.spacy.util.is_package("en_core_web_sm"):
         raise RuntimeError("Install en_core_web_sm offline first")
-    return en.G2P(trf=False, british=True, fallback=espeak.EspeakFallback(british=True))
+    return en.G2P(trf=False, british=british, fallback=espeak.EspeakFallback(british=british))
 
 
 def _background_english():
@@ -50,43 +50,65 @@ def _pronouncer():
 
 
 def june_voice(directory, encode):
+    return _bank(directory, encode, {"bf_emma": 1.06}, False)
+
+
+def call_voices(directory, encode):
+    # Voice pack names are fixed locally. A caller cannot supply an asset path.
+    return _bank(directory, encode, {
+        "af_heart": 1.02, "am_michael": 1.04, "bf_emma": 1.0,
+        "bm_george": 1.03, "af_bella": 1.01,
+    }, True)
+
+
+def _bank(directory, encode, rates, calls):
     root = Path(directory)
     if not root.is_absolute():
         raise ValueError("Expected an absolute model directory")
     with (root / "tokenizer.json").open(encoding="utf8") as file:
         vocab = json.load(file)["model"]["vocab"]
-    styles = np.fromfile(root / "voices/bf_emma.bin", dtype="<f4").reshape(510, 1, 256)
-    if not np.isfinite(styles).all():
-        raise ValueError("Invalid style pack")
+    packs = {}
+    for name in rates:
+        styles = np.fromfile(root / "voices" / (name + ".bin"), dtype="<f4").reshape(510, 1, 256)
+        if not np.isfinite(styles).all():
+            raise ValueError("Invalid style pack")
+        packs[name] = styles
 
     def load_model():
         import onnxruntime as ort
+        if calls and hasattr(ort, "disable_telemetry_events"):
+            ort.disable_telemetry_events()
         options = ort.SessionOptions()
-        options.intra_op_num_threads = max(1, min(8, int(os.getenv("AVATAR_TTS_THREADS", "4"))))
+        options.intra_op_num_threads = max(1, min(16 if calls else 8, int(os.getenv("AVATAR_TTS_THREADS", "4"))))
         options.inter_op_num_threads = 1
-        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        if not calls:
+            options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         return ort.InferenceSession(str(root / "onnx/model.onnx"), sess_options=options,
                                     providers=["CPUExecutionProvider"])
 
     # numpy is already loaded before either thread imports its native extensions.
     with ThreadPoolExecutor(max_workers=1) as executor:
         model = executor.submit(load_model)
-        pronounce = _pronouncer()
+        pronouncers = ({british: _english(british) for british in (False, True)}
+                       if calls else {True: _pronouncer()})
         session = model.result()
     if len(session.get_outputs()) != 2:
         raise ValueError("Expected Kokoro with phoneme durations")
 
     def synthesize(req):
         text = req["text"].strip()
-        if not 0 < len(text) <= 320 or req["voice"] != "bf_emma":
-            raise ValueError("Expected a short June phrase")
+        voice = req["voice"]
+        if not 0 < len(text) <= 320 or voice not in packs:
+            raise ValueError("Expected a short phrase and a configured voice")
+        styles = packs[voice]
+        pronounce = pronouncers[voice.startswith("b")]
         units = [c for c in pronounce(text)[0] if c in vocab]
         if not 0 < len(units) <= len(styles):
             raise ValueError("Invalid phoneme count")
         audio, durations = session.run(None, {
             "input_ids": np.array([[0, *(vocab[c] for c in units), 0]], dtype=np.int64),
             "style": styles[len(units) - 1],
-            "speed": np.array([1.06], dtype=np.float32),
+            "speed": np.array([rates[voice]], dtype=np.float32),
         })
         # The generator renders a minimum of one 600-sample frame per token.
         frames = np.maximum(1, np.rint(durations.flatten()))

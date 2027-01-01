@@ -1,8 +1,42 @@
 import { chromium } from 'playwright'
 
+// CDP capture timestamps and performance.timeOrigin + performance.now()
+// are both Unix milliseconds. Receipt time includes JPEG and pipe delays.
+export class PortraitClock {
+  previous = -Infinity
+  floor = -Infinity
+  pending = []
+  begin({ id, offset }, start, length) {
+    if (!offset) this.interrupt(start)
+    this.pending.push({ id, offset, start, length })
+  }
+  interrupt(now) {
+    this.pending.length = 0
+    this.floor = now
+    this.phrase = undefined
+    this.previous = -Infinity
+  }
+  frame(time) {
+    if (!Number.isFinite(time) || time < this.floor) return
+    // Audio can be queued on the phone up to 200 ms before the next
+    // animation starts. Preserve the tail of the current phrase.
+    while (this.pending.length && time >= this.pending[0].start) {
+      this.phrase = this.pending.shift()
+      this.floor = this.phrase.start
+      this.previous = -Infinity
+    }
+    const sample = Math.floor((time - this.floor) * 24)
+    const talking = this.phrase && sample < this.phrase.length
+    if (time - this.previous < (talking ? 28 : 185)) return
+    this.previous = time
+    if (!talking) return {}
+    return { id: this.phrase.id, sample: this.phrase.offset + sample }
+  }
+}
+
 // One ephemeral browser per caller. The existing model runtimes run against
 // the machine's WebGL/WebGPU stack with no access to the phone's browser.
-export function privateRenderer(assets, onFailure) {
+export function privateRenderer(assets, onFailure, synthesize) {
   const url = new URL(assets)
   if (url.origin !== assets || url.protocol !== 'http:' || url.hostname !== '127.0.0.1')
     throw Error('Expected loopback assets')
@@ -25,7 +59,7 @@ export function privateRenderer(assets, onFailure) {
     let disposed = false
     let current
     let seq = 0
-    let playingUntil = 0
+    const clock = new PortraitClock()
     const fail = () => {
       if (!disposed && !signal.aborted) onFailure()
     }
@@ -57,26 +91,29 @@ export function privateRenderer(assets, onFailure) {
         return route.abort()
       })
       await page.exposeFunction('rendererFailed', fail)
-      await page.exposeFunction('deliverAudio', (id, audio) => {
+      await page.exposeFunction('deliverAudio', (id, start, synthesized) => {
         if (current?.id !== id || current.signal.aborted) return
-        playingUntil = performance.now() + Buffer.byteLength(audio, 'base64') / 48
-        current.sendAudio(audio)
+        // With native speech, Chromium only signals the actual animation
+        // start. Keep the exact PCM and timing pair on the Node side.
+        const result = current.clip ?? synthesized
+        clock.begin(current.position, start, Buffer.byteLength(result.pcm, 'base64') / 2)
+        current.sendAudio(result.pcm, result.timings)
       })
       await page.goto(assets + '/host-renderer.html')
-      await page.evaluate((actor) => window.studio.open(actor), name)
+      await page.evaluate((options) => window.studio.open(options), {
+        actor: name,
+        native: Boolean(synthesize),
+      })
       const cdp = await page.context().newCDPSession(page)
       // Capture the compositor, including the GPU worker's offscreen canvas
       // and visible attribution. A slow phone never queues old frames here.
-      let previous = -Infinity
-      cdp.on('Page.screencastFrame', ({ sessionId, data }) => {
+      cdp.on('Page.screencastFrame', ({ sessionId, data, metadata }) => {
         void cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {})
-        const now = performance.now()
-        if (!disposed && now - previous >= (now < playingUntil ? 28 : 185)) {
-          previous = now
-          sendPortrait(data)
-        }
+        if (disposed) return
+        const stamp = clock.frame(metadata.timestamp === undefined ? Date.now() : metadata.timestamp * 1000)
+        if (stamp) sendPortrait(data, stamp.id, stamp.sample)
       })
-      await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 84, everyNthFrame: 2 })
+      await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 84, everyNthFrame: 1 })
       return {
         close,
         async transcribe(pcm, turn) {
@@ -85,23 +122,25 @@ export function privateRenderer(assets, onFailure) {
           turn.throwIfAborted()
           return text
         },
-        async speak(text, sendAudio, turn) {
+        async speak(text, sendAudio, turn, position) {
+          turn.throwIfAborted()
+          const clip = await synthesize?.(name, text, turn)
           turn.throwIfAborted()
           const id = ++seq
-          current = { id, sendAudio, signal: turn }
+          current = { id, sendAudio, signal: turn, clip, position }
           // Keep the last phrase interruptible after its audio has been
           // delivered. A turn contains at most six short phrases.
           turn.addEventListener(
             'abort',
             () => {
               if (id !== seq) return
-              playingUntil = 0
+              clock.interrupt(Date.now())
               void page.evaluate((token) => window.studio.stop(token), id).catch(() => {})
             },
             { once: true }
           )
           try {
-            await page.evaluate((line) => window.studio.speak(line), { id, text })
+            await page.evaluate((line) => window.studio.speak(line), { id, text, clip })
             turn.throwIfAborted()
           } finally {
             if (current?.id === id) current = undefined

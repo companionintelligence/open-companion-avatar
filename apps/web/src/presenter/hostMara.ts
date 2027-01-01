@@ -1,3 +1,4 @@
+import { cueSpeech } from './hostPlayback'
 import { pocketSDK, type Face } from '../neural/pocket'
 
 // Pocket Avatar 1.5.1 accepts a 24 kHz waveform on an absolute millisecond
@@ -5,7 +6,7 @@ import { pocketSDK, type Face } from '../neural/pocket'
 interface Follower extends Face {
   follow(pcm: Float32Array, at: number): void
   followed(): void
-  stats?: { cost: number }
+  stats?: { cost: number; steps?: Record<string, number> }
 }
 
 type VoiceReply =
@@ -32,36 +33,21 @@ async function synthesize(worker: Worker, job: number, text: string, signal: Abo
   })
   const length = chunks.reduce((n, c) => n + c.length, 0)
   if (!length) throw Error('Mara returned no audio')
-  const buffer = new AudioBuffer({ sampleRate: 24000, length })
+  // Nano appends a fixed 150 ms of zeros after sentence punctuation.
+  // Preserve the model's own trailing breath and 50 ms of that padding.
+  const last = chunks[chunks.length - 1]
+  const trim = last.length > 3600 && last.subarray(-3600).every((x) => x === 0) ? 2400 : 0
+  const buffer = new AudioBuffer({ sampleRate: 24000, length: length - trim })
   let pos = 0
   for (const chunk of chunks) {
-    buffer.getChannelData(0).set(chunk, pos)
+    buffer.getChannelData(0).set(chunk.subarray(0, buffer.length - pos), pos)
     pos += chunk.length
   }
   return buffer
 }
 
-function delay(ms: number, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    signal.throwIfAborted()
-    const timer = window.setTimeout(resolve, ms)
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer)
-        reject(signal.reason)
-      },
-      { once: true }
-    )
-  })
-}
-
-export async function makeMara(element: HTMLElement) {
-  const sdk = await pocketSDK()
-  // Same pinned voice worker as face.speak(), but we need its PCM for the phone.
-  const worker = new Worker('/pocket/assets/nano-0IiatWPF.js', { type: 'module' })
-  const loading = sdk.createAvatar(element, { character: 'mara', thrifty: true, voice, progress: () => {} })
-  const ready = new Promise<void>((resolve, reject) => {
+async function warm(worker: Worker) {
+  await new Promise<void>((resolve, reject) => {
     worker.onerror = () => reject(Error('Mara voice unavailable'))
     worker.onmessage = ({ data }: MessageEvent<VoiceReply>) => {
       if ('failed' in data) reject(Error('Mara voice unavailable'))
@@ -70,51 +56,85 @@ export async function makeMara(element: HTMLElement) {
     worker.postMessage({ assets: new URL('/pocket/files/', location.origin).href, storing: true })
     worker.postMessage({ voice })
   })
-  const [face] = await Promise.all([loading as Promise<Follower>, ready]).catch((error) => {
-    worker.terminate()
+  // Run the first WASM graph setup alongside the longer portrait load.
+  // This synthetic warm-up never reaches the face, history or phone.
+  await synthesize(worker, 0, 'Hello.', AbortSignal.timeout(15000))
+  worker.onerror = worker.onmessage = null
+}
+
+export async function makeMara(element: HTMLElement, externalVoice = false) {
+  const sdk = await pocketSDK()
+  const worker = externalVoice ? undefined : new Worker('/pocket/assets/nano-0IiatWPF.js', { type: 'module' })
+  const loading = sdk.createAvatar(element, { character: 'mara', thrifty: true, voice, progress: () => {} })
+  const [face] = await Promise.all([loading as Promise<Follower>, worker && warm(worker)]).catch((error) => {
+    worker?.terminate()
     void loading.then(
       (loaded) => loaded.destroy(),
       () => {}
     )
     throw error
   })
-  worker.onerror = worker.onmessage = null
 
   const lifetime = new AbortController()
   let job = 0
   let busy = false
+  let until = 0
+  let finish = 0
+  function reset() {
+    clearTimeout(finish)
+    until = 0
+    if (!lifetime.signal.aborted) {
+      worker?.postMessage({ stop: true })
+      face.stop()
+    }
+  }
   return {
-    async speak(text: string, onAudio: (buffer: AudioBuffer) => void, turn: AbortSignal) {
+    reset,
+    async speak(
+      text: string,
+      onAudio: (buffer: AudioBuffer, at: number) => void,
+      turn: AbortSignal,
+      provided?: AudioBuffer
+    ) {
       const signal = AbortSignal.any([turn, lifetime.signal, AbortSignal.timeout(30000)])
       signal.throwIfAborted()
       if (busy) throw Error('Mara is already speaking')
       busy = true
       try {
-        const buffer = await synthesize(worker, ++job, text, signal)
+        const buffer = provided ?? (worker && (await synthesize(worker, ++job, text, signal)))
         signal.throwIfAborted()
-        // Reserve the model's measured planning cost and three 40 ms
-        // frames, so the renderer can prepare the opening mouth motion.
-        const lead = Math.min(1200, Math.ceil(1.15 * (face.stats?.cost || 300)) + 120)
-        face.follow(buffer.getChannelData(0), performance.timeOrigin + performance.now() + lead)
-        await delay(lead, signal)
-        onAudio(buffer)
-        await delay(buffer.duration * 1000, signal)
-        face.followed()
+        if (!buffer?.length || buffer.sampleRate !== 24000 || buffer.numberOfChannels !== 1)
+          throw Error('Mara requires mono 24 kHz audio')
+
+        // Pocket 1.5.1 starts a new plan two frames beyond its measured
+        // prediction cost. The first plan has step timings but no average.
+        const startup = Object.values(face.stats?.steps ?? {}).reduce((total, ms) => total + ms, 0)
+        const cost = face.stats?.cost || startup || 300
+        const lead = Math.min(1200, Math.ceil(1.15 * cost) + 120)
+        const now = performance.now()
+        const start = Math.max(now + lead, until)
+        const contiguous = start === until
+        clearTimeout(finish)
+        face.follow(buffer.getChannelData(0), performance.timeOrigin + start)
+        until = start + buffer.duration * 1000
+        // Appending the next waveform before this deadline keeps Pocket on
+        // one timeline. If none arrives, release the final three motion
+        // frames early enough for the planner to return to idle smoothly.
+        finish = window.setTimeout(() => face.followed(), Math.max(0, until - now - lead))
+        await cueSpeech(start, contiguous, signal, (at) => onAudio(buffer, at))
       } catch (error) {
-        if (!lifetime.signal.aborted) {
-          worker.postMessage({ stop: true })
-          face.stop()
-        }
+        reset()
         throw error
       } finally {
         busy = false
-        worker.onerror = worker.onmessage = null
+        if (worker) worker.onerror = worker.onmessage = null
       }
     },
     close() {
       if (lifetime.signal.aborted) return
       lifetime.abort()
-      worker.terminate()
+      clearTimeout(finish)
+      worker?.terminate()
       face.destroy()
     },
   }

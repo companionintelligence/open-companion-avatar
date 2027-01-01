@@ -57,7 +57,7 @@ function call(t, opts = {}) {
     send,
     requests,
     closed: () => closed,
-    portrait: (image) => portrait(image),
+    portrait: (...args) => portrait(...args),
     events: () => sent.map((p) => p.event),
     chats: () => requests.filter((r) => r.url.endsWith('/chat')).map((r) => r.body.messages),
   }
@@ -317,3 +317,34 @@ for (const [name, options, bad] of [
     assert.ok(!JSON.stringify(c.sent).includes('secret'))
   })
 }
+
+test('speak complete opening clauses and match each portrait to its turn and audio offset', async (t) => {
+  const timings = { visemes: ['PP'], vtimes: [0], vdurations: [50] }
+  const c = call(t, {
+    chat: () =>
+      new Response(row('Use a simple example to explain what ') + row('you mean. ') + row('Try it.', true)),
+    renderer: {
+      async speak(_text, audio, _signal, { id, offset }) {
+        audio(pcm, timings)
+        c.portrait('live', id, offset + 24)
+      },
+    },
+  })
+  await tick()
+  const id = c.sent[1].id
+  c.send({ op: 'ask', text: 'How do I clarify something?' })
+  await tick()
+  const speech = c.sent.filter((p) => p.event === 'speech')
+  assert.deepEqual(
+    speech.map((p) => p.text),
+    ['Use a simple example to explain what you mean.', 'Try it.']
+  )
+  assert.deepEqual(speech[0].timings, timings)
+  c.send({ op: 'next' })
+  await tick()
+  c.portrait('late', id, 12240)
+  assert.deepEqual(
+    c.sent.filter((p) => p.event === 'portrait'),
+    [24, 12024].map((sample) => ({ event: 'portrait', jpeg: 'live', id, sample }))
+  )
+})

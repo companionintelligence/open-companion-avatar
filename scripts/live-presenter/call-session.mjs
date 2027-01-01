@@ -41,14 +41,15 @@ async function warm(model, signal) {
 async function* reply(model, name, history, question, signal) {
   await checkModel(model, signal)
   const system =
-    'You are ' +
-    name[0].toUpperCase() +
-    name.slice(1) +
-    ', a conversational AI on a private voice call. Answer the person directly in natural spoken English. ' +
-    'Start with one short sentence and keep your whole answer under thirty words. ' +
+    'You are a conversational AI on a private voice call. Answer the person directly in natural spoken English. ' +
+    'Open with a useful sentence of three to six words. Use contractions and spell out numbers. Keep your whole answer under thirty words. ' +
     'No markdown, speaker labels or stage directions. Clarify unclear words. ' +
     'You cannot see the caller or perform actions outside this conversation.' +
-    care
+    care +
+    ' Your name is ' +
+    name[0].toUpperCase() +
+    name.slice(1) +
+    '.'
   const result = await ollama(
     'chat',
     {
@@ -71,7 +72,7 @@ async function* reply(model, name, history, question, signal) {
       (row.done_reason && row.done_reason !== 'stop')
     )
       throw Error('Bad reply')
-    const { phrases, rest } = partition(buffer + row.message.content, row.done, !count)
+    const { phrases, rest } = partition(buffer + row.message.content, row.done)
     for (const phrase of phrases) {
       yield phrase
       if (++count >= 6) return
@@ -127,9 +128,10 @@ export function serveCall(ws, { createRenderer, model }) {
   function send(packet) {
     if (!signal.aborted && ws.readyState === 1) ws.send(JSON.stringify(packet))
   }
-  function portrait(jpeg) {
+  function portrait(jpeg, id, sample) {
+    if (id !== undefined && (id !== current?.id || current.controller.signal.aborted)) return
     // Never queue a long tail of video behind the actual voice.
-    if (ws.bufferedAmount < 128 * 1024) send({ event: 'portrait', jpeg })
+    if (ws.bufferedAmount < 128 * 1024) send({ event: 'portrait', jpeg, id, sample })
   }
   function ready() {
     // Audio may still have been playing on the phone when the host finished.
@@ -189,7 +191,7 @@ export function serveCall(ws, { createRenderer, model }) {
       let emitted = false
       await renderer.speak(
         line,
-        (pcm) => {
+        (pcm, timings = { visemes: [] }) => {
           if (signal.aborted || emitted) return
           const bytes = Buffer.byteLength(pcm, 'base64')
           if (!bytes || bytes % 2 || offset + bytes / 2 > 24000 * 60 || ws.bufferedAmount > 3000000)
@@ -203,13 +205,14 @@ export function serveCall(ws, { createRenderer, model }) {
             rate: 24000,
             pcm,
             offset,
-            timings: { visemes: [] },
+            timings,
           })
           offset += bytes / 2
           emitted = true
           enter('answering')
         },
-        signal
+        signal,
+        { id, offset }
       )
       if (signal.aborted) return
       if (!emitted) throw Error('No voice')

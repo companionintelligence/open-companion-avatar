@@ -1,6 +1,7 @@
 import type { LineTimings } from '@ci-avatar/core/components/duet'
 import gateURL from './handsFree.worklet.ts?worker&url'
 import { createJohnEnhancer } from './johnEnhancer'
+import { audibleTime, PhonePortrait } from './phonePortrait'
 import { ENDPOINT_MS } from './voiceGate'
 import { opening, pictureAt } from './clock'
 import { MAX_WAIT, PictureTurn, openingExtension, videoLead, type ActorName } from './turn'
@@ -37,6 +38,7 @@ type Packet = Speech & {
   renderer?: string
   via?: string
   jpeg: string
+  sample?: number
   pts_ms: number
   aperture: number
   frames: number
@@ -93,6 +95,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
   private actor: A
   private image: HTMLCanvasElement
   private portrait?: HTMLCanvasElement
+  private live?: PhonePortrait
   private id = ''
   private primed = false
   private sent = false
@@ -152,6 +155,19 @@ export class PresenterSession<A extends CallActor = ActorName> {
     if (!this.phone) this.enhancer = createJohnEnhancer(actor)
     this.image = image
     this.portrait = portrait
+    if (this.phone) {
+      this.live = new PhonePortrait(
+        (jpeg) => createImageBitmap(new Blob([bytes(jpeg)], { type: 'image/jpeg' })),
+        (bitmap) => {
+          const ctx = image.getContext('2d')
+          if (!ctx) return
+          if (image.width !== bitmap.width) image.width = bitmap.width
+          if (image.height !== bitmap.height) image.height = bitmap.height
+          ctx.drawImage(bitmap, 0, 0)
+          if (!this.current.idle) this.update({ idle: true })
+        },
+      )
+    }
     this.sink = sink
     this.context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
     this.analyser = this.context.createAnalyser()
@@ -199,8 +215,10 @@ export class PresenterSession<A extends CallActor = ActorName> {
     this.current = { ...this.current, ...fields }
     this.sink(this.current)
   }
-  private cue() {
-    const t = this.context.currentTime
+  private playbackTime() {
+    return this.phone ? audibleTime(this.context) : this.context.currentTime
+  }
+  private cue(t = this.playbackTime()) {
     return this.line.find((row) => row.start <= t && t < row.start + row.duration)
   }
   get active(): 0 | undefined {
@@ -260,44 +278,16 @@ export class PresenterSession<A extends CallActor = ActorName> {
       bitmap?.close()
     }
   }
-  // Host-rendered live views have their own clock, including idle blinks.
-  // Keep a single decode in flight and replace, never queue, its successor.
-  private decoding = false
-  private latest?: string
-  private async paintPortrait(jpeg: string) {
-    this.latest = jpeg
-    if (this.decoding) return
-    this.decoding = true
-    while (!this.disposed && this.latest) {
-      const frame = this.latest
-      this.latest = undefined
-      let bitmap: ImageBitmap | undefined
-      try {
-        bitmap = await createImageBitmap(new Blob([bytes(frame)], { type: 'image/jpeg' }))
-        if (this.disposed || bitmap.width > 2048 || bitmap.height > 2048) continue
-        const canvas = this.image
-        const ctx = canvas.getContext('2d')
-        if (!ctx) continue
-        if (canvas.width !== bitmap.width) canvas.width = bitmap.width
-        if (canvas.height !== bitmap.height) canvas.height = bitmap.height
-        ctx.drawImage(bitmap, 0, 0)
-        if (!this.current.idle) this.update({ idle: true })
-      } catch {
-        // A damaged image must not interrupt the voice or poison later frames.
-      } finally {
-        bitmap?.close()
-      }
-    }
-    this.decoding = false
-  }
   private validateFrame(p: Packet, index: number) {
     if (p.seq !== index || p.pts_ms !== 40 * p.seq || p.seq > 1500) throw Error()
   }
   private receive(p: Packet) {
     if (this.disposed) return
     if (p.event === 'failure') return this.fail(p.code)
-    if (this.phone && p.event === 'portrait') {
-      void this.paintPortrait(p.jpeg)
+    if (this.live && p.event === 'portrait') {
+      if (p.id === undefined && p.sample === undefined) this.live.push(p.jpeg)
+      else if (this.sent && p.id === this.id && p.sample !== undefined)
+        this.live.push(p.jpeg, p.sample)
       return
     }
     if (p.event === 'intro') {
@@ -555,9 +545,11 @@ export class PresenterSession<A extends CallActor = ActorName> {
   private tick = () => {
     clearTimeout(this.backup)
     if (this.disposed) return
-    const c = this.cue()
+    const now = this.playbackTime()
+    const c = this.cue(now)
     if (c) {
-      const elapsed = 1000 * (c.offset + this.context.currentTime - c.start)
+      const elapsed = 1000 * (c.offset + now - c.start)
+      this.live?.paint(Math.round(elapsed * 24))
       const i = Math.floor(elapsed / 40)
       // Release images older than the two-frame correction window even if
       // some decodes are still pending. A late decoder closes its own bitmap.
@@ -576,7 +568,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
       if (this.current.caption !== c.text || this.current.phase !== 'Speaking' || this.current.video !== show)
         this.update({ phase: 'Speaking', caption: c.text, video: show })
     }
-    const pastEnd = this.context.currentTime - this.until
+    const pastEnd = now - this.until
     if (this.complete && pastEnd >= 0 && (this.rendered ? this.finishedPainting() : pastEnd >= 0.08)) {
       // Never leave the visitor stuck in Speaking while old JPEGs arrive.
       // Keep the existing transport deadline and wait for end before asking
@@ -606,7 +598,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     this.stopAudio()
     this.pending = undefined
     if (!this.sent) return
-    const now = this.context.currentTime
+    const now = this.playbackTime()
     const heardSamples = Math.min(
       this.samples,
       Math.round(
@@ -635,6 +627,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     }
   }
   private reset() {
+    this.live?.reset(this.disposed || !!this.interrupted)
     this.enhancer?.reset()
     this.frames.slice(this.retired).forEach((f) => f?.close())
     this.retired = 0
@@ -818,7 +811,6 @@ export class PresenterSession<A extends CallActor = ActorName> {
   close() {
     if (this.disposed) return
     this.disposed = true
-    this.latest = undefined
     this.stopAudio()
     clearTimeout(this.deadline)
     this.releaseMic()

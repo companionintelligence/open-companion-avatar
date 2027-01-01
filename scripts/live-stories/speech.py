@@ -90,14 +90,14 @@ def room_onnx(engine, voice_path):
     return synthesize
 
 
-def timed_clip(audio, units, lengths):
+def timed_clip(audio, units, lengths, tail=1700):
     if len(lengths) != len(units)+2 or sum(lengths)*600 != len(audio) or not np.isfinite(audio).all():
         raise ValueError("Misaligned speech")
     active = np.flatnonzero(np.abs(audio) > 0.003)
     if not len(active):
         raise ValueError("Silent response")
     start = max(0, int(active[0])-480)
-    end = min(len(audio), int(active[-1])+1700)
+    end = min(len(audio), int(active[-1])+tail)
     cursor = lengths[0]*600-start
     ipa = []
     for phoneme, frames in zip(units, lengths[1:]):
@@ -153,8 +153,15 @@ def synthesizer():
     return synthesize
 
 
+def call_synthesizer():
+    from functools import partial
+    from timed_kokoro import call_voices
+    # Preserve a short breath at sentence boundaries in a continuous call.
+    return call_voices(os.environ["CALL_KOKORO"], partial(timed_clip, tail=3600))
+
+
 if __name__ == "__main__":
-    run = {"asr": recognizer, "tts": synthesizer}[sys.argv[1]]()
+    run = {"asr": recognizer, "tts": synthesizer, "call": call_synthesizer}[sys.argv[1]]()
     print('{"ready":true}', file=out, flush=True)
     for row in sys.stdin:
         t = time.monotonic()
