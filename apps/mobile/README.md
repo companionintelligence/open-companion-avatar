@@ -144,6 +144,31 @@ of the verified speech pack and cannot claim the ordinary Unity preload.
 Check transcript accuracy on varied speakers and questions alongside
 time to the first voiced sample. A smaller beam can lose words.
 
+Use the [paired speech checker](scripts/check-android-asr.mjs) after a private
+decoder run. The [synthetic regression tests](tests/android-asr.test.mjs)
+cover pairing, word edits and non-speech controls. Keep the recordings and
+all input files outside the repository.
+
+```sh
+node apps/mobile/scripts/check-android-asr.mjs "$QA/manifest.json" "$QA"/raw-*.jsonl
+node --test apps/mobile/tests/android-asr.test.mjs
+```
+
+Supply a JSON array of clips with a unique nonnegative integer `id`,
+lowercase PCM `sha256`, positive even byte `length` and `expected` text.
+Use `group` equal to `nonSpeech` with empty text for silence and noise controls.
+Each JSONL result records the same `id` and `sha256`, byte count as `bytes`,
+positive decoder `cpuMs`, `profile` equal to `existing` or `fast`, and
+`result.text`. Verify the input hashes on the guest before running either
+profile. The checker compares the reported identities only.
+
+The checker lowercases and splits on whitespace. Give the references the
+same punctuation conventions as the decoder. It prints aggregate counts
+and word error rates, with false transcripts on non-speech tracked separately.
+Exit 1 flags a newly lost exact match, a new false transcript on any control
+or more total word edits. Exit 2 indicates unusable evidence. Run the
+response gate separately to check real-time playback.
+
 #### Private Android timing trace
 
 To separate native work from emulator scheduling, build the debug Pocket
