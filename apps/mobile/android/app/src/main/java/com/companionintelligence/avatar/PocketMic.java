@@ -305,7 +305,7 @@ public final class PocketMic extends Plugin {
                         // Let the current answer use the CPU first. Frames that
                         // accumulated before finalization cannot count as idle time.
                         if (prepareNext && !cancelled && endpoint.canPrepare(frame.received - finishedAt)
-                                && audio.isEmpty()) {
+                                && audio.isEmpty() && !PocketReplyWork.SHARED.busy(frame.received)) {
                             prepareNext = false;
                             try { prime(); }
                             catch (Exception unavailable) { ear.cancel(); } // Retry at the next onset.

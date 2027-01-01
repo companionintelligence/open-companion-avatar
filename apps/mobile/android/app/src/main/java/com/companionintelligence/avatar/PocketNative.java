@@ -142,11 +142,12 @@ public final class PocketNative extends Plugin {
             call.reject("Unavailable");
             return;
         }
-        ExecutorService queue = "speech".equals(call.getString("op", "")) ? voices : worker;
+        String op = call.getString("op", "");
+        ExecutorService queue = "speech".equals(op) ? voices : worker;
         queue.execute(() -> {
             if (worker.isShutdown()) return;
             try {
-                JSObject reply = run(call);
+                JSObject reply = PocketReplyWork.SHARED.run(op, () -> run(call));
                 getBridge().executeOnMainThread(() -> {
                     if (activePage()) call.resolve(reply);
                 });
