@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Download, Hand, Play, ScanFace, Upload, Wind } from 'lucide-react'
-import { downloadFile } from '../guides'
+import { CANNOT_SAVE } from '../../lib/saveFile'
+import { canExportStudioFile, downloadFile } from '../guides'
 import { createOverlay, poses, type Overlay } from './controller'
 import { portraitVisemes, type PortraitViseme } from './rig'
 import type { Detail } from './budget'
@@ -238,6 +239,7 @@ function Fitting({ overlay, setOverlay, play, speaking, wave, storage, savedHere
   )
   const [alternate, setAlternate] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const canExport = canExportStudioFile()
   const [message, say] = useState('')
   function update(patch: Partial<typeof controls>) {
     if (patch.pose) controls.viseme = undefined
@@ -374,7 +376,8 @@ function Fitting({ overlay, setOverlay, play, speaking, wave, storage, savedHere
             />
             Study the opposite side in raking light
           </label>
-          <button disabled={exporting} onClick={sheet}>
+          {!canExport && <p>{CANNOT_SAVE}</p>}
+          <button disabled={!canExport || exporting} onClick={sheet}>
             <Download size={16} />
             {exporting ? 'Rendering…' : 'Save 16-view study'}
           </button>

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Cast } from '@ci-avatar/core'
 import { CinemaExport } from '../cinema/CinemaExport'
@@ -7,6 +7,7 @@ import { Rehearsal } from '../ensemble/Rehearsal'
 import { Review } from '../room-replay/Review'
 import { CreateYourself } from '../studio/CreateYourself'
 import { downloadFile } from '../studio/guides'
+import { Workshop } from '../studio/Workshop'
 
 // The 3D view needs WebGL or WebGPU. These pages work without it.
 vi.mock('../../../../packages/core/src/components/scene/avatar/AvatarModel', () => ({ AvatarModel: () => null }))
@@ -89,6 +90,27 @@ describe('a file from Avatar Studio', () => {
     expect(postMessage).toHaveBeenCalledWith({ op: 'save' })
     render(<CreateYourself audition={vi.fn()} />)
     expect(screen.queryByText(NOT_HERE)).toBeNull()
+  })
+})
+
+describe('preparing a private portrait archive', () => {
+  it.each([
+    ['the Android app', () => phone('android'), false],
+    ['the Mac app', () => desktop(MAC), false],
+    ['the iOS app without Files', () => phone('ios'), false],
+    ['the iOS app with Files', () => void iPhone(), true],
+    ['a browser', () => {}, true]
+  ])('checks export support before handling a private source in %s', (_shell, open, supported) => {
+    open()
+    render(<Workshop onSelect={vi.fn()} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: /permission/ }))
+    const source = screen.getByLabelText(/Choose source/) as HTMLInputElement
+    const settings = screen.getByRole('button', { name: /Download worker settings/ }) as HTMLButtonElement
+    const preview = screen.getByLabelText(/Preview a finished pair/) as HTMLInputElement
+    expect(source.disabled).toBe(!supported)
+    expect(settings.disabled).toBe(!supported)
+    expect(preview.disabled).toBe(false)
+    expect(!!screen.queryByText(NOT_HERE)).toBe(!supported)
   })
 })
 

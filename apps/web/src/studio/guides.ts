@@ -105,6 +105,11 @@ export function store(list: LocalGuide[], previous: LocalGuide[]) {
   localStorage.setItem(key, JSON.stringify(safe))
   return safe
 }
+/** Check before starting a large ZIP or GPU export. Local previews and on-device storage remain available. */
+export function canExportStudioFile() {
+  return !dropsDownloads() || !!filesHandler()
+}
+
 export function download(name: string, value: unknown) {
   return downloadFile(name, new Blob([JSON.stringify(value, null, 2) + '\n'], { type: 'application/json' }))
 }
