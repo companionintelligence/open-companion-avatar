@@ -54,16 +54,18 @@ function nvidia(rows = [], system) {
 function amd({ amd: cards = [], gfx = [], rocm = [] }, cpu, system) {
   const ready = rocm.includes('kfd') && rocm.includes('lib')
   return cards.map((row, index) => {
-    const [vram, vramUsed, gtt, gttUsed] = row.split(' ').map((bytes) => Math.round(Number(bytes) / MB))
+    const fields = row.split(/\s+/)
+    const [vram, vramUsed, gtt, gttUsed] = fields.slice(0, 4).map((bytes) => Math.round(Number(bytes) / MB))
+    const product = fields.slice(5).join(' ')
     // A Ryzen AI chip sets aside a token amount and borrows the rest from main memory.
     const shared = vram < gtt / 2 && /Radeon/.test(cpu)
-    const version = Number(gfx[index])
+    const version = Number(fields[4] ?? gfx[index])
     const isa = version
       ? 'gfx' + Math.floor(version / 10000) + (Math.floor(version / 100) % 100) + (version % 100).toString(16)
       : 'unknown'
     return {
       accelerator: 'rocm',
-      name: (shared ? /Radeon.*/.exec(cpu)[0] : 'AMD graphics') + ' (' + isa + ')',
+      name: (shared ? /Radeon.*/.exec(cpu)[0] : product || 'AMD graphics') + ' (' + isa + ')',
       memoryMB: shared ? vram + gtt : vram,
       freeMB: shared ? Math.min(vram - vramUsed + gtt - gttUsed, system.freeMB) : vram - vramUsed,
       shared,

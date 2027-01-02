@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   AudioLines,
@@ -7,56 +7,122 @@ import {
   PhoneOff,
   RotateCcw,
   ShieldCheck,
+  LayoutGrid,
   Square,
   X,
 } from 'lucide-react'
-import { PresenterSession, type CallActor, type State } from './session'
+import { endPhoneVisit, PresenterSession, type CallActor, type State } from './session'
+import { CallPicker, Portrait } from './CallPicker'
+import { callFeatures, cast, names, preset, preview, type Profile } from './callProfiles'
 import './phone.css'
 
-const names = { jane: 'Jane', jack: 'Jack', john: 'John', sasha: 'Sasha', mara: 'Mara' } as const
-const cast = Object.keys(names) as CallActor[]
+const rapidTapMs = 110
 const initial: State = { phase: 'Connecting', error: '', caption: '', idle: false, video: false }
 
 export function PhoneCall() {
-  const selection = new URLSearchParams(location.search).get('presenter')
-  const actor = cast.find((key) => key === selection) ?? 'jane'
-  const name = names[actor]
+  const [profile, setProfile] = useState<Profile>(() => {
+    const params = new URLSearchParams(location.search)
+    const actor = cast.find((key) => key === params.get('presenter')) ?? 'jane'
+    if (params.get('renderer') === 'flash' && callFeatures().flash?.includes(actor)) {
+      return { actor, prefs: { flash: true } }
+    }
+    return preset(actor)
+  })
+  const [connection, setConnection] = useState({ key: 0, tapped: -Infinity, settle: false })
+  const [picker, setPicker] = useState(false)
+  const { actor, prefs } = profile
+  const name = prefs.displayName ?? names[actor]
+  const custom = !!(prefs.photo || profile.id)
   const canvas = useRef<HTMLCanvasElement>(null)
   const session = useRef<PresenterSession<CallActor> | undefined>(undefined)
   const [state, setState] = useState(initial)
   const [text, setText] = useState('')
   const [ended, setEnded] = useState(false)
 
+  // This lifetime spans preset switches, including the wait before a new
+  // socket starts. A hangup or page exit revokes it even during that wait.
+  useEffect(() => endPhoneVisit, [])
+  const endCall = useCallback(() => {
+    endPhoneVisit()
+    session.current?.close()
+    setEnded(true)
+  }, [])
+
+  function choose(next: Profile, presetTap = false) {
+    // The first selection is immediate. Coalesce only rapid taps replacing
+    // an unfinished preset. The poster and selection always change together.
+    const tapped = presetTap ? performance.now() : -Infinity
+    const unfinished = state.phase === 'Connecting' || (state.phase === 'Ready' && !state.idle)
+    const settle = presetTap && !ended && unfinished && tapped - connection.tapped < rapidTapMs
+    session.current?.park()
+    // Profiles and the Mara preset share an actor. Give every connection its
+    // own canvas so even a late decode cannot draw into the next call.
+    setConnection((previous) => ({ key: previous.key + 1, tapped, settle }))
+    setPicker(false)
+    setEnded(false)
+    setText('')
+    setState(initial)
+    setProfile(next)
+    // Only the public preset enters history. Personal settings are
+    // reselected in the picker, including after a full page reload.
+    const route = '/call?presenter=' + next.actor
+    const timing = new URLSearchParams(location.search).get('timing') === '1'
+    history.replaceState(null, '', route + (next.prefs.flash ? '&renderer=flash' : '') + (timing ? '&timing=1' : ''))
+  }
+
   useEffect(() => {
-    document.title = name + ' · Companion call'
-    let call: PresenterSession<CallActor>
-    try {
-      session.current = call = new PresenterSession(actor, canvas.current!, setState)
-    } catch {
-      setState({ ...initial, phase: 'Offline', error: 'Check your browser’s audio settings and reconnect.' })
-      return
+    document.title = prefs.photo || prefs.displayName ? 'Companion call' : names[actor] + ' · Companion call'
+    if (ended) return
+    const target = canvas.current!
+    let stopped = false
+    let pending: number | undefined
+    const stop = () => {
+      if (stopped) return
+      stopped = true
+      clearTimeout(pending)
+      session.current?.close()
+      session.current = undefined
     }
     const end = () => {
-      call.close()
-      setEnded(true)
+      stop()
+      if (prefs.photo) setPicker(false)
+      endCall()
     }
     const hide = () => {
       if (document.hidden) end()
     }
+    const connect = () => {
+      if (stopped || canvas.current !== target) return
+      if (document.hidden) return end()
+      const update = (next: State) => {
+        if (!stopped && canvas.current === target) setState(next)
+      }
+      try {
+        session.current = new PresenterSession(actor, target, update, undefined, false, prefs)
+      } catch {
+        endPhoneVisit()
+        update({ ...initial, phase: 'Offline', error: 'Check your browser’s audio settings and reconnect.' })
+      }
+    }
     document.addEventListener('visibilitychange', hide)
     window.addEventListener('pagehide', end)
+    if (connection.settle) pending = window.setTimeout(connect, rapidTapMs)
+    else connect()
     return () => {
       document.removeEventListener('visibilitychange', hide)
       window.removeEventListener('pagehide', end)
-      call.close()
-      session.current = undefined
+      stop()
     }
-  }, [actor, name])
+  }, [actor, prefs, connection, ended, endCall])
 
   const { phase, idle, handsFree, caption, error } = state
   const ready = phase === 'Ready'
   const offline = phase === 'Offline' || ended
+  // Retain the selection for an explicit reconnect, but unmount every
+  // private image, including the last decoded frame and picker thumbnail.
+  const redact = offline && !!prefs.photo
   const replying = phase === 'Thinking' || phase === 'Speaking'
+  const preparingFace = prefs.photo && !idle && !offline && (ready || phase === 'Listening' || replying)
   const instructions = {
     Connecting: 'Connecting to your host…',
     Ready: 'Ask one question or start a hands-free call.',
@@ -74,40 +140,87 @@ export function PhoneCall() {
           <ShieldCheck size={16} /> Private host
         </span>
         {!offline && (
-          <button
-            type="button"
-            aria-label="End call"
-            onClick={() => {
-              session.current?.close()
-              setEnded(true)
-            }}
-          >
+          <button type="button" aria-label="End call" onClick={endCall}>
             <PhoneOff size={18} />
           </button>
         )}
       </header>
-      <nav aria-label="Presenters">
+      <nav aria-label="Presenters" className="pc-grid">
         {cast.map((id) => (
-          <a key={id} href={'/call?presenter=' + id} aria-current={actor === id ? 'page' : undefined}>
+          <button
+            key={id}
+            aria-current={actor === id && !custom ? 'true' : undefined}
+            onClick={() => {
+              if (actor !== id || custom) choose(preset(id), true)
+              else if (offline) choose(profile)
+            }}
+          >
+            <Portrait profile={preset(id)} />
             {names[id]}
-          </a>
+          </button>
         ))}
+        <button
+          className="pc-edit"
+          aria-current={custom || undefined}
+          aria-haspopup="dialog"
+          aria-label="All avatars and settings"
+          onClick={() => {
+            if (!ready && !offline) endCall()
+            setPicker(true)
+          }}
+        >
+          {custom && !redact ? (
+            <Portrait profile={profile} />
+          ) : (
+            <span className="pc-thumb">
+              <LayoutGrid size={19} />
+            </span>
+          )}
+          All
+        </button>
       </nav>
-      <div className="pc-picture" data-pocket={actor === 'mara'}>
-        <canvas ref={canvas} aria-label={name + ' portrait'} width={448} height={448} />
-        {!idle && !offline && <LoaderCircle className="pc-spinner" size={30} aria-label="Loading portrait" />}
-        <strong>{name}</strong>
+      {picker && <CallPicker current={profile} choose={choose} cancel={() => setPicker(false)} />}
+      <div className="pc-picture" data-pocket={actor === 'mara'} data-live={idle && !redact}>
+        {/* Keep the same five small images mounted, even with a no-store gateway.
+            A private photo, on the other hand, disappears with its connection. */}
+        {cast.map((key) => {
+          const image = preview(preset(key))
+          return image && <img key={key} src={image} hidden={actor !== key || !!prefs.photo} alt="" />
+        })}
+        {!redact && prefs.photo && <img key={'photo-' + connection.key} src={preview(profile)} alt="" />}
+        {!redact && (
+          <canvas key={connection.key} ref={canvas} aria-label={name + ' portrait'} width={448} height={448} />
+        )}
+        <strong>{redact ? 'Private guest' : name}</strong>
+        {!offline && (prefs.flash || state.replyMs !== undefined) && (
+          <small className="pc-engine">
+            {prefs.flash &&
+              (state.engine === 'pocket' ? 'Pocket backup' : state.engine === 'flash' ? 'FlashHead' : 'FlashHead…')}
+            {state.replyMs !== undefined && (
+              <>{prefs.flash && ' · '}Reply {state.replyMs} ms</>
+            )}
+          </small>
+        )}
+        {preparingFace && (
+          <small className="pc-preparing" aria-live="polite">
+            <LoaderCircle className="pc-spinner" size={14} aria-hidden="true" />
+            You can talk while the face loads.
+          </small>
+        )}
         <span role="status">
+          {!idle && !offline && !preparingFace && (
+            <LoaderCircle className="pc-spinner" size={14} aria-label="Loading portrait" />
+          )}
           {handsFree && !offline && <Mic size={16} />}
           {ended ? 'Disconnected' : phase}
         </span>
       </div>
       <p aria-live="polite" className="pc-line">
-        {ended ? 'Call ended.' : error || caption || instructions[phase]}
+        {ended ? 'Call ended.' : error || (!redact && caption) || instructions[phase]}
       </p>
       <div className="pc-buttons">
         {offline ? (
-          <button className="pc-primary" onClick={() => location.reload()}>
+          <button className="pc-primary" onClick={() => choose(profile)}>
             <RotateCcw />
             Reconnect
           </button>
@@ -175,8 +288,8 @@ export function PhoneCall() {
         </form>
       )}
       <footer>
-        Hands free lets your private host draft replies during pauses. Speak again to discard a draft. Calls
-        end after 3 minutes of inactivity.
+        Hands free lets your host draft during pauses. Speak to discard a draft. Calls end after 3 idle
+        minutes.
         {actor === 'mara' && (
           <>
             {' '}

@@ -7,21 +7,25 @@ const DRAFT_PAUSES_MS = [80, 96, 128]
 export class VoiceGate {
   private samples = new Int16Array(19 * 16000)
   private offset = 0
+  private onset = 0
   private active = false
   private snapshot = false
+  private endpoint = ENDPOINT_MS
+  private longPause = false
   private readonly preview?: (clip: Int16Array) => void
   private readonly resume?: () => void
   private attempts = 0
+  private lastPreview = 0
   private voiced = 0
   private quiet = 0
   private near = 0
   private floor = 0.004
   private paused = false
   private playing = false
-  private readonly emit: (data: 'onset' | 'limit' | Int16Array) => void
+  private readonly emit: (data: 'onset' | 'limit' | Int16Array, quiet?: number) => void
 
   constructor(
-    emit: (data: 'onset' | 'limit' | Int16Array) => void,
+    emit: (data: 'onset' | 'limit' | Int16Array, quiet?: number) => void,
     preview?: (clip: Int16Array) => void,
     resume?: () => void
   ) {
@@ -34,11 +38,20 @@ export class VoiceGate {
     this.paused = mode === 'waiting'
     this.playing = mode === 'playing'
   }
+  // Snapshot length is monotonic during one utterance. A late hint
+  // cannot accelerate a later pause after the caller resumed talking.
+  completed(samples: number, question = false) {
+    if (this.resume && this.snapshot && samples === this.lastPreview && samples - this.onset - 1280 >= 12000)
+      this.endpoint = question ? 320 : 368
+  }
   private reset() {
+    this.endpoint = ENDPOINT_MS
+    this.longPause = false
     this.samples.fill(0, 0, this.offset)
     this.near = this.voiced = this.quiet = this.offset = 0
     this.active = false
-    this.attempts = 0
+    this.onset = 0
+    this.attempts = this.lastPreview = 0
     this.snapshot = false
   }
   private clip() {
@@ -47,9 +60,10 @@ export class VoiceGate {
   }
   private finish() {
     const result = this.clip()
+    const quiet = this.quiet
     this.reset()
     this.paused = true
-    this.emit(result.length >= 4000 ? result : 'limit')
+    this.emit(result.length >= 4000 ? result : 'limit', quiet)
   }
   // A loud impulse or fan hiss should not invoke the low-latency path. Look
   // for a voiced period of 2.5–13 ms in the most recent 32 ms, with the
@@ -96,7 +110,11 @@ export class VoiceGate {
     for (const f of chunk)
       this.samples[this.offset++] = Math.max(-32768, Math.min(32767, Math.round(f * 32767)))
     if (speech) {
-      if (this.snapshot) this.resume?.()
+      if (this.snapshot) {
+        this.longPause = this.quiet >= 16 * 200
+        this.resume?.()
+      }
+      this.endpoint = ENDPOINT_MS
       this.snapshot = false
       this.quiet = 0
       this.voiced += chunk.length
@@ -108,8 +126,12 @@ export class VoiceGate {
       // Eighty milliseconds is the complete tail retained by clip().
       // Once a pause has proved too short, allow two more worklet blocks
       // for a quiet consonant, then four more. Stay ahead of the endpoint.
-      const pause = this.resume ? DRAFT_PAUSES_MS[this.attempts] : 216
-      if (this.quiet >= 16 * ENDPOINT_MS) this.finish()
+      // A sustained new phrase is distinct from two nearby articulation
+      // gaps. Start its last preview as soon as the full tail is captured.
+      const fresh =
+        (this.attempts === 2 || this.longPause) && this.offset - this.quiet - this.lastPreview >= 16000 * 0.55
+      const pause = this.resume ? DRAFT_PAUSES_MS[fresh ? 0 : this.attempts] : 216
+      if (this.quiet >= 16 * this.endpoint) this.finish()
       else if (
         this.preview &&
         this.attempts < DRAFT_PAUSES_MS.length &&
@@ -120,6 +142,7 @@ export class VoiceGate {
         this.snapshot = true
         const clip = this.clip()
         if (clip.length >= 4000) {
+          this.lastPreview = clip.length
           this.attempts++
           this.preview(clip)
         }
@@ -131,6 +154,9 @@ export class VoiceGate {
     const deliberate = this.voiced >= 16 * (this.playing ? 168 : 120)
     if (quick || (deliberate && (!this.playing || this.periodic()))) {
       this.active = true
+      // Ignore pre-roll and the quiet tail when deciding whether this
+      // utterance is long enough for an early sentence boundary.
+      this.onset = Math.max(0, this.offset - this.voiced)
       this.emit('onset')
       return
     }

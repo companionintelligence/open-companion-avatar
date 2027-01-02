@@ -1,3 +1,6 @@
+import { createElement } from 'react'
+import { act, fireEvent, render } from '@testing-library/react'
+import { PhoneCall } from './PhoneCall'
 import { afterEach, expect, test, vi } from 'vitest'
 import { isPhoneCall, PresenterSession } from './session'
 import { MAX_WAIT } from './turn'
@@ -115,6 +118,7 @@ function studio(voiceFirst = false, actor: 'john' | 'mara' = 'john') {
     portrait,
     session,
     socket,
+    latestSocket: () => Socket.current,
     state,
     ready,
     submit,
@@ -1096,6 +1100,23 @@ test('the phone stream requires the dedicated route, private marker and secure t
   expect(isPhoneCall()).toBe(false)
 })
 
+test('picker visits stay in memory only until the call is ended and cannot boot a stale socket', () => {
+  const first = call()
+  const visit = first.controls()[0].visit
+  expect(visit).toMatch(/^[a-f\d-]{36}$/)
+  Object.assign(first.socket, { readyState: 1 })
+  first.session.park()
+  first.socket.onopen()
+  expect(first.controls().map((m) => m.op)).toEqual(['boot', 'park'])
+  expect(first.socket.close).toHaveBeenCalledOnce()
+  const second = call()
+  expect(second.controls()[0].visit).toBe(visit)
+  second.session.close()
+  const next = call()
+  expect(next.controls()[0].visit).not.toBe(visit)
+  next.session.close()
+})
+
 test('phone text resumes audio without microphone access and queues behind a fresh reservation', async () => {
   const s = call()
   expect(s.controls()[0]).toMatchObject({ op: 'boot', name: 'mara' })
@@ -1471,4 +1492,215 @@ test('a binary portrait keeps its own playback position, skips corrupt and retir
   expect(s.draws()).toEqual([301, 304])
   expect(s.decode).toHaveBeenCalledTimes(2)
   s.session.close()
+})
+
+test('a late closing pose can paint in a network gap without showing the next two prefetched poses', async () => {
+  const s = timedPhone()
+  Object.assign(s.contexts[0], { outputLatency: 0.04 })
+  s.session.ask('Hi')
+  s.socket.receive(phrase)
+  s.frame(301, 0)
+  await vi.advanceTimersByTimeAsync(130)
+  expect(s.draws()).toEqual([301])
+  let finish!: () => void
+  s.decode.mockImplementationOnce(async (blob) => {
+    await new Promise<void>((done) => (finish = done))
+    return { width: blob.size, height: 384, close: s.close }
+  })
+  s.frame(302, 1920)
+  s.frame(303, 2400)
+  s.frame(304, 3360)
+  await vi.advanceTimersByTimeAsync(60)
+  // The last sample was heard at 165 ms. Decode finishes 25 ms later.
+  finish()
+  await vi.advanceTimersByTimeAsync(20)
+  expect(s.draws()).toEqual([301, 302])
+  await vi.advanceTimersByTimeAsync(200)
+  s.socket.receive({ ...phrase, seq: 1, offset: 2400 })
+  expect(s.starts[1]).toBeCloseTo(0.422)
+  await vi.advanceTimersByTimeAsync(50)
+  expect(s.draws()).toEqual([301, 302])
+  await vi.advanceTimersByTimeAsync(10)
+  expect(s.draws()).toEqual([301, 302, 303])
+  await vi.advanceTimersByTimeAsync(40)
+  expect(s.draws()).toEqual([301, 302, 303, 304])
+  s.session.interrupt()
+  expect(s.controls().at(-1)).toEqual({ op: 'interrupt', id: 'one', heardSamples: 3552 })
+  s.session.close()
+  expect(s.close).toHaveBeenCalledTimes(4)
+})
+
+test('an obsolete pose cannot reappear when speech resumes after a long gap', async () => {
+  const s = timedPhone()
+  s.session.ask('Hi')
+  s.socket.receive(phrase)
+  s.frame(301, 0)
+  await vi.advanceTimersByTimeAsync(400)
+  s.frame(302, 1920)
+  await vi.advanceTimersByTimeAsync(40)
+  s.socket.receive({ ...phrase, seq: 1, offset: 2400 })
+  // Another old JPEG misses the last paint before the next phrase starts.
+  await vi.advanceTimersByTimeAsync(11)
+  s.frame(303, 2399)
+  await vi.advanceTimersByTimeAsync(40)
+  expect(s.draws()).toEqual([301])
+  s.session.close()
+  expect(s.close).toHaveBeenCalledTimes(3)
+})
+
+test('a device timestamp anchored at sample zero still governs playback and interruptions', async () => {
+  const s = timedPhone()
+  await vi.advanceTimersByTimeAsync(100)
+  Object.assign(s.contexts[0], {
+    outputLatency: 0.015,
+    getOutputTimestamp: () => ({ contextTime: 0, performanceTime: 100 }),
+  })
+  s.session.ask('Hi')
+  s.socket.receive(phrase)
+  s.frame(301, 0)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(s.draws()).toEqual([])
+  await vi.advanceTimersByTimeAsync(40)
+  expect(s.draws()).toEqual([301])
+  s.session.interrupt()
+  expect(s.controls().at(-1)).toEqual({ op: 'interrupt', id: 'one', heardSamples: 360 })
+  s.session.close()
+})
+
+test.each(['unavailable', 'all-zero'])('%s device timestamps fall back to output latency', async (mode) => {
+  const s = timedPhone()
+  Object.assign(s.contexts[0], {
+    outputLatency: 0.05,
+    getOutputTimestamp: () => {
+      if (mode === 'unavailable') throw new DOMException('Output changed', 'InvalidStateError')
+      return { contextTime: 0, performanceTime: 0 }
+    },
+  })
+  s.session.ask('Hi')
+  s.socket.receive(phrase)
+  s.frame(301, 0)
+  await vi.advanceTimersByTimeAsync(70)
+  expect(s.draws()).toEqual([])
+  await vi.advanceTimersByTimeAsync(10)
+  expect(s.draws()).toEqual([301])
+  expect(s.state()?.phase).toBe('Speaking')
+  s.session.close()
+})
+
+test.each(['hangup', 'pagehide', 'unmount', 'failed startup'])(
+  'a new visit after %s without a live socket',
+  (action) => {
+    const originalPath = location.pathname + location.search
+    const originalTitle = document.title
+    const marker = callHost()
+    const s = studio()
+    s.session.close()
+    const boot = () => {
+      const socket = s.latestSocket()
+      socket.onopen()
+      return JSON.parse(socket.send.mock.calls[0][0] as string).visit
+    }
+    let page = render(createElement(PhoneCall))
+    const click = (name: string) => fireEvent.click(page.getByRole('button', { name }))
+    try {
+      const visit = boot()
+      expect(visit).toBeTruthy()
+      click('Jane')
+      expect(boot()).toBe(visit)
+      if (action === 'failed startup') {
+        const audio = AudioContext
+        vi.stubGlobal(
+          'AudioContext',
+          class {
+            constructor() {
+              throw Error('No audio')
+            }
+          },
+        )
+        try {
+          click('John')
+          act(() => vi.advanceTimersByTime(200))
+        } finally {
+          vi.stubGlobal('AudioContext', audio)
+        }
+      } else {
+        click('John')
+        if (action === 'hangup') click('End call')
+        if (action === 'pagehide') fireEvent(window, new Event('pagehide'))
+        if (action === 'unmount') {
+          page.unmount()
+          page = render(createElement(PhoneCall))
+        }
+      }
+      if (action !== 'unmount') click('Reconnect')
+      const next = boot()
+      expect(next).toBeTruthy()
+      expect(next).not.toBe(visit)
+    } finally {
+      page.unmount()
+      marker.remove()
+      history.replaceState(null, '', originalPath)
+      document.title = originalTitle
+    }
+  },
+)
+
+test('forward a completion hint only while its exact local draft is active', async () => {
+  const s = call(true, true)
+  await s.session.listen(true)
+  const port = s.inputs[0].port
+  port.onmessage({ data: { preview: new Int16Array(16000) } })
+  const hint = { event: 'endpoint', id: 'one', seq: 1 }
+  s.socket.receive({ ...hint, seq: 2 })
+  s.socket.receive({ ...hint, id: 'stale' })
+  expect(port.postMessage).not.toHaveBeenCalledWith({ completed: 16000 })
+  s.socket.receive(hint)
+  expect(port.postMessage).toHaveBeenCalledWith({ completed: 16000 })
+  s.socket.receive({ ...hint, question: true })
+  expect(port.postMessage).toHaveBeenCalledWith({ completed: 16000, question: true })
+  port.onmessage({ data: 'resume' })
+  port.postMessage.mockClear()
+  s.socket.receive(hint)
+  expect(port.postMessage).not.toHaveBeenCalled()
+  expect(s.state()?.phase).toBe('Listening')
+})
+
+test('phone Gaussian calls can use the short Web Audio queue while Pocket retains its capture lead', () => {
+  const marker = callHost()
+  try {
+    for (const actor of ['john', 'mara'] as const) {
+      const s = studio(false, actor)
+      s.socket.receive({ event: 'intro', via: 'dedicated', pauseRecognition: true, localDraft: true })
+      s.socket.receive({ event: 'ready', id: 'one', renderer: 'gaussian' })
+      s.session.ask('Hello')
+      s.socket.receive(phrase)
+      expect(s.starts).toEqual([actor === 'john' ? 0.012 : 0.025])
+      s.session.close()
+    }
+  } finally {
+    marker.remove()
+  }
+})
+
+test('optional phone reply timing includes the actual quiet interval and scheduled onset, without telemetry', async () => {
+  const marker = callHost()
+  try {
+    vi.stubGlobal('location', new URL('https://private.example:15443/call?presenter=mara&timing=1'))
+    const s = studio(false, 'mara')
+    s.socket.receive({ event: 'intro', via: 'dedicated', pauseRecognition: true, localDraft: true })
+    s.socket.receive({ event: 'ready', id: 'one', renderer: 'gaussian' })
+    await s.session.listen(true)
+    const port = s.inputs[0].port
+    expect(port.postMessage).toHaveBeenCalledWith('measure')
+    const recording = new Int16Array(20000)
+    port.onmessage({ data: { preview: recording } })
+    port.onmessage({ data: { recording, quiet: 5120 } })
+    await vi.advanceTimersByTimeAsync(50)
+    s.socket.receive({ ...phrase, pcm: btoa('\0'.repeat(480) + '\x01'.repeat(4320)) })
+    expect(s.state()?.replyMs).toBe(405) // 320 quiet + 50 transit + 25 scheduled + 10 onset
+    expect(s.controls().at(-1)).toEqual({ op: 'confirm', id: 'one', seq: 1 })
+    s.session.close()
+  } finally {
+    marker.remove()
+  }
 })

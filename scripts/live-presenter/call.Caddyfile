@@ -9,7 +9,7 @@
 	bind 127.0.0.1
 	root * apps/web/dist
 	@call path /call /session
-	@client path /icons/avatar-icon.svg /story-mic.js /credits/pocket-notices.txt /assets/ci-logo-white-banner.svg /assets/presenter/*
+	@client path /icons/avatar-icon.svg /story-mic.js /credits/pocket-notices.txt /credits/gsplat-talkinghead.txt /assets/ci-logo-white-banner.svg /assets/presenter/* /assets/avatars/portraits-02/orb-jane.webp /assets/avatars/portraits-02/orb-john.webp /assets/avatars/portraits-02/orb-jack.webp /assets/avatars/portraits-02/orb-sasha.webp
 	@renderer {
 		host 127.0.0.1
 		path /host-renderer.html /assets/* /pocket/*

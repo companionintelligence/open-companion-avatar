@@ -8,6 +8,8 @@ import { MAX_WAIT, PictureTurn, openingExtension, videoLead, type ActorName } fr
 
 export type Phase = 'Connecting' | 'Ready' | 'Opening mic' | 'Listening' | 'Thinking' | 'Speaking' | 'Offline'
 export type State = {
+  replyMs?: number
+  engine?: 'flash' | 'pocket'
   handsFree?: boolean
   phase: Phase
   caption: string
@@ -32,11 +34,13 @@ type Line = {
 }
 type Packet = Speech & {
   event: string
+  engine?: 'flash' | 'pocket'
   code?: string
   id: string
   canInterrupt?: boolean
   pauseRecognition?: boolean
   localDraft?: boolean
+  question?: boolean
   renderer?: string
   via?: string
   jpeg: string
@@ -86,8 +90,30 @@ function callProblem(code?: string) {
 }
 
 export type CallActor = ActorName | 'mara'
+export type CallPreferences = {
+  displayName?: string
+  voice?: CallActor
+  style?: 'warm' | 'bright' | 'calm' | 'direct'
+  memory?: string
+  photo?: string
+  flash?: boolean
+  body?: boolean
+  clone?: string
+}
+
+// A private page can reuse a sleeping, silent renderer during a switch.
+// Never persist this capability in a profile, storage, history or the URL.
+let phoneVisit: string | undefined
+
+// A rapid switch can leave the page between sockets when the caller hangs up.
+export function endPhoneVisit() {
+  phoneVisit = undefined
+}
+
 export class PresenterSession<A extends CallActor = ActorName> {
   private readonly phone = isPhoneCall()
+  private readonly visit = this.phone ? (phoneVisit ??= crypto.randomUUID()) : undefined
+  private switching = false
   private readonly route = this.phone ? 'dedicated' : presenterRoute()
   private socket: WebSocket
   private context: AudioContext
@@ -126,6 +152,8 @@ export class PresenterSession<A extends CallActor = ActorName> {
   private interruptible = false
   private pauseRecognition = false
   private localDraft = false
+  private readonly measure = this.phone && new URLSearchParams(location.search).get('timing') === '1'
+  private voiceEnded?: number
   private previews = 0
   private preview?: Int16Array
   private interrupted?: { id: string; frames: number; ack: boolean; spoken: boolean; ended: boolean }
@@ -155,6 +183,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     sink: (s: State) => void,
     portrait?: HTMLCanvasElement,
     voiceFirst = false,
+    preferences?: CallPreferences,
   ) {
     this.voiceFirst = voiceFirst
     this.actor = actor
@@ -187,17 +216,25 @@ export class PresenterSession<A extends CallActor = ActorName> {
       throw error
     }
     if (this.live) this.socket.binaryType = 'arraybuffer'
-    this.socket.onopen = () =>
+    this.socket.onopen = () => {
+      if (this.disposed) return
       this.socket.send(
         JSON.stringify({
           op: 'boot',
+          visit: this.visit,
+          endpointHints: this.phone || undefined,
           binaryPortraits: this.phone || undefined,
+          profile: this.phone ? preferences : undefined,
+          reducedMotion: this.phone
+            ? window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+            : undefined,
           name: actor,
           run: 'private-' + crypto.randomUUID(),
           flash: true,
           progressive: true,
         }),
       )
+    }
     this.socket.onmessage = (e) => {
       try {
         if (this.live && e.data instanceof ArrayBuffer) {
@@ -296,6 +333,22 @@ export class PresenterSession<A extends CallActor = ActorName> {
   }
   private receive(p: Packet) {
     if (this.disposed) return
+    if (p.event === 'endpoint') {
+      if (
+        this.localDraft &&
+        !this.sent &&
+        p.id === this.id &&
+        p.seq === this.previews &&
+        this.current.phase === 'Listening' &&
+        this.preview
+      ) {
+        this.node?.port.postMessage({
+          completed: this.preview.length,
+          ...(p.question === true && { question: true }),
+        })
+      }
+      return
+    }
     if (p.event === 'failure') return this.fail(p.code)
     if (this.live && p.event === 'portrait') {
       if (p.id === undefined && p.sample === undefined) this.live.push(p.jpeg)
@@ -305,6 +358,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     }
     if (p.event === 'intro') {
       if (this.primed || p.via !== this.route) throw Error()
+      if (this.phone && (p.engine === 'flash' || p.engine === 'pocket')) this.update({ engine: p.engine })
       this.interruptible = p.canInterrupt === true
       this.pauseRecognition = this.phone && p.pauseRecognition === true
       this.localDraft = this.pauseRecognition && p.localDraft === true
@@ -527,7 +581,12 @@ export class PresenterSession<A extends CallActor = ActorName> {
           // Retain at least one frame of visible preroll before speech.
           const available = 0.045 + Math.max(0, this.videoCutoff - performance.now()) / 1000
           this.until = ctx.currentTime + Math.min(lead, available)
-        } else this.until = ctx.currentTime + 0.025
+        } else {
+          // Gaussian renderers start on the audio callback itself. Pocket
+          // can instead be up to 18 ms ahead of the planned capture.
+          const direct = this.localDraft && this.actor !== 'mara'
+          this.until = ctx.currentTime + (direct ? 0.012 : 0.025)
+        }
         this.requestPaint()
       }
       const start = Math.max(this.until, ctx.currentTime + 0.012)
@@ -541,6 +600,14 @@ export class PresenterSession<A extends CallActor = ActorName> {
       this.sources.add(source)
       source.onended = () => this.sources.delete(source)
       source.start(start)
+      if (this.voiceEnded !== undefined && !p.offset) {
+        const onset = raw.findIndex((sample) => Math.abs(sample) > 160)
+        if (onset >= 0) {
+          const ms = performance.now() - this.voiceEnded + (start - ctx.currentTime) * 1000 + onset / 24
+          this.update({ replyMs: Math.round(ms) })
+        }
+        this.voiceEnded = undefined
+      }
       this.samples += raw.length
       this.until = start + audio.duration
       this.arm()
@@ -558,14 +625,31 @@ export class PresenterSession<A extends CallActor = ActorName> {
       this.tick()
     }, 20)
   }
+  // Number of source samples played by this point on the device clock.
+  // Pauses between separately scheduled phrases consume no source samples.
+  private heardSamples(now: number) {
+    for (let i = this.line.length - 1; i >= 0; i--) {
+      const line = this.line[i]
+      if (now < line.start) continue
+      const seconds = line.offset + Math.min(now - line.start, line.duration)
+      return Math.min(this.samples, Math.round(seconds * 24000))
+    }
+    return 0
+  }
   private tick = () => {
     clearTimeout(this.backup)
     if (this.disposed) return
     const now = this.playbackTime()
     const c = this.cue(now)
+    if (this.live) {
+      // Allow a late closing pose during a gap, but never borrow the next
+      // phrase's opening. Age pictures by real playback time, including gaps.
+      const heard = this.heardSamples(now)
+      const end = c ? Math.round((c.offset + c.duration) * 24000) : heard
+      this.live.paint(Math.min(heard, end - 1), this.heardSamples(now - 0.12))
+    }
     if (c) {
       const elapsed = 1000 * (c.offset + now - c.start)
-      this.live?.paint(Math.round(elapsed * 24))
       const i = Math.floor(elapsed / 40)
       // Release images older than the two-frame correction window even if
       // some decodes are still pending. A late decoder closes its own bitmap.
@@ -614,14 +698,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     this.stopAudio()
     this.pending = undefined
     if (!this.sent) return
-    const now = this.playbackTime()
-    const heardSamples = Math.min(
-      this.samples,
-      Math.round(
-        this.line.reduce((total, line) => total + Math.max(0, Math.min(now - line.start, line.duration)), 0) *
-          24000,
-      ),
-    )
+    const heardSamples = this.heardSamples(this.playbackTime())
     const id = this.id
     const ack = this.interruptible
     if (ack || !this.complete || !this.rendered)
@@ -660,6 +737,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
   }
   private beginListening() {
     this.reserve()
+    this.voiceEnded = undefined
     this.update({ phase: 'Listening', caption: '', video: false })
     clearTimeout(this.micTimer)
     // VoiceGate bounds each utterance to 19 s. Silence does not consume
@@ -712,6 +790,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
       node.onprocessorerror = stop
       for (const t of stream.getTracks()) t.addEventListener?.('ended', stop, { once: true })
       if (handsFree && this.pauseRecognition) node.port.postMessage(this.localDraft ? 'draft' : 'preview')
+      if (handsFree && this.measure) node.port.postMessage('measure')
       node.port.onmessage = ({ data }) => {
         if (this.disposed || this.node !== node) return
         if (handsFree && data === 'resume') {
@@ -765,6 +844,13 @@ export class PresenterSession<A extends CallActor = ActorName> {
             }
           }
           return
+        }
+        if (handsFree && this.measure && data?.recording instanceof Int16Array) {
+          // Capture and playback have independent clocks. Convert the
+          // measured silence and any worklet dispatch delay to wall time.
+          const dispatch = data.end ? Math.max(0, capture!.currentTime * 16000 - data.end) : 0
+          this.voiceEnded = performance.now() - (data.quiet + dispatch) / 16
+          data = data.recording
         }
         if (!(data instanceof Int16Array) || data.length < 4000 || data.length > 320000) {
           this.discard()
@@ -867,6 +953,7 @@ export class PresenterSession<A extends CallActor = ActorName> {
     if (!this.disposed) this.socket.send(JSON.stringify({ op: 'forget', id: this.id, seq: this.previews }))
   }
   private releaseMic() {
+    this.voiceEnded = undefined
     try {
       this.forgetPreview()
     } catch {
@@ -887,8 +974,21 @@ export class PresenterSession<A extends CallActor = ActorName> {
     this.update({ phase: 'Offline', caption: '', error, video: false, handsFree: false })
     this.close()
   }
+  park() {
+    if (this.disposed) return
+    this.switching = !!this.visit
+    if (this.visit && this.socket.readyState === 1) {
+      try {
+        this.socket.send(JSON.stringify({ op: 'park' }))
+      } catch {
+        // A lost socket cannot reserve a camera.
+      }
+    }
+    this.close()
+  }
   close() {
     if (this.disposed) return
+    if (!this.switching && this.visit === phoneVisit) endPhoneVisit()
     this.disposed = true
     this.stopAudio()
     clearTimeout(this.deadline)

@@ -1,6 +1,6 @@
 import { useFrame, useLoader } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
-import { FileLoader, Group, MathUtils, Vector3 } from 'three'
+import { FileLoader, Group, MathUtils, Vector2, Vector3 } from 'three'
 import { trimShoulders } from '../../../splats/portraitData'
 import { GaussianCloud } from '../../../splats/GaussianCloud'
 import { localHeads, readExpressions } from '../../../splats/localHeads'
@@ -48,6 +48,7 @@ function Portrait({
 }: Pick<OrbBodyProps, 'uniforms' | 'mounted'> & { head: PortraitData; compact?: boolean }) {
   const group = useRef<Group>(null)
   const viewer = useMemo(() => new Vector3(), [])
+  const accent = useMemo(() => new Vector2(), [])
   const motion = useMemo(() => new MarkMotion(), [])
   const { face, updateFace } = useNeuralFace(head.deltas)
   const data = useMemo(() => (mounted ? trimShoulders(head.data) : head.data), [head, mounted])
@@ -75,9 +76,17 @@ function Portrait({
     const yaw = Math.atan2(viewer.x, viewer.z)
     const pitch = -Math.atan2(viewer.y, Math.hypot(viewer.x, viewer.z))
     const turn = MathUtils.clamp(motion.yaw * 0.45, -0.24, 0.24)
-    const nod = MathUtils.clamp(motion.pitch * 0.35, -0.12, 0.12)
+    // Ease back on interruption. Compensate the nod with the eyes to
+    // maintain eye contact, just as for the underlying head movement.
+    const signal = uniforms.portrait.value
+    if (signal?.reducedMotion) accent.set(0, 0)
+    else {
+      accent.x = MathUtils.damp(accent.x, signal?.expression?.pitch ?? 0, 20, dt)
+      accent.y = MathUtils.damp(accent.y, signal?.expression?.roll ?? 0, 14, dt)
+    }
+    const nod = MathUtils.clamp(motion.pitch * 0.35 + accent.x, -0.12, 0.12)
     updateFace(uniforms, motion, dt, -turn, nod)
-    node.rotation.set(pitch + nod, yaw + turn, 0.02 * Math.sin(uniforms.uFlow.value * 0.7), 'YXZ')
+    node.rotation.set(pitch + nod, yaw + turn, 0.02 * Math.sin(uniforms.uFlow.value * 0.7) + accent.y, 'YXZ')
     node.position.set(motion.lean * Math.sin(yaw), 0, motion.lean * Math.cos(yaw))
     node.scale.setScalar(MathUtils.smoothstep(uniforms.uOpacity.value, 0, 1))
   })

@@ -50,10 +50,18 @@ describe('on a render host', () => {
     const radeon = gpu({ accelerator: 'rocm', name: 'Radeon 8060S (gfx1151)', memoryMB: 110_000, freeMB: 50_000, shared: true })
     expect(suggest(CATALOG, { browser: strong, host: linux([radeon]) }).best.live?.build.id).toBe('flashhead-rocm-384')
   })
-  it('leaves out a worker that refuses this chip', () => {
+  it('only offers RDNA 3 to a compatible chip and keeps the Halo restriction', () => {
     const other = linux([gpu({ accelerator: 'rocm', name: 'Radeon RX 7900 XTX (gfx1100)', memoryMB: 24_576, freeMB: 24_000 })])
     expect(fit(other, 'flashhead-rocm-384')).toMatchObject({ verdict: 'no', notes: ['Its worker only runs on gfx1151.'] })
-    expect(suggest(CATALOG, { host: other }).best.live).toBeUndefined()
+    expect(suggest(CATALOG, { host: other }).best.live?.build.id).toBe('flashhead-rdna3-384')
+    expect(fit(other, 'flashhead-rdna3-384').verdict).toBe('tested')
+    const unsupported = linux([gpu({ accelerator: 'rocm', name: 'AMD graphics (gfx1030)' })])
+    expect(suggest(CATALOG, { host: unsupported }).best.live).toBeUndefined()
+  })
+  it('checks the matching card even when a larger incompatible chip comes first', () => {
+    const larger = gpu({ accelerator: 'rocm', name: 'AMD graphics (gfx1030)', memoryMB: 32_768 })
+    const compatible = gpu({ accelerator: 'rocm', name: 'AMD graphics (gfx1100)' })
+    expect(fit(linux([larger, compatible]), 'flashhead-rdna3-384').device).toBe(compatible.name)
   })
   it('never suggests a build that was too slow on this chip, or one without an adapter', () => {
     const { best, all } = suggest(CATALOG, { host: linux([gpu()]) })

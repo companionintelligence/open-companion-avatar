@@ -18,15 +18,6 @@ FPS = 25
 HOP = RATE // FPS
 
 
-def gpu():
-    if not torch.version.hip or not torch.cuda.is_available():
-        raise RuntimeError("Requires a ROCm build of PyTorch and an accessible AMD GPU")
-    info = torch.cuda.get_device_properties(0)
-    if info.gcnArchName.split(":")[0] != "gfx1151":
-        raise RuntimeError("This profile is for Strix Halo (gfx1151)")
-    return info.name
-
-
 def single_gpu_model():
     """Omit the distributed and vendor-specific imports in a disposable copy."""
     from flash_head.src import modules

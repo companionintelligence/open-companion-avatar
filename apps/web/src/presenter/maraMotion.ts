@@ -10,6 +10,7 @@ type Speech = { done?: boolean; at: number; n: number; sound: Float32Array }
 type Plan = (sound: Float32Array, skip: number, count: number, pose: Inputs) => Promise<Result>
 type Bridge = (payload: {
   sound: string
+  soundAt?: number
   cond: string
   kp: string
 }) => Promise<{ lips: string; motion: string }>
@@ -32,15 +33,32 @@ export type MotionRuntime = {
 
 function encode(values: Float32Array) {
   const bytes = new Uint8Array(values.buffer, values.byteOffset, values.byteLength)
+  if ('toBase64' in bytes && typeof bytes.toBase64 === 'function') return bytes.toBase64() as string
   let raw = ''
   for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192))
   return btoa(raw)
 }
+
+// Pocket's history and lookahead are often silent. Trim only all-zero
+// words (including neither negative zero nor quiet consonants). Three
+// Float32s occupy exactly 16 base64 characters, with no internal padding.
+export function encodeWave(sound: Float32Array) {
+  const bits = new Uint32Array(sound.buffer, sound.byteOffset, sound.length)
+  let start = 0
+  let end = bits.length
+  while (start < end && !bits[start]) start++
+  while (end > start && !bits[end - 1]) end--
+  const soundAt = start - (start % 3)
+  return { soundAt, sound: encode(sound.subarray(soundAt, Math.ceil(end / 3) * 3)) }
+}
+
 function floats(input: string, size: number) {
   if (input.length !== 4 * Math.ceil((size * 4) / 3)) throw Error('Bad motion length')
-  const bytes = Uint8Array.from(atob(input), (c) => c.charCodeAt(0))
+  const decode = (Uint8Array as typeof Uint8Array & { fromBase64?: (input: string) => Uint8Array }).fromBase64
+  const bytes = decode ? decode(input) : Uint8Array.from(atob(input), (c) => c.charCodeAt(0))
   const output = new Float32Array(bytes.buffer)
-  if (output.length !== size || !output.every(Number.isFinite)) throw Error('Bad motion tensor')
+  if (output.length !== size) throw Error('Bad motion tensor')
+  for (let i = 0; i < size; i++) if (!Number.isFinite(output[i])) throw Error('Bad motion tensor')
   return output
 }
 
@@ -54,13 +72,15 @@ export function motionWave(talks: Speech[], frame: number, count: number) {
   const samples = new Float32Array(count * 640 + 400)
   for (const { sound, n, at } of talks) {
     const base = (frame - at) * 960
+    if (base >= n + 12) continue
     for (let i = Math.max(0, Math.ceil((-base - 12) / 1.5)); i < samples.length; i++) {
-      const middle = base + i * 1.5
-      const first = Math.ceil(middle - 12)
+      // Half-sample units keep both polyphase filters on integer indices.
+      const middle = 2 * base + i * 3
+      const first = Math.max(0, (middle - 23) >> 1)
       if (first >= n) break
-      const end = Math.min(n - 1, Math.floor(middle + 12))
+      const end = Math.min(n - 1, (middle + 24) >> 1)
       let sum = 0
-      for (let j = Math.max(0, first); j <= end; j++) sum += sound[j] * kernel[24 + 2 * (j - middle)]
+      for (let j = first, k = 24 + 2 * first - middle; j <= end; j++, k += 2) sum += sound[j] * kernel[k]
       samples[i] += sum
     }
   }
@@ -71,7 +91,7 @@ export function motionWave(talks: Speech[], frame: number, count: number) {
 // at .004) and channel 5 for rounding (.17 through .49). Keep the model's
 // expression, jaw trajectory and any stronger articulation. Just reinforce
 // missed contacts, a little rounding, and the release into measured pauses.
-type Cue = { close?: number; round?: number; final?: boolean }
+type Cue = { close?: number; round?: number; final?: boolean; narrow?: boolean }
 function markSpeech(cues: Map<number, Cue>, offset: number, duration: number, timings: LineTimings) {
   const { visemes, vtimes, vdurations } = timings
   if (!visemes || visemes.length !== vtimes?.length || visemes.length !== vdurations?.length) return
@@ -80,17 +100,31 @@ function markSpeech(cues: Map<number, Cue>, offset: number, duration: number, ti
     if (!(ms > 0 && vtimes[i] >= 0 && vtimes[i] + ms <= duration + 1)) continue
     const start = offset + vtimes[i] / 40
     const end = start + ms / 40
+    const first = Math.ceil(start)
+    const last = Math.ceil(end) - 1
     if (shape === 'PP') {
-      // A 25 ms p/b/m can fall entirely between pictures. Preserve its
-      // closure on the nearest one, before the burst or the next vowel.
-      cues.set(Math.round(start + Math.min(0.75, ms / 80)), { close: 1 })
-    } else if (shape === 'U' || shape === 'O') {
-      for (let j = Math.round(start); j < end; j++) if (!cues.has(j)) cues.set(j, { round: 0.3 })
-    } else if (shape === 'sil' && ms >= 120 && vtimes[i] > 0) {
+      // Hold a sustained m. A sub-frame p/b can fit entirely between
+      // captures. In that case use the picture before the next vowel,
+      // without borrowing a frame from an earlier phrase.
+      const contact = Math.max(Math.ceil(offset), Math.min(first, last))
+      for (let j = contact; j <= Math.max(contact, last); j++) cues.set(j, { close: 1 })
+    } else if (shape === 'FF') {
+      for (let j = first; j <= last; j++) if (!cues.has(j)) cues.set(j, { narrow: true })
+    } else if (shape === 'U' || shape === 'O' || shape === 'CH') {
+      // Pocket smooths this channel over three pictures. Sh and ch
+      // protrude the lips a little less than a rounded vowel.
+      const round = shape === 'CH' ? 0.23 : 0.3
+      for (let j = first; j <= last; j++) if (!cues.has(j)) cues.set(j, { round })
+    } else if (shape === 'sil' && vtimes[i] > 0) {
       const final = i === visemes.length - 1 && vtimes[i] + ms >= duration - 1
-      for (let j = Math.ceil(start); j < end; j++) {
+      if (ms < (final ? 60 : 120)) continue
+      // The synthesizer rounds the last timestamp down to milliseconds.
+      // Include the actual last sample and reach rest before fading to idle.
+      const stop = final ? Math.ceil(offset + duration / 40) - 1 : last
+      const attack = final ? Math.min(2, stop - start) : 2
+      for (let j = first; j <= stop; j++) {
         const release = final ? 1 : (end - j) / 2
-        cues.set(j, { close: Math.min(1, (j - start) / 2, release), final })
+        cues.set(j, { close: Math.min(1, attack > 0 ? (j - start) / attack : 1, release), final })
       }
     }
   }
@@ -120,9 +154,11 @@ export async function enableMotion(live: MotionRuntime | undefined, request?: Br
       count > 80
     )
       throw Error('Unexpected Pocket motion window')
-    const result = await request({ sound: encode(sound), kp: encode(pose.kp), cond: encode(pose.cond) })
-    const lips = floats(result.lips, 110 * 6)
     const frame = windows.get(sound)
+    // Keep the full-sized startup probe to budget for a dense speech window.
+    const wave = frame === undefined ? { sound: encode(sound) } : encodeWave(sound)
+    const result = await request({ ...wave, kp: encode(pose.kp), cond: encode(pose.cond) })
+    const lips = floats(result.lips, 110 * 6)
     if (frame !== undefined) {
       for (const speech of live.talks) {
         const cues = guides.get(speech)
@@ -136,6 +172,9 @@ export async function enableMotion(live: MotionRuntime | undefined, request?: Br
           if (at > last + (hold ? 7 : 0)) break
           const cue = cues.get(Math.min(at, last))
           if (cue?.close) lips[6 * i] -= cue.close * Math.max(0, lips[6 * i] - 0.004)
+          // F and v bring the lower lip to the teeth. Channel 0 begins
+          // the model's lip-to-lip press below .014. Keep stronger poses.
+          if (cue?.narrow) lips[6 * i] = Math.min(0.015, lips[6 * i])
           if (cue?.round) lips[6 * i + 5] = Math.max(cue.round, lips[6 * i + 5])
         }
       }

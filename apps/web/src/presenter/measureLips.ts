@@ -52,6 +52,16 @@ function envelope(buffer: Clip) {
     // The Gaussian rig scales energy up by 2.2 before applying jaw gain.
     frame.energy = frame.isSpeaking ? peakEnergy * Math.sqrt(frame.energy / peak) : 0
   }
+  // A 10 ms bin can contain less than one pitch cycle on a low voice.
+  // Centre a short triangular filter on the existing sample clock so the
+  // jaw follows syllables instead of waveform phase. Don't fill a stop.
+  let previous = 0
+  for (let i = 0; i < frames.length; i++) {
+    const current = frames[i].energy
+    const next = frames[i + 1]?.energy
+    if (previous && current && next) frames[i].energy = (previous + 2 * current + next) / 4
+    previous = current
+  }
   return frames
 }
 

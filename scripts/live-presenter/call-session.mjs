@@ -1,5 +1,6 @@
 // One private call per accepted WebSocket. The gateway owns authentication,
-// renderer capacity and model selection. A phone can only choose the actor.
+// renderer capacity and model selection. Phone preferences cannot select a model.
+import { callProfile, character } from './call-profiles.mjs'
 import { randomUUID } from 'node:crypto'
 import { care, partition, rows } from '../live-stories/reply-stream.mjs'
 import { ReplyPlayback } from './interrupt.mjs'
@@ -7,7 +8,10 @@ import { ReplyPlayback } from './interrupt.mjs'
 const actors = new Set(['jane', 'jack', 'john', 'sasha', 'mara'])
 
 async function ollama(action, body, signal) {
-  const result = await fetch('http://127.0.0.1:11434/api/' + action, {
+  const port = process.env.CALL_OLLAMA_PORT ?? '11434'
+  if (!/^[1-9]\d{3,4}$/.test(port) || Number(port) < 1024 || Number(port) > 65535)
+    throw Error('Expected a local call model port')
+  const result = await fetch('http://127.0.0.1:' + port + '/api/' + action, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     redirect: 'error',
@@ -31,14 +35,33 @@ async function checkModel(model, signal) {
     throw Error('Expected local weights')
 }
 
-async function warm(model, signal) {
+export async function warm(model, signal, keepWarm = false) {
   await checkModel(model, signal)
-  const info = await (await ollama('generate', { model, stream: false }, signal)).json()
+  const info = await (
+    await ollama('generate', { model, stream: false, ...(keepWarm && { keep_alive: '1h' }) }, signal)
+  ).json()
   if (info.model !== model || !info.done || info.done_reason !== 'load')
     throw Error('Local model unavailable')
+  // Loading GGUF weights alone leaves the first decoder kernels cold.
+  // Run one disposable token on the dedicated worker only while idle.
+  if (keepWarm && process.env.CALL_OLLAMA_PORT) {
+    const probe = await ollama(
+      'chat',
+      {
+        model,
+        think: false,
+        stream: false,
+        messages: [{ role: 'user', content: 'Hello.' }],
+        options: { num_predict: 1 },
+        keep_alive: '1h',
+      },
+      signal
+    )
+    await probe.arrayBuffer()
+  }
 }
 
-async function* reply(model, name, history, question, signal) {
+async function* reply(model, name, history, question, signal, profile) {
   await checkModel(model, signal)
   const system =
     'You are a conversational AI on a private voice call. Answer the person directly in natural spoken English. ' +
@@ -47,17 +70,27 @@ async function* reply(model, name, history, question, signal) {
     'Avoid filler, jargon, markdown, labels and stage directions. Ask if unclear. ' +
     'You cannot see the caller or perform actions outside this conversation.' +
     care +
-    ' Mention your name only if asked. Your name is ' +
-    name[0].toUpperCase() +
-    name.slice(1) +
-    '.'
+    character(name, profile)
+  const notes = profile.memory
+    ? [
+        {
+          role: 'user',
+          content: 'My saved preferences for this conversation: ' + profile.memory,
+        },
+      ]
+    : []
   const result = await ollama(
     'chat',
     {
       model,
       stream: true,
       think: false,
-      messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: question }],
+      messages: [
+        { role: 'system', content: system },
+        ...notes,
+        ...history,
+        { role: 'user', content: question },
+      ],
       options: { temperature: 0.45, num_predict: 96 },
     },
     signal
@@ -95,13 +128,16 @@ function release(renderer) {
   }
 }
 
-export function serveCall(ws, { createRenderer, model }) {
+export function serveCall(ws, { createRenderer, model, capabilities, clearVisit }) {
   const connection = new AbortController()
   const { signal } = connection
   const history = []
-  let renderer, actor, current, deadline
+  let renderer, actor, profile, current, deadline
   let phase
+  let visit
+  let switching = false
   let binaryPortraits = false
+  let endpointHints = false
   let fault = 'protocol'
 
   function stop() {
@@ -112,6 +148,7 @@ export function serveCall(ws, { createRenderer, model }) {
     current = undefined
     history.length = 0
     release(renderer)
+    if (visit && !switching) clearVisit?.(visit)
   }
   function fail(code) {
     if (signal.aborted) return
@@ -132,14 +169,14 @@ export function serveCall(ws, { createRenderer, model }) {
   function send(packet) {
     if (!signal.aborted && ws.readyState === 1) ws.send(JSON.stringify(packet))
   }
-  function portrait(jpeg, id, sample) {
+  function portrait(jpeg, id, sample, source) {
     if (id !== undefined && (id !== current?.id || current.controller.signal.aborted)) return
     // Never queue a long tail of video behind the actual voice.
     if (signal.aborted || ws.readyState !== 1 || ws.bufferedAmount >= 128 * 1024) return
     if (!binaryPortraits) return send({ event: 'portrait', jpeg, id, sample })
     // One atomic frame. The phone reads only the short JSON line and can
     // give the remaining bytes directly to its JPEG decoder.
-    const header = Buffer.from(JSON.stringify({ id, sample }) + '\n')
+    const header = Buffer.from(JSON.stringify({ id, sample, source }) + '\n')
     ws.send(Buffer.concat([header, Buffer.from(jpeg, 'base64')]))
   }
   function ready() {
@@ -159,6 +196,7 @@ export function serveCall(ws, { createRenderer, model }) {
       playback: new ReplyPlayback(id),
       answer: '',
       previews: 0,
+      forgottenThrough: 0,
     }
     enter('ready')
     send({ event: 'ready', renderer: 'gaussian', id })
@@ -168,7 +206,7 @@ export function serveCall(ws, { createRenderer, model }) {
     actor = name
     fault = 'renderer'
     await Promise.all([
-      createRenderer(name, portrait, signal).then((value) => {
+      createRenderer(name, portrait, signal, profile, visit).then((value) => {
         if (signal.aborted) release(value)
         else renderer = value
       }),
@@ -177,6 +215,7 @@ export function serveCall(ws, { createRenderer, model }) {
     if (signal.aborted) return
     send({
       event: 'intro',
+      engine: renderer.engine,
       via: 'dedicated',
       canInterrupt: true,
       pauseRecognition: true,
@@ -186,10 +225,13 @@ export function serveCall(ws, { createRenderer, model }) {
   }
   // TinyASR has one decoder per browser. Serialize provisional jobs with
   // the final question even if the caller has already resumed speaking.
-  function recognize(turn, pcm) {
+  function recognize(turn, pcm, previewSeq) {
     const signal = turn.controller.signal
     const job = (turn.recognizer ?? Promise.resolve()).then(() => {
       signal.throwIfAborted()
+      // Skip only withdrawn previews still waiting for the decoder. A
+      // confirmed preview also clears turn.preview but still needs its text.
+      if (previewSeq !== undefined && previewSeq <= turn.forgottenThrough) return ''
       return pcm.some(Boolean) ? renderer.transcribe(pcm, signal) : ''
     })
     // A discarded provisional rejection must not surface on a later turn.
@@ -199,7 +241,7 @@ export function serveCall(ws, { createRenderer, model }) {
     )
     return job
   }
-  // Prepare only the opening, without touching the face, socket or history.
+  // Prepare only the opening, without publishing frames, audio or history.
   // A legacy phone can still request transcription alone. Each draft owns its
   // model stream, so a resumed utterance can cancel even a pending fetch.
   function startDraft(turn, transcript) {
@@ -219,7 +261,22 @@ export function serveCall(ws, { createRenderer, model }) {
       .then(async (text) => {
         const question = text.trim()
         if (signal.aborted || question.length > 500 || !/[\p{L}\p{N}]/u.test(question)) return
-        lines = reply(model, actor, history, question, signal)
+        // Never disclose provisional text. The worklet still requires an
+        // unbroken pause and owns the final decision to submit the samples.
+        if (
+          endpointHints &&
+          turn === current &&
+          turn.preview === transcript &&
+          /[\p{L}\p{N}][.!?]$/u.test(question) &&
+          !/\b(and|or|then|but|because|to|for|so|with|the|a|an|at|of|my|um|uh|like)[.!?]$/i.test(question)
+        ) {
+          // Require a full interrogative clause for the shorter window.
+          // Keep one-word confirmations and fragments on the longer path.
+          const clause = question.split(/[.!]/u).at(-1).trim()
+          const direct = /^(?:what|when|where|who|why|how|which|can|could|will|would|should|do|does|did|is|are|have|has)\s+\S+\s+\S+\s+.+\?$/i.test(clause)
+          send({ event: 'endpoint', id: turn.id, seq: turn.previews, ...(direct && { question: true }) })
+        }
+        lines = reply(model, actor, history, question, signal, profile)
         const { value } = await lines.next()
         signal.throwIfAborted()
         const clip = await renderer.prepare(value.voice, signal)
@@ -244,7 +301,7 @@ export function serveCall(ws, { createRenderer, model }) {
     if (prepared) {
       yield prepared.first
       yield* prepared.lines
-    } else yield* reply(model, actor, history, question, signal)
+    } else yield* reply(model, actor, history, question, signal, profile)
   }
   async function answer(turn, input, draft) {
     const {
@@ -295,7 +352,17 @@ export function serveCall(ws, { createRenderer, model }) {
           enter('answering')
         },
         signal,
-        { id, offset },
+        {
+          id,
+          offset,
+          ...(profile.body &&
+            !offset &&
+            /\b(?:wave|waving|say hi)\b/i.test(question) && {
+              gesture: 'wave',
+            }),
+          ...(profile.style && { style: profile.style }),
+          ...(profile.reducedMotion && { reducedMotion: true }),
+        },
         clip
       )
       if (signal.aborted) return
@@ -323,17 +390,33 @@ export function serveCall(ws, { createRenderer, model }) {
     if (signal.aborted) return
     try {
       if (binary && (data.length < 8000 || data.length > 640000 || data.length % 2)) return fail('protocol')
-      if (!binary && data.length > 4096) return fail('protocol')
+      if (!binary && data.length > (phase === 'boot' && capabilities?.photos ? 340000 : 4096))
+        return fail('protocol')
       const p = binary ? null : JSON.parse(data.toString())
       if (phase === 'boot' && p?.op === 'boot' && actors.has(p.name)) {
+        if (
+          typeof p.visit === 'string' &&
+          /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(p.visit)
+        )
+          visit = p.visit
+        profile = callProfile(p.name, p.profile, capabilities)
+        profile.reducedMotion = p.reducedMotion === true
+        endpointHints = p.endpointHints === true
         binaryPortraits = p.binaryPortraits === true
         return void boot(p.name).catch(() => fail('renderer'))
+      }
+      if (p?.op === 'park' && visit) {
+        switching = true
+        if (phase === 'ready' && !history.length && !current.previews && !current.question) renderer?.park?.()
+        stop()
+        ws.close()
+        return
       }
       if (phase === 'ready' && current.expecting) {
         if (!binary || data.length > 320000) return fail('protocol')
         const draft = current.expecting === 'draft'
         current.expecting = false
-        current.preview = recognize(current, data)
+        current.preview = recognize(current, data, current.previews)
         if (draft) current.draft = startDraft(current, current.preview)
         return
       }
@@ -348,6 +431,7 @@ export function serveCall(ws, { createRenderer, model }) {
       if (phase === 'ready' && (confirming || p?.op === 'forget')) {
         if (!current.preview || p.id !== current.id || p.seq !== current.previews) return fail('protocol')
         if (!confirming) {
+          current.forgottenThrough = p.seq
           current.draft?.controller.abort()
           current.draft = undefined
           current.preview = undefined

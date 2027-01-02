@@ -148,3 +148,108 @@ test('brief articulation gaps do not spend the final low latency draft', () => {
   feed(0, 43)
   expect(finished).toEqual([clips[1]])
 })
+
+test('a full new stretch of speech can use the last preview at 80 ms without shortening confirmation', () => {
+  const clips: Int16Array[] = []
+  const finished: Int16Array[] = []
+  const gate = new VoiceGate(
+    (value) => { if (value instanceof Int16Array) finished.push(value) },
+    (clip) => clips.push(clip),
+    () => {}
+  )
+  const feed = (level: number, n: number) => {
+    for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(level))
+  }
+  feed(.12, 50)
+  feed(0, 14)
+  feed(.11, 50)
+  feed(0, 13)
+  feed(.15, 90)
+  feed(0, 9)
+  expect(clips).toHaveLength(2)
+  feed(0, 1)
+  expect(clips).toHaveLength(3)
+  feed(0, 44)
+  expect(finished).toHaveLength(0)
+  feed(0, 1)
+  expect(finished).toEqual([clips[2]])
+})
+
+test('only an exact completed snapshot can shorten silence and longer pauses still win after resuming', () => {
+  for (const resume of [false, true]) {
+    const clips: Int16Array[] = []
+    const sent: Int16Array[] = []
+    const gate = new VoiceGate((x) => { if (x instanceof Int16Array) sent.push(x) },
+      (x) => clips.push(x), () => {})
+    const feed = (level: number, n: number) => {
+      for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(level))
+    }
+    feed(.14, 150)
+    feed(0, 14)
+    gate.completed(clips[0].length)
+    feed(0, 31)
+    expect(sent).toEqual([])
+    if (resume) {
+      feed(.2, 40)
+      feed(0, 25)
+      gate.completed(clips[0].length)
+      feed(0, 29)
+      expect(sent).toEqual([])
+    }
+    feed(0, 1)
+    expect(sent).toEqual([clips[resume ? 1 : 0]])
+  }
+})
+
+test('a question after a long pause gets the full final consonant and a continuous 320 ms', () => {
+  const sent: Int16Array[] = []
+  const clips: Int16Array[] = []
+  const gate = new VoiceGate(
+    (value) => {
+      if (value instanceof Int16Array) sent.push(value)
+    },
+    (clip) => clips.push(clip),
+    () => {}
+  )
+  const feed = (level: number, n: number) => {
+    for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(level))
+  }
+  feed(0.12, 130)
+  feed(0, 15)
+  gate.completed(clips[0].length)
+  feed(0, 28) // 344 ms after a statement. Keep listening.
+  feed(0.12, 100)
+  feed(0, 9)
+  expect(clips).toHaveLength(1)
+  feed(0, 1)
+  expect(clips).toHaveLength(2)
+  gate.completed(clips[1].length, true)
+  feed(0, 29)
+  expect(sent).toEqual([])
+  feed(0, 1)
+  expect(sent).toEqual([clips[1]])
+})
+
+test('idle microphone pre-roll cannot make a short utterance eligible for early submission', () => {
+  for (const idle of [0, 200]) {
+    let preview = 0
+    const sent: Int16Array[] = []
+    const gate = new VoiceGate(
+      (x) => { if (x instanceof Int16Array) sent.push(x) },
+      (x) => { preview = x.length },
+      () => {}
+    )
+    const feed = (value: number, n: number) => {
+      for (let i = 0; i < n; i++) gate.process(new Float32Array(128).fill(value))
+    }
+    feed(0, idle)
+    feed(0.14, 60)
+    feed(0, 12)
+    expect(preview).toBeGreaterThan(0)
+    gate.completed(preview, true)
+    feed(0, 42)
+    expect(sent).toHaveLength(0)
+    feed(0, 1)
+    expect(sent).toHaveLength(1)
+  }
+})

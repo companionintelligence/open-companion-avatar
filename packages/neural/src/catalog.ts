@@ -70,6 +70,18 @@ export const CATALOG: readonly Plugin[] = [
         quality: 40
       },
       {
+        id: 'flashhead-rdna3-384',
+        name: 'AMD Navi 31, 384 px',
+        runs: 'host',
+        needs: { os: ['linux'], accelerator: 'rocm', chip: 'gfx1100', memoryMB: 9000 },
+        downloadMB: 7900,
+        measured: [
+          { device: 'RX 7900 XTX', keepsUp: true, result: '40 to 41 pictures a second per card on two simultaneous workers at 384 px, 16 frames per block.' }
+        ],
+        support: 'host',
+        quality: 36
+      },
+      {
         id: 'flashhead-rocm-384',
         name: 'AMD, 384 px',
         runs: 'host',

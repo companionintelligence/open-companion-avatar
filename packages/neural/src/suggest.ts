@@ -24,11 +24,14 @@ interface Answer {
   notes: string[]
 }
 
-/** The largest usable card. A second, smaller card never decides what fits. */
-function bestGpu(host: HostHardware, accelerator: Accelerator): Gpu | undefined {
+/** Prefer a compatible chip, then a ready device, then capacity and free memory. */
+function bestGpu(host: HostHardware, accelerator: Accelerator, chip?: string): Gpu | undefined {
   return host.gpus
     .filter((gpu) => gpu.accelerator === accelerator)
-    .sort((a, b) => Number(b.ready) - Number(a.ready) || b.memoryMB - a.memoryMB)[0]
+    .sort((a, b) =>
+      (chip ? Number(b.name.includes(chip)) - Number(a.name.includes(chip)) : 0) ||
+      Number(b.ready) - Number(a.ready) || b.memoryMB - a.memoryMB || b.freeMB - a.freeMB
+    )[0]
 }
 
 function speed(build: Build, device: string | undefined): Answer {
@@ -48,7 +51,7 @@ function onHost(build: HostBuild, host: HostHardware): Answer {
   const no = (note: string, device?: string): Answer => ({ verdict: 'no', device, notes: [note] })
   if (host.os === 'other' || !os.includes(host.os))
     return no('Needs ' + os.map((name) => (name === 'mac' ? 'a Mac' : 'Linux')).join(' or ') + '.')
-  const gpu = accelerator && bestGpu(host, accelerator)
+  const gpu = accelerator && bestGpu(host, accelerator, chip)
   if (accelerator && !gpu) return no('Needs ' + RUNTIME[accelerator] + '.')
   const device = gpu ? gpu.name : host.cpu
   if (chip && !device.includes(chip)) return no('Its worker only runs on ' + chip + '.', device)

@@ -15,7 +15,7 @@ const fake = (dialect) => ({
   head: 'sasha',
   command: `"${process.execPath}" "${fileURLToPath(new URL('./fixtures/worker.mjs', import.meta.url))}" ${dialect}`,
 })
-const builds = { 'flashhead-cuda-512': fake('framed'), 'flashhead-rocm-384': fake('lines') }
+const builds = { 'flashhead-cuda-512': fake('framed'), 'flashhead-rocm-384': fake('lines'), 'flashhead-rdna3-384': fake('lines') }
 let host
 afterEach(() => host?.close())
 
@@ -71,7 +71,7 @@ const get = (port, headers) =>
     res.on('data', (chunk) => (text += chunk)).on('end', () => resolve([res.statusCode, text]))
   }).end())
 
-describe.each([['flashhead-cuda-512', 512], ['flashhead-rocm-384', 384]])('%s', (build, side) => {
+describe.each([['flashhead-cuda-512', 512], ['flashhead-rocm-384', 384], ['flashhead-rdna3-384', 384]])('%s', (build, side) => {
   it('draws every 40 ms of speech once, in order', async () => {
     const { port } = await serve()
     const page = open(port, build)
@@ -205,6 +205,7 @@ it('answers only the pages in its config', async () => {
   expect([status, JSON.parse(text).installed]).toEqual([200, [
     { id: 'flashhead-cuda-512', head: 'sasha' },
     { id: 'flashhead-rocm-384', head: 'sasha' },
+    { id: 'flashhead-rdna3-384', head: 'sasha' },
   ]])
   // The commands can hold paths and host names, so the page never sees them.
   expect(text).not.toContain('worker.mjs')
@@ -241,4 +242,38 @@ it('explains mistakes in the config', () => {
   expect(read({ builds: { nothing: {} } })).toThrow('no driver for nothing')
   expect(read({ builds: { 'ditto-cuda': { head: 'jane' } } })).toThrow('command')
   expect(read({ builds: { 'ditto-cuda': { head: 'x', command: 'y' } } })).toThrow('head')
+})
+
+it('discards delayed ROCm pictures even if the next caller reuses the same turn name', async () => {
+  const worker = start('flashhead-rdna3-384', fake('lines'))
+  try {
+    await new Promise((resolve) => worker.once('ready', resolve))
+    const frames = []
+    worker.on('frame', ({ id, jpeg }) => frames.push([id, jpeg.toString()]))
+    worker.speak('shared', Buffer.alloc(1920))
+    worker.stop('shared')
+    worker.speak('shared', Buffer.alloc(3840))
+    await new Promise((resolve) => worker.once('done', resolve))
+    expect(frames).toEqual([['shared', 'shared:0'], ['shared', 'shared:1']])
+  } finally {
+    await worker.close()
+  }
+})
+
+it('keeps speech that arrives in parts on one key, apart from a cancelled line with the same name', async () => {
+  const worker = start('flashhead-rdna3-384', fake('lines'))
+  try {
+    await new Promise((resolve) => worker.once('ready', resolve))
+    const frames = []
+    worker.on('frame', ({ id, jpeg }) => frames.push([id, jpeg.toString()]))
+    worker.speak('shared', Buffer.alloc(1920), true)
+    worker.stop('shared')
+    expect(() => worker.append('shared', Buffer.alloc(1920), false)).toThrow('inactive speech')
+    worker.speak('shared', Buffer.alloc(1920), true)
+    worker.append('shared', Buffer.alloc(1920), false)
+    await new Promise((resolve) => worker.once('done', resolve))
+    expect(frames).toEqual([['shared', 'shared:0'], ['shared', 'shared:1']])
+  } finally {
+    await worker.close()
+  }
 })

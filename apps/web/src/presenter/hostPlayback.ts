@@ -22,9 +22,14 @@ export async function cueSpeech(
   start: number,
   contiguous: boolean,
   signal: AbortSignal,
-  deliver: (at: number) => void
+  deliver: (at: number) => void,
+  warmOpening = false
 ) {
-  await waitUntil(start - (contiguous ? 200 : 0), signal)
+  // A native Pocket opening has a known start on the capture grid. Use
+  // 18 ms of the phone's 25 ms Web Audio queue for transport and decode.
+  // Keep the original timestamp so early captures never become speech.
+  const advance = contiguous ? 200 : warmOpening ? 18 : 0
+  await waitUntil(start - advance, signal)
   signal.throwIfAborted()
   const at = Math.max(start, performance.now())
   deliver(at)

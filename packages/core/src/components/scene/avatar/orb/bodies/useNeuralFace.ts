@@ -83,7 +83,11 @@ export function neuralFace(deltas: Float32Array) {
     const listen = uniforms.uListen.value
     welcome = approach(welcome, listen, 1.15, dt)
     const greeting = 0.055 + 0.08 * listen + 0.16 * Math.max(0, listen - welcome) + 0.36 * uniforms.uPoke.value
-    const smile = Math.max(happy, greeting * (1 - alert))
+    // Let a smile reach the eyes. Closed, pursed and rolled lip shapes
+    // still belong to the viseme, even at the peak of a greeting.
+    const warmth = speech?.reducedMotion ? 0 : unit(speech?.expression?.smile ?? 0)
+    const roundedLip = shape?.mouthFunnel || shape?.mouthPucker || shape?.mouthRollLower
+    const smile = Math.max(happy, greeting * (1 - alert)) + (roundedLip ? 0 : warmth)
     // These LAM jaws travel about 40 mm at full range. Limit a stressed vowel to about 20 mm.
     face.jaw = approach(face.jaw, Math.min(0.5, unit(open)) * (1 - closure), closure > 0 ? 85 : 47, dt)
     face.smile = approach(face.smile, unit(smile + (shape?.mouthSmileLeft ?? 0)) * (1 - closure), 26, dt)
@@ -91,7 +95,7 @@ export function neuralFace(deltas: Float32Array) {
     if (uniforms.uSpeak.value < 0.3 || speech?.reducedMotion) speechBlink = 3.7
     else if ((speechBlink -= dt) < -0.23) speechBlink = 2.6 + 2.4 * random()
     const phase = unit(-speechBlink / 0.23)
-    face.blink = unit(Math.max(motion.shut, 4 * phase * (1 - phase)))
+    face.blink = unit(Math.max(motion.shut, 4 * phase * (1 - phase), warmth * 0.42))
     const set = (i: number, target: number, speed = 34) => {
       const value = approach(extra[i], unit(target), speed, dt)
       extra[i] = value < 0.0001 ? 0 : value

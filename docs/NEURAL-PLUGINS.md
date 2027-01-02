@@ -26,7 +26,7 @@ In the [neural window](NEURAL-WINDOW.md), **Portraits** does the same for the br
 | --- | --- | --- | --- |
 | Gaussian head | Live portrait | WebGL 2 | In the app |
 | Pocket Avatar | Live portrait | WebGPU with 16-bit shaders | In the app, [optional files](NEURAL-WINDOW.md#install-and-verify) |
-| SoulX-FlashHead Lite | Live portrait | NVIDIA, or the Radeon 8060S, on Linux | Render host |
+| SoulX-FlashHead Lite | Live portrait | NVIDIA, AMD Radeon 8060S or Navi 31 on Linux | Render host |
 | Ditto | Live portrait | NVIDIA on Linux | Render host, too slow on the card we timed. Noncommercial |
 | Wav2ARKit | Face motion for 3D avatars | Processor | [Its own service](../scripts/neural-face/README.md), not the render host |
 | LAM | Heads from photos | Mac | By hand |
@@ -78,7 +78,7 @@ FlashHead imports xFuser even on one card. If you don’t want to install it, ap
 
 ### FlashHead on AMD
 
-This worker runs on the Radeon 8060S (`gfx1151`) and refuses other chips.
+The [ROCm worker](../scripts/neural-host/workers/rocm/test_stream.py) accepts Radeon 8060S (`gfx1151`) or Navi 31 (`gfx1100`). Use `flashhead-rocm-384` for the 8060S.
 
 1. Install ROCm 7.2 with a matching PyTorch 2.8, then Transformers 4.57.3, Diffusers 0.35.2, safetensors, soxr, einops and Pillow in their own Python environment.
 2. Check out FlashHead and download the models as above. This worker needs neither xFuser nor the patch. It expects the models in `SoulX-FlashHead-1_3B` and `wav2vec2-base-960h` inside one folder, and checks that the source is the pinned one.
@@ -93,7 +93,33 @@ exec /path/to/venv/bin/python -u /path/to/workers/rocm/stream.py \
 
 At 384 px the worker defaults to four denoising steps per 24-frame block and JPEG quality 88. To keep that profile when updating an older launch script, remove its `--block 16` and `--steps 2` overrides. For a reference already framed like its Gaussian portrait, add `--crop 100`. Try `--steps 3` if the host falls behind. [Profile and packet-clock tests](../scripts/neural-host/workers/rocm/test_stream.py) cover defaults, overrides and the last partial block.
 
-Add `--side 512` for `flashhead-rocm-512`. It looks sharper, but it makes 13 to 17 pictures a second, so the Gaussian head shows more often.
+On the 8060S add `--side 512` for `flashhead-rocm-512`. It looks sharper, but it makes 13 to 17 pictures a second, so the Gaussian head shows more often.
+
+#### Radeon RX 7900 XTX, one or two cards
+
+Use `flashhead-rdna3-384`. The [phone call host](../scripts/live-presenter/call-flash.mjs) requests 16-frame blocks, four steps and JPEG quality 89. The [hardware probe](../scripts/neural-host/hardware.test.mjs) pairs each AMD render node with its own chip and VRAM. The [selector](../packages/neural/src/suggest.node.test.ts) checks a matching card even on mixed systems. Reserve 9 GB of free VRAM per worker. Each worker loads its own model.
+
+For this build we used Python 3.12, PyTorch 2.8.0 from the ROCm 6.4 wheel index, and the same other packages, pinned source and local model directories as above. Replace the paths in this launcher, keep it outside the web root, then mark it executable. Set the host command to `/path/to/launch 0 /path/to/portrait.jpg --crop 100`. Use index 1 for the second card. The [driver](../scripts/neural-host/server.test.mjs) discards delayed frames, even if two windows reuse a turn name.
+
+```sh
+#!/bin/sh
+set -eu
+export ROCR_VISIBLE_DEVICES="$1"
+portrait="$2"
+shift 2
+export PYTHONPATH=/path/to/SoulX-FlashHead MIOPEN_FIND_MODE=2
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=4
+exec /path/to/venv/bin/python -u /path/to/workers/rocm/stream.py \
+  --arch gfx1100 --models /path/to/models --portrait "$portrait" "$@"
+```
+
+The standard render host runs one worker at a time. To check two cards together without opening a port, use the [dual-worker test](../scripts/neural-host/check-rocm.mjs). It needs ffmpeg and a local portrait. Run it when the cards are available.
+
+```sh
+node scripts/neural-host/check-rocm.mjs /path/to/launch /path/to/portrait.jpg 16
+```
+
+With the original two-step settings, the bundled Mara reference and three repetitions of the bundled 71-frame recording per GPU, two RX 7900 XTX workers running together produced 39.8–41.2 frames per second each. Warm-up took about 14 seconds. The first JPEG arrived 295–323 ms after submitting speech to an already warm worker. In a second run with eight-frame blocks and a 78% crop the first JPEG took 226–258 ms, at 27.1–28.1 frames per second. These timings exclude speech recognition, conversation, synthesis and phone playback.
 
 ### Ditto
 

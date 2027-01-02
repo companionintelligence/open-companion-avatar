@@ -109,8 +109,11 @@ export class FramedWorker extends Worker {
   }
 }
 
-/** One JSON object a line with base64 inside. The Strix Halo worker, rocm/stream.py, speaks this. */
+/** One JSON object a line with base64 inside. The ROCm worker, rocm/stream.py, speaks this. */
 export class LinesWorker extends Worker {
+  #serial = 0
+  #job
+
   constructor(command, args, { side }) {
     super(command, args)
     this.side = side
@@ -122,8 +125,10 @@ export class LinesWorker extends Worker {
     const [event, rest] = parsed
     const jpeg = () => Buffer.from(event.jpeg, 'base64')
     if (event.event === 'warm') this.emit('ready', { side: this.side, still: jpeg() })
-    else if (event.event === 'frame') this.picture(event.id, event.seq, jpeg())
-    else if (event.event === 'end') this.finish(event.id)
+    else if (this.current !== undefined && event.id === this.#job) {
+      if (event.event === 'frame') this.picture(this.current, event.seq, jpeg())
+      else if (event.event === 'end') this.finish(this.current)
+    }
     return rest
   }
 
@@ -131,22 +136,27 @@ export class LinesWorker extends Worker {
     this.write(JSON.stringify(packet) + '\n')
   }
 
-  speak(id, pcm, more = false) {
-    this.begin(id)
-    this.#send({ op: 'start', id })
-    this.append(id, pcm, more)
+  speak(turn, pcm, more = false) {
+    // A persistent GPU can serve consecutive windows that both start at turn 1.
+    // Give the worker a fresh key even when a cancelled picture is still in the pipe.
+    this.begin(turn)
+    this.#job = turn + '.' + (++this.#serial).toString(36)
+    this.#send({ op: 'start', id: this.#job })
+    this.append(turn, pcm, more)
   }
 
-  append(id, pcm, more) {
-    if (this.current !== id) throw Error('inactive speech')
+  append(turn, pcm, more) {
+    if (this.current !== turn) throw Error('inactive speech')
+    const id = this.#job
     // The worker starts drawing after the first few pictures' worth, and takes at most 4 MB a line.
     for (let at = 0; at < pcm.length; at += 2 * RATE) this.#send({ op: 'audio', id, pcm: pcm.subarray(at, at + 2 * RATE).toString('base64') })
     if (!more) this.#send({ op: 'end', id })
   }
 
   stop(id) {
-    if (this.current === id) this.current = undefined
-    this.#send({ op: 'cancel', id })
+    if (this.current !== id) return
+    this.current = undefined
+    this.#send({ op: 'cancel', id: this.#job })
   }
 }
 
@@ -156,6 +166,7 @@ const lines = (side) => (command, args) => new LinesWorker(command, args, { side
 /** Every build in the catalog marked `host` with the role `live` has an entry, and a test checks that. */
 export const DRIVERS = {
   'flashhead-cuda-512': framed,
+  'flashhead-rdna3-384': lines(384),
   'flashhead-rocm-384': lines(384),
   'flashhead-rocm-512': lines(512),
   'ditto-cuda': framed,

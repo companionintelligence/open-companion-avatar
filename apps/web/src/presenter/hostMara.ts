@@ -7,6 +7,7 @@ import { pocketSDK, type Face } from '../neural/pocket'
 // timeline. The host never needs to play sound or intercept browser audio.
 interface Follower extends Face {
   live?: MotionRuntime
+  change(options: { photo: Blob; made?: Blob; learnt?: (data: Blob) => void }): Promise<void>
   appear(visible: boolean, ms: number): Promise<void>
   follow(pcm: Float32Array, at: number): void
   followed(): void
@@ -20,6 +21,41 @@ type VoiceReply =
   | { job: number; end: true }
 
 const voice = 'af_heart'
+
+export type PhotoFit = { made: string } | { learn: true }
+declare global {
+  interface Window {
+    deliverFit?: (base64: string) => Promise<void>
+  }
+}
+
+const maxFit = 8 * 1024 * 1024
+async function deliver(blob: Blob) {
+  if (!blob.size || blob.size > maxFit) return
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  if ('toBase64' in bytes && typeof bytes.toBase64 === 'function')
+    return window.deliverFit?.(bytes.toBase64())
+  let raw = ''
+  for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  return window.deliverFit?.(btoa(raw))
+}
+
+function portrait(photo: string, fit?: PhotoFit) {
+  const image = {
+    photo: new Blob([Uint8Array.from(atob(photo), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }),
+  }
+  // Pocket's learnt/made pair is memory-only. Never set the SDK's keep key.
+  // An unavailable host cache simply fits the photo again.
+  if (fit && 'made' in fit && fit.made.length <= 4 * Math.ceil(maxFit / 3)) {
+    const decode = (Uint8Array as typeof Uint8Array & { fromBase64?: (s: string) => Uint8Array<ArrayBuffer> })
+      .fromBase64
+    const bytes = decode ? decode(fit.made) : Uint8Array.from(atob(fit.made), (c) => c.charCodeAt(0))
+    if (bytes.length <= maxFit) return { ...image, made: new Blob([bytes]) }
+  }
+  if (fit && 'learn' in fit && window.deliverFit)
+    return { ...image, learnt: (blob: Blob) => void deliver(blob).catch(() => {}) }
+  return image
+}
 
 async function synthesize(worker: Worker, job: number, text: string, signal: AbortSignal) {
   const chunks: Float32Array[] = []
@@ -66,10 +102,29 @@ async function warm(worker: Worker) {
   worker.onerror = worker.onmessage = null
 }
 
-export async function makeMara(element: HTMLElement, externalVoice = false) {
+// The packed Mara character skips photo fitting. Exercise the full model
+// stack on the same public image before a guest claims this one-use page.
+async function primePhoto() {
+  const response = await fetch('/pocket/files/people/mara-big.jpg')
+  if (!response.ok) throw Error('Missing guest standby image')
+  return { photo: await response.blob() }
+}
+
+export async function makeMara(
+  element: HTMLElement,
+  externalVoice = false,
+  photo?: string,
+  guestStandby = false,
+  fit?: PhotoFit
+) {
   const sdk = await pocketSDK()
+  const identity = photo
+    ? portrait(photo, fit)
+    : guestStandby
+      ? await primePhoto()
+      : { character: 'mara' as const }
   const worker = externalVoice ? undefined : new Worker('/pocket/assets/nano-0IiatWPF.js', { type: 'module' })
-  const loading = sdk.createAvatar(element, { character: 'mara', thrifty: true, voice, progress: () => {} })
+  const loading = sdk.createAvatar(element, { ...identity, thrifty: true, voice, progress: () => {} })
   const [face] = await Promise.all([loading as Promise<Follower>, worker && warm(worker)]).catch((error) => {
     worker?.terminate()
     void loading.then(
@@ -79,7 +134,9 @@ export async function makeMara(element: HTMLElement, externalVoice = false) {
     throw error
   })
 
-  const mark = await enableMotion(face.live, window.predictMotion)
+  let mark = await enableMotion(face.live, window.predictMotion)
+  let unused = !photo
+  let hidden = false
   const lifetime = new AbortController()
   let job = 0
   let busy = false
@@ -97,7 +154,21 @@ export async function makeMara(element: HTMLElement, externalVoice = false) {
     reset,
     // Pocket suspends the planner and paint worker when hidden. Showing it
     // advances the same clock by the time asleep before speech is queued.
-    appear: (visible: boolean) => face.appear(visible, 1),
+    async appear(visible: boolean) {
+      if (visible) unused = false
+      await face.appear(visible, 1)
+      hidden = !visible
+    },
+    // A private checkout can spend an unused, sleeping engine on one photo.
+    // The pinned SDK keeps the loaded model but replaces the live planner.
+    async change(jpeg: string, fit?: PhotoFit) {
+      lifetime.signal.throwIfAborted()
+      if (!hidden || !unused) throw Error('Photo requires an unused standby')
+      unused = false
+      await face.change(portrait(jpeg, fit))
+      lifetime.signal.throwIfAborted()
+      mark = await enableMotion(face.live, window.predictMotion)
+    },
     async speak(
       text: string,
       onAudio: (buffer: AudioBuffer, at: number) => void,
@@ -108,6 +179,7 @@ export async function makeMara(element: HTMLElement, externalVoice = false) {
       const signal = AbortSignal.any([turn, lifetime.signal, AbortSignal.timeout(30000)])
       signal.throwIfAborted()
       if (busy) throw Error('Mara is already speaking')
+      unused = false
       busy = true
       try {
         const buffer = provided ?? (worker && (await synthesize(worker, ++job, text, signal)))
@@ -145,7 +217,7 @@ export async function makeMara(element: HTMLElement, externalVoice = false) {
         // Allow the withheld 120 ms and one frame for the planner's
         // polling and rounding, in addition to its prediction budget.
         finish = window.setTimeout(() => face.followed(), Math.max(0, until - now - lead - 160))
-        await cueSpeech(start, contiguous, signal, (at) => onAudio(buffer, at))
+        await cueSpeech(start, contiguous, signal, (at) => onAudio(buffer, at), !!provided && early > 0)
       } catch (error) {
         reset()
         throw error

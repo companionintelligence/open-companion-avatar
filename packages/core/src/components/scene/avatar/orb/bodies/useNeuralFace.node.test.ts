@@ -33,6 +33,31 @@ function rig() {
 }
 
 describe('Gaussian articulation', () => {
+  it('blends a phrase smile without displacing rounded lips or closures and clears it on interrupt', () => {
+    const { face, tick, signal } = rig()
+    signal.expression = { pitch: 0, roll: 0, smile: 0.17 }
+    tick(0.15)
+    const quiet = face.smile
+    expect(face.blink).toBe(0)
+    signal.reducedMotion = false
+    tick(0.15)
+    expect(face.smile).toBeGreaterThan(quiet + 0.15)
+    expect(face.blink).toBeGreaterThan(0.05)
+    tick(0.45)
+    expect(face.smile).toBeCloseTo(0.055, 2)
+    expect(face.extra[2]).toBeGreaterThan(0.45)
+    tick(0.75)
+    expect(face.smile).toBeLessThan(0.01)
+    expect(face.jaw).toBeLessThan(0.01)
+    tick(1.05)
+    signal.startTime = -1
+    signal.expression = undefined
+    tick(0)
+    tick(0)
+    expect(face.smile).toBeCloseTo(0.055, 2)
+    expect(face.blink).toBe(0)
+  })
+
   it('uses the playback clock for open, round, closed, wide and lower-lip shapes', () => {
     const { face, tick, signal } = rig()
     tick(0.15)

@@ -10,8 +10,21 @@ import threading
 from pathlib import Path
 
 
+def select_gpu(torch, device, expected=None):
+    """Choose one visible ROCm device before allocating weights or creating tensors."""
+    if not torch.version.hip or not 0 <= device < torch.cuda.device_count():
+        raise RuntimeError("Requires a visible ROCm device and a HIP build of PyTorch")
+    arch = torch.cuda.get_device_properties(device).gcnArchName.split(":")[0]
+    if arch not in ("gfx1151", "gfx1100") or (expected is not None and arch != expected):
+        raise RuntimeError(f"Unsupported FlashHead device {device}: {arch}")
+    torch.cuda.set_device(device)
+    return arch
+
+
 def parse_args(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--device", type=int, default=0, help="Index within the visible ROCm devices")
+    cli.add_argument("--arch", choices=("gfx1100", "gfx1151"), help="Require this architecture")
     cli.add_argument("--models", type=Path, required=True)
     cli.add_argument("--portrait", type=Path, required=True)
     cli.add_argument("--side", type=int, choices=(320, 352, 384, 416, 448, 512), default=384)
@@ -45,7 +58,7 @@ def start():
     os.environ.update(HF_HUB_OFFLINE="1", TOKENIZERS_PARALLELISM="false")
     import torch
 
-    from lite import HOP, Lite, gpu
+    from lite import HOP, Lite
 
     args = parse_args()
 
@@ -54,7 +67,7 @@ def start():
         while data:
             data = data[wire.write(data) :]
 
-    gpu()
+    select_gpu(torch, args.device, args.arch)
     torch.set_num_threads(4)
     torch.backends.cuda.enable_flash_sdp(False)
     torch.backends.cuda.enable_mem_efficient_sdp(False)
@@ -71,12 +84,11 @@ def start():
         queue = Turns(args.block)
         reader = threading.Thread(target=queue.read, args=(sys.stdin.buffer,), daemon=True)
         reader.start()
-        previous = None
         while job := queue.next():
             uid, data, offset, count, final = job
-            if uid != previous:
+            del job
+            if offset == 0:
                 model.reset()
-                previous = uid
             if count:
                 wave = np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768
                 audio = soxr.resample(wave, 24000, 16000)
@@ -95,6 +107,8 @@ def start():
                     return not final and queue.active(uid)
 
                 model.infer(audio, 4, lambda _: None, publish)
+                del wave, audio
+            del data
             if final and queue.active(uid):
                 send(event="end", id=uid, frames=offset + count)
 
