@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import type { SpeechClip } from './pocket'
 import { flashStart, openHosted } from './hosted'
 
 const warm = vi.hoisted(() => vi.fn(async () => {}))
@@ -21,15 +22,15 @@ class Socket extends EventTarget {
     this.onclose?.()
     this.dispatchEvent(new Event('close'))
   }
-  async sendPicture(op: string, id?: string, index?: number) {
-    this.onmessage?.({ data: JSON.stringify({ op, id, index }) })
+  async sendPicture(op: string, id?: string, index?: number, appendable?: boolean) {
+    this.onmessage?.({ data: JSON.stringify({ op, id, index, appendable }) })
     this.onmessage?.({ data: new ArrayBuffer(4) })
     await Promise.resolve()
     await Promise.resolve()
   }
 }
 
-async function setup() {
+async function setup(following?: SpeechClip, appendable = true) {
   const drawImage = vi.fn()
   const frame = { close: vi.fn(), width: 512 }
   vi.stubGlobal(
@@ -74,7 +75,7 @@ async function setup() {
   const face = await openHosted(
     element,
     {
-      build: 'flashhead-cuda-512',
+      build: following ? 'flashhead-rocm-384' : 'flashhead-cuda-512',
       head: 'sasha',
       status: vi.fn(),
       animate,
@@ -86,7 +87,8 @@ async function setup() {
   const canvas = element.querySelector('canvas')!
   Object.defineProperty(canvas, 'getContext', { value: () => ({ drawImage }) })
   const socket = Socket.latest
-  const speak = face.speak('Where are the books?')
+  if (following) await socket.sendPicture('ready', undefined, undefined, appendable)
+  const speak = face.speak('Where are the books?', undefined, following)
   await vi.waitFor(() => expect(source.start).toHaveBeenCalledTimes(1))
   return { face, canvas, socket, speak, source, context, frame, tick, drawImage, renderer, animate }
 }
@@ -121,9 +123,7 @@ it('starts speech before host readiness, joins in sync, recovers after a stall a
     tick(1770)
     expect(canvas.hidden).toBe(true)
     expect(frame.close).toHaveBeenCalledTimes(3)
-    await picture(10)
-    await picture(11)
-    await picture(12)
+    for (let index = 10; index <= 30; index++) await picture(index)
     tick(1999)
     expect(canvas.hidden).toBe(true)
     tick(2002)
@@ -138,6 +138,64 @@ it('starts speech before host readiness, joins in sync, recovers after a stall a
     expect(canvas.hidden).toBe(true)
     expect(context.close).toHaveBeenCalledOnce()
     expect(source.start).toHaveBeenCalledOnce()
+  } finally {
+    face.destroy()
+  }
+})
+
+it('stays Gaussian through partial blocks after a drop, then rejoins on the current picture', async () => {
+  const { face, canvas, socket, speak, source, tick, renderer, drawImage } = await setup()
+  try {
+    await socket.sendPicture('ready')
+    tick(0)
+    const { id } = JSON.parse(socket.send.mock.calls[0][0] as string)
+    const picture = (index: number) => socket.sendPicture('frame', id, index)
+    for (const n of [0, 1, 2]) await picture(n)
+    tick(1200)
+    expect(canvas.hidden).toBe(false)
+    tick(1366) // Last available picture at 1280 ms has expired.
+    expect(canvas.hidden).toBe(true)
+    for (let i = 5; i < 19; i++) await picture(i)
+    tick(1400)
+    expect(canvas.hidden).toBe(true) // 560 ms would switch back for barely half a block.
+    for (let i = 20; i < 40; i++) await picture(i)
+    tick(1480)
+    expect(canvas.hidden).toBe(true) // Enough frames by count but frame 19 is missing.
+    expect(drawImage).toHaveBeenCalledOnce()
+    await picture(19)
+    tick(1520)
+    expect(canvas.hidden).toBe(false)
+    expect(renderer.mock.calls.filter(([state]) => state === 'FlashHead')).toHaveLength(2)
+    expect(source.start).toHaveBeenCalledOnce()
+    face.stop()
+    await speak
+  } finally {
+    face.destroy()
+  }
+})
+
+it('carries recovery across a speech clip boundary and accepts a fully buffered short tail', async () => {
+  const audio = new ArrayBuffer(8)
+  const { face, canvas, socket, source, speak, tick } = await setup({ wav: Promise.resolve(audio) })
+  try {
+    await vi.waitFor(() => expect(socket.send).toHaveBeenCalledTimes(4))
+    const { id } = JSON.parse(socket.send.mock.calls[0][0] as string)
+    for (const n of [0, 1, 2, 70, 71, 72]) await socket.sendPicture('frame', id, n)
+    tick(1200)
+    expect(canvas.hidden).toBe(false)
+    tick(3990)
+    expect(canvas.hidden).toBe(true)
+    source.onended()
+    await speak
+    const second = face.speak('On the shelf.', audio)
+    await vi.waitFor(() => expect(source.start).toHaveBeenCalledTimes(2))
+    expect(canvas.hidden).toBe(true)
+    for (let i = 155; i < 170; i++) await socket.sendPicture('frame', id, i)
+    tick(7390) // 600 ms left, all 15 remaining frames in hand.
+    expect(canvas.hidden).toBe(false)
+    source.onended()
+    await second
+    expect(canvas.hidden).toBe(true)
   } finally {
     face.destroy()
   }
@@ -190,4 +248,89 @@ it('keeps very short lines local and never exceeds the 30 second wire limit', ()
   expect(flashStart(0, 24_000, 1200)).toBeUndefined()
   expect(flashStart(0, 24_000 * 34, 1200)).toBeUndefined()
   expect(flashStart(2800, 24_000 * 34, 1200)).toBe(100)
+})
+
+it('keeps one picture clock across clips and never waits for the second WAV', async () => {
+  let resume!: (audio: ArrayBuffer) => void
+  const wav = new Promise<ArrayBuffer>((resolve) => { resume = resolve })
+  const { socket, source, face, speak, tick, canvas, drawImage } = await setup({ wav })
+  try {
+    expect(socket.send).toHaveBeenCalledTimes(2)
+    const { id, more } = JSON.parse(socket.send.mock.calls[0][0] as string)
+    expect(more).toBe(true)
+    const audio = new ArrayBuffer(12)
+    resume(audio)
+    await vi.waitFor(() => expect(socket.send).toHaveBeenCalledTimes(4))
+    expect(JSON.parse(socket.send.mock.calls[2][0] as string)).toEqual({ op: 'append', id, samples: 96000, more: false })
+    // The first 1.2 seconds of the opening are local. Frame 70 must appear
+    // exactly at the start of clip two on the original 25 Hz grid.
+    for (const n of [0, 1, 2, 69, 70, 71, 72]) await socket.sendPicture('frame', id, n)
+    tick(1200)
+    tick(1212)
+    expect(drawImage).toHaveBeenCalledOnce()
+    tick(3960)
+    source.onended()
+    await speak
+    expect(canvas.hidden).toBe(false)
+    const second = face.speak('On the shelf.', audio)
+    await vi.waitFor(() => expect(source.start).toHaveBeenCalledTimes(2))
+    expect(canvas.hidden).toBe(false)
+    expect(socket.send).toHaveBeenCalledTimes(4)
+    source.onended()
+    await second
+    expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ op: 'stop', id }))
+    expect(canvas.hidden).toBe(true)
+  } finally {
+    face.destroy()
+  }
+})
+
+it('drops a pending continuation on interruption without sending its generated audio', async () => {
+  let resume!: (audio: ArrayBuffer) => void
+  const wav = new Promise<ArrayBuffer>((resolve) => { resume = resolve })
+  const { socket, face, speak, canvas } = await setup({ wav })
+  try {
+    face.stop()
+    resume(new ArrayBuffer(16))
+    await speak
+    expect(socket.send.mock.calls.filter(([data]) => typeof data !== 'string')).toHaveLength(1)
+    expect(canvas.hidden).toBe(true)
+  } finally {
+    face.destroy()
+  }
+})
+
+it('keeps the next WAV playable after loss of a prefetched video stream', async () => {
+  const audio = new ArrayBuffer(8)
+  const { socket, source, face, speak, canvas } = await setup({ wav: Promise.resolve(audio) })
+  try {
+    await vi.waitFor(() => expect(socket.send).toHaveBeenCalledTimes(4))
+    socket.close()
+    source.onended()
+    await speak
+    const second = face.speak('Try the second floor.', audio)
+    await vi.waitFor(() => expect(source.start).toHaveBeenCalledTimes(2))
+    expect(canvas.hidden).toBe(true)
+    expect(socket.send).toHaveBeenCalledTimes(4)
+    source.onended()
+    await second
+  } finally {
+    face.destroy()
+  }
+})
+
+it('never appends to a legacy host or keeps its final picture past the line', async () => {
+  const audio = new ArrayBuffer(8)
+  const { socket, source, face, speak, canvas } = await setup({ wav: Promise.resolve(audio) }, false)
+  try {
+    expect(socket.send).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(socket.send.mock.calls[0][0] as string)).toMatchObject({ op: 'speech', more: false })
+    source.onended()
+    await speak
+    expect(canvas.hidden).toBe(true)
+    expect(socket.send).toHaveBeenCalledTimes(3)
+    expect(JSON.parse(socket.send.mock.calls[2][0] as string)).toMatchObject({ op: 'stop' })
+  } finally {
+    face.destroy()
+  }
 })

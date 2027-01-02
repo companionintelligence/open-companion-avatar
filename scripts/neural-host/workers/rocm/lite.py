@@ -165,7 +165,15 @@ class Lite:
         clock("dit")
         decoded = self.vae.decode(x)
         clock("decode")
-        y = decoded[0, :, PREFIX:].permute(1, 2, 3, 0)
+        frames = decoded[0, :, PREFIX:].permute(1, 0, 2, 3)
+        if self.side == 384 and self.steps >= 4:
+            # The small portrait is enlarged in the client. Recover a little
+            # local contrast before JPEG compression, bounded to six RGB levels.
+            # Never feed enhanced edges back into the next motion prefix.
+            frames = frames.float()
+            smooth = torch.nn.functional.avg_pool2d(frames, 3, stride=1, padding=1, count_include_pad=False)
+            frames = frames + (frames - smooth).clamp_(-0.06, 0.06).mul_(0.75)
+        y = frames.permute(0, 2, 3, 1)
         if not torch.isfinite(y).all().item():
             raise FloatingPointError("Nonfinite image")
         rgb = y.add(1).mul_(127.5).clamp_(0, 255).to(torch.uint8).contiguous().cpu().numpy()

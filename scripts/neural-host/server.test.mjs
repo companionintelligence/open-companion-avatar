@@ -93,6 +93,32 @@ describe.each([['flashhead-cuda-512', 512], ['flashhead-rocm-384', 384], ['flash
   })
 })
 
+it('appends partial audio frames to one continuous ROCm picture clock', async () => {
+  const { port } = await serve()
+  const page = open(port, 'flashhead-rocm-384')
+  expect((await page.until('ready')).appendable).toBe(true)
+  for (const [op, samples, more] of [['speech', 200, true], ['append', 760, true], ['append', 960, false]]) {
+    page.ws.send(JSON.stringify({ op, id: 'line', samples, more }))
+    page.ws.send(Buffer.alloc(samples * 2))
+  }
+  expect(await page.until('done', 'line')).toMatchObject({ frames: 2 })
+  expect(page.seen.filter(({ op }) => op === 'frame').map(({ body }) => body)).toEqual(['line:0', 'line:1'])
+  page.ws.send(JSON.stringify({ op: 'append', id: 'line', samples: 1 }))
+  expect(await page.until('failed')).toMatchObject({ code: 'protocol' })
+})
+
+it.each(['wrong turn', 'cancelled turn', 'excess duration'])('rejects append for %s', async (reason) => {
+  const { port } = await serve()
+  const page = open(port, 'flashhead-rocm-384')
+  await page.until('ready')
+  page.ws.send(JSON.stringify({ op: 'speech', id: 'line', samples: 960, more: true }))
+  page.ws.send(Buffer.alloc(1920))
+  if (reason === 'cancelled turn') page.stop('line')
+  const id = reason === 'wrong turn' ? 'other' : 'line'
+  page.ws.send(JSON.stringify({ op: 'append', id, samples: reason === 'excess duration' ? 30 * 24000 : 960 }))
+  expect(await page.until('failed')).toMatchObject({ code: 'protocol' })
+})
+
 it('keeps a loaded model for the next window, and serves one window at a time', async () => {
   const { port, launched } = await serve()
   const first = open(port, 'flashhead-cuda-512')
@@ -190,6 +216,7 @@ it('answers only the pages in its config', async () => {
 })
 
 it.each([
+  ['streaming on a non-streaming driver', (page) => page.ws.send(JSON.stringify({ op: 'speech', id: 'a', samples: 2, more: true }))],
   ['speech without a length', (page) => page.ws.send(JSON.stringify({ op: 'speech', id: 'a' }))],
   ['more than thirty seconds', (page) => page.ws.send(JSON.stringify({ op: 'speech', id: 'a', samples: 24000 * 31 }))],
   ['sound it did not announce', (page) => page.ws.send(Buffer.alloc(1920))],
@@ -226,6 +253,24 @@ it('discards delayed ROCm pictures even if the next caller reuses the same turn 
     worker.speak('shared', Buffer.alloc(1920))
     worker.stop('shared')
     worker.speak('shared', Buffer.alloc(3840))
+    await new Promise((resolve) => worker.once('done', resolve))
+    expect(frames).toEqual([['shared', 'shared:0'], ['shared', 'shared:1']])
+  } finally {
+    await worker.close()
+  }
+})
+
+it('keeps speech that arrives in parts on one key, apart from a cancelled line with the same name', async () => {
+  const worker = start('flashhead-rdna3-384', fake('lines'))
+  try {
+    await new Promise((resolve) => worker.once('ready', resolve))
+    const frames = []
+    worker.on('frame', ({ id, jpeg }) => frames.push([id, jpeg.toString()]))
+    worker.speak('shared', Buffer.alloc(1920), true)
+    worker.stop('shared')
+    expect(() => worker.append('shared', Buffer.alloc(1920), false)).toThrow('inactive speech')
+    worker.speak('shared', Buffer.alloc(1920), true)
+    worker.append('shared', Buffer.alloc(1920), false)
     await new Promise((resolve) => worker.once('done', resolve))
     expect(frames).toEqual([['shared', 'shared:0'], ['shared', 'shared:1']])
   } finally {

@@ -76,8 +76,15 @@ it.each([
   "assets/environments/record-shop/side-two.mp3",
   "assets/voices/june/0772e427.mp3",
   "assets/voices/felix/deadbeef.mp3",
+  "assets/kitchen-CSALvY4G.mp3",
+  "assets/studio-DQ0-zTSn.mp3",
 ])("lets the sound of the rooms and the hosts through: %s", (path) => {
   expect(audit(path)).toEqual([path]);
+});
+it("lets the code of the Visitor component through, and nothing else with that name", () => {
+  expect(audit("assets/Visitor-CzpyVOGZ.js")).toEqual(["assets/Visitor-CzpyVOGZ.js"]);
+  for (const path of ["assets/visitor-CzpyVOGZ.js", "assets/Visitor-CzpyVOGZ.json", "Visitor-CzpyVOGZ.js"])
+    expect(() => audit(path), path).toThrow(/unexpected payload/);
 });
 it("lets every sound in assets/ through, so a new room is added to the list", () => {
   const assets = new URL("../assets/", import.meta.url);
@@ -96,6 +103,8 @@ it.each([
   "assets/environments/bay07/june-11.mp3",
   "assets/environments/bay07/hum.mp3",
   "assets/environments/kitchen.mp3",
+  "assets/kitchen.mp3",
+  "assets/workshop-CSALvY4G.mp3",
   "assets/environments/kitchen/Burner.mp3",
   "assets/environments/kitchen/burner-2.mp3",
   "assets/environments/kitchen/burner.wav",

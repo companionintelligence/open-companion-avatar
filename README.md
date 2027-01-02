@@ -41,11 +41,20 @@ No model, headset or microphone is needed for the rooms and their guided tours. 
 
 **Testing Avatar Workshop on macOS?** Follow the [Mac quick start with synthetic photos and a video](tests/data/portrait-fixtures/README.md). It covers both the offline editor and the full Studio. [Browser test](tests/scenarios/face-fit.spec.ts)
 
-## Version 1.3
+## Version 1.4
 
-**Version 1.3** adds rooms to walk around in and people to meet there. June is still on the night shift in Bay 07. Maya has a kitchen, Theo a bicycle workshop, Iris an observatory and Felix a record shop, and each of them shows you round with [recorded lines](packages/core/src/services/tts/recordings.node.test.ts). Tap the floor, or write “come closer” or “sit down”, and the avatar does it ([a whole visit, in a browser](tests/scenarios/visit.spec.ts)). The message box says that the avatar is not a person ([check](tests/scenarios/safety.spec.ts)). Open-ended chat uses a separately configured service.
+**Version 1.4 is being prepared.** It adds the [computer museum](docs/MUSEUM.md), four places that put on a show, 17 [Locus visits](docs/SCENE-AUDIT.md#locus), animal guides, neural portraits and [Avatar Studio](docs/AVATAR-STUDIO.md) to the rooms of 1.3. All of it already runs at [opencompanion.org](https://opencompanion.org). [What changed and what to test](docs/RELEASE-JUNE.md#new-since-13)
 
-The [candidate](release/candidate.json) is **v1.3.0-rc.1**, Apple **1.3**, build **504006**. The web version runs at [opencompanion.org](https://opencompanion.org). Apple received [iOS 1.3 build 504007](apps/mobile/STORE-PREP-IOS.md#13-review) for review on December 25, 2026 with manual release selected. Version 1.2, build 504004, has been in the App Store for iPhone and iPad since December 21, 2026, and does not have the four new rooms. The Mac App Store draft holds 1.2 with build 504005. Google Play has a private store listing draft. Check each destination for its actual available version. [Release steps](docs/RELEASE-JUNE.md) · [28 distribution targets](docs/RELEASE-MATRIX.md) · [Store copy and campaign](docs/STORE-JUNE.md)
+In every scene, tap the floor, or write “come closer” or “sit down”, and the avatar does it ([a whole visit, in a browser](tests/scenarios/visit.spec.ts)). The hosts show you round with [recorded lines](packages/core/src/services/tts/recordings.node.test.ts). The message box says that the avatar is not a person ([check](tests/scenarios/safety.spec.ts)). Open-ended chat uses a separately configured service.
+
+| Where | Version |
+| --- | --- |
+| [Web](https://opencompanion.org) | The current `main` |
+| [iPhone and iPad](https://apps.apple.com/us/app/companion-avatar/id6757939947) | 1.3, since December 30, 2026 |
+| Mac App Store, Google Play | Drafts of 1.2. Not public |
+| This [candidate](release/candidate.json) | v1.4.0-rc.1, Apple 1.4, build 504012. Sent to no store |
+
+[Release steps](docs/RELEASE-JUNE.md) · [28 distribution targets](docs/RELEASE-MATRIX.md) · [Store copy and campaign](docs/STORE-JUNE.md)
 
 For a clean preview of the production build, run the commands below and open http://127.0.0.1:4173/?env=retrofutura for June, or the address of [another scene](docs/SCENES.md).
 
@@ -105,6 +114,8 @@ Open [Two voices](https://opencompanion.org/?duet=1) from **Gallery → Avatars*
 
 In **Settings → Avatar** search for “neural” to try Jack, Jane, John or Sasha. Ask “Show me the drill” to walk to the bench. In the machine room, try “Grab the spare reel” and “Put it on the tape shelf”. [Body and motion checks](packages/core/src/components/scene/avatar/neuralBodyFit.node.test.ts) cover the four built-in rigs. In Studio you can also open a local Gaussian scene. [Import a portrait](docs/GSPLAT-ASSETS.md) or
 [compare rendering options](docs/NEURAL-RENDERING.md).
+
+**Lend it a graphics card.** A generated portrait such as [FlashHead](docs/NEURAL-PLUGINS.md#flashhead-on-nvidia) can run on your own computer and join in while the avatar is talking. Run `pnpm neural` to see [what your hardware can run](docs/NEURAL-PLUGINS.md), then choose **Portraits → Find a render host** in the [neural window](docs/NEURAL-WINDOW.md). The 3D avatars need none of this ([rules](packages/neural/src/suggest.node.test.ts)).
 
 **Gallery**, in the corner of the page and in Settings, has a page each for the avatars, their moves, their voices, the scenes and things to say ([tests](packages/core/src/components/gallery/Gallery.dom.test.tsx)). An address opens it too: `?gallery`, or `?gallery=people`, `moves`, `voices`, `scenes` or `say`.
 
@@ -472,7 +483,7 @@ See [Build targets](#build-targets) to build a candidate. Check the [App Store l
 
 ```bash
 gh workflow run native-release.yml --repo companionintelligence/Companion-Avatar --ref main \
-  -f tag=v1.3.0-rc.1 -f android_signing=skip -f publish=false
+  -f tag=v1.4.0-rc.1 -f android_signing=skip -f publish=false
 ```
 
 Without `publish=true` the run is a dry run that only attaches the files to it. `android_signing` is `throwaway` (the

@@ -1,7 +1,13 @@
 // Minimal boundary for the optional, pinned Pocket Avatar ESM distribution.
 // Local chat and portrait rendering only. The optional microphone has its own consent path.
+// Holds generated voice only. At most one future WAV is synthesized during playback.
+export interface SpeechClip {
+  wav: Promise<ArrayBuffer | undefined>
+  next?: SpeechClip
+}
+
 export interface Face {
-  speak(text: string, prepared?: ArrayBuffer, opening?: boolean): Promise<void>
+  speak(text: string, prepared?: ArrayBuffer, following?: SpeechClip): Promise<void>
   readonly usesPhonon?: boolean
   stop(): void
   destroy(): void
