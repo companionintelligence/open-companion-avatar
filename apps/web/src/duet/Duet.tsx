@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { characterFor, duetSources, rehearsals } from '@ci-avatar/core/components/duet'
 import { CinemaExport } from '../cinema/CinemaExport'
+import { dropsDownloads } from '../lib/saveFile'
 import { Stage } from './Stage'
 import { type Cast, type Line, type Part, DuetPlayer, readScript } from './audio'
 import { frameNames, framing, clockLabel, type Frame } from './framing'
@@ -273,9 +274,11 @@ export function Duet() {
               Select a JSON script and its audio files together. Use speaker 1 for the left presenter and 2 for the
               right. Audio and captions stay in this tab.
             </p>
-            <a href={'data:application/json;charset=utf-8,' + encodeURIComponent(sample)} download="duet.json">
-              Download a sample script
-            </a>
+            {!dropsDownloads() && (
+              <a href={'data:application/json;charset=utf-8,' + encodeURIComponent(sample)} download="duet.json">
+                Download a sample script
+              </a>
+            )}
             <label>
               2–12 lines · WAV, M4A, MP3 or OGG · 24 MB total
               <input

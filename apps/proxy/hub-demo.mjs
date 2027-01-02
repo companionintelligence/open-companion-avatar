@@ -102,7 +102,8 @@ export function localApp(hub, key, model, port) {
         llm_provider: 'proxy',
         proxy_url: '/api/chat',
         proxy_model: model,
-        ...(process.env.APP_SPEECH_LOAD === '1' && model === 'qwen4:35b-a3b' && { speech_load: true })
+        ...(process.env.APP_SPEECH_LOAD === '1' && model === 'qwen4:35b-a3b' && { speech_load: true }),
+        ...(/^(1|true|on|yes)$/i.test(process.env.APP_SELECTIVE_HISTORY?.trim() ?? '') && model === 'ci-avatar-selective-35b-a3b' && { speech_history: true })
       }
     })
   })

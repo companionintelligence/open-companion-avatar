@@ -6,6 +6,7 @@ import { sceneFor } from '../../components/scene/environment/scenes'
 import { AI_NOTICE, aiNoticeTold } from '../safety/aiNotice'
 import { director } from '../stage'
 import { useLLMService } from './llmService'
+import { speechModel } from './models/speechTurn'
 import type { LLMResponse } from './llmTypes'
 
 const request = {
@@ -214,6 +215,55 @@ describe('useLLMService superseded turn', () => {
 
 describe('useLLMService with the proxy', () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it('can interrupt before the first selective reply without forwarding a dangling question', async () => {
+    const post = vi.fn(async (_url: string, init: RequestInit) => {
+      if (post.mock.calls.length === 1) {
+        return new Promise<Response>((_, reject) =>
+          init.signal?.addEventListener('abort', () => reject(new DOMException('cancelled', 'AbortError'))))
+      }
+      return new Response('data: {"type":"chunk","content":"Green."}\n\ndata: {"type":"done"}\n\n')
+    })
+    vi.stubGlobal('fetch', post)
+    const { result } = renderHook(() =>
+      useLLMService({ config: { llm_provider: 'proxy', activation_state: 'chat-only', proxy_model: speechModel } })
+    )
+    await waitFor(() => expect(result.current.state.ready).toBe(true))
+    let interrupted!: Promise<void>
+    act(() => { interrupted = result.current.actions.processUserInput(request) })
+    await waitFor(() => expect(post).toHaveBeenCalledOnce())
+    const text = 'What color is grass?'
+    await act(async () => {
+      await result.current.actions.processUserInput({ ...request, text, interrupt: 2 })
+      await interrupted
+    })
+    const wire = JSON.parse(String(post.mock.calls[1][1].body))
+    expect(wire.messages).toEqual([expect.objectContaining({ role: 'system' }), { role: 'user', content: text }])
+    expect(result.current.state.messages.slice(1).map(m => m.content)).toEqual([request.text, text, 'Green.'])
+  })
+
+  it('explains an oversized selective question locally and keeps it out of future requests', async () => {
+    const post = vi.fn(async (_url: string, _init: RequestInit) =>
+      new Response('data: {"type":"chunk","content":"OK."}\n\ndata: {"type":"done"}\n\n'))
+    vi.stubGlobal('fetch', post)
+    const onResponse = vi.fn()
+    const { result } = renderHook(() =>
+      useLLMService({ config: { llm_provider: 'proxy', activation_state: 'chat-only', proxy_model: speechModel }, onResponse })
+    )
+    await waitFor(() => expect(result.current.state.ready).toBe(true))
+    const text = 'Too many words. '.repeat(600)
+    await act(async () => {
+      await result.current.actions.processUserInput({ ...request, text })
+    })
+    expect(post).not.toHaveBeenCalled()
+    expect(onResponse).toHaveBeenCalledWith(expect.objectContaining({ notice: true, breath: expect.stringMatching(/too long/i) }))
+    expect(result.current.state.thinking).toBe(false)
+    await act(async () => {
+      await result.current.actions.processUserInput({ ...request, interrupt: 2 })
+    })
+    expect(post).toHaveBeenCalledOnce()
+    expect(String(post.mock.calls[0][1].body)).not.toContain('Too many words')
+  })
 
   it('sends one conversation id until the history is cleared', async () => {
     const sessionIds: unknown[] = []

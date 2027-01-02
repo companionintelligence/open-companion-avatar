@@ -27,9 +27,9 @@ def _background_english():
         loader.shutdown(wait=False)
 
 
-def _pronouncer():
+def _pronouncer(cold):
     if os.getenv("AVATAR_JUNE_FAST_G2P") != "1":
-        return _english()
+        return _english(), None
 
     # Check the local package before serving even a provisional pronunciation.
     # Leave the heavier spaCy import and dictionary initialization off this path.
@@ -40,15 +40,22 @@ def _pronouncer():
         raise RuntimeError("Install en_core_web_sm offline first") from exc
     from misaki import espeak
     initial = espeak.EspeakG2P("en-gb")
-    dictionary = _background_english()
+    # The cold worker also starts recognition and loads model weights at
+    # speech onset. Opt in to keeping spaCy off that first clip's CPU budget.
+    dictionary = None if cold else _background_english()
+
+    def after_clip():
+        nonlocal dictionary
+        if dictionary is None:
+            dictionary = _background_english()
 
     def pronounce(text):
         # Choose once per phrase. Propagate a failed dictionary load instead
         # of silently leaving the worker on the provisional pronunciation.
-        engine = dictionary.result() if dictionary.done() else initial
+        engine = dictionary.result() if dictionary is not None and dictionary.done() else initial
         return engine(text)
 
-    return pronounce
+    return pronounce, after_clip if cold else None
 
 
 def june_voice(directory, encode):
@@ -239,6 +246,9 @@ def _bank(directory, encode, rates, calls):
             raise ValueError("Invalid style pack")
         packs[name] = styles
 
+    cold = (not calls and os.getenv("AVATAR_JUNE_FAST_G2P") == "1"
+            and os.getenv("AVATAR_JUNE_COLD_START") == "1")
+
     def load_model():
         import onnxruntime as ort
         if calls and hasattr(ort, "disable_telemetry_events"):
@@ -246,7 +256,12 @@ def _bank(directory, encode, rates, calls):
         options = ort.SessionOptions()
         options.intra_op_num_threads = max(1, min(16 if calls else 8, int(os.getenv("AVATAR_TTS_THREADS", "4"))))
         options.inter_op_num_threads = 1
-        if not calls:
+        if cold:
+            # Let active inference threads pick up small synthesis tasks
+            # quickly. Suspend polling between requests on this shared host.
+            options.add_session_config_entry("session.intra_op.allow_spinning", "1")
+            options.add_session_config_entry("session.force_spinning_stop", "1")
+        elif not calls:
             options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         session = ort.InferenceSession(str(root / "onnx/model.onnx"), sess_options=options,
                                        providers=["CPUExecutionProvider"])
@@ -261,19 +276,21 @@ def _bank(directory, encode, rates, calls):
         return predict
 
     def pronunciations():
-        return ({british: _english(british) for british in (False, True)}
-                if calls else {True: _pronouncer()})
+        if calls:
+            return {british: _english(british) for british in (False, True)}, None
+        pronounce, after_clip = _pronouncer(cold)
+        return {True: pronounce}, after_clip
 
     rocm = calls and os.getenv("CALL_KOKORO_ROCM")
     if rocm:
         # Import torch on the main worker thread before spaCy touches it.
         from call_kokoro_rocm import load
         predict = load(rocm, vocab)
-        pronouncers = pronunciations()
+        pronouncers, after_clip = pronunciations()
     else:
         with ThreadPoolExecutor(max_workers=1) as executor:
             model = executor.submit(load_model)
-            pronouncers = pronunciations()
+            pronouncers, after_clip = pronunciations()
             predict = model.result()
 
     def synthesize(req):
@@ -313,6 +330,9 @@ def _bank(directory, encode, rates, calls):
         lengths = frames.astype(int).tolist()
         if calls:
             return encode(audio.flatten(), units, lengths, tail=tail, call=True)
-        return encode(audio.flatten(), units, lengths)
+        clip = encode(audio.flatten(), units, lengths)
+        if after_clip is not None:
+            after_clip()
+        return clip
 
     return synthesize

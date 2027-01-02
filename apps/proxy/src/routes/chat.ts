@@ -4,6 +4,7 @@ import { streamSSE } from 'hono/streaming'
 import { resolveConfig } from '../config.js'
 import { loadOnly, parseVoice, speechSession, voiceControl } from '../upstreams/speech.js'
 import { selectUpstream } from '../upstreams/index.js'
+import { preconnectPool } from '../upstreams/poolPreconnect.js'
 import type { ChatMessage } from '../upstreams/types.js'
 
 interface ChatBody {
@@ -85,6 +86,8 @@ chatRoutes.post('/chat', async (c) => {
     // Propagate client disconnect (barge-in / nav away) to the upstream fetch.
     stream.onAbort(() => controller.abort())
 
+    preconnectPool.stop()
+    let answered = false
     try {
       for await (const event of adapter.chat(
         {
@@ -95,6 +98,8 @@ chatRoutes.post('/chat', async (c) => {
         controller.signal
       )) {
         await stream.writeSSE({ data: JSON.stringify(event) })
+        if (event.type === 'chunk' && event.content.trim()) answered = true
+        if (event.type === 'done' && answered && !controller.signal.aborted) preconnectPool.followUp(cfg)
         if (event.type === 'done' || event.type === 'error') break
       }
     } catch (err) {

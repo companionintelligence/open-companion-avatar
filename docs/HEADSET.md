@@ -135,6 +135,7 @@ origin is moved until it is.
 | --- | --- |
 | Entering never turns on the microphone | [`ControlOverlay.dom.test.tsx`](../packages/core/src/components/control/ControlOverlay.dom.test.tsx) |
 | Only a press turns it on in a headset, and leaving turns it off again | [`useVoice.dom.test.ts`](../packages/core/src/components/scene/xr/useVoice.dom.test.ts) |
+| Somebody who leaves can come back, in VR and in AR, as often as they like | [`Headset.dom.test.tsx`](../packages/core/src/components/scene/xr/Headset.dom.test.tsx) |
 | Every button on the panel is at least 22 mm high and wide, and the panel never hangs in front of the avatar's face or in a wall | [`panel.node.test.ts`](../packages/core/src/components/scene/xr/panel.node.test.ts) |
 | A finger presses a button each time it lands on it, and only once | [`panelHands.node.test.ts`](../packages/core/src/components/scene/xr/panelHands.node.test.ts) |
 | What is seen over a desk can be pointed at, and the desk itself below its top | [`touchable.node.test.ts`](../packages/core/src/components/scene/stage/touchable.node.test.ts) |
@@ -159,7 +160,7 @@ origin is moved until it is.
 ## Try it on a computer
 
 Start the page with `pnpm dev:web` and open <http://localhost:5173>. In a browser without a headset, an emulated Quest 3
-starts with the page, with controls for the head and the hands. At any other address it stays away.
+starts with the page, with controls for the head and the hands. At any other address, and in a build, it stays away.
 
 This visits a scene and two captured rooms in the emulated headset. It uses the panel by ray, pinch and fingertip, and
 loses its tracking half way through a walk. Then it turns round on the spot with a phone held out, which nobody should

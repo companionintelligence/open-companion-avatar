@@ -36,11 +36,14 @@ import { useSimpleStore } from '@hexafield/simple-store/react'
 import type { WebWorkerMLCEngine } from '@mlc-ai/web-llm'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { StageState } from '../stage/stageService'
+import { LocusLive } from './locusChat'
 import { llmCloud } from './models/llmCloud'
 import { llmDirected } from './models/llmDirected'
 import { llmLocal } from './models/llmLocal'
 import { llmOllama } from './models/llmOllama'
 import { llmProxy } from './models/llmProxy'
+import { SelectiveInputError } from './models/selectiveHistory'
 import { askToSend, ConsentDeclinedError, consentApplies, serverDestination } from '../consent/remoteConsent'
 import { createCueParser } from '../cues/inlineCues'
 import { inRealRoom, RealRoomState } from '../stage/realRoom'
@@ -317,7 +320,9 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
       // Tells the page that something new is being answered (turnEvents), also when the last answer was still coming.
       setState((prev) => ({ ...prev, _latest_interrupt: request.interrupt }))
 
-      const activationState = config.activation_state
+      const visit = config.llm_provider === 'script' && !inRealRoom() && LocusLive.get().session
+      const live = visit && visit.id === openScene()?.locus && visit.model === AvatarState.get().selectedModel
+      const activationState = live ? 'chat-only' : config.activation_state
       // The reply as far as it has been handed on to be spoken, and whether more of it is to come.
       let said = ''
       let unfinished = false
@@ -369,7 +374,7 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
       // have to be allowed first, and a small model answered "I don't want to live any more" with "No, I'm an AI."
       const guidePick = request.roomFactId !== undefined
       if (urgentReply(text)) {
-        if (!guidePick) turn.record = () => addExchange(text, said.trim())
+        if (!guidePick && !live) turn.record = () => addExchange(text, said.trim())
         await llmDirected({
           userMessage: text,
           interrupt: request.interrupt,
@@ -377,7 +382,7 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
           latestInterrupt: getLatestInterrupt,
           signal,
           responseCallback,
-          updateMessages: guidePick ? undefined : updateMessages,
+          updateMessages: guidePick || live ? undefined : updateMessages,
           setThinking
         })
         turn.record = undefined
@@ -407,6 +412,28 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
             notice: true
           })
         })
+        return
+      }
+
+      // A Locus guide gets only the exchanges in its consent scope. In particular,
+      // do not copy the prompt or reply to a history another provider could send.
+      if (live) {
+        const honest = honestReply(text, characterName(visit.model))
+        if (honest || aiNoticeDue()) {
+          aiNoticeTold()
+          conclude(honest || AI_NOTICE)
+          if (honest) return
+          said = ''
+        }
+        setThinking(true)
+        try {
+          const { line, notice } = await visit.ask(text, StageState.get().using.includes('signal'), signal)
+          if (LocusLive.get().session !== visit || signal.aborted) return
+          if (line) responseCallback({ text: line, breath: line, ready: true, final: true, interrupt: request.interrupt })
+          if (notice) conclude(notice)
+        } finally {
+          setThinking(false)
+        }
         return
       }
 
@@ -541,6 +568,12 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
       const surfaceBackendFailure = (backend: string, error: Error) => {
         // An adapter reports a cancelled request as a failure. The backend did nothing wrong.
         if (signal.aborted) return
+        if (error instanceof SelectiveInputError) {
+          turn.record = undefined
+          onStatus?.({ color: 'error', text: 'Message too long' })
+          concludeUnanswered(error.message)
+          return
+        }
         if (error instanceof ConsentDeclinedError) {
           notSent(error.destinationName)
           return

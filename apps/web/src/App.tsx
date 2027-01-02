@@ -8,6 +8,7 @@ import { DioramaControls } from './DioramaControls'
 import { useWorldStory } from './useWorldStory'
 import { useTouchscreen } from './touch/useTouchscreen'
 import { TouchControls } from './touch/TouchControls'
+import { useLocusConversation } from './useLocusConversation'
 import { SceneConsole } from './SceneConsole'
 import type { XRStore } from '@react-three/xr'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -32,7 +33,9 @@ import {
   MovePanel,
   Gallery,
   GalleryButton,
+  LocusStatus,
   GalleryState,
+  closeGallery,
   RealRoomState,
   type RealRoomStatus,
   StageState,
@@ -50,10 +53,12 @@ import {
   ControlOverlay,
   OnboardingOverlay,
   MicrophoneNotice,
+  VoiceNotice,
   SafetySheet,
   openSafety,
   microphoneProblem,
   type MicrophoneProblem,
+  canTranscribe,
   connectionTargetFor,
   isAtWork,
   useAgent,
@@ -63,6 +68,7 @@ import {
   AppConfigState,
   type AppConfig,
   useAppConfig,
+  useBack,
   defaultVadConfig,
   defaultSTTConfig,
   defaultLLMConfig,
@@ -154,10 +160,10 @@ export const App = () => {
   useEffect(() => {
     // Studio is a preview. Remembering the background room here changes the
     // shortcut URL and makes a previously selected guide reopen as its host.
-    if (scene && new URLSearchParams(location.search).get('studio') !== '1') keepScene(scene.id)
+    if (scene && !scene.locus && new URLSearchParams(location.search).get('studio') !== '1') keepScene(scene.id)
   }, [scene])
   // What the tab, a bookmark and a screen reader call the page. The usual scene goes by the name of the app.
-  const named = scene && ![sceneConfig.environment, 'none'].includes(scene.id)
+  const named = scene && (scene.locus || ![sceneConfig.environment, 'none'].includes(scene.id))
   const pageName = named ? `${scene.label} · Companion Avatar` : 'Companion Avatar'
   useEffect(() => {
     document.title = pageName
@@ -224,7 +230,7 @@ export const App = () => {
   const [sceneActions, setSceneActions] = useState<SceneActions | null>(null)
   const [showOnboarding, setShowOnboarding] = useState(() => !wasOnboarded())
   const story = useWorldStory(world, inRoom || galleryOpen || (showOnboarding && !appState.microphone))
-  const cast = useMemo(() => scene && castFor(scene.id), [scene])
+  const cast = useMemo(() => scene && !scene.locus ? castFor(scene.id) : undefined, [scene])
   const [company, setCompany] = useState<Ensemble>()
   const [performance, setPerformance] = useState<Display>()
   const [stage] = useSimpleStore(StageState)
@@ -255,11 +261,13 @@ export const App = () => {
   const activeSceneConfig = useMemo(
     () => studioRoom
       ? { ...sceneConfig, environment: 'datacenter-1970s' as const, bayFraming: crop, studioDetail, lightingPreset: preview?.light }
-      : scene ? { ...sceneConfig, lightingPreset: liveRole?.light, environment: scene.id, bayFraming: framing, diorama: playback, liveCast: performers, visitor, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : liveRole ? { ...sceneConfig, lightingPreset: liveRole.light } : sceneConfig,
+      : scene ? { ...sceneConfig, lightingPreset: liveRole?.light, environment: scene.id, locus: scene.locus, far: scene.locus ? 2400 : sceneConfig.far, bayFraming: framing, diorama: playback, liveCast: performers, visitor, finishes, castMenu: performance && stage.ready ? company?.headset : undefined, outing, touch: driving } : liveRole ? { ...sceneConfig, lightingPreset: liveRole.light } : sceneConfig,
     [studioRoom, crop, studioDetail, preview?.light, liveRole, scene, framing, playback, company, outing, performance, stage, driving, performers, visitor, finishes]
   )
-  // Why voice input last failed to start, until the person dismisses it or tries again.
+  // Why voice input last failed, until the person dismisses it or tries again.
   const [micProblem, setMicProblem] = useState<MicrophoneProblem | null>(null)
+  // Set when a reply could not be heard, as in the Android app. The visitor is told once in a visit.
+  const [voiceless, setVoiceless] = useState<'told' | 'known'>()
   const [activationState, setActivationState] = useState<ActivationState>('unverified')
   // A relaunch no longer needs Check connection: the demo starts Demo-only, and a server checked
   // here before is checked again quietly (see useRememberedConnection).
@@ -289,7 +297,7 @@ export const App = () => {
       tts: actor ? castVoice({
         ...ttsSettings, voice: '', recordings: undefined,
         pocketTts: ttsSettings.pocketTts && { ...ttsSettings.pocketTts, voice: '' }
-      }, actor.character, false) : sceneVoice(ttsSettings, selectedModel, scene?.host, llmSettings.llm_provider === 'script'),
+      }, actor.character, false) : sceneVoice(ttsSettings, selectedModel, scene?.host, llmSettings.llm_provider === 'script', scene?.locus),
       stt: sttSettings,
       autoSubmitEnabled: appState.autoSubmitEnabled,
       bargeInEnabled: appState.bargeInEnabled,
@@ -312,10 +320,10 @@ export const App = () => {
   // The mic is asked for only when voice input is turned on. When it cannot be had, the setting goes off,
   // so the Mic button does not read on while nothing is listening, and a notice says why. Turning it on
   // again retries; after a .wasm that did not load, only a reload does.
-  const stopListeningBecause = (problem: MicrophoneProblem) => {
+  const stopListeningBecause = useCallback((problem: MicrophoneProblem) => {
     AppConfigState.set((prev) => ({ ...prev, microphone: false }))
     setMicProblem(problem)
-  }
+  }, [])
   const agent = useAgent(agentConfig, {
     castHere: () => !!company,
     castSpeaking: () => !!company?.speaking,
@@ -325,12 +333,23 @@ export const App = () => {
     // A movement audition may point at an exhibit. Its narration must stay out of chat.
     onStageLine: line => studio || !!company || story.narrate(line),
     onConversationOwnerChange: () => {
+      company?.close()
+      setCompany(undefined)
+      setPerformance(undefined)
       AppConfigState.set((prev) => ({ ...prev, microphone: false }))
       setVoiceCaption('')
     },
+    onNoDeviceVoice: () => setVoiceless((now) => now ?? 'told'),
     onMicUnavailable: (error) => stopListeningBecause(microphoneProblem(error)),
-    onSpeechRecognitionDenied: stopListeningBecause
+    onSpeechRecognitionDenied: stopListeningBecause,
+    onTranscriptionFailed: () => setMicProblem('unheard'),
+    // Words from before the lost ones may still arrive, and so may the reply to them. Neither ends the notice.
+    onNextInput: () => setMicProblem((problem) => (problem === 'unheard' ? null : problem))
   })
+  const guide = useLocusConversation(
+    !studio && !inRoom && !showOnboarding && llmSettings.llm_provider === 'script' ? scene?.locus : undefined,
+    selectedModel, agent.actions
+  )
   useEffect(() => {
     if (appState.microphone) setMicProblem(null)
   }, [appState.microphone])
@@ -351,6 +370,10 @@ export const App = () => {
   const voiceBlocked = useVoiceBlocked(sttSettings.remote)
   const withVoiceConsent = useCallback(
     (turnOn: () => void) => {
+      if (!canTranscribe(sttSettings.remote)) {
+        stopListeningBecause('unsupported')
+        return
+      }
       if (!consentApplies()) {
         turnOn()
         return
@@ -359,7 +382,7 @@ export const App = () => {
         if (allowed) turnOn()
       })
     },
-    [sttSettings.remote]
+    [sttSettings.remote, stopListeningBecause]
   )
   // Withdrawn in Settings: the microphone goes off.
   useEffect(() => {
@@ -381,13 +404,13 @@ export const App = () => {
   }, [agent.actions])
 
   const engine = llmSettings.llm_provider === 'mlc' ? agent.services.llm.state.engine : null
-  const startCast = (watching: boolean | 'handoff', arrival?: {source: VisitId; step:number}) => {
+  const startCast = (watching: boolean | 'handoff', arrival?: {source: VisitId; step:number}, remember = false) => {
     if (!scene || !hasJourney(scene) || !cast || (watching !== 'handoff' && !source(engine)) || !stage.ready || company) return
     stopAvatar()
     openControls(false)
     openMoves(false)
     if (world) story.explore()
-    const active = new Ensemble(scene, cast, agent, engine, setPerformance, watching === 'handoff')
+    const active = new Ensemble(scene, cast, agent, engine, setPerformance, watching === 'handoff', remember)
     setCompany(active)
     active.start(watching === true, arrival)
   }
@@ -435,8 +458,20 @@ export const App = () => {
   const lastReply = agent.state.messages.length
     ? agent.services.conversation.actions.getMessagebyId(agent.state.messages[agent.state.messages.length - 1])
     : null
+  // Nothing is heard here but recorded lines, so a reply stays on the picture to be read, as in a tour.
+  const unheard = voiceless !== undefined && agentConfig.tts.mode === 'browser'
+  // A small world tells its story in the same place, so there a reply makes room for it once it can have been read,
+  // which begins when the notice about it has gone.
+  const [readReply, setReadReply] = useState<string>()
+  const replyId = world && unheard && voiceless === 'known' && lastReply && !lastReply.isUser ? lastReply.id : undefined
+  const replyLength = lastReply?.text.length ?? 0
+  useEffect(() => {
+    if (!replyId) return
+    const timer = setTimeout(() => setReadReply(replyId), Math.max(6000, replyLength * 80))
+    return () => clearTimeout(timer)
+  }, [replyId, replyLength])
   // Its words go from the picture when another avatar takes over. The chat still has them.
-  const standing = tour && lastReply && !lastReply.isUser && !lastReply.reported && lastReply.by === avatarName ? lastReply.text : ''
+  const standing = (tour || (unheard && !(world && lastReply?.id === readReply))) && lastReply && !lastReply.isUser && !lastReply.reported && lastReply.by === avatarName ? lastReply.text : ''
 
   /**
    * The conversation's declared state machine.
@@ -501,6 +536,7 @@ export const App = () => {
     )
     rememberOnboarded()
   }, [llmSettings.llm_provider])
+  useBack(micProblem !== null, () => setMicProblem(null))
 
   return (
     <div className={studio ? 'app-container studio-shell' : galleryOpen ? 'app-container with-gallery' : 'app-container'}>
@@ -522,6 +558,7 @@ export const App = () => {
           />
         )}
         {!studio && <>
+        {scene?.locus && !inRoom && !galleryOpen && !immersive && !showOnboarding && <LocusStatus id={scene.locus} />}
         {scene && driving && <TouchControls key={touchKey} drive={driving} scene={outing ?? scene}
           name={avatarName || 'Companion'} cast={cast} company={company}
           duet={duet} setDuet={!world && !company && cast?.people[1].model ? setDuet : undefined}
@@ -532,6 +569,7 @@ export const App = () => {
         )}
         {!company && (scene && tour ? !controlsOpen && <SceneConsole
           scene={scene}
+          guide={guide}
           host={avatarName ?? 'Your guide'}
           framing={framing}
           onFramingChange={setFraming}
@@ -545,14 +583,14 @@ export const App = () => {
           )}
           ask={agent.actions.submitMessage} /> : !world && <LogoOverlay />)}
         {world && !company && !galleryOpen && !controlsOpen && !moveOpen && !inRoom && !showOnboarding && (
-          <DioramaControls id={world} story={story} showDialogue={!transcriptOpen && !voiceCaption}
+          <DioramaControls id={world} story={story} showDialogue={!transcriptOpen && !voiceCaption && !standing}
             join={() => { agent.actions.stopSpeaking(); story.participate() }} />
         )}
         <div className="transcript">
           <ChatPanel
             characterName={avatarName}
             startCollapsed={tour || !!world || !!touch}
-            roomGuide={scene && !company && !inRoom && !immersive && !galleryOpen && !showOnboarding ? {
+            roomGuide={scene && !scene.locus && !company && !inRoom && !immersive && !galleryOpen && !showOnboarding ? {
               sceneId: scene.id,
               ask: (question, id) => agent.actions.submitMessage(question, undefined, id)
             } : undefined}
@@ -564,7 +602,7 @@ export const App = () => {
             messages={agent.state.messages.map((id) => 
               agent.services.conversation.actions.getMessagebyId(id)
             )}
-            activationState={sessionState}
+            activationState={guide?.session ? 'chat-only' : sessionState}
             onReport={handleReport}
           />
         </div>
@@ -588,7 +626,7 @@ export const App = () => {
           status={voiceStatus}
           analyser={voiceAnalyser}
           // The notice says why. The recognizer also rests while the avatar speaks and may not be interrupted.
-          micError={micProblem && 'Voice input is off'}
+          micError={micProblem && !appState.microphone ? 'Voice input is off' : null}
           showWaveform={!isMobile}
           style={controlsOpen ? { display: 'none' } : {
             left: 'var(--pill-left)',
@@ -621,13 +659,23 @@ export const App = () => {
             visible={visitorSpeaks || (!company && !(isMobile && transcriptOpen && !galleryOpen))}
             text={voiceCaption || (controlsOpen ? '' : standing)}
             speaker={visitorSpeaks ? 'user' : 'avatar'}
-            style={{ bottom: 'var(--caption-bottom)', width: 'var(--caption-width)', boxSizing: 'border-box' }}
+            style={{
+              bottom: 'max(var(--caption-bottom), var(--above-notice, 0rem))',
+              width: 'var(--caption-width)',
+              boxSizing: 'border-box',
+              // A model's reply can be longer than a phone is high. It stays below the avatar's face and scrolls.
+              ...(unheard && {
+                maxHeight: 'clamp(9rem, 60% - max(var(--caption-bottom), var(--above-notice, 0rem)), 22rem)',
+                overflowY: 'auto',
+                pointerEvents: 'auto'
+              })
+            }}
           />
         </div>
         {!(isMobile && controlsOpen) && (
           <MovePanel
             name={avatarName}
-            stage={inRoom ? room.stage : (outing??sceneFor(scene?.id)).stage}
+            stage={inRoom ? room.stage : (outing ?? scene ?? sceneFor(undefined)).stage}
             open={moveOpen}
             onOpenChange={openMoves}
           />
@@ -653,6 +701,7 @@ export const App = () => {
           />
         )}
         <MicrophoneNotice problem={micProblem} onDismiss={() => setMicProblem(null)} />
+        <VoiceNotice open={unheard && voiceless === 'told' && !micProblem} onDismiss={() => setVoiceless('known')} />
         <CrisisHelp onAllNumbers={openSafety} />
         <SafetySheet characterName={avatarName} scripted={!modelAnswers} />
         <ConsentSheet generatedNotice={modelAnswers} />
@@ -680,13 +729,13 @@ export const App = () => {
             agent.actions.stopVADListening()
             agent.actions.toggleMicrophone(false)
           }
-          GalleryState.set(prev => ({ ...prev, open: false }))
+          closeGallery()
           setEditing(true)
         } : undefined}
         duet
         neural
         name={avatarName}
-        scene={sceneFor(scene?.id)}
+        scene={scene ?? sceneFor(undefined)}
         scripted={llmSettings.llm_provider === 'script'}
         voice={agentConfig.tts}
         agent={agent}

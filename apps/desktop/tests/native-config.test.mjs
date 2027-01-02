@@ -54,6 +54,19 @@ test('Avatar desktop CSP lets the user pick a server on this computer or over HT
   assert.ok(!connect.includes('http:') && !connect.includes('*'), 'connect-src must not allow every plain-http host');
 });
 
+test('macOS says why it uses the microphone and speech recognition', async () => {
+  // Without both, WebKit refuses speech input and never asks, so the app is not in the system's settings either.
+  const infoPlist = await readFile(path.join(here, '../src-tauri/Info.plist'), 'utf8');
+  const store = await readFile(path.join(here, '../scripts/macos-appstore.sh'), 'utf8');
+  for (const key of ['NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription']) {
+    const reason = infoPlist.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`))?.[1];
+    assert.match(reason ?? '', /^Companion Avatar /, `Info.plist has no ${key}`);
+    // The built app is checked for them as well.
+    assert.ok(releaseWorkflow.includes(`Print :${key}`), `native-release.yml does not check ${key}`);
+    assert.ok(store.includes(`Print :${key}`), `macos-appstore.sh does not check ${key}`);
+  }
+});
+
 test('links out of the app open in the system browser, and the window stays on the app', async () => {
   // The window is built in Rust (src/main.rs), because the link handlers can only be attached to a
   // builder; Tauri must not also create it from the config.

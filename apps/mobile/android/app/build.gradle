@@ -18,7 +18,9 @@ def releaseStorePassword = signingValue('storePassword', 'KEYSTORE_PASSWORD')
 def releaseKeyAlias = signingValue('keyAlias', 'KEY_ALIAS')
 def releaseKeyPassword = signingValue('keyPassword', 'KEY_PASSWORD')
 def releaseSigning = releaseStoreFile && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
-if (!releaseSigning && (releaseStoreFile || releaseStorePassword || releaseKeyAlias || releaseKeyPassword)) {
+gradle.taskGraph.whenReady { graph ->
+    // The build succeeds without a key, and the bundle's file name does not say that it has none.
+    if (releaseSigning || !graph.allTasks.any { it.project == project && it.name in ['packageRelease', 'packageReleaseBundle'] }) return
     logger.warn('Release signing needs all of KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD (or keystore.properties); the release build stays unsigned.')
 }
 

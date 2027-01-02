@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { portalAccountSession } from './portalAccountSession'
 
-function owner() {
+export function conversationOwner() {
   const { status, profile } = portalAccountSession.getSnapshot()
   return status === 'signedIn'
     ? JSON.stringify([profile?.subject, portalAccountSession.memoryAudience()])
@@ -13,7 +13,7 @@ function owner() {
  * miss a rapid sign-out and back in, while clearing on token renewal would discard a visitor's work.
  */
 export function useConversationOwner(onChange: () => void) {
-  const [initialOwner] = useState(owner)
+  const [initialOwner] = useState(conversationOwner)
   const current = useRef(initialOwner)
   const reset = useRef(onChange)
   useLayoutEffect(() => {
@@ -21,7 +21,7 @@ export function useConversationOwner(onChange: () => void) {
   }, [onChange])
   useLayoutEffect(() => {
     const check = () => {
-      const next = owner()
+      const next = conversationOwner()
       if (next === current.current) return
       current.current = next
       reset.current()

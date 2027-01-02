@@ -4,11 +4,10 @@ import base64
 import io
 import json
 import unittest
-
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from stream import Turns, select_gpu
+from stream import Turns, parse_args, select_gpu
 
 
 class DeviceTest(unittest.TestCase):
@@ -42,6 +41,15 @@ class DeviceTest(unittest.TestCase):
             select_gpu(torch, 0)
         cuda.set_device.assert_not_called()
 
+    def test_call_profile_on_selected_gpu(self):
+        args = parse_args([
+            "--models", "models", "--portrait", "portrait.png",
+            "--device", "1", "--arch", "gfx1100",
+            "--crop", "100", "--block", "16", "--steps", "4", "--jpeg-quality", "89",
+        ])
+        self.assertEqual((args.device, args.arch), (1, "gfx1100"))
+        self.assertEqual((args.side, args.crop, args.block, args.steps, args.jpeg_quality), (384, 100, 16, 4, 89))
+
 
 class StreamTest(unittest.TestCase):
     def setUp(self):
@@ -50,6 +58,31 @@ class StreamTest(unittest.TestCase):
 
     def packet(self, op, pcm=b"", uid="one"):
         self.q.feed({"op": op, "id": uid, "pcm": base64.b64encode(pcm).decode()})
+
+    def test_portrait_profiles(self):
+        def settings(*options):
+            args = parse_args(["--models", "models", "--portrait", "portrait.png", *options])
+            return args.side, args.block, args.steps, args.jpeg_quality
+
+        self.assertEqual(settings(), (384, 24, 4, 88))
+        self.assertEqual(settings("--side", "512"), (512, 16, 2, 74))
+        self.assertEqual(settings("--block", "16", "--jpeg-quality", "74"), (384, 16, 2, 74))
+        self.assertEqual(settings("--steps", "3"), (384, 24, 3, 88))
+
+    def test_portrait_clock_does_not_duplicate_the_lookahead(self):
+        self.q = Turns(24)
+        self.packet("start")
+        signal = b"".join(bytes([n]) * 1920 for n in range(1, 55))
+        self.packet("audio", signal[: 28 * 1920])
+        self.assertEqual(self.q.next()[2:], (0, 24, False))
+        self.packet("audio", signal[28 * 1920 :])
+        self.packet("end")
+        _, data, offset, frames, final = self.q.next()
+        self.assertEqual((offset, frames, final), (24, 24, False))
+        self.assertEqual(data[-28 * 1920 :], signal[24 * 1920 : 52 * 1920])
+        _, data, offset, frames, final = self.q.next()
+        self.assertEqual((offset, frames, final), (48, 6, True))
+        self.assertEqual(data[-28 * 1920 :], signal[48 * 1920 :].ljust(28 * 1920, b"\0"))
 
     def test_complete_blocks_keep_their_history_and_lookahead(self):
         signal = b"".join(bytes([n]) * 1920 for n in range(1, 38))

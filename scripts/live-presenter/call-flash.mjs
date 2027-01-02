@@ -148,7 +148,7 @@ export function loadFlash(root, env = process.env) {
   return flashPool(
     ids.map(
       (id) =>
-        new LinesWorker(executable, [id, photo, '--crop', '100', '--steps', '4', '--jpeg-quality', '89'], {
+        new LinesWorker(executable, [id, photo, '--crop', '100', '--block', '16', '--steps', '4', '--jpeg-quality', '89'], {
           side: 384,
         })
     )

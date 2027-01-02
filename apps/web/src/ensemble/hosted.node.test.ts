@@ -161,6 +161,7 @@ describe('Pages live cast', () => {
   it.each([
     ['Nell', 'Maya'],
     ['Nell!', 'I’ll cover the radio.'],
+    ['Nell marked the better bowl.', 'I’ll cover the radio.'],
     ['Will the bell carry?', 'Should we test the start-beacon now?']
   ])('keeps bare cast names and internal actions out of speech (%s)', async (lead, reply) => {
     vi.stubGlobal('caches', { default: { match: vi.fn(), put: vi.fn() } })
@@ -302,4 +303,41 @@ it('acknowledges a note in the addressed voice and keeps both speakers focused a
   expect(unpack({ ...visit, meeting, memory, text: 'Nell, call me Robin.' }).anchor).toContain('Robin')
   expect(unpack({ ...visit, meeting, text: 'Remember that I <like> tags.' }).anchor).not.toContain('<')
   expect(unpack({ ...visit, meeting, text: 'Do you remember that we made something?' }).anchor).toBeUndefined()
+})
+
+describe('a returning visitor’s next step', () => {
+  it('can resume each real home, leaves forks to the visitor, and stays put on a question', () => {
+    for (const scene of SCENES.filter(hasJourney)) {
+      const packet = {
+        ...visit,
+        id: scene.id,
+        text: 'Let’s pick up where we left off.',
+        progress: { step: 0, away: false }
+      }
+      const start = unpack(packet)
+      expect(start.choices, scene.id).toHaveLength(1)
+      expect(start.choices[0], scene.id).not.toBe('talk')
+      expect(unpack({ ...packet, text: 'Where did we leave off?' }).choices).toEqual(['talk'])
+      expect(unpack({ ...packet, stage: { ...packet.stage, busy: true } }).choices).toEqual(['talk'])
+      expect(unpack({ ...packet, commanded: true }).choices).toEqual(['talk'])
+      const fork = { ...packet, progress: { step: 1, away: false } }
+      const response = unpack(fork)
+      expect(response.choices).toEqual(['talk'])
+      expect(response.anchor, scene.id).toMatch(/\?$/)
+      expect(response.anchor!.length).toBeLessThanOrEqual(145)
+      expect(unpack({ ...fork, text: 'Don’t go ahead.' }).choices).toEqual(['talk'])
+      expect(unpack({ ...packet, progress: { step: 3, away: true, choice: 1 } }).choices).toEqual(['start-radio-post'])
+    }
+  })
+
+  it('recalls the correct note when asked about last time, without turning it into an instruction', () => {
+    const detail = unpack({ ...visit, text: 'Nell, what did I ask you to remember last time?' })
+    expect(detail.anchor).toBe('You collect postcards.')
+    expect(detail.choices).toEqual(['talk'])
+    const other = unpack({ ...visit, text: 'Maya, what do I collect?' })
+    expect(other.context).not.toContain('postcards')
+    expect(other.anchor).not.toContain('postcards')
+    const note = unpack({ ...visit, text: 'Nell, remember that I like to say pick up where we left off.' })
+    expect(note.choices).toEqual(['talk'])
+  })
 })

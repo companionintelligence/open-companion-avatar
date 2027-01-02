@@ -1,8 +1,23 @@
 # Scenes, and what you can ask in them
 
-A scene is a room with a floor to walk on, things to look at, seats, and usually a host who is at home there. Open one
-in the gallery (the button in the bottom right corner), in **Settings → Scene** or by its address, `?env=<id>`. The
-phone and desktop apps open in the scene they were left in, unless you have chosen another character since.
+Choose a collection in **Gallery → Scenes**. The [scene review](SCENE-AUDIT.md) links to every visit and suggests an improvement for each one.
+
+## Locus visits
+
+Open [Gallery → Scenes → Locus](https://opencompanion.org/?gallery=locus) and choose one of the 17 cards. Each [card](../packages/core/src/components/gallery/Gallery.dom.test.tsx) opens a fresh conversation in the same tab. Browsing the cards uses local illustrations. Visiting a scene needs an internet connection to [load the scenery from Locus](../packages/core/src/components/scene/environment/locus/render.ts).
+
+Open [Ocean Line](https://opencompanion.org/?locus=ocean-line). Choose **Show me**, **Our story** or **Signal** in the [tour controls](../apps/web/src/SceneConsole.tsx), or type these phrases in the message box.
+
+1. “Show me the rails” sends your companion to the view. Listen for a clue about the ferry.
+2. “Why does your sister take the ferry?” reveals what she does on deck.
+3. “Turn on the signal” sends your companion to the lamp to signal the ferry. “Turn off the signal” switches it off.
+
+The [visit tests](../packages/core/src/components/scene/environment/locus/visit.node.test.ts) cover the scripted answers and actions without a language model. See the [Locus table](SCENE-AUDIT.md#locus) for each scene’s own prompts. Bookmark a visit with `?locus=<preset>`. An explicit `env` or `studio` parameter takes precedence.
+
+## Open Companion scenes
+
+The 21 scenes below also open in **Settings → Scene** or by their address, `?env=<id>`. The
+[phone and desktop apps](../packages/core/src/components/scene/environment/scenes/openScene.dom.test.ts) open in the scene they were left in, unless you have chosen another character since.
 
 <!-- scenes: checked by packages/core/src/services/stage/scenesDoc.node.test.ts -->
 
@@ -48,18 +63,26 @@ exercise the names in the table, including portable objects, both switches and t
 [Stage tests](../packages/core/src/components/scene/environment/dioramas/stage.node.test.ts)
 check the rendered prop, the effect clock and the searchlight on replay.
 
+### Returning to a story
+
+| Collection | How to resume on this browser | What carries over | How to clear it |
+| --- | --- | --- | --- |
+| [17 Locus visits](../packages/core/src/services/llm/locusChat.dom.test.ts) | Select **Live AI → Remember our conversation** each time with the same guide | Six recent exchanges, up to 24 short notes from your own words and milestones for reaching the view and lighting the signal | **Live AI** or **AI on → Forget conversation** |
+| [21 original scenes](../apps/web/src/ensemble/ensemble.node.test.ts) | Select **Live cast → Remember this scene** when joining | Chapter, route and the latest note per speaker for 30 days from the last change. Transcripts stay in the tab. | **Review saved story → Forget saved story** before joining, or **Forget this scene** during a visit |
+
+In Ocean Line try “Next time let’s light the signal.” Come back, opt in and ask “Where did we leave off?” Answer “Yes please” to accept the fresh offer, or “Not now” to stay put. [Action tests](../packages/core/src/services/useAgent.stage.dom.test.tsx) cover accepting, declining and talking about a plan. [Hosted dialogue tests](../apps/web/src/ensemble/locus.node.test.ts) cover the current lamp state, scene facts and the limit of four notes per request. Shared browser users can read local data. No cross-device sync is involved.
+
 ### Live cast
 
 Open a scene and choose **Live cast**. **Watch them improvise** lets the companions talk first.
 Use **Join conversation** to interrupt or choose **Join live scene** for a greeting. Try “Nell, remember
-that I collect postcards” in Maya’s kitchen, then ask “Nell, what do I collect?” Open **Cast memory**
+that I collect postcards” in Maya’s kitchen, then ask “Nell, what do I collect?” Open **Memory**
 to check the note, switch automatic exchanges on or off, or **Forget this scene**.
 The [phone scenario](../tests/scenarios/live-cast.spec.ts) covers joining, clearing and leaving.
 
 The [cast tests](../packages/core/src/components/scene/environment/live/sceneCast.node.test.ts)
-check the two roles in each scene, their voices, accessible floor and available actions. They also name the
-four scenes without a live cast: the old gate, the frozen lake, the star deck and Simon’s stage.
-The director handles movement and props. The model chooses from the current scene’s actions.
+check the two roles in each scene, their voices, accessible floor and available actions. All 21 scenes have a pair and an outing.
+The director handles movement and props. At a fork, you can say “Choose the second option” to follow that branch. Ask “Let’s pick up where we left off” to continue an available task.
 Each scene keeps up to six completed exchanges and one note per speaker in this tab.
 [Session tests](../apps/web/src/ensemble/ensemble.node.test.ts) cover interruption, incomplete turns,
 separate notes, stale actions and local inference. Microphone input still uses the speech recognition
@@ -214,7 +237,8 @@ three needs a renderer: they work from words, times and places alone.
 | An orb says that it has no arms and no face | [`stageReplies.node.test.ts`](../packages/core/src/services/stage/stageReplies.node.test.ts) |
 | The avatar never walks through furniture, or up to a person in a headset or behind a phone nearer than 0.84 m (0.55 m while it is steered by hand or sits down) | [`director.fuzz.node.test.ts`](../packages/engine/src/walk/director.fuzz.node.test.ts) |
 | June tours each museum room, operates its demonstration and answers the quiz | [`museum.node.test.ts`](../packages/core/src/components/scene/environment/scenes/museum.node.test.ts) |
-| Every thing and seat in every scene can be reached | [`scenes.node.test.ts`](../packages/core/src/components/scene/environment/scenes/scenes.node.test.ts) |
+| The avatar can walk between the starting point, view and signal in each Locus room | [`layouts.node.test.ts`](../packages/core/src/components/scene/environment/locus/layouts.node.test.ts) |
+| Every thing and seat in the 21 Open Companion scenes can be reached | [`scenes.node.test.ts`](../packages/core/src/components/scene/environment/scenes/scenes.node.test.ts) |
 | Whoever shows a thing stands beside it, not in front of it | the same |
 | After starting or stopping something that fills the scene, a host is back where they began, and nothing in a scene is named that is not there | [`effectScenes.node.test.ts`](../packages/core/src/components/scene/environment/scenes/effectScenes.node.test.ts) |
 | A tap finds what it is meant for, also where one thing stands before another or is worked from afar | [`StageTouch.dom.test.tsx`](../packages/core/src/components/scene/stage/StageTouch.dom.test.tsx) |

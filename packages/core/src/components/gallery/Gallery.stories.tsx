@@ -16,7 +16,7 @@ const at =
   (section: Section, stage: Partial<ReturnType<typeof StageState.get>> = {}) =>
   () => {
     const [gallery, avatar, before] = [GalleryState.get(), AvatarState.get(), StageState.get()]
-    GalleryState.set({ here: true, open: true, pressed: false, section })
+    GalleryState.set({ locus: false, here: true, open: true, pressed: false, section })
     AvatarState.set((prev) => ({ ...prev, selectedModel: CAST[0].source, failedModel: null }))
     StageState.set((prev) => ({
       ...prev,
@@ -94,6 +94,25 @@ export const NobodyThere: Story = {
 
 export const Voices: Story = { beforeEach: at('voices') }
 
+/** As in the Android app, which cannot use the voices of its device. What has been recorded can still be heard. */
+export const RecordedVoicesOnly: Story = {
+  args: { voice: { ...defaultTTSConfig, recordings: CAST[0].id } },
+  beforeEach: () => {
+    const putBack = at('voices')()
+    const voices = Object.getOwnPropertyDescriptor(window, 'speechSynthesis')!
+    Reflect.deleteProperty(window, 'speechSynthesis')
+    return () => {
+      Object.defineProperty(window, 'speechSynthesis', voices)
+      putBack()
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const gallery = within(canvasElement)
+    await expect(await gallery.findByRole('button', { name: 'Hear Maya' })).toBeEnabled()
+    await expect(gallery.getByRole('button', { name: 'Hear Stella' })).toBeDisabled()
+  }
+}
+
 export const Scenes: Story = {
   beforeEach: at('scenes'),
   play: async ({ canvasElement }) => {
@@ -103,6 +122,23 @@ export const Scenes: Story = {
     await expect(worlds.getByRole('link', { name: /Tidewatch/ })).toHaveAttribute('href', '?env=tidewatch')
     await expect(gallery.getByRole('group', { name: 'Computer history' })).toBeInTheDocument()
     await expect(gallery.getByRole('group', { name: 'Other scenes' })).toBeInTheDocument()
+  }
+}
+
+export const LocusOnAPhone: Story = {
+  beforeEach: at('scenes'),
+  globals: { viewport: { value: 'mobile2' } },
+  play: async ({ canvasElement }) => {
+    const gallery = within(canvasElement)
+    const button = await gallery.findByRole('button', { name: 'Locus 17' })
+    await userEvent.click(button)
+    await expect(button).toHaveFocus()
+    await expect(within(gallery.getByRole('list', { name: 'Locus scenes' })).getAllByRole('link')).toHaveLength(17)
+    const link = gallery.getByRole('link', { name: /Atrium at Dusk/ })
+    await expect(link).toHaveAttribute('href', '?locus=atrium-clouds')
+    await expect(link).not.toHaveAttribute('target')
+    const panel = gallery.getByRole('tabpanel')
+    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth)
   }
 }
 

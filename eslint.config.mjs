@@ -32,6 +32,8 @@ export default tseslint.config(
       // header. Lint findings there cannot be fixed by hand, so the output is
       // not linted.
       'packages/engine/src/conversation/gen/**',
+      // Pinned third-party source built by scripts/locus/refresh.mjs.
+      'packages/core/vendor/locus/*.js',
     ],
   },
 

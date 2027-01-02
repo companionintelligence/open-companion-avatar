@@ -259,6 +259,10 @@
     --caption-width: clamp(16rem, 100% - 45rem, 42rem);
   }
 }
+/* A notice has the place of the captions, and can be about their words. They go above it. */
+.viewport-container:has(> .notice) {
+  --above-notice: calc(var(--caption-bottom) + 9rem);
+}
 /* In the row, the pill stands beside the message box, and grows away from it. The strip makes room for a long message. */
 @media (min-width: 1240px) {
   :not(.with-gallery) > .viewport-container:not(.controls-open, :has([data-xr])) {
@@ -1272,6 +1276,10 @@
 .gallery button:active {
   background: color-mix(in srgb, var(--primary) 26%, var(--card));
 }
+.gallery button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .gallery button:focus-visible,
 .gallery a:focus-visible {
   outline: 0.125rem solid var(--ring);
@@ -1430,6 +1438,44 @@
   font-size: 0.8125rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+.gallery-collections {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: -0.625rem;
+}
+.gallery-collections button {
+  display: flex;
+  flex: auto;
+  justify-content: center;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.gallery-collections span {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.gallery .gallery-collections [aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.gallery-collections [aria-pressed='true'] span {
+  color: inherit;
+}
+.gallery-collections + p {
+  margin-bottom: -0.5rem;
+}
+.gallery .gallery-locus-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+.gallery-locus-title svg {
+  flex: none;
+  color: var(--primary);
 }
 .gallery .gallery-scenes {
   grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
@@ -2291,4 +2337,34 @@
 }
 .onboarding-continue:focus-visible {
   outline-offset: 0.125rem;
+}
+
+.locus-status:not(:empty) {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.625rem;
+  width: max-content;
+  max-width: 85%;
+  padding: 0.625rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+.locus-status a,
+.locus-status button {
+  background: none;
+  border: 0;
+  padding: 0.8rem 0.25rem;
+  color: var(--primary);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
 }

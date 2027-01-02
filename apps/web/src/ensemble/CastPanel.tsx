@@ -1,13 +1,41 @@
 import { useEffect, useState } from 'react'
 import { browserReady } from './inference'
 import { ChevronDown, ChevronUp, Pause, Play, Sparkles, Trash2, X } from 'lucide-react'
-import { journeyLength, visitingCast, visitStop, type VisitId, type Cast } from '@ci-avatar/core'
+import {
+  journeyLength,
+  useBack,
+  useConversationOwner,
+  visitingCast,
+  visitStop,
+  type VisitId,
+  type Cast
+} from '@ci-avatar/core'
 import type { Display, Ensemble } from './ensemble'
 import { Invitation } from './Visits'
 import { arrivalFor, visitMemory } from './visitBook'
 import { DailyLife } from './DailyLife'
 import { Rehearsal } from './Rehearsal'
+import { clearContinuity, readContinuity, setContinuity, type Continuity } from './continuity'
 import './cast.css'
+
+function RememberScene({ checked, change }: { checked: boolean; change: (enabled: boolean) => void }) {
+  return (
+    <label className="cast-remember">
+      <input type="checkbox" checked={checked} onChange={(event) => change(event.currentTarget.checked)} />
+      Remember this scene
+    </label>
+  )
+}
+
+function MemoryScope({ online }: { online: boolean }) {
+  return (
+    <p>
+      Loads and saves your chapter and the latest note you ask each character to keep in this browser for 30 days after
+      the last change. Excludes transcripts and gatherings. Other people using this browser could see saved notes.
+      {online && ' The cast sends these details to Cloudflare Workers AI when you rejoin.'}
+    </p>
+  )
+}
 
 export function CastPanel({
   id,
@@ -28,17 +56,17 @@ export function CastPanel({
   loading: boolean
   company?: Ensemble
   state?: Display
-  start: (watching: boolean | 'handoff', arrival?: { source: VisitId; step: number }) => void
+  start: (watching: boolean | 'handoff', arrival?: { source: VisitId; step: number }, remember?: boolean) => void
   leave: () => void
   room: boolean
 }) {
   const [compact, setCompact] = useState(false)
   useEffect(() => {
-    const portrait = window.matchMedia('(max-width: 640px) and (orientation: portrait)')
-    const sync = () => setCompact(portrait.matches)
+    const small = window.matchMedia('(max-width: 800px), (max-height: 540px)')
+    const sync = () => setCompact(small.matches)
     sync()
-    portrait.addEventListener('change', sync)
-    return () => portrait.removeEventListener('change', sync)
+    small.addEventListener('change', sync)
+    return () => small.removeEventListener('change', sync)
   }, [])
   useEffect(() => {
     if (!company) return
@@ -53,9 +81,45 @@ export function CastPanel({
     }
   }, [company])
   const [intro, setIntro] = useState(false)
+  const [saved, setSaved] = useState<Continuity>()
+  const [remember, setRemember] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  function toggleIntro() {
+    const story = id && !intro ? readContinuity(id) : undefined
+    setSaved(story)
+    setRemember(false)
+    setSaveError('')
+    setIntro(!intro)
+  }
+  function changedStory() {
+    const current = id ? readContinuity(id) : undefined
+    if (current?.revision === saved?.revision) return false
+    setSaved(current)
+    setRemember(false)
+    setSaveError('The saved story changed. Please review your choice again.')
+    return true
+  }
+  function enter(watch: boolean) {
+    if (remember && changedStory()) return
+    if (id && !setContinuity(id, remember)) {
+      setSaveError('Couldn’t update the saved story. Check browser storage or join without memory.')
+      return
+    }
+    setSaved(undefined)
+    setIntro(false)
+    start(watch, undefined, remember)
+  }
+  useBack(!!company || intro, company ? leave : () => setIntro(false))
   const [directing, direct] = useState(false)
-  const [folded, fold] = useState(false)
+  const [folded, fold] = useState(compact)
   const [history, setHistory] = useState(false)
+  useConversationOwner(() => {
+    setIntro(false)
+    setSaved(undefined)
+    setRemember(false)
+    setSaveError('')
+    setHistory(false)
+  })
   const [supported, setSupported] = useState<boolean>()
   useEffect(() => {
     if (!intro) return
@@ -73,9 +137,9 @@ export function CastPanel({
     if (!company) {
       direct(false)
       setHistory(false)
-      fold(false)
     }
-  }, [company])
+    fold(compact)
+  }, [company, compact])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
@@ -100,12 +164,12 @@ export function CastPanel({
         company.daily(false)
         direct((v) => !v)
         setHistory(false)
-        fold(false)
+        fold(compact)
       }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [company])
+  }, [company, compact])
   const arrival = id && !company ? arrivalFor(id, window.location.search) : undefined
   const names = (state?.meeting ? visitingCast(state.meeting) : cast).people.map((p) => p.name).join(' & ')
   if (!company || !state)
@@ -132,8 +196,9 @@ export function CastPanel({
             </button>
           </section>
         )}
-        <button className="cast-pill" aria-expanded={intro} onClick={() => setIntro(!intro)}>
-          <Sparkles size={16} aria-hidden /> Live cast
+        <button className="cast-pill" aria-expanded={intro} onClick={toggleIntro}>
+          {intro ? <X size={16} aria-hidden /> : <Sparkles size={16} aria-hidden />}
+          {intro ? 'Close' : 'Live cast'}
         </button>
         {intro && (
           <section className="cast-intro" aria-label="Live cast">
@@ -161,40 +226,53 @@ export function CastPanel({
                       Joining or watching sends this scene’s dialogue, notes, decisions, daily activities, shared plans,
                       relationships, gatherings and actions to Cloudflare Workers AI. Replies may be inaccurate.
                     </p>
-                    <p>
-                      Voices play on this device after a one-time download of about 70 MB. Your tab keeps six exchanges
-                      per pairing and their notes. Clear them with Forget.
-                    </p>
+                    <p>Voices play on this device after a one-time download of about 70 MB.</p>
                   </>
                 ) : (
-                  <p>
-                    {source} generates both roles. Replies can be wrong. This tab keeps six exchanges per pairing and
-                    their notes. Clear them with Forget.
-                  </p>
+                  <p>{source} generates both roles. Replies can be wrong.</p>
                 )}
                 <p>
-                  Choices, projects, relationships and changes to buildings stay on this device across visits. Use
-                  Forget this scene to clear them, including visits shared with other worlds.
+                  This tab keeps six exchanges per pairing and their notes. Choices, projects, relationships and changes
+                  to buildings stay on this device. Forget this scene clears them and shared visits.
                 </p>
                 {source === 'Browser AI' && <p>Your browser may need to download its on-device model.</p>}
-                <button
-                  className="cast-enter"
-                  disabled={loading}
-                  onClick={() => {
-                    setIntro(false)
-                    start(false)
-                  }}
-                >
+                {id && (
+                  <>
+                    <RememberScene checked={remember} change={setRemember} />
+                    <MemoryScope online={source === 'Online cast'} />
+                    {saved && (
+                      <details key={saved.revision}>
+                        <summary>Review saved story</summary>
+                        <p>
+                          Story progress {saved.progress.step} / {journeyLength} · Expires{' '}
+                          {new Date(saved.expires).toLocaleDateString()}
+                        </p>
+                        {Array.from(new Set([...saved.notes, ...saved.guestNotes])).map(
+                          (note) => note && <p key={note}>{note}</p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (changedStory()) return
+                            if (!clearContinuity(id))
+                              return setSaveError('Couldn’t erase the saved story. Check browser storage.')
+                            setRemember(false)
+                            setSaved(undefined)
+                            setSaveError('')
+                          }}
+                        >
+                          <Trash2 size={16} aria-hidden /> Forget saved story
+                        </button>
+                      </details>
+                    )}
+                    {saved && !remember && <p>Leave unchecked to join without using or changing the saved story.</p>}
+                    {saveError && <p role="alert">{saveError}</p>}
+                  </>
+                )}
+                <button className="cast-enter" disabled={loading} onClick={() => enter(false)}>
                   {loading ? 'Loading cast…' : 'Join live scene'}
                 </button>
-                <button
-                  className="cast-watch"
-                  disabled={loading}
-                  onClick={() => {
-                    setIntro(false)
-                    start(true)
-                  }}
-                >
+                <button className="cast-watch" disabled={loading} onClick={() => enter(true)}>
                   Watch them improvise
                 </button>
               </>
@@ -259,7 +337,7 @@ export function CastPanel({
   }
   const guestCues = company.guestCues
   const objective = company.objective
-  const guestPanel = away && !folded && !state.work && (
+  const guestPanel = away && !state.work && (
     <div className="cast-guest">
       <strong>
         {guest.name} · {guest.role}
@@ -288,46 +366,66 @@ export function CastPanel({
   const questionInPanel =
     !state.daily &&
     compact &&
-    !folded &&
+    folded &&
     away &&
     state.progress.guest === 'asked' &&
     state.lines.at(-1)?.text === encounter.question
   const paused = state.phase === 'Paused' || state.phase === 'Retry'
+  const tools = compact && !state.work && !state.meeting
+  const showStory = !state.daily && !history && !directing && !folded
+  const advance = (choice?: 0 | 1) => {
+    fold(compact)
+    company.pursue(choice)
+  }
+  const travelTo = (destination: boolean) => {
+    fold(compact)
+    company.travel(destination)
+  }
+  const expanded = directing || state.daily || (compact && (history || (showStory && !state.work)))
+  const memoryButton = (
+    <button
+      aria-label="Cast memory"
+      aria-expanded={history}
+      title="Cast memory"
+      onClick={() => {
+        if (!state.meeting) company.daily(false)
+        direct(false)
+        fold(compact)
+        setHistory(!history)
+      }}
+    >
+      {tools ? 'Memory' : history ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+    </button>
+  )
   return (
     <>
       <section
-        className={'cast-bar' + (directing || state.daily ? ' cast-open' : '')}
+        className={'cast-bar cast-live' + (expanded ? ' cast-open' : '')}
         data-work-phase={state.work ?? 'idle'}
         aria-label="Live cast controls"
       >
         <div className="cast-row">
-          <strong>{state.work ? cast.people[1].name + ' & ' + guest.name : names}</strong>
+          <div className="cast-names">
+            <strong>{state.work ? cast.people[1].name + ' & ' + guest.name : names}</strong>
+            <small>
+              {source} · {state.phase}
+              {state.captionsOnly && ' · Captions only'}
+            </small>
+          </div>
           <button
             aria-label={paused ? 'Resume improvising' : 'Pause improvising'}
             onClick={() => (paused ? void company.act('continue') : company.pause())}
           >
             {paused ? <Play size={17} /> : <Pause size={17} />}
           </button>
-          <button
-            aria-label="Cast memory"
-            aria-expanded={history}
-            onClick={() => {
-              if (!state.meeting) company.daily(false)
-              direct(false)
-              fold(false)
-              setHistory(!history)
-            }}
-          >
-            {history ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-          </button>
+          {!tools && memoryButton}
           <button aria-label="Leave live scene" title="Leave live scene" onClick={leave}>
             <X size={18} />
           </button>
         </div>
-        <small>
-          {source} · {state.phase}
-          {state.work &&
-            ' · ' +
+        {(state.work || state.action) && (
+          <small>
+            {state.work &&
               {
                 walk: 'Meeting at the ' + company.workshop.furniture,
                 open: 'Opening the ' + company.workshop.door,
@@ -338,11 +436,16 @@ export function CastPanel({
                 close: 'Closing the ' + company.workshop.door,
                 return: 'Heading back'
               }[state.work]}
-          {state.captionsOnly && ' · Captions only'}
-          {state.action ? ' · ' + state.action : ''}
-        </small>
-        {!history && (
-          <div className={'cast-tools-row' + (!directing && !state.daily ? ' cast-tools-three' : '')}>
+            {state.work && state.action && ' · '}
+            {state.action}
+          </small>
+        )}
+        {(!history || tools) && (
+          <div
+            className={
+              'cast-tools-row' + (tools ? ' cast-tabs' : !directing && !state.daily ? ' cast-tools-three' : '')
+            }
+          >
             {!directing && (
               <button
                 type="button"
@@ -351,8 +454,9 @@ export function CastPanel({
                 className="cast-daily"
                 data-offer={company.invitation !== undefined && !state.daily ? 'yes' : undefined}
                 onClick={() => {
+                  setHistory(false)
                   company.daily(!state.daily)
-                  fold(false)
+                  fold(compact)
                 }}
               >
                 {state.daily ? 'Back to story' : 'Daily life'}
@@ -363,29 +467,41 @@ export function CastPanel({
               aria-keyshortcuts="Shift+D"
               title="Director (Shift+D)"
               onClick={() => {
+                setHistory(false)
                 company.daily(false)
                 direct(!directing)
-                fold(false)
+                fold(compact)
               }}
             >
               {directing ? 'Back to story' : 'Director'}
             </button>
             {!directing && !state.daily && (
-              <button aria-expanded={!folded} onClick={() => fold(!folded)}>
-                {folded ? 'Show story' : 'Collapse'}
+              <button
+                aria-expanded={showStory}
+                onClick={() => {
+                  setHistory(false)
+                  fold(showStory)
+                }}
+              >
+                {showStory ? 'Collapse' : 'Show story'}
               </button>
             )}
+            {tools && memoryButton}
           </div>
         )}
         {directing && <Rehearsal xr={xr} company={company} state={state} cast={cast} />}
         {state.daily && !history && !directing && <DailyLife key={state.life.period} state={state} company={company} />}
-        {!state.daily && !history && !directing && !folded && (
-          <div className={'cast-chapter' + (away ? ' cast-away' : '')} hidden={questionInPanel}>
+        {(showStory || (state.work && !history && !directing && !state.daily)) && (
+          <div className={'cast-chapter' + (away ? ' cast-away' : '')}>
             <button
               type="button"
               className="cast-exchange"
               data-exchange=""
-              onClick={() => (state.work ? company.pause() : void company.workTogether())}
+              onClick={() => {
+                fold(compact)
+                if (state.work) company.pause()
+                else void company.workTogether()
+              }}
             >
               <span>{state.work ? 'Stop scene' : away ? 'Watch the handoff' : 'Watch at ' + episode.place}</span>
               <b>{company.workshop.title}</b>
@@ -415,43 +531,52 @@ export function CastPanel({
               </p>
             )}
             {travel ? (
-              <button onClick={() => company.travel(!away)}>
+              <button onClick={() => travelTo(!away)}>
                 {away ? 'Return to the start' : 'Travel to ' + episode.place}
               </button>
             ) : choices ? (
               <div className="cast-choices">
                 {choices.map((label, i) => (
-                  <button key={label} disabled={state.phase === 'Thinking'} onClick={() => company.pursue(i as 0 | 1)}>
+                  <button key={label} disabled={state.phase === 'Thinking'} onClick={() => advance(i as 0 | 1)}>
                     {label}
                   </button>
                 ))}
               </div>
             ) : step === journeyLength ? (
-              <button onClick={() => company.pursue()}>Try the other path</button>
+              <button onClick={() => advance()}>Try the other path</button>
             ) : (
               objective && (
-                <button disabled={state.phase === 'Thinking'} onClick={() => company.pursue()}>
+                <button disabled={state.phase === 'Thinking'} onClick={() => advance()}>
                   {objective}
                 </button>
               )
             )}
             <Invitation company={company} state={state} />
             {!away && step < 3 && (
-              <button
-                className="cast-detour"
-                disabled={state.phase === 'Thinking'}
-                onClick={() => company.travel(true)}
-              >
+              <button className="cast-detour" disabled={state.phase === 'Thinking'} onClick={() => travelTo(true)}>
                 Meet {guest.name} · {episode.place}
               </button>
             )}
-            {!compact && guestPanel}
+            {guestPanel}
           </div>
         )}
         {state.watching && <button onClick={() => void company.act('join')}>Join conversation</button>}
         {history && (
           <div className="cast-history">
             <p>{activeCast.people.map((p) => p.name + ' · ' + p.role).join(' / ')}</p>
+            {!state.meeting &&
+              (state.otherSave ? (
+                <p>Another save is available. Leave and select Remember this scene to resume it.</p>
+              ) : (
+                <>
+                  <RememberScene
+                    checked={state.rememberAcrossVisits}
+                    change={(enabled) => company.rememberAcrossVisits(enabled)}
+                  />
+                  <MemoryScope online={source === 'Online cast'} />
+                  {state.memoryError && <p role="alert">Couldn’t update the saved story. Check browser storage.</p>}
+                </>
+              ))}
             {notes.map(
               (note, i) =>
                 note && (
@@ -516,12 +641,13 @@ export function CastPanel({
               </>
             )}
             <p>
-              Notes and dialogue stay in this tab. This device keeps your decisions, projects, relationships and
-              finished installations. Forget clears this scene and both of its shared visit histories. Say “Remember
-              that…” to leave a note.
+              Say “Remember that…” to leave a note. This tab keeps the conversation. This device also keeps decisions,
+              projects, relationships and finished installations. Forget clears this scene and both shared visit
+              histories.
             </p>
             <button
               disabled={
+                !state.rememberAcrossVisits &&
                 !state.visits.some((v) => v.log.step) &&
                 !state.life.plans?.rounds &&
                 !state.life.plans?.suggestion &&
@@ -569,7 +695,7 @@ export function CastPanel({
               <p>{state.lines.at(-1)?.text}</p>
             </>
           )}
-          {!state.daily && compact && guestPanel}
+          {!state.daily && compact && folded && guestPanel}
         </aside>
       )}
     </>

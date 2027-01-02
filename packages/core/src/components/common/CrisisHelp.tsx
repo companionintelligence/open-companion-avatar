@@ -12,6 +12,7 @@ import {
 import type { Danger } from '../../services/llm/config/urgentReply'
 import { SafetyState } from '../../services/safety/aiNotice'
 import { openInAppBrowser } from '../../utils/inAppBrowser'
+import { useBack } from '../../utils/useBack'
 import { useVisibleViewportInsets } from '../../utils/useVisibleViewportInsets'
 import { EmergencyNumbers } from './Helplines'
 import { sheetButtonStyle, sheetPrimaryButtonStyle } from './sheetStyles'
@@ -48,6 +49,7 @@ function Card({ dangers, aside, onAllNumbers }: CardProps) {
     // For somebody at a keyboard. After a tap it would open the one of a phone.
     if (detail === 0) before.current?.focus()
   }
+  useBack(true, closeCrisisHelp, true)
   // With the on-screen keyboard open the page's top may be out of sight, and the card has to be seen. Otherwise it
   // hangs below the logo, and higher on a short screen, so that the field to type in stays free.
   const hiddenRows = useVisibleViewportInsets(layerRef)

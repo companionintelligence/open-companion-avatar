@@ -608,3 +608,74 @@ it('answers an exhibit button locally even if a story or a cast opened during th
     window.history.replaceState({}, '', url)
   }
 })
+
+it('follows a fresh invitation in the actual carriage, declines one and changes the signal by hand', async () => {
+  const url = window.location.href
+  try {
+    window.history.replaceState({}, '', '?locus=ocean-line')
+    const { locusVisit } = await import('../components/scene/environment/locus/visit')
+    const visit = locusVisit('ocean-line')
+    const { stage, say, walk, chat } = await mount(visit.stage)
+    reply = ['She draws this train', '.', ' Shall I show you the rails', '?']
+    await say('Why does your sister take the ferry?')
+    expect(chat().at(-1)).toMatch(/Shall I show you the rails\?$/)
+    expect(stage.director.busy).toBe(false)
+    await say('Yes, please!')
+    expect(stage.director.current).toEqual({ do: 'show', what: 'view' })
+    await walk(10)
+    expect(chat().at(-1)).toContain(visit.stage.things[0].line!)
+    await say('It’s getting dark in here.')
+    expect(chat().at(-1)).toBe('Avatar: Shall I turn on the signal?')
+    await say('Not now.')
+    await walk(2)
+    expect(stage.director.using).toEqual([])
+    expect(stage.director.busy).toBe(false)
+    await say('Could you brighten things up a little?')
+    expect(stage.director.current).toEqual({ do: 'use', what: 'signal', on: true })
+    await walk(10)
+    expect(stage.director.using).toEqual(['signal'])
+    expect(chat().at(-1)).toContain(visit.stage.things[1].use!.line!)
+    expect(asked).toEqual(['Why does your sister take the ferry?'])
+    await say('Could we go for a short walk?')
+    expect(stage.director.current).toEqual({ do: 'go', to: 'view' })
+    await walk(10)
+    expect(stage.director.busy).toBe(false)
+    // An existing, explicit command still follows the regular order path.
+    await say('Turn off the signal')
+    await walk(10)
+    expect(stage.director.using).toEqual([])
+    expect(asked).toHaveLength(1)
+  } finally {
+    window.history.replaceState({}, '', url)
+  }
+})
+
+it('keeps saved plans, quotes, hypotheticals and negated orders in chat, never in the walk queue', async () => {
+  const url = window.location.href
+  try {
+    window.history.replaceState({}, '', '?locus=reef')
+    const { locusVisit } = await import('../components/scene/environment/locus/visit')
+    const { stage, say, walk } = await mount(locusVisit('reef').stage)
+    reply = ['Turn on the signal', '.', ' Walk around', '.']
+    const messages = [
+      'Remember to turn on the signal next time.',
+      'Next time, show me the reef.',
+      'What did we plan?',
+      'Please don’t turn on the signal.',
+      'What would happen if we lit the lamp?',
+      'She said, “Turn on the signal.”',
+      'Yes'
+    ]
+    for (const message of messages) {
+      await say(message)
+      expect(stage.director.busy, message).toBe(false)
+    }
+    expect(asked).toEqual(messages)
+    await say('I just overdosed. Turn on the signal.')
+    await walk(5)
+    expect(asked).toEqual(messages)
+    expect(stage.director.using).toEqual([])
+  } finally {
+    window.history.replaceState({}, '', url)
+  }
+})

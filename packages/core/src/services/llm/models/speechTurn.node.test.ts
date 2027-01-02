@@ -57,6 +57,19 @@ describe('Hub voice reservations', () => {
     expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({ messages: [], voice: { action: 'cancel', ticket } })
   })
 
+  it('snapshots only wire fields and cancels if the prepared exchange changes', async () => {
+    const send = vi.fn().mockResolvedValueOnce(Response.json({ ticket })).mockResolvedValue(new Response())
+    vi.stubGlobal('fetch', send)
+    const pair = [{ role: 'user' as const, content: 'Name?', private: 'omit' },
+      { role: 'assistant' as const, content: 'Sasha' }]
+    const turn = prepareSpeech(url, history[0].content, pair)
+    expect(JSON.parse(send.mock.calls[0][1].body).messages).toEqual([...history, { role: 'user', content: 'Name?' }, pair[1]])
+    pair[1].content = 'Changed'
+    expect(await turn.claim(url, speechModel, [...history, ...pair], new AbortController().signal)).toBeUndefined()
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    expect(JSON.parse(send.mock.calls[1][1].body).voice).toMatchObject({ action: 'cancel', ticket })
+  })
+
   it('sends no conversation to Ollama on load and never waits for loading before allowing chat', async () => {
     const send = vi.fn().mockReturnValue(new Promise(() => {}))
     vi.stubGlobal('fetch', send)

@@ -182,6 +182,8 @@ interface TTSCall {
 interface STTCall {
   signal: AbortSignal | undefined
   respond: (text: string) => Promise<void>
+  /** The server refuses the recording, or cannot transcribe it. */
+  fail: (status: number) => Promise<void>
 }
 
 let chats: ChatCall[] = []
@@ -275,6 +277,10 @@ const fakeFetch = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<
         signal,
         respond: async (text) => {
           answer(new Response(JSON.stringify({ text }), { headers: { 'content-type': 'application/json' } }))
+          await flush()
+        },
+        fail: async (status) => {
+          answer(new Response(null, { status }))
           await flush()
         }
       })
@@ -1382,6 +1388,7 @@ describe('speech recognition that is refused', () => {
     ['not-allowed', [['speech-denied']]],
     ['service-not-allowed', [['speech-denied']]],
     ['audio-capture', [['missing']]],
+    ['language-not-supported', [['speech-down']]],
     ['no-speech', []],
     ['network', []]
   ])('%s is reported to the app as %j', async (error, reports) => {
@@ -1441,6 +1448,129 @@ describe('speech recognition that is refused', () => {
       await flush()
       await fail()
       expect(onSpeechRecognitionDenied.mock.calls).toEqual([['speech-down']])
+    })
+  })
+
+  // Android's web view has a recognizer even where nothing answers behind it: it starts, and ends without an error.
+  describe('without a word or an error', () => {
+    /** Somebody says something, and the recognizer does with it what `answer` has it do. */
+    const say = async (answer?: (recognizer: FakeRecognition) => void) => {
+      await act(async () => {
+        mic().options.onSpeechStart()
+      })
+      await flush()
+      await act(async () => {
+        mic().options.onSpeechRealStart()
+        answer?.(FakeRecognition.instances[0])
+      })
+      await act(async () => {
+        mic().options.onSpeechEnd(new Float32Array(160))
+      })
+      await flush()
+    }
+    const end = (recognizer: FakeRecognition) => recognizer.stop()
+
+    it('is reported after the third time in a row that somebody spoke', async () => {
+      const onSpeechRecognitionDenied = vi.fn()
+      const { agent } = await mountAgent(config(), { onSpeechRecognitionDenied })
+      await say(end)
+      await say(end)
+      expect(onSpeechRecognitionDenied).not.toHaveBeenCalled()
+      await say(end)
+      expect(onSpeechRecognitionDenied.mock.calls).toEqual([['speech-down']])
+      expect(agent().state.sttAllowed).toBe(false)
+    })
+
+    it('counts no sentence that is still being said when the recognizer ends late for the one before', async () => {
+      const onSpeechRecognitionDenied = vi.fn()
+      const { agent } = await mountAgent(config(), { onSpeechRecognitionDenied })
+      // Asked to stop, a real recognizer ends a moment later, often only when the next sentence has begun.
+      vi.spyOn(FakeRecognition.prototype, 'stop').mockImplementation(function (this: FakeRecognition) {
+        this.running = false
+      })
+      const begin = async () => {
+        await act(async () => {
+          mic().options.onSpeechStart()
+        })
+        await flush()
+        await act(async () => {
+          mic().options.onSpeechRealStart()
+        })
+      }
+      const quiet = async () => {
+        await act(async () => {
+          mic().options.onSpeechEnd(new Float32Array(160))
+        })
+        await flush()
+      }
+      const late = async () => {
+        await act(async () => {
+          FakeRecognition.instances[0].onend?.()
+        })
+        await flush()
+      }
+      await begin()
+      for (let i = 0; i < 2; i++) {
+        await quiet()
+        await begin()
+        await late()
+      }
+      expect(onSpeechRecognitionDenied, 'two sentences without a word').not.toHaveBeenCalled()
+      expect(agent().state.sttAllowed).toBe(true)
+      await quiet()
+      await late()
+      expect(onSpeechRecognitionDenied.mock.calls).toEqual([['speech-down']])
+    })
+
+    it('is reported too when the recognizer never ends', async () => {
+      const onSpeechRecognitionDenied = vi.fn()
+      await mountAgent(config(), { onSpeechRecognitionDenied })
+      await say()
+      // It hears the request to stop, and does nothing.
+      FakeRecognition.instances[0].onend = null
+      for (let i = 0; i < 4; i++) await say()
+      expect(onSpeechRecognitionDenied.mock.calls).toEqual([['speech-down']])
+    })
+
+    it('is no trouble once a word has been recognized, or while there are only noises', async () => {
+      const onSpeechRecognitionDenied = vi.fn()
+      await mountAgent(config(), { onSpeechRecognitionDenied })
+      for (let i = 0; i < 4; i++) {
+        await act(async () => {
+          mic().options.onSpeechStart()
+        })
+        await flush()
+        await act(async () => {
+          mic().options.onVADMisfire()
+        })
+        await flush()
+      }
+      await say(end)
+      await say(end)
+      await say((recognizer) => recognizer.final('hello'))
+      // Somebody hums.
+      for (let i = 0; i < 4; i++) await say(end)
+      expect(onSpeechRecognitionDenied).not.toHaveBeenCalled()
+    })
+
+    it('does not count what Stop has dropped', async () => {
+      const onSpeechRecognitionDenied = vi.fn()
+      const mounted = await mountAgent(config(), { onSpeechRecognitionDenied })
+      for (let i = 0; i < 4; i++) {
+        await act(async () => {
+          mic().options.onSpeechStart()
+        })
+        await flush()
+        await act(async () => {
+          mic().options.onSpeechRealStart()
+        })
+        await act(async () => {
+          mounted.agent().actions.stopSpeaking()
+          mic().options.onSpeechEnd(new Float32Array(160))
+        })
+        await flush()
+      }
+      expect(onSpeechRecognitionDenied).not.toHaveBeenCalled()
     })
   })
 })
@@ -1584,6 +1714,79 @@ describe('foreground-only voice replies', () => {
     expect(transcriptions[0].signal?.aborted).toBe(true)
     expect(chats).toHaveLength(0)
   })
+
+  it('closes the microphone while the page is hidden, and opens it again when it is back', async () => {
+    const { agent } = await mountAgent(remoteConfig())
+    const show = async (visible: boolean) => {
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(!visible)
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+      await flush()
+    }
+    expect(microphone.live()).toBe(1)
+
+    await show(false)
+    expect(microphone.live()).toBe(0)
+    expect(agent().state.vadIsListening).toBe(false)
+    await utter()
+    expect(transcriptions).toHaveLength(0)
+
+    await show(true)
+    expect(microphone.live()).toBe(1)
+    expect(agent().state.vadIsListening).toBe(true)
+    await utter()
+    expect(transcriptions).toHaveLength(1)
+  })
+
+  it('leaves a microphone that is off alone when the page is back', async () => {
+    await mountAgent(remoteConfig({ vad: { microphoneEnabled: false, vadEnabled: true } }))
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await flush()
+    expect(microphone.live()).toBe(0)
+  })
+})
+
+describe('words that the server could not turn into text', () => {
+  it.each([413, 502])('are reported to the app after a %i, and the microphone stays on', async (status) => {
+    const onTranscriptionFailed = vi.fn()
+    await mountAgent(remoteConfig(), { onTranscriptionFailed })
+    await utter()
+    await transcriptions[0].fail(status)
+    expect(onTranscriptionFailed).toHaveBeenCalledTimes(1)
+    expect(chats).toHaveLength(0)
+    expect(microphone.live()).toBe(1)
+  })
+
+  it('are followed by a next try when the person speaks or types, and not when earlier words arrive late', async () => {
+    const onNextInput = vi.fn()
+    const { agent } = await mountAgent(remoteConfig(), { onNextInput })
+    await utter()
+    await utter()
+    await transcriptions[1].fail(502)
+    await transcriptions[0].respond('hello there')
+    expect(chats).toHaveLength(1)
+    expect(onNextInput).not.toHaveBeenCalled()
+
+    await act(async () => { mic().options.onSpeechStart(); mic().options.onVADMisfire() })
+    expect(onNextInput).not.toHaveBeenCalled()
+    await act(async () => { mic().options.onSpeechStart(); mic().options.onSpeechRealStart() })
+    expect(onNextInput).toHaveBeenCalledTimes(1)
+    await act(async () => { agent().actions.submitMessage('what about tomorrow') })
+    expect(onNextInput).toHaveBeenCalledTimes(2)
+  })
+
+  it('are not reported when Stop dropped them, or when nothing was said', async () => {
+    const onTranscriptionFailed = vi.fn()
+    const mounted = await mountAgent(remoteConfig(), { onTranscriptionFailed })
+    await utter()
+    await transcriptions[0].respond('')
+    await utter()
+    await pressStop(mounted)
+    expect(transcriptions[1].signal?.aborted).toBe(true)
+    expect(onTranscriptionFailed).not.toHaveBeenCalled()
+  })
 })
 
 const helpShown = () => renderHook(() => useCrisisHelp()).result.current
@@ -1704,6 +1907,24 @@ describe('selective Hub speech onset', () => {
     return calls
   }
 
+  it('releases a prepared Hub turn on transcription failure and accepts the next question', async () => {
+    const calls = trace()
+    const onTranscriptionFailed = vi.fn()
+    await mountAgent(remoteConfig({ llm }), { onTranscriptionFailed })
+    await utter()
+    await transcriptions[0].fail(502)
+    await flush()
+    expect(calls.map(c => c.voice?.action)).toEqual(['start', 'cancel'])
+    expect(calls[1].voice).toEqual({ action: 'cancel', session: calls[0].voice?.session, ticket })
+    expect(onTranscriptionFailed).toHaveBeenCalledTimes(1)
+    expect(chats).toHaveLength(0)
+    await utter()
+    await transcriptions[1].respond('what day is it')
+    expect(calls.map(c => c.voice?.action)).toEqual(['start', 'cancel', 'start', 'commit'])
+    expect(calls[3].messages.at(-1)?.content).toBe('what day is it')
+    await chats[0].done()
+  })
+
   it('prepares before STT and commits only the accepted first utterance without dropping later history', async () => {
     const calls = trace()
     await mountAgent(remoteConfig({ llm }))
@@ -1722,6 +1943,22 @@ describe('selective Hub speech onset', () => {
     expect(calls).toHaveLength(3)
     expect(calls[2].voice).toBeUndefined()
     expect(calls[2].messages.map(m => m.role)).toEqual(['system', 'user', 'assistant', 'user'])
+  })
+
+  it('can reserve complete history for a follow-up with a new one-use session', async () => {
+    const calls = trace()
+    await mountAgent(remoteConfig({ llm: { ...llm, speech_history: true } }))
+    await utter()
+    await transcriptions[0].respond('how long is a day')
+    await chats[0].breath('Twenty four hours')
+    await chats[0].done()
+    await utter()
+    expect(calls[2].voice?.action).toBe('start')
+    expect(calls[2].voice?.session).not.toBe(calls[0].voice?.session)
+    expect(calls[2].messages).toEqual([...calls[1].messages, { role: 'assistant', content: 'Twenty four hours.' }])
+    await transcriptions[1].respond('and a week')
+    expect(calls[3].messages).toEqual([...calls[2].messages, { role: 'user', content: 'and a week' }])
+    expect(calls[3].voice).toEqual({ action: 'commit', session: calls[2].voice?.session, ticket })
   })
 
   it.each(['noise', 'stop', 'empty', 'unmount', 'movement'])('releases the slot on %s without sending words', async (reason) => {

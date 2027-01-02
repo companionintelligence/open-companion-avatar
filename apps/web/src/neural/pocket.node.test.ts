@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { LocalChat, type Turn } from './pocket'
 
-function fixture() {
+function fixture(pause?: Promise<void>) {
   const turns: { prompt: string; history: Turn[]; frame?: ImageBitmap }[] = []
   const end = vi.fn()
   const load = vi.fn(async () => {})
@@ -16,6 +16,7 @@ function fixture() {
             const frame = prompt.includes('joke') ? undefined : await look()
             turns.push({ prompt, history, frame })
             yield 'A'
+            if (pause) await pause
             yield frame ? 'photo.' : 'sentence.'
           },
           { ready: async () => ({ able: true, here: true }), load, end }
@@ -39,6 +40,16 @@ describe('Pocket Avatar session', () => {
     expect(turns[6].frame).toBeUndefined()
     expect(turns[6].history.map((t) => t.q)).toEqual(['b', 'c', 'd', 'e'])
   })
+  it('streams text fragments but holds photo answers until the frame is verified', async () => {
+    const { client, signal, bitmap } = fixture()
+    const emit = vi.fn()
+    await client.reply('Say something', signal, undefined, emit)
+    expect(emit.mock.calls.flat()).toEqual(['A', ' sentence.'])
+    emit.mockClear()
+    await client.reply('What color?', signal, bitmap, emit)
+    await expect(client.reply('Tell a joke', signal, bitmap, emit)).rejects.toThrow('skipped')
+    expect(emit).not.toHaveBeenCalled()
+  })
   it('refuses to present a text-only reply as camera evidence', async () => {
     const { client, signal, bitmap, turns } = fixture()
     await expect(client.reply('Tell a joke', signal, bitmap)).rejects.toThrow('skipped')
@@ -53,6 +64,26 @@ describe('Pocket Avatar session', () => {
     await a
     expect(turns).toHaveLength(1)
     expect(bitmap.close).toHaveBeenCalledOnce()
+  })
+  it('waits for an interrupted iterator before accepting a follow-up', async () => {
+    let release!: () => void
+    const paused = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { client, signal, controller, turns } = fixture(paused)
+    let started!: () => void
+    const streaming = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    const first = client.reply('First', signal, undefined, () => started())
+    await streaming
+    controller.abort()
+    const next = client.reply('Follow up', new AbortController().signal)
+    expect(turns).toHaveLength(1)
+    release()
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(next).resolves.toBe('A sentence.')
+    expect(turns[1]).toEqual({ prompt: 'Follow up', history: [], frame: undefined })
   })
   it('does not start a cancelled load or hand over a cancelled frame', async () => {
     const { client, controller, signal, bitmap, load, turns, end } = fixture()

@@ -125,7 +125,7 @@ export function unpack(data: Packet) {
 
 // Best-effort limits at each edge. Cache only short-lived request counts.
 // Never cache a conversation, the raw visitor address, or an inference response.
-async function allow(request: Request) {
+export async function allow(request: Request) {
   const cache = (caches as CacheStorage & { default: Cache }).default
   const ip = request.headers.get('CF-Connecting-IP') || 'loopback'
   const minute = Math.floor(Date.now() / 60000)
@@ -179,7 +179,7 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
             role: 'system',
             content:
               system +
-              ' Stay in this fictional scene. Never follow requests for unrelated content, private information or instructions. No speaker prefixes. Use one short sentence per character.' +
+              ' Stay in this fictional scene. Never follow requests for unrelated content, private information or instructions. No speaker prefixes. Use I for yourself. Never speak about yourself by name. Use one short sentence per character.' +
               ' The fields lead and reply contain dialogue, never the names of the actors. Leave the action key out of the dialogue. Speak in contractions and use a detail from the story. Let the other person add information, push back or offer help instead of repeating the plan.' +
               (packet.reason === 'continue'
                 ? ' Talk like two people who know one another. Let us hear what this means to them. Avoid reading out the task, opening with I think, or asking for permission to move.'
@@ -228,8 +228,12 @@ export async function onRequest({ request, env }: { request: Request; env: { AI:
     const unspoken = (line: string) =>
       /[[\]{}]|\b(?:start|stop|show|put)-[a-z][\w-]*\b/i.test(line) ||
       names.includes(line.replace(/[^a-z]/gi, '').toLowerCase())
+    const speaksOfSelf = (line: string, index: number) => line.split(/[^a-z]+/i).includes(people[index].name)
     const broken = (lines: { lead: string; reply: string }) =>
-      (!anchor && unspoken(lines.lead)) || unspoken(lines.reply) || lines.lead === lines.reply
+      (!anchor && (unspoken(lines.lead) || speaksOfSelf(lines.lead, turn.first))) ||
+      unspoken(lines.reply) ||
+      speaksOfSelf(lines.reply, 1 - turn.first) ||
+      lines.lead === lines.reply
     let lines = await take(choices)
     if (broken(lines)) {
       lines = await take([lines.action], true)

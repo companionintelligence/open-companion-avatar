@@ -91,11 +91,13 @@ exec /path/to/venv/bin/python -u /path/to/workers/rocm/stream.py \
   --models /path/to/models --portrait /path/to/face.png
 ```
 
+At 384 px the worker defaults to four denoising steps per 24-frame block and JPEG quality 88. To keep that profile when updating an older launch script, remove its `--block 16` and `--steps 2` overrides. For a reference already framed like its Gaussian portrait, add `--crop 100`. Try `--steps 3` if the host falls behind. [Profile and packet-clock tests](../scripts/neural-host/workers/rocm/test_stream.py) cover defaults, overrides and the last partial block.
+
 On the 8060S add `--side 512` for `flashhead-rocm-512`. It looks sharper, but it makes 13 to 17 pictures a second, so the Gaussian head shows more often.
 
 #### Radeon RX 7900 XTX, one or two cards
 
-Use `flashhead-rdna3-384`. The [hardware probe](../scripts/neural-host/hardware.test.mjs) pairs each AMD render node with its own chip and VRAM. The [selector](../packages/neural/src/suggest.node.test.ts) checks a matching card even on mixed systems. Reserve 9 GB of free VRAM per worker. Each worker loads its own model.
+Use `flashhead-rdna3-384`. The [phone call host](../scripts/live-presenter/call-flash.mjs) requests 16-frame blocks, four steps and JPEG quality 89. The [hardware probe](../scripts/neural-host/hardware.test.mjs) pairs each AMD render node with its own chip and VRAM. The [selector](../packages/neural/src/suggest.node.test.ts) checks a matching card even on mixed systems. Reserve 9 GB of free VRAM per worker. Each worker loads its own model.
 
 For this build we used Python 3.12, PyTorch 2.8.0 from the ROCm 6.4 wheel index, and the same other packages, pinned source and local model directories as above. Replace the paths in this launcher, keep it outside the web root, then mark it executable. Set the host command to `/path/to/launch 0 /path/to/portrait.jpg --crop 100`. Use index 1 for the second card. The [driver](../scripts/neural-host/server.test.mjs) discards delayed frames, even if two windows reuse a turn name.
 
@@ -117,7 +119,7 @@ The standard render host runs one worker at a time. To check two cards together 
 node scripts/neural-host/check-rocm.mjs /path/to/launch /path/to/portrait.jpg 16
 ```
 
-With the bundled Mara reference and three repetitions of the bundled 71-frame recording per GPU, two RX 7900 XTX workers running together produced 39.8–41.2 frames per second each. Warm-up took about 14 seconds. The first JPEG arrived 295–323 ms after submitting speech to an already warm worker. In a second run with eight-frame blocks and a 78% crop the first JPEG took 226–258 ms, at 27.1–28.1 frames per second. These timings exclude speech recognition, conversation, synthesis and phone playback.
+With the original two-step settings, the bundled Mara reference and three repetitions of the bundled 71-frame recording per GPU, two RX 7900 XTX workers running together produced 39.8–41.2 frames per second each. Warm-up took about 14 seconds. The first JPEG arrived 295–323 ms after submitting speech to an already warm worker. In a second run with eight-frame blocks and a 78% crop the first JPEG took 226–258 ms, at 27.1–28.1 frames per second. These timings exclude speech recognition, conversation, synthesis and phone playback.
 
 ### Ditto
 
@@ -137,10 +139,14 @@ A phone or another computer can’t reach `127.0.0.1` on the Hub. Avatar’s own
 
 ## How a line plays
 
-1. The page makes the voice, so no microphone sound or text reaches the host. On a Hub, that voice travels to the Hub. It gets 24 kHz speech and returns JPEG pictures, one for each 40 ms.
-2. The voice waits until enough pictures have arrived to finish in time, for three seconds at most.
-3. The voice is the clock. A picture more than 85 ms late is dropped, and the Gaussian head shows until the next good one.
-4. **Stop** ends the voice at once and tells the worker to drop the line.
+Choose **Portraits → Find a render host**, then select a FlashHead portrait. Selecting a hosted portrait allows its generated voice to travel to that render host. The client sends 24 kHz audio only. It keeps text, photos and microphone recordings on the device.
+
+1. The matching Gaussian head speaks as soon as the local voice is ready. It continues animating under the video. FlashHead can finish loading during a line.
+2. The browser sends a later portion of the synthesized line to FlashHead. The first line gives the renderer 1.2 seconds to prepare. Subsequent lines use the measured first picture delay with two frames of margin. Short replies can stay entirely Gaussian.
+3. The browser shows FlashHead when a picture matches the current audio time and the next two pictures are ready. A picture more than 85 ms late gives way to Gaussian. Each recovery follows the same rule. Audio keeps playing once through either face.
+4. **Stop** returns to Gaussian and cancels the turn. A disconnected host leaves the conversation local. Reselect the hosted portrait to reconnect. Ditto keeps its original buffered playback with a three-second limit.
+
+[FlashHead transition tests](../apps/web/src/neural/hosted.dom.test.ts) · [Timing tests](../apps/web/src/neural/hosted.node.test.ts) · [Host selection tests](../apps/web/src/neural/frontEnds.dom.test.tsx)
 
 ## Add a plugin
 

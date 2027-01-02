@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Bike,
+  Footprints,
+  LampDesk,
   BookOpen,
   Camera,
   Scissors,
@@ -40,12 +42,16 @@ import {
   StageState,
   MuseumView,
   exhibitNames,
+  isNativeShell,
   nobodyHere,
+  useBack,
   type JuneTalk,
   type SceneConfig,
   type SceneSpec,
   type TourPlayback
 } from '@ci-avatar/core'
+import type { Guide } from './useLocusConversation'
+import { LocusConversation } from './LocusConversation'
 import './console.css'
 
 type Framing = NonNullable<SceneConfig['bayFraming']>
@@ -58,6 +64,7 @@ const transport = {
 
 /** The pictures a scene can give its questions. */
 const icons = {
+  walk: Footprints,
   bike: Bike,
   book: BookOpen,
   disc: Disc3,
@@ -70,9 +77,16 @@ const icons = {
   wrench: Wrench
 }
 
+/** In a tab of its own, or in place of the scene in the apps, which open no second window. Its Exit leads back. */
+const openReplay = () => {
+  if (isNativeShell()) location.assign('?roomReplay=1')
+  else window.open('?roomReplay=1', '_blank', 'noopener,noreferrer')
+}
+
 /** The panel of a scene with a host: the camera, the transport of the scripted tour, two questions and the room's sound. */
 export function SceneConsole({
   scene,
+  guide,
   host,
   framing,
   onFramingChange,
@@ -83,6 +97,7 @@ export function SceneConsole({
   ask
 }: {
   scene: SceneSpec
+  guide?: Guide
   /** The avatar's name. */
   host: string
   framing: Framing
@@ -98,10 +113,13 @@ export function SceneConsole({
   const [view] = useSimpleStore(MuseumView)
   const [{ using }] = useSimpleStore(StageState)
   const cases = scene.stage.things
+  const signal = scene.locus && cases.find(thing => thing.id === 'signal')?.use
+  const lit = using.includes('signal')
   const index = museum && view.room === scene.id ? cases.findIndex(({ id }) => id === view.exhibit) : -1
   const exhibit = cases[index]
   const inspect = (i: number) =>
     MuseumView.set({ room: scene.id, exhibit: cases[(i + cases.length) % cases.length].id })
+  useBack(!!exhibit, () => MuseumView.set({}))
   const action = exhibit?.use && (using.includes(exhibit.id) ? exhibit.use.off : exhibit.use.on)
   const control = playback && transport[playback.action]
   const [avatar] = useSimpleStore(AvatarState)
@@ -149,7 +167,7 @@ export function SceneConsole({
             <strong>{scene.title ?? scene.label}</strong>
           )}
           <span>
-            {host} · {scripted ? 'Scripted tour' : 'Model chat'}
+            {host} · {guide?.session ? 'Live AI' : scripted ? 'Scripted tour' : 'Model chat'}
           </span>
         </div>
         {exhibit ? (
@@ -225,10 +243,22 @@ export function SceneConsole({
           {hair.unavailable && <span role="status">Style unavailable. Showing original.</span>}
         </div>
       )}
-      <div className="bay-switches">
-        <button onClick={() => window.open('?roomReplay=1', '_blank', 'noopener,noreferrer')}>
-          <ScanSearch /> Room replay
-        </button>
+      <div className="bay-switches" data-guide={guide ? '' : undefined}>
+        {guide && <LocusConversation key={guide.key} guide={guide} title={scene.title ?? scene.label} host={host} />}
+        {signal ? (
+          <button
+            type="button"
+            aria-pressed={lit}
+            title={lit ? signal.off : signal.on}
+            onClick={() => ask(lit ? signal.off : signal.on)}
+          >
+            <LampDesk aria-hidden /> Signal
+          </button>
+        ) : (
+          <button onClick={openReplay}>
+            <ScanSearch /> Room replay
+          </button>
+        )}
         {museum && !exhibit && (
           <button onClick={() => inspect(0)}>
             <ScanSearch /> Exhibits

@@ -32,7 +32,7 @@ The following distribution workflows require manual dispatch. Their defaults lea
 inputs reach scripts only through the environment (`scripts/release-workflows.test.mjs` checks the
 build and release workflows below, except `package-manifests.yml`). Asking for signing or an upload
 whose secrets are missing still builds, and the run says why. A publishing `native-release.yml` run that
-cannot sign as asked publishes nothing.
+cannot sign as asked publishes nothing, nor does one whose APK would get a throwaway key.
 
 | Platform | Workflow | By default | With the inputs and secrets |
 | --- | --- | --- | --- |

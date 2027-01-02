@@ -14,6 +14,7 @@ import { AvatarState, nobodyHere } from '../scene/avatar/avatarState'
 import { isNativeShell } from '../../config/nativeShell'
 import { describeTalkReason } from '../../services/talk/talkService'
 import { useTalkService } from '../../services/talk/useTalkService'
+import { useBack } from '../../utils/useBack'
 
 interface ControlOverlayProps {
   config: AppConfig
@@ -60,6 +61,7 @@ export const ControlOverlay = memo(({
   const [openState, setOpenState] = useState(true)
   const isButtonsVisible = controlsOpen ?? openState
   const setIsButtonsVisible = onControlsOpenChange ?? setOpenState
+  useBack(isButtonsVisible, () => setIsButtonsVisible(false))
   const [showSettings, setShowSettings] = useState(false)
   const [xrMode, setXrMode] = useState<XRSessionMode | null>(null)
   const [xrSessionActive, setXrSessionActive] = useState(false)

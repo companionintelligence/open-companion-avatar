@@ -37,10 +37,13 @@ import { PersonalitySettingsState } from './animation/personalityState'
 import { offerCrisisHelp } from './crisis/crisisHelp'
 import { AvatarState } from '../components/scene/avatar/avatarState'
 import { floatsWithoutBody } from '../components/scene/avatar/orb/orbCatalog'
+import { usePageHidden } from '../utils/usePageHidden'
 import { characterName } from './characters'
+import { LocusActions } from './stage/locusActions'
 import {
   acknowledge,
   asksToStop,
+  direct,
   director,
   helpLine,
   onStageEvent,
@@ -112,6 +115,11 @@ export interface AgentCallbacks {
   // TTS callbacks
   onTTSSpeechStart?: (text: string, whisperData: WhisperData) => void
   onTTSSpeechEnd?: () => void
+  /**
+   * Something the avatar said was not heard, because the app speaks with the voices of the device and cannot use them
+   * here, as in the Android app. An app says so, with where to choose another kind of voice.
+   */
+  onNoDeviceVoice?: () => void
 
   // Conversation callbacks
   onMessageAdded?: (message: ConversationMessage) => void
@@ -129,6 +137,10 @@ export interface AgentCallbacks {
    * transcribed. An app turns its mic setting off here and says why.
    */
   onSpeechRecognitionDenied?: (problem: MicrophoneProblem) => void
+  /** The server could not turn what was just said into text, so those words are lost. The microphone stays on. */
+  onTranscriptionFailed?: () => void
+  /** The person speaks again or sends a message, so what the app said about their last words is over. */
+  onNextInput?: () => void
 }
 
 // Return type for the hook
@@ -384,6 +396,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
 
   // Initialize conversation service
   const conversation = useConversationService()
+  const locus = useMemo(() => new LocusActions(), [])
 
   // Initialize viseme and emote services
   const visemes = useVisemeService()
@@ -531,6 +544,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       if (breath) reply.text += breath
       if (response.final) {
         const replyText = reply.text.trim()
+        locus.said(response.notice ? '' : replyText, avatar, llmConfig.llm_provider)
         reply.text = ''
         if (replyText) {
           // Analyze the reply for emotional content and trigger the matching emote
@@ -569,7 +583,8 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     onSpeechEnd: () => {
       emotes.actions.reset()
       callbacks.onTTSSpeechEnd?.()
-    }
+    },
+    onNoDeviceVoice: () => callbacks.onNoDeviceVoice?.()
   })
 
   /**
@@ -610,6 +625,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     // By the sentence, as replies are spoken, so a recorded one is found by its text.
     for (const sentence of sentencesOf(line)) void tts.actions.speak(sentence)
     conversation.actions.streamMessage(line, true)
+    locus.said(line, avatar, llmConfig.llm_provider)
   }
 
   /** Agree to the order just given, unless that has been done or the order has come to nothing. */
@@ -648,6 +664,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     if (!transcript) {
       dropTranscripts()
       offerCrisisHelp(text)
+      callbacks.onNextInput?.()
     }
     cancelTurn()
     // An order to the avatar's body is carried out here, and never waits for a model. What is left of the
@@ -656,7 +673,22 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     const danger = dangersIn(text).length > 0
     // A guide selection must stay local, even if a cast or another scene started during the tap.
     const guided = roomFactId !== undefined
-    const heard = guided ? undefined : takeOrders((!callbacks.castHere?.() && takenUp(text, name)) || text, name, danger)
+    const cast = callbacks.castHere?.()
+    const previous = conversation.state.messages.at(-1)
+    if (guided || cast) locus.clear()
+    const choice = !guided && !cast ? locus.next(
+      text, avatar, llmConfig.llm_provider, previous ? conversation.actions.getMessagebyId(previous) : undefined, danger
+    ) : undefined
+    if (choice && choice !== 'conversation' && 'line' in choice) {
+      conversation.actions.addMessage(text, true)
+      sayLine(choice.line)
+      return
+    }
+    let heard: ReturnType<typeof takeOrders>
+    if (choice === 'conversation') director.listen()
+    else if (choice) {
+      if (direct(choice.action)) heard = { actions: [choice.action], question: '' }
+    } else if (!guided) heard = takeOrders((!cast && takenUp(text, name)) || text, name, danger)
     if (!guided && callbacks.onCastTurn?.(text, heard, danger) && !danger) return
     if (!guided && !danger && !heard && callbacks.onStoryTurn?.(text)) return
     conversation.actions.addMessage(text, true)
@@ -797,15 +829,20 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
         }
       }
       void speechTurn?.cancel()
+      if (!result.ok && !result.refused && !signal.aborted) callbacks.onTranscriptionFailed?.()
     }).finally(() => {
       transcribingRef.current.delete(utterance)
     })
     transcriptsDealtRef.current = Promise.allSettled([earlier, dealt]).then(() => {})
   }
 
+  // Nobody expects a page they cannot see to hear them, in a call in another tab for instance. The setting stays as
+  // it is, and the microphone opens again when the page is back.
+  const pageHidden = usePageHidden()
+
   // Initialize VAD service. It calls the handlers of the current render (see useVADService).
   const vad = useVADService({
-    config: vadConfig,
+    config: { ...vadConfig, microphoneEnabled: vadConfig.microphoneEnabled && !pageHidden },
     shortTurns: sttConfig.remote && appConfig.autoSubmitEnabled && usesSpeechLoad(llmConfig),
     onVADResult: (result) => {
       callbacks.onVADResult?.(result)
@@ -822,12 +859,14 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     },
     onMisfire: discardOnset,
     onConfirmedSpeech: () => {
+      callbacks.onNextInput?.()
       // A brief noise must not silence the guide. Interrupt the active answer
       // once VAD confirms speech, without dropping the incoming transcript.
       if (appConfig.bargeInEnabled && speakingNow()) {
         callbacks.onCastInterrupt?.()
         turnsRef.current.cancelTurn()
       }
+      stt.actions.expectWords()
     },
     onSpeechEnd: (audio: ArrayBuffer) => {
       // This trace measures processing after the detector closes. Acoustic
@@ -952,9 +991,10 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   // The status pill's Stop calls this instead of a barge-in. It cancels the turn, and also drops what the
   // user has said that has not become a turn yet. The mic is stopped separately (stopVADListening).
   const stopSpeaking = useCallback(() => {
+    locus.clear()
     turnsRef.current.discardVoiceInput()
     turnsRef.current.cancelTurn()
-  }, [])
+  }, [locus])
 
   useConversationOwner(() => {
     // Discarding both the displayed and the model history also rotates the proxy session ID.

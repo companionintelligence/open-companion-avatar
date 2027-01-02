@@ -4,7 +4,7 @@ Open **Gallery → People → Neural window** in the web app. In Companion Hub, 
 
 [Gallery story](../packages/core/src/components/gallery/Gallery.stories.tsx) · [Hub action tests](https://github.com/companionintelligence/Companion-Hub/blob/dev/packages/frontend/src/modules/app/containers/app-actions/app-actions.test.tsx) · [Browser acceptance test](../scripts/check-neural-window.mjs)
 
-To use a stronger graphics chip for the portrait, or to see which models your hardware can run, see [Neural avatar plugins](NEURAL-PLUGINS.md).
+To use a stronger graphics chip, choose **Portraits → Find a render host** and select a FlashHead portrait. The Gaussian face speaks while the host gets ready. FlashHead takes over automatically when its pictures match the sound. Your host receives the synthesized voice. [Setup and timing](NEURAL-PLUGINS.md#how-a-line-plays) · [Switching tests](../apps/web/src/neural/hosted.dom.test.ts)
 
 To keep inference and rendering on a separate private machine, use [Private phone calls](../scripts/live-presenter/CALLS.md). The [phone test](../scripts/check-host-call.mjs) runs with model downloads blocked.
 
@@ -16,6 +16,22 @@ To keep inference and rendering on a separate private machine, use [Private phon
 4. In **About this window** choose **Clear chat and unload AI**, or switch portraits. Close the window to end the session. Model downloads may remain in browser storage.
 
 The [browser test](../scripts/check-neural-window.mjs) exercises these controls with synthetic inputs. [Session tests](../apps/web/src/neural/pocket.node.test.ts) check history limits, one-frame delivery, cancellation and concurrent use. [Camera tests](../apps/web/src/neural/camera.dom.test.ts) cover track disposal and permission races.
+
+### Start talking before an answer is complete
+
+On a compatible installation, choose **Server → Use server chat** and send a question. The header changes to **Server chat**. Ask for a hiking group name, then ask the presenter to invite a new member using that name. Use **Stop** to interrupt the answer. Switching modes or portraits clears the server conversation in this window.
+
+The [speech queue](../apps/web/src/neural/replySpeech.ts) starts with the first speakable phrase, using a word break for a long opening. It prepares at most one extra Phonon clip during playback. The rest of the text is grouped into longer clips to reduce switches between the local face and FlashHead. A short reply can finish generating before speech starts. Photo answers wait for confirmation that the local model used the frame.
+
+[Streaming tests](../apps/web/src/neural/replySpeech.dom.test.ts) · [Server session tests](../packages/core/src/services/llm/models/portraitChat.node.test.ts) · [Optional Hub connection checks](../apps/proxy/SELECTIVE-VOICE.md)
+
+### Review a price before Sasha says it
+
+In English **Server chat**, try “Write a short invitation for beginners.” If the model adds an unsupported free first session, the [offer check](../packages/core/src/services/llm/models/portraitOffers.ts) keeps the complete invitation before that claim. If no usable copy remains, the presenter asks what terms to use. The same checked reply supplies captions, speech and history for the next turn. Marketing copy can wait for a sentence boundary while ordinary replies still start from a clause.
+
+To include a confirmed price, send “Tickets cost $5 each. Repeat this exact sentence.” To reuse it on the next turn, say “Keep the same approved sentence.” The check compares the whole statement, including the unit. A question about a possible price and an earlier model suggestion cannot authorize that price. Check dictation before sending.
+
+This check covers common English price and promotion wording. It cannot verify a business’s actual terms or every product claim. Review the copy before publishing it. Read aloud still performs the line you enter. See [fragmented reply tests](../packages/core/src/services/llm/models/portraitOffers.node.test.ts) and the [browser check for captions, synthesis and history](../scripts/check-neural-server.mjs).
 
 ## What runs where
 
@@ -42,6 +58,8 @@ flowchart TD
   W --> D
   D -->|Local chat| B
   D -->|Read aloud| L[Line to perform]
+  D -->|Server chat after confirmation| C[Installed chat proxy]
+  C -->|Visible phrases| L
   B --> L
   L --> A
   L --> S[Gaussian head and local voice]
@@ -51,8 +69,10 @@ flowchart TD
 
 - Hub passes the installed origin and fixed route. The camera belongs to the top-level Avatar page. No Hub session, provider credential or camera stream crosses the window boundary. The native shell opens the system browser.
 - The preview and microphone are separate. A camera answer uses a single bitmap at most 384 pixels on the long edge. The renderer can use a larger portrait. The [vision client](../apps/web/src/neural/pocket.ts) keeps four text exchanges in RAM and excludes photo questions and answers from that history. If Pocket skips a frame, the UI asks for a different question.
-- The mini route bypasses the main chat provider and telemetry startup. Models and code come from the installation. A failed local load shows an error. There is no remote AI fallback. Use HTTPS or loopback for camera and WebGPU. A plain HTTP LAN address may show the portrait while blocking capture.
-- After loading the models, try a second question with the browser offline in the same window. A cold offline reload, a new portrait or another voice can still require files. [The app service worker](../apps/web/public/sw.js) provides a separate offline page.
+- Read aloud and Local chat start without the main chat provider or telemetry. Models and code come from the installation. A failed local load shows an error. There is no remote AI fallback. Use HTTPS or loopback for camera and WebGPU. A plain HTTP LAN address may show the portrait while blocking capture.
+- Opening **Server** checks the installation configuration. The [server client](../packages/core/src/services/llm/models/portraitChat.ts) requires a secure browser context and the same-origin proxy at `/api/chat`. The public June page, native consent flow and demo-only or unverified configurations are excluded. After confirmation, the proxy and its provider receive each sent message, the assistant instructions and up to four completed exchanges from this conversation. A local draft is cleared on entry. The chat proxy receives no photos or microphone audio. A separate FlashHead host receives generated speech when that renderer is selected.
+- An interrupted transfer is never automatically repeated. Only complete server answers enter history. Stopping speech after the answer has arrived leaves the complete answer in history. Clearing the chat affects this window and does not delete data held by a provider.
+- In Local chat, after loading the models, try a second question with the browser offline in the same window. A cold offline reload, a new portrait or another voice can still require files. [The app service worker](../apps/web/public/sw.js) provides a separate offline page.
 
 ## Install and verify
 
@@ -70,12 +90,13 @@ Open [the local window](http://localhost:5173/?mini=neural). The default install
 The optional installation needs a server that handles large files and byte ranges. The [nginx configuration](../nginx/default.conf) serves `/pocket/` separately from SPA routing. On Cloudflare Pages the [postbuild step](../scripts/pages-poststrip.mjs) splits oversized model files into 16 MiB pieces. A [Pages Function](../functions/pocket/files/%5B%5Bfile%5D%5D.js) serves the original paths with byte ranges. [Delivery tests](../scripts/pocket-parts.test.mjs) exercise both full and partial reads. Keep the [bundled notices](../apps/web/public/credits/pocket-notices.txt) with the installation.
 
 ```sh
-pnpm exec vitest run apps/web/src/neural
+pnpm exec vitest run apps/web/src/neural packages/core/src/services/llm/models/portraitChat.node.test.ts
+node scripts/check-neural-server.mjs http://127.0.0.1:5173
 pnpm check:stories
 node scripts/check-neural-window.mjs http://127.0.0.1:5173
 ```
 
-The browser check needs ffmpeg, Chromium and a WebGPU-capable adapter. Pass `--executable-path /path/to/chromium` for another local Chromium installation. If it says that Pocket Avatar needs 16-bit support, use a newer Chromium. Version 161 works on an M2 Max where the bundled 145 doesn’t. The test rejects non-loopback targets, uses Mara as the camera and Jane’s bundled recording as the microphone, and rejects API calls and third-party requests.
+The server check uses a simulated proxy in Chromium and needs no credentials or model downloads. The full local browser check needs ffmpeg, Chromium and a WebGPU-capable adapter. Pass `--executable-path /path/to/chromium` for another local Chromium installation. If it says that Pocket Avatar needs 16-bit support, use a newer Chromium. Version 161 works on an M2 Max where the bundled 145 doesn’t. The test rejects non-loopback targets, uses Mara as the camera and Jane’s bundled recording as the microphone, and rejects API calls and third-party requests.
 
 ### Credits and deployment
 
