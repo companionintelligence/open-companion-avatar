@@ -6,6 +6,7 @@ import basicSsl from '@vitejs/plugin-basic-ssl'
 import { assertPwa } from '../../scripts/check-pwa.mjs'
 import { assertNoDistSecrets } from '../../scripts/check-dist-secrets.mjs'
 import { vadAssets } from '../../scripts/vite-vad-assets.mjs'
+import { phoneBuild } from '../../scripts/vite-phone.mjs'
 
 /**
  * Fail the build when the installable app's service worker disagrees with itself: the cache
@@ -113,6 +114,7 @@ export default defineConfig({
   plugins: [
     ...(process.env.VITE_USE_SSL === 'true' ? [basicSsl()] : []),
     mobileStoreVoiceWorker(),
+    phoneBuild(),
     {
       name: 'ci-avatar-portrait-read',
       apply: 'build',

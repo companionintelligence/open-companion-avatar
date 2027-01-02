@@ -1,8 +1,11 @@
+// A phone build fetches some files on first use. Nothing may be requested before this.
+import './lib/phoneDownloads'
 // Begin the opt-in local portrait read before initializing the framework and services.
 import { portraitStartup } from './studio/portrait/device'
 import { StrictMode, type ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  DownloadNotice,
   LLMSettingsState,
   PageBoundary,
   STTSettingsState,
@@ -29,6 +32,7 @@ import './styles/index.css'
 import './styles/scrollbar.css'
 
 import { App } from './App'
+import { hasDownloads } from '@ci-avatar/core/services/downloads'
 import { installAndroidTourLayers } from './lib/androidTourLayers'
 import { registerServiceWorker } from './lib/registerServiceWorker'
 import { initTelemetry } from './lib/telemetry'
@@ -130,5 +134,10 @@ const root = document.getElementById('root')!
 // In a browser that is too old, index.html has already said there what to update.
 if (!root.querySelector('.app-container')) {
   keepPageVisible(root)
-  createRoot(root).render(<PageBoundary>{page()}</PageBoundary>)
+  createRoot(root).render(
+    <>
+      <PageBoundary>{page()}</PageBoundary>
+      {hasDownloads() && <DownloadNotice />}
+    </>
+  )
 }

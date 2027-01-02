@@ -18,9 +18,9 @@ Since 1.2 the source has also lost an erroneous screen reader announcement of th
 - **iPhone and iPad:** the bundled page now loads straight into the web view ([check](../apps/mobile/tests/ios-startup.test.mjs)). In the iPad simulator this cut the wait for the first screen. 1.3 does not have it.
 - **Render hosts:** [neural plugins](NEURAL-PLUGINS.md) check your hardware and suggest what it can run. A store build contacts no render host until someone asks it to.
 
-**Decide on size before a phone release.** The store web bundle is 681 MB, against 292 MB in 1.3 (built January 1, 2027 with `build:web:store`). The largest new parts are the offline Workshop page (79 MB), the trained portraits (72 MB) and the Studio's tracking and motion files (74 MB). Google Play warns people on mobile data above 200 MB.
+**Size of the phone apps.** The store web bundle is 289 MB, and about 194 MB zipped (`build:web:store`, January 2, 2027). 1.3 was 292 MB, and 1.4 before this was 658 MB. `build:web:store` fails above 195 MB zipped, because Google Play warns people on mobile data above 200 MB. Most avatars, the live cast's voice model, the Studio's motion model and the camera tracking models now download on first use ([how](../apps/mobile/README.md#files-that-download-on-first-use)). Measure the store downloads themselves before a release.
 
-Test on a physical phone before release: a clean install, the update from 1.3, the microphone, and the first screen.
+Test on a physical phone before release: a clean install, the update from 1.3, the microphone, the first screen, and an avatar that downloads on mobile data.
 
 ## What this version shows
 

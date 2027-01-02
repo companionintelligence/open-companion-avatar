@@ -6,12 +6,15 @@ import { useBack } from '../../utils/useBack'
 const cards: HTMLElement[] = []
 /** Where to find help (CrisisHelp) lies above them all, and its numbers can be reached whatever is open below. */
 const above = '[data-above-sheets]'
+/** So does the question whether to download what a card asked for (DownloadNotice). */
+const notice = '.download-notice'
 /** What can take the focus there, unless it is out of sight (the sheet with all the numbers is open instead). */
 const reachableAbove = () => {
   const help = document.querySelector<HTMLElement>(above)
-  return help && help.style.visibility !== 'hidden'
-    ? [...help.querySelectorAll<HTMLElement>('a, button')]
-    : []
+  return [
+    ...document.querySelectorAll<HTMLElement>(notice + ' button'),
+    ...(help && help.style.visibility !== 'hidden' ? help.querySelectorAll<HTMLElement>('a, button') : [])
+  ]
 }
 
 /**
@@ -36,7 +39,7 @@ export function useModal(card: RefObject<HTMLElement | null>, onClose: () => voi
     const keep = ({ target, relatedTarget }: FocusEvent) => {
       const pressed = tab
       tab = undefined
-      if (!onTop() || own.contains(target as Node) || (target as Element).closest?.(above)) return
+      if (!onTop() || own.contains(target as Node) || (target as Element).closest?.(`${above}, ${notice}`)) return
       // Other buttons of the page may lie between this card and the numbers, so Tab goes to them from here directly.
       const help = pressed && own.contains(relatedTarget as Node) ? reachableAbove() : []
       ;(help.at(pressed === 'back' ? -1 : 0) ?? own).focus()

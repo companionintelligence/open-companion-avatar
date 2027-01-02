@@ -48,7 +48,8 @@ test('the command in the documents runs in every shell of this computer, and bui
   for (const shell of process.platform === 'win32' ? ['cmd.exe', 'powershell.exe'] : ['/bin/sh']) {
     for (const command of commands) {
       assert.deepEqual(build(t, command, { shell }), [
-        { args: ['--filter', '@ci-avatar/web', 'build'], store: 'true', name: 'mobile' }
+        { args: ['--filter', '@ci-avatar/web', 'build'], store: 'true', name: 'mobile' },
+        { args: ['--filter', '@ci-avatar/mobile', 'exec', 'node', 'scripts/trim-phone.mjs'], store: 'true', name: 'mobile' }
       ])
     }
   }

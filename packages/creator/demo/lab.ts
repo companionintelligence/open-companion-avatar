@@ -11,6 +11,7 @@ import { fitPortrait, fromReference, type Evidence } from './portraitInput'
 import { fitTurn } from './videoFit'
 import { fitBuild } from '../src/portraitBuild'
 import { installed, photos } from './photographs'
+import { hostFile } from './hostFile'
 import type { Take } from '../src/performanceModel'
 import {
   storage,
@@ -561,6 +562,10 @@ export function launchLab(
         let pack = {}
         if (!worker) {
           const { worker: code, ...data } = JSON.parse(getMotionPack())
+          if (data.model.files) {
+            const parts = await Promise.all(data.model.files.map(hostFile))
+            data.model = new Uint8Array(await new Blob(parts).arrayBuffer())
+          }
           pack = data
           const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
           try {

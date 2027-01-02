@@ -4,7 +4,7 @@ import { build } from 'esbuild'
 
 // Optional standalone distribution. When omitted, cards, posing, animation
 // playback and all other features still work without a model.
-export async function motionFiles() {
+export async function motionFiles(hosted = false) {
   const weights = 'sprongmotion-14m-v1.gguf'
   for (const base of ['../motion/', '../../core/studio-assets/']) {
     const path = (file) => new URL(base + file, import.meta.url)
@@ -27,7 +27,8 @@ export async function motionFiles() {
     const [simd, plain, model, ...terms] = await Promise.all([
       read('sprongmotion.wasm'),
       read('sprongmotion-plain.wasm'),
-      read(weights),
+      // A host app keeps the model in two files, for the website's limit on one.
+      hosted ? { files: ['motion-0.bin', 'motion-1.bin'] } : read(weights),
       ...['NOTICE-model.txt', 'NOTICE-runtime.txt', 'LICENSE.txt'].map((f) =>
         readFile(path(f), 'utf8'),
       ),

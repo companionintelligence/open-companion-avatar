@@ -34,6 +34,7 @@
 import { StudioPerformance } from '../studio/session'
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import type { WebWorkerMLCEngine } from '@mlc-ai/web-llm'
+import { startWebLlmWorker } from './webllmWorker'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { StageState } from '../stage/stageService'
@@ -241,7 +242,7 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
 
       // The engine runs in a worker. Vite bundles webllm.worker.ts with @mlc-ai/web-llm, and the browser
       // loads it from the app's own origin.
-      const worker = new Worker(new URL('./webllm.worker.ts', import.meta.url), { type: 'module' })
+      const worker = startWebLlmWorker()
 
       const webllm = await import('@mlc-ai/web-llm')
       const engine = await webllm.CreateWebWorkerMLCEngine(worker, safeModel, { initProgressCallback })
