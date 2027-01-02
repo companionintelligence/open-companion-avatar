@@ -17,7 +17,7 @@ import { hostedJune } from '../../../config/runtimeConfig'
 import { createBreathSplitter, hostedBreaths } from './breathSplit'
 import { createProxyAnswer } from './proxyAnswer'
 import { selectiveHistory, SelectiveInputError } from './selectiveHistory'
-import { speechModel } from './speechTurn'
+import { speechModel, VoiceSlotBusyError } from './speechTurn'
 import { spokenOpening } from './spokenOpening'
 import { proxyOpeningEnd } from './proxyOpening'
 
@@ -141,6 +141,10 @@ export async function llmProxy(params: LLMParams & {
       ? await params.speechTurn.claim(llmUrl, llmModel, allMessages.slice(0, -1), requestSignal)
       : undefined
     if (requestSignal.aborted || latest() > interrupt) return { success: false, error: new Error('interrupted') }
+    if (voice instanceof VoiceSlotBusyError) {
+      setThinking?.(false)
+      return { success: false, error: voice }
+    }
     const speechSession = params.speechTurn?.loadSession ?? (params.onVisibleText ? sessionId : undefined)
     const response = await fetch(llmUrl, {
       method: 'POST',

@@ -148,6 +148,31 @@ describe('selective speech broker', () => {
     expect(upstream).not.toHaveBeenCalled()
   })
 
+  it('only exposes the fixed busy code when the Hub refuses a speech start', async () => {
+    const error = { code: 'voice_slot_busy', message: 'private', ticket, session }
+    upstream.mockResolvedValueOnce(Response.json({ error, debug: 'private' }, {
+      status: 409, headers: { 'X-Worker': 'internal' }
+    }))
+    const response = await post(start, [system])
+    expect(response.status).toBe(409)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.headers.has('X-Worker')).toBe(false)
+    expect(await response.json()).toEqual({ error: { code: 'voice_slot_busy' } })
+    expect(upstream).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    [409, 'other', false],
+    [503, 'voice_slot_busy', false],
+    [409, 'voice_slot_busy', true]
+  ] as const)('keeps unrelated control failures generic (%s, %s, cancel %s)', async (status, code, cancelling) => {
+    upstream.mockResolvedValueOnce(Response.json({ error: { code, message: 'private' } }, { status }))
+    const response = cancelling ? await post(cancel, []) : await post(start, [system])
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: 'Voice worker unavailable' })
+    expect(upstream).toHaveBeenCalledOnce()
+  })
+
   it('keeps upstream errors private and makes no retry', async () => {
     upstream.mockResolvedValueOnce(new Response('internal details', { status: 409 }))
     const response = await post(start, [system])
