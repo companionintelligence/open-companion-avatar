@@ -15,6 +15,8 @@ const PICTURE_MS = 40
  * head speaks the opening. Keep offsets on the same 25 Hz grid as the returned pictures. */
 const LEAD_MS = 1200
 const MIN_JOIN_MS = 520
+/** After starvation, wait for most of a 24-frame render block before switching back. */
+const RECOVERY_MS = 800
 const SAMPLES_PER_FRAME = (RATE * PICTURE_MS) / 1000
 /** A non-progressive renderer (Ditto) may still ask for a buffered start. */
 const WAIT_MS = 3000
@@ -106,6 +108,7 @@ interface Turn {
   offset: number
   pictures: Map<number, ImageBitmap>
   changed(): void
+  recovering?: boolean
   next?: { audio: ArrayBuffer; buffer: AudioBuffer; startSample: number; more: boolean }
 }
 
@@ -335,19 +338,27 @@ class HostedFace implements Face {
           const started = this.flash(id, buffer, local, this.appendable ? more : undefined)
           if (started) prepare(started)
         }
-        const pictures = this.turn?.pictures
-        if (!pictures) return
+        const turn = this.turn
+        if (!turn) return
+        const { pictures } = turn
         const index = pictureFor(pictures, elapsed)
-        // One isolated frame shouldn't cause a visible switch. Require a short run to enter
-        // or re-enter FlashHead. The running stream keeps the normal 85 ms expiry.
-        const waiting = this.automatic && this.canvas.hidden
-        // Keep an established stream to the end, but don't pop back in for a final syllable.
-        const remaining = (buffer.duration + (this.turn?.next?.buffer.duration ?? 0)) * 1000 - local
-        const ready = index !== undefined &&
-          (!waiting || (remaining >= MIN_JOIN_MS && pictures.has(index + 1) && pictures.has(index + 2)))
+        const remaining = (buffer.duration + (turn.next?.buffer.duration ?? 0)) * 1000 - local
+        let ready = index !== undefined
+        if (this.automatic && !this.canvas.hidden && !ready) turn.recovering = true
+        if (this.automatic && this.canvas.hidden && index !== undefined) {
+          // Enter quickly on the first three pictures. After a stall, a partial block
+          // would flash the face briefly before starving again. Check for holes even
+          // when JPEG decoding finishes out of order, including across appended clips.
+          ready = remaining >= MIN_JOIN_MS
+          const until = turn.recovering
+            ? Math.ceil((elapsed + Math.min(RECOVERY_MS, remaining)) / PICTURE_MS)
+            : index + 3
+          for (let i = index + 1; ready && i < until; i++) ready = pictures.has(i)
+          if (ready) turn.recovering = false
+        }
         if (this.automatic && ready)
           this.canvas.style.opacity = remaining < 80 ? String(Math.max(0, remaining / 80)) : ''
-        this.show(ready ? pictures.get(index) : undefined)
+        this.show(ready && index !== undefined ? pictures.get(index) : undefined)
         for (const [old, picture] of pictures)
           if (old * PICTURE_MS < elapsed - STALE_MS || (index !== undefined && old < index)) {
             picture.close()

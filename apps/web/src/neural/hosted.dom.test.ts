@@ -123,9 +123,7 @@ it('starts speech before host readiness, joins in sync, recovers after a stall a
     tick(1770)
     expect(canvas.hidden).toBe(true)
     expect(frame.close).toHaveBeenCalledTimes(3)
-    await picture(10)
-    await picture(11)
-    await picture(12)
+    for (let index = 10; index <= 30; index++) await picture(index)
     tick(1999)
     expect(canvas.hidden).toBe(true)
     tick(2002)
@@ -140,6 +138,64 @@ it('starts speech before host readiness, joins in sync, recovers after a stall a
     expect(canvas.hidden).toBe(true)
     expect(context.close).toHaveBeenCalledOnce()
     expect(source.start).toHaveBeenCalledOnce()
+  } finally {
+    face.destroy()
+  }
+})
+
+it('stays Gaussian through partial blocks after a drop, then rejoins on the current picture', async () => {
+  const { face, canvas, socket, speak, source, tick, renderer, drawImage } = await setup()
+  try {
+    await socket.sendPicture('ready')
+    tick(0)
+    const { id } = JSON.parse(socket.send.mock.calls[0][0] as string)
+    const picture = (index: number) => socket.sendPicture('frame', id, index)
+    for (const n of [0, 1, 2]) await picture(n)
+    tick(1200)
+    expect(canvas.hidden).toBe(false)
+    tick(1366) // Last available picture at 1280 ms has expired.
+    expect(canvas.hidden).toBe(true)
+    for (let i = 5; i < 19; i++) await picture(i)
+    tick(1400)
+    expect(canvas.hidden).toBe(true) // 560 ms would switch back for barely half a block.
+    for (let i = 20; i < 40; i++) await picture(i)
+    tick(1480)
+    expect(canvas.hidden).toBe(true) // Enough frames by count but frame 19 is missing.
+    expect(drawImage).toHaveBeenCalledOnce()
+    await picture(19)
+    tick(1520)
+    expect(canvas.hidden).toBe(false)
+    expect(renderer.mock.calls.filter(([state]) => state === 'FlashHead')).toHaveLength(2)
+    expect(source.start).toHaveBeenCalledOnce()
+    face.stop()
+    await speak
+  } finally {
+    face.destroy()
+  }
+})
+
+it('carries recovery across a speech clip boundary and accepts a fully buffered short tail', async () => {
+  const audio = new ArrayBuffer(8)
+  const { face, canvas, socket, source, speak, tick } = await setup({ wav: Promise.resolve(audio) })
+  try {
+    await vi.waitFor(() => expect(socket.send).toHaveBeenCalledTimes(4))
+    const { id } = JSON.parse(socket.send.mock.calls[0][0] as string)
+    for (const n of [0, 1, 2, 70, 71, 72]) await socket.sendPicture('frame', id, n)
+    tick(1200)
+    expect(canvas.hidden).toBe(false)
+    tick(3990)
+    expect(canvas.hidden).toBe(true)
+    source.onended()
+    await speak
+    const second = face.speak('On the shelf.', audio)
+    await vi.waitFor(() => expect(source.start).toHaveBeenCalledTimes(2))
+    expect(canvas.hidden).toBe(true)
+    for (let i = 155; i < 170; i++) await socket.sendPicture('frame', id, i)
+    tick(7390) // 600 ms left, all 15 remaining frames in hand.
+    expect(canvas.hidden).toBe(false)
+    source.onended()
+    await second
+    expect(canvas.hidden).toBe(true)
   } finally {
     face.destroy()
   }
