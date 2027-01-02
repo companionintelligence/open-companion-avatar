@@ -240,7 +240,8 @@ not considered a passing lip-sync result.
 - **L3** — harness + `gen-webp.mjs` live; hero set in `docs/visual-tests/`; the
   production decoded-audio path is covered by `speechInfo`/`audioMetrics`/`faceSnapshot`.
 - **L4** — hospitality/retail/education specs and the visit live (`tests/scenarios/*.spec.ts`,
-  run with `pnpm test:l4` via `playwright.config.capture.ts`): each boots the real app in
+  run with `pnpm test:l4` via `playwright.config.capture.ts`, and by the
+  [candidate workflow](../.github/workflows/june-candidate.yml)): each boots the real app in
   offline `script` mode. The first three assert avatar boot → user turn → visible reply
   bubble → multi-turn/barge-in. [The visit](../tests/README.md#5-a-visit-scenariosvisitspects)
   also asserts where the avatar stands, which body it has and how high its hand is.
@@ -279,5 +280,8 @@ Run `python3 -B apps/mobile/tests/test_payload.py` to exercise all three archive
 ```bash
 python3 -B apps/mobile/scripts/check_payload.py apps/web/dist path/to/App.ipa path/to/app-release.apk path/to/app-release.aab
 ```
+
+On Windows type `python` instead of `python3`, which may only open the Microsoft Store. [uv](https://docs.astral.sh/uv/) brings a
+Python of its own: `uv run --no-project --python 3.12 python -B apps/mobile/tests/test_payload.py`.
 
 Pass one or more packages. The check compares sizes and SHA-256 digests without extracting user files. It rejects missing, changed or extra web content and requires both notices. Capacitor can add empty Cordova placeholders. Save separate output directories for parallel builds. A byte match does not verify code signing or server behavior.

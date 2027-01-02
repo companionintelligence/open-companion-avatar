@@ -39,7 +39,7 @@ pnpm exec playwright install chromium webkit
 pnpm lint
 pnpm exec vitest run --maxWorkers=3
 node --test apps/mobile/tests/*.test.mjs apps/desktop/tests/*.test.mjs
-STORYBOOK_DISABLE_TELEMETRY=1 pnpm check:stories
+pnpm check:stories
 pnpm test:portrait
 pnpm --filter @ci-avatar/proxy build
 pnpm build:vanilla
@@ -54,6 +54,7 @@ pnpm test:tour-mic
 node scripts/check-june-browser.mjs apps/web/dist webgl2
 node scripts/check-june-browser.mjs apps/web/dist xr
 node scripts/check-june-browser.mjs apps/vision-pro/dist webgl2
+pnpm test:l4
 ```
 
 Next run the [compiled consent checks](TESTING-PIPELINE.md#diagnostics-and-consent) in the [workflow](../.github/workflows/june-candidate.yml). They replace the web output with successive synthetic builds. Keep those builds out of deployment. Rebuild from clean output with the correct [product destination and channel](operations/error-reporting.md) and verify the exact packaged files before signing. Test the switch in each native shell. Browser interception cannot prove production Sentry delivery or native crash coverage.
@@ -71,7 +72,8 @@ Keep the physical microphone and denial checks separate.
 
 The web and proxy workflows run manually. Leave **publish** off for a local image rehearsal.
 On a publishing run, a branch selects its commit tag and a matching prerelease selects only its
-exact candidate tag. Only a matching final release can advance the stable aliases. Check both
+exact candidate tag. Only a matching final release can advance the stable aliases. The tag comes from
+the desktop release, so [publish that one first](PUBLISHING.md#cut-a-release). Check both
 public manifest digests and platforms independently. Stage both digest pins together and keep the
 catalog on hold until review. See the [Docker setup](../README.md#docker--ci-hub) for both modes.
 
@@ -94,7 +96,7 @@ microphone before leaving the device unattended.
 
 ### Mobile and spatial
 
-Use [Capacitor instructions](../apps/mobile/README.md#versions) in a separate build directory. `VITE_XR_PACKAGE=mobile pnpm --filter @ci-avatar/mobile build:web:store` replaces web dist. Sync **after** that command. Use `pnpm --filter @ci-avatar/mobile sync:ios` and `bash apps/mobile/scripts/ios-archive.sh --unsigned` for a compile rehearsal. Android needs `cap sync android`, mobile notices and [android-release.sh](../apps/mobile/scripts/android-release.sh) with no keystore for an unsigned rehearsal.
+Use [Capacitor instructions](../apps/mobile/README.md#versions) in a separate build directory. `pnpm --filter @ci-avatar/mobile build:web:store` replaces web dist. Sync **after** that command. Use `pnpm --filter @ci-avatar/mobile sync:ios` and `bash apps/mobile/scripts/ios-archive.sh --unsigned` for a compile rehearsal. Android needs `cap sync android`, mobile notices and [android-release.sh](../apps/mobile/scripts/android-release.sh) with no keystore for an unsigned rehearsal.
 
 * **Apple** — Build 504004 replaced the 1.1 draft and was released on December 21, 2026. Since December 22, 2026 its listing has six screenshots in each size. Check [App Store Connect](https://appstoreconnect.apple.com/apps/6757939947/distribution/ios/version/inflight) before taking any further action. Do not reuse builds 504004 to 504011. On a device, verify the update from 1.3 to 1.4 before the release: the settings, the chosen character and the last scene have to survive it. Retest microphone denial, offline tour and purchases or account features actually present in the build. Capture iPhone and iPad separately. Use the [visionOS workflow](../apps/vision-pro/APP_STORE_PUBLISHING.md) with confirmed team, identifier and server origins. A WebSpatial browser check cannot validate a headset IPA.
 * **Play** — Verify signing and the actual download estimate in App Bundle Explorer against [Play size guidance](https://support.google.com/googleplay/android-developer/answer/9859372?hl=en). Include metered network, low storage, interrupted download and upgrade tests. The [Android XR distribution guide](https://developer.android.com/develop/xr/package-and-distribute) covers targeted delivery. The Unity Aura profile shares the phone package ID. Reserve distinct version codes and verify device targeting before any upload. Never offer a temporary-key APK as an update.

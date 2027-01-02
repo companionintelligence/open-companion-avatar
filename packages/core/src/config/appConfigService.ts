@@ -81,8 +81,9 @@ function readStored<T extends object>(key: string, defaults: T): Partial<T> {
 
 export const readLocalOverrides = () => readStored(LLM_OVERRIDES_KEY, defaultLLMConfig)
 
+/** An emptied setting is forgotten, so that the server's or the build's counts again. */
 export function writeLocalOverrides(patch: Partial<LLMConfig>): Partial<LLMConfig> {
-  const next = { ...readLocalOverrides(), ...stripEmpty(patch) }
+  const next = stripEmpty({ ...readLocalOverrides(), ...patch })
   try {
     storage()?.setItem(LLM_OVERRIDES_KEY, JSON.stringify(next))
   } catch {

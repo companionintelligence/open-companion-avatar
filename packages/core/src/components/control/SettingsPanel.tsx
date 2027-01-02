@@ -446,6 +446,10 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
       }
       writeLocalOverrides(changes)
       LLMSettingsState.set((prev) => ({ ...prev, ...changes }))
+      // What was emptied is from now on what it will be after a restart.
+      if (Object.values(changes).includes('')) {
+        void loadRuntimeConfig().then((runtime) => LLMSettingsState.set((prev) => resolveLLMConfig(runtime, prev)))
+      }
     }
     onClose()
   }
@@ -554,8 +558,7 @@ export const SettingsPanel = ({ isOpen, onClose, activationState = 'unverified',
           padding: isXR ? '1.75rem' : 'min(1.4rem, 4vh)',
           borderRadius: 'var(--radius-xl)',
           // Opaque: without a blur the page would show through the fields.
-          background:
-            'linear-gradient(180deg, color-mix(in srgb, var(--card) 78%, var(--background)) 0%, color-mix(in srgb, var(--accent) 40%, var(--background)) 100%)',
+          background: 'linear-gradient(180deg, var(--settings-top) 0%, var(--settings-bottom) 100%)',
           border: '0.0625rem solid var(--xr-glass-border)',
           boxShadow: 'var(--xr-elevation)',
           color: 'var(--card-foreground)'

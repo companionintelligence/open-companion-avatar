@@ -12,10 +12,10 @@
  * build tools 35 or later; ZIPALIGN or ANDROID_HOME says where). An AAB with native libraries must
  * also report PAGE_ALIGNMENT_16K in `bundletool dump config`, which needs BUNDLETOOL.
  *
- * Needs `unzip`. Exit 0: ready. 1: not ready. 2: could not check.
+ * Needs `unzip`, except on Windows. Exit 0: ready. 1: not ready. 2: could not check.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,8 +60,29 @@ export function pickBuildTools(versions) {
   return parsed.length ? parsed[parsed.length - 1].name : null;
 }
 
+/** The names in a zip archive, one on a line, or with `entry` the bytes of that file. */
+function unzip(archive, entry) {
+  if (process.platform !== 'win32') return execFileSync('unzip', entry ? ['-p', archive, entry] : ['-Z1', archive], BIG);
+  // Windows has no unzip, but its own tar reads zip archives. The tar of Git Bash does not, so the path is written out.
+  const tar = path.join(process.env.SystemRoot, 'System32', 'tar.exe');
+  // Started in the folder of the archive: it cannot open a path with letters outside the code page of Windows.
+  const file = path.basename(archive);
+  return execFileSync(tar, entry ? ['-xOf', file, entry] : ['-tf', file], { ...BIG, cwd: path.dirname(archive) });
+}
+
+/** True when the record at the end of a zip archive counts this many files, and their list lies right before it. */
+function isWhole(archive, files) {
+  const data = readFileSync(archive);
+  const end = data.lastIndexOf('PK\x05\x06', undefined, 'latin1');
+  if (!files || end < 0 || end + 22 > data.length) return false;
+  return data.readUInt16LE(end + 10) === files && data.readUInt32LE(end + 16) + data.readUInt32LE(end + 12) === end;
+}
+
 export function listEntries(archive) {
-  return execFileSync('unzip', ['-Z1', archive], { ...BIG, encoding: 'utf8' }).split('\n').filter(Boolean);
+  const entries = unzip(archive).toString().split(/\r?\n/).filter(Boolean);
+  // Windows' tar lists what it finds in an empty, cut-off or damaged file and reports no error. unzip refuses such a file.
+  if (process.platform === 'win32' && !isWhole(archive, entries.length)) throw new Error(`${archive} is not a whole zip archive`);
+  return entries;
 }
 
 /** One result per 64-bit native library in the archive. */
@@ -69,7 +90,7 @@ export function checkNativeLibs(archive, entries = listEntries(archive)) {
   return entries
     .filter((entry) => nativeLibAbi(entry))
     .map((entry) => {
-      const alignments = loadAlignments(execFileSync('unzip', ['-p', archive, entry], BIG));
+      const alignments = loadAlignments(unzip(archive, entry));
       return { entry, alignments, ok: alignments.length > 0 && alignments.every((a) => a >= PAGE) };
     });
 }

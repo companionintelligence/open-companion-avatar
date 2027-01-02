@@ -165,7 +165,7 @@ function faults({ say, url, visemes, vtimes, vdurations }, released) {
 
 const { python, voices, again, check } = parseArgs({
   options: {
-    python: { type: 'string', default: 'python3' },
+    python: { type: 'string', default: process.platform === 'win32' ? 'python' : 'python3' },
     voices: { type: 'string' },
     again: { type: 'boolean' },
     check: { type: 'boolean' }

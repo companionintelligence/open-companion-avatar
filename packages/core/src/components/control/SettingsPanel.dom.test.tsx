@@ -10,9 +10,11 @@ import { LLMSettingsState, TTSSettingsState } from '../../config/settingsStore'
 import {
   LLM_OVERRIDES_KEY,
   readLocalOverrides,
+  resolveLLMConfig,
   TTS_OVERRIDES_KEY,
   writeLocalOverrides
 } from '../../config/appConfigService'
+import { defaultLLMConfig } from '../../services/llm/config/llmConfig'
 import { reportDestination } from '../../services/report/reportReply'
 import { PersonalitySettingsState } from '../../services/animation/personalityState'
 import { PERSONALITY_STORAGE_KEY } from '../../services/animation/personalityState'
@@ -361,6 +363,18 @@ describe('SettingsPanel: what Cancel, Save and Reset do', () => {
     expect(localStorage.getItem(PERSONALITY_STORAGE_KEY)).toBe('energetic')
     expect(localStorage.getItem(LLM_OVERRIDES_KEY)).toBeNull()
     expect(LLMSettingsState.get()).toBe(before.connection)
+  })
+
+  it('goes back to the usual server at once when the address is emptied, and stays there after a restart', async () => {
+    writeLocalOverrides({ llm_provider: 'proxy', proxy_url: 'https://old.example/api/chat' })
+    act(() => LLMSettingsState.set(resolveLLMConfig()))
+    render(<SettingsPanel isOpen onClose={vi.fn()} />)
+    const box = screen.getByLabelText('Proxy URL')
+    expect(box).toHaveValue('https://old.example/api/chat')
+    await userEvent.clear(box)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(LLMSettingsState.get().proxy_url).toBe(defaultLLMConfig.proxy_url))
+    expect(resolveLLMConfig()).toEqual(LLMSettingsState.get())
   })
 
   it('keeps a switch for the next visit at Save, and drops it at Reset', async () => {

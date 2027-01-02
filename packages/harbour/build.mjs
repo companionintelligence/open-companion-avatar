@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { build } from 'esbuild'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
@@ -25,7 +25,8 @@ const program = ts.createProgram([entry], {
 const files = new Map()
 const diagnostics = ts.getPreEmitDiagnostics(program)
 const result = program.emit(undefined, (file, text) => {
-  if (dirname(file) === dirname(entry)) files.set(basename(file), text)
+  // TypeScript writes every path with forward slashes, on Windows too.
+  if (resolve(dirname(file)) === dirname(entry)) files.set(basename(file), text)
 })
 if (diagnostics.length || result.diagnostics.length) {
   throw new Error(

@@ -31,7 +31,7 @@ Before the preflight, set `MACOS_APPSTORE_BUILD_NUMBER` to the registered build 
 
 ## Microsoft Store
 
-In Partner Center verify the reserved display name and copy the three product identity values exactly into repository variables. Use `MSIX_PACKAGE_NAME` for Package/Identity/Name, `MSIX_PUBLISHER` for Package/Identity/Publisher and `MSIX_PUBLISHER_DISPLAY_NAME` for the publisher display name. The manifest uses Companion Avatar as the default display name. Use the optional `MSIX_DISPLAY_NAME` variable or `-DisplayName` for a different reservation. The [payload tests](tests/desktop-store.test.mjs) reject a mismatched CPU, logo size or missing credit before packaging. Archive previous output first.
+In Partner Center verify the reserved display name and copy the three product identity values exactly into repository variables. Use `MSIX_PACKAGE_NAME` for Package/Identity/Name, `MSIX_PUBLISHER` for Package/Identity/Publisher and `MSIX_PUBLISHER_DISPLAY_NAME` for the publisher display name. The manifest uses Companion Avatar as the default display name. Use the optional `MSIX_DISPLAY_NAME` variable or `-DisplayName` for a different reservation. The [payload tests](tests/desktop-store.test.mjs) reject a mismatched CPU, logo size or missing credit before packaging. The [manifest test](tests/store.test.mjs) needs PowerShell 7 and is skipped where that is missing, but not on the Windows runner. Archive previous output first.
 
 The [manual Windows workflow](../../.github/workflows/windows-store.yml) runs on Windows x64. Alternatively run these in PowerShell 7 from a prepared checkout with the Windows SDK and the variables available.
 

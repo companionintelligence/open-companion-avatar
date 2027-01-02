@@ -1,5 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
 
+// The companion walks at most a twentieth of a second at each frame, and without a graphics card there are few of them.
+/** Long enough to cross a world at one frame a second. */
+const patience = 240_000
+const soon = expect.configure({ timeout: patience })
+// Half the resolution in the same layout: without a graphics card a frame then costs about a third.
+test.use({ actionTimeout: patience, deviceScaleFactor: 0.5 })
+
 function watchWorld(page: Page) {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -66,6 +73,7 @@ for (const [id, name, lead, off] of [
   ['star-ferry', 'Star Ferry', 'Ada', 'Cancel the call']
 ]) {
   test(`from the gallery, deliver the prop, operate both fixtures and replay in ${name}`, async ({ page }) => {
+    test.setTimeout(1_200_000)
     const errors = watchWorld(page)
     await page.goto('/?gallery=scenes')
     const section = page.getByRole('group', { name: 'Interactive worlds' })
@@ -87,14 +95,14 @@ for (const [id, name, lead, off] of [
     const go = controls.getByRole('button', { name: 'Go', exact: true })
     await go.click()
     await expect(controls.getByRole('status')).toContainText(/Picking up|Holding|Placing|Placed|Walking/)
-    await expect(choice).toHaveText(off)
+    await soon(choice).toHaveText(off)
     const notes = page.getByRole('complementary', { name: 'Field notes' })
     await expect(notes).toBeVisible()
     await expect(notes.locator('p')).not.toBeEmpty()
     await go.waitFor()
     await action.selectOption('searchlight')
     await go.click()
-    await expect(choice).toHaveText('Stop the searchlight')
+    await soon(choice).toHaveText('Stop the searchlight')
     await expect(notes).toBeVisible()
     await controls.getByRole('button', { name: 'Replay story' }).click()
     await expect(dialogue).toBeVisible()

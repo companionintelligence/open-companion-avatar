@@ -104,8 +104,11 @@ test('Windows manifest derives identity and numeric version with an escaped disp
     join(dir, 'apps/desktop/scripts/windows-store.ps1'), '-ManifestOnly', '-Name', name,
     '-Publisher', 'CN=Fixture', '-PublisherDisplayName', 'QA & Fixtures'], {encoding:'utf8'})
   const ok = make('Test.Avatar')
-  if (ok.error?.code === 'ENOENT' && process.platform !== 'win32') {
-    t.skip('Install PowerShell 7 to run the Windows manifest checks')
+  if (ok.error?.code === 'ENOENT') {
+    const missing = 'Install PowerShell 7 to run the Windows manifest checks'
+    // Windows itself comes with PowerShell 5. The runner that builds the package has 7, and may not skip this.
+    if (process.platform === 'win32' && process.env.CI) assert.fail(missing)
+    t.skip(missing)
     return
   }
   assert.equal(ok.status, 0, ok.stderr)

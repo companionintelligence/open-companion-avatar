@@ -69,7 +69,8 @@ function ConsentCard({ question, generatedNotice }: { question: ConsentQuestion;
   const dialogRef = useRef<HTMLDivElement>(null)
   const hiddenRows = useVisibleViewportInsets(overlayRef)
   const { title, lead, items, after, refuse } = wording(question)
-  const unencrypted = /^(http|ws):/.test(question.destination.id)
+  // What goes to a server on this device crosses no network.
+  const unencrypted = /^(http|ws):\/\/(?!(localhost|127\.0\.0\.1|\[::1\])(:|$))/.test(question.destination.id)
 
   useModal(dialogRef, () => answerConsent(false))
 

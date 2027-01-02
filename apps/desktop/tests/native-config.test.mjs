@@ -101,6 +101,19 @@ test('the window has the colour of the page before the page paints, except on ma
   }
 });
 
+test('the sandboxed macOS app may open the files a person picks', async () => {
+  // Without it the sandbox shows no file picker, so no photo, recording or room can be chosen.
+  const key = 'com.apple.security.files.user-selected.read-only';
+  const entitlements = await readFile(path.join(here, '../src-tauri/Entitlements.plist'), 'utf8');
+  assert.match(entitlements, /<key>com\.apple\.security\.app-sandbox<\/key>\s*<true\/>/);
+  assert.match(entitlements, new RegExp(`<key>${key}</key>\\s*<true/>`));
+  // The App Store build writes its own list, checks the signed app for it, and allows no other in a store-only build.
+  const store = await readFile(path.join(here, '../scripts/macos-appstore.sh'), 'utf8');
+  assert.ok(store.includes(`<key>${key}</key><true/>`), 'macos-appstore.sh does not write it');
+  assert.ok(store.includes(`Print :${key}`), 'macos-appstore.sh does not check it');
+  assert.ok(store.match(/const allowed = \[.*\]/)?.[0].includes(key), 'macos-appstore.sh does not allow it');
+});
+
 test('the opener plugin is tauri-plugin-opener 2.7.3 in Cargo.toml and Cargo.lock', () => {
   assert.match(cargoToml, /^tauri-plugin-opener = "2\.7\.3"$/m);
   const locked = [...cargoLock.matchAll(/^\[\[package\]\]\r?\nname = "tauri-plugin-opener"\r?\nversion = "([^"]+)"/gm)].map((m) => m[1]);

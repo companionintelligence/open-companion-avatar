@@ -124,8 +124,10 @@ export function matrix(candidate, channels, webVersion, proxyVersion) {
 const sounds =
   /^assets\/(?:environments\/(?:islands\/(?:cinder-gate|tidewatch|aurora-post|storm-orchard|star-ferry)\.mp3|bay07(?:\.wav|\/june-(?:0\d|10)\.mp3)|(?:kitchen|workshop|observatory|record-shop|old-gate|northern-lights|star-deck|concert-stage)\/[a-z]+(?:-[a-z]+)*\.mp3)|voices\/[a-z]+\/[\da-f]{8}\.mp3)$/;
 
-// The compiled code of scene/environment/live/Visitor.tsx. A recording of a visitor must still stop the release.
-const visitorCode = /^assets\/Visitor-[\w-]{8}\.js$/;
+// The live scenes draw a visitor with a program file, which Vite names after Visitor.tsx. Anything else with that word
+// in its name may be a recording of one and stays out. Under this very name a file with a zero byte in it stays out
+// too, as sound files usually have. A recording saved as text, such as base64, would pass.
+const visitorProgram = /^assets\/Visitor-[\w-]{8}\.js$/;
 
 // Rose's two prerecorded answers, which apps/web/src/room-replay plays. Vite adds the hash. Only the web app has them.
 const replay = /^assets\/(?:kitchen|studio)-[\w-]{8}\.mp3$/;
@@ -138,12 +140,15 @@ export function auditFiles(dir, prefix = "") {
   for (const name of readdirSync(dir).sort()) {
     const path = join(dir, name),
       local = prefix + name,
-      stat = lstatSync(path);
+      stat = lstatSync(path),
+      program =
+        stat.isFile() &&
+        visitorProgram.test(local) &&
+        !readFileSync(path).includes(0);
     if (
       /[\r\n\\]/.test(name) ||
-      !visitorCode.test(local) &&
       /^\.|(?:flashhead|juneqa|visitor|portrait-replay|^lam(?:[_.-]|$))|\.(?:map|pem|key|p12|mov|mp4|webm|ogg|m4a|flac)$/i.test(
-        name,
+        program ? name.slice("Visitor".length) : name,
       )
     )
       throw Error("Review unexpected payload " + local);

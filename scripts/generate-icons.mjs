@@ -16,11 +16,12 @@
  * same sources give the same bytes.
  */
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { badgedDesign } from './icon-source/badges.mjs'
+import { tauriIcons } from './icon-source/desktop.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SOURCES = join(ROOT, 'apps/mobile/icon')
@@ -142,11 +143,9 @@ write(`${VISION}/icon.svg`, Buffer.from(`${iconSvg({ size: 1024, shape: 'rounded
 
 // The desktop app's platform icons, from app-icon.png. `tauri icon` also writes Windows Store tiles and mobile sizes
 // this app does not use, so it writes into a scratch folder and only the listed files are kept.
-const tauri = join(ROOT, 'apps/desktop/node_modules/.bin/tauri')
-if (!existsSync(tauri)) throw new Error('generate-icons: the desktop app\'s Tauri CLI is missing; run pnpm install first')
 const scratch = mkdtempSync(join(tmpdir(), 'avatar-icons-'))
 try {
-  execFileSync(tauri, ['icon', join(ROOT, 'apps/desktop/app-icon.png'), '--output', scratch], { stdio: 'ignore' })
+  tauriIcons(scratch)
   for (const file of DESKTOP_ICONS) {
     copyFileSync(join(scratch, file), join(ROOT, 'apps/desktop/src-tauri/icons', file))
     console.log(`apps/desktop/src-tauri/icons/${file}  from app-icon.png`)

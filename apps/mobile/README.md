@@ -45,13 +45,15 @@ directly and checks seven steps through room entry. Watch the panel for visual p
 
 ```bash
 pnpm install --frozen-lockfile                   # from the repo root
-VITE_XR_PACKAGE=mobile pnpm --filter @ci-avatar/mobile build:web:store
+pnpm --filter @ci-avatar/mobile build:web:store
 node apps/desktop/scripts/store-payload.mjs --assets
 pnpm --filter @ci-avatar/mobile exec cap sync android
 pnpm --filter @ci-avatar/mobile run notices      # THIRD-PARTY-NOTICES.txt and LICENSE.txt into the APK
 cd apps/mobile/android
 ./gradlew assembleRelease                        # app/build/outputs/apk/release/
 ```
+
+On Windows run these in Git Bash. The [main README](../../README.md#build-targets) says what differs in PowerShell.
 
 `run notices` writes `android/app/src/main/assets/licenses/` (ignored by git) with
 `scripts/third-party-notices.mjs`: the web app's npm packages, every bundled avatar, animation and prop,
@@ -81,7 +83,7 @@ repository.
 
 The [release candidate](../../release/candidate.json) selects Android 1.4.0 (504012) and Apple 1.4 (504012). Run `node apps/mobile/scripts/check-release.mjs` from the repository root. The [native release tests](tests/release-candidate.test.mjs) check for stale metadata across platforms. Both iOS configurations target iPhone and iPad. Confirm a fresh build number in each store before uploading. Update the candidate, Android and Xcode build numbers together.
 
-[Version 1.3](STORE-PREP-IOS.md#13-review), build 504007, has been in the App Store for iPhone and iPad since December 30, 2026. Builds 504004 to 504007 have been uploaded to Apple, and local test builds used 504009 to 504011. Choose an unused build number before another upload. Run `VITE_XR_PACKAGE=mobile pnpm --filter @ci-avatar/mobile build:web:store` before syncing the web client into either mobile project. From the root, check the resulting files with `node apps/desktop/scripts/store-payload.mjs --assets`. The [manual workflow](../../.github/workflows/mobile-release.yml) defaults to a throwaway Android key and an unsigned iOS archive with both uploads disabled.
+[Version 1.3](STORE-PREP-IOS.md#13-review), build 504007, has been in the App Store for iPhone and iPad since December 30, 2026. Builds 504004 to 504007 have been uploaded to Apple, and local test builds used 504009 to 504011. Choose an unused build number before another upload. Run `pnpm --filter @ci-avatar/mobile build:web:store` before syncing the web client into either mobile project. From the root, check the resulting files with `node apps/desktop/scripts/store-payload.mjs --assets`. The [manual workflow](../../.github/workflows/mobile-release.yml) defaults to a throwaway Android key and an unsigned iOS archive with both uploads disabled.
 
 ### Optional diagnostics
 
@@ -108,8 +110,8 @@ build signed with a different key needs the installed app uninstalled first, and
 The release notes give the signing certificate's SHA-256.
 
 People install the APK by sideloading: open it on the phone and allow the browser or file manager to
-install unknown apps. Android 7.0 (API 24) or later, with Android System WebView 93 or later. With an older one the
-app says what to update ([test](../web/src/oldBrowser.dom.test.tsx)).
+install unknown apps. Android 7.0 (API 24) or later, with Android System WebView 108 or later. With an older one the
+app says what to update ([test](../web/src/oldBrowser.dom.test.tsx)). The website runs from version 93 on.
 
 Back closes what is open on the page, and leaves the app when nothing is ([test](../web/src/androidBack.dom.test.tsx)).
 [A second test](android/app/src/androidTest/java/com/companionintelligence/avatar/BackButtonTest.java) starts the real app:

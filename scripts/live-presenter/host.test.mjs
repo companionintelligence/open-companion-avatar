@@ -38,7 +38,17 @@ async function checkHost(t, inference) {
   writeFileSync(join(dir, 'assets', 'main.js'), 'export default true')
   writeFileSync(join(dir, 'assets', 'model.glb'), Buffer.from([0, 1, 2, 255]))
   writeFileSync(join(tmp, 'outside'), 'private')
-  symlinkSync(join(tmp, 'outside'), join(dir, 'escape'))
+  mkdirSync(join(tmp, 'private'))
+  writeFileSync(join(tmp, 'private', 'outside'), 'private')
+  symlinkSync(join(tmp, 'private'), join(dir, 'linked'), 'junction')
+  let refused = false
+  try {
+    symlinkSync(join(tmp, 'outside'), join(dir, 'escape'))
+  } catch (error) {
+    // Windows lets anyone link to a folder, but to a file only administrators and people with Developer Mode on.
+    if (process.platform !== 'win32' || error.code !== 'EPERM') throw error
+    refused = 'Windows did not allow a link to a file'
+  }
   writeFileSync(join(dir, '.env'), 'private')
   writeFileSync(join(dir, 'main.js.map'), 'private')
   const addr = '127.0.0.1'
@@ -123,6 +133,11 @@ async function checkHost(t, inference) {
     assert.equal(head.headers['content-length'], '4')
     assert.equal(head.body.length, 0)
   })
+  const refuses = async (path) => {
+    const response = await get(path)
+    assert.ok([403, 404].includes(response.status), path)
+    assert.equal(response.body.length, 0)
+  }
   await t.test('rejects off-origin requests, unsupported methods and escapes', async () => {
     assert.equal((await get('/', { Host: 'elsewhere.invalid' })).status, 403)
     assert.equal((await get('/', { Origin: 'null' })).status, 403)
@@ -134,19 +149,17 @@ async function checkHost(t, inference) {
       '/../outside',
       '/%2e%2e%2foutside',
       '/%5coutside',
-      '/escape',
+      '/linked/outside',
       '/.env',
       '/main.js.map',
       '/%00bad',
       '/%1fcontrol',
       '/bad%',
       '/missing',
-    ]) {
-      const response = await get(path)
-      assert.ok([403, 404].includes(response.status), path)
-      assert.equal(response.body.length, 0)
-    }
+    ])
+      await refuses(path)
   })
+  await t.test('rejects a link to a file outside the build', { skip: refused }, () => refuses('/escape'))
   await t.test('hands only an exact same-origin /session upgrade to wss', async () => {
     const upgrade = (path, from, authority = host) =>
       new Promise((resolve, reject) => {

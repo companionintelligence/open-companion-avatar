@@ -58,6 +58,10 @@ describe('native release notes', () => {
     expect(notes).toContain('**No language model is built in.**')
     expect(notes).toContain('OLLAMA_ORIGINS=http://tauri.localhost')
     expect(notes).toContain('No WebXR')
+    expect(notes).toContain("Android's does not: there the built-in demo plays recorded lines")
+    // The voice of a server comes from the proxy in Settings (ttsService.dom.test.ts), so the apps have it.
+    expect(notes).not.toContain('No server-side voices')
+    expect(notes).toContain('choose **A speech server** as the kind of voice')
   })
 
   it('carries the licence and the Required Notice', () => {
@@ -81,12 +85,16 @@ describe('native release notes', () => {
     expect(desktopOnly).toContain('pre-release** of the desktop apps')
     expect(desktopOnly).not.toContain('Android (sideloading)')
     expect(desktopOnly).not.toContain('Android 7.0')
+    expect(desktopOnly).not.toContain("Android's does not")
   })
 
   it('says which desktop files were signed, and how to open them', () => {
     const signed = releaseNotes({ ...base, files: DESKTOP, desktop: { macos: 'developer-id', windows: 'azure' } })
     expect(signed).toContain('the Windows installers are code-signed, and the macOS app is signed with a Developer ID and notarized')
     expect(signed).toContain('notarized by Apple')
+    // The app in the .dmg has not been called Avatar Companion since 0.2.0.
+    expect(signed).toContain('drag **Companion Avatar** to Applications')
+    expect(signed).not.toContain('Avatar Companion')
     expect(signed).not.toContain('**Open Anyway**')
     expect(signed).not.toContain('are not code-signed')
 

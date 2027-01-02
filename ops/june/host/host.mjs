@@ -6,7 +6,7 @@ import { museumSpeech } from '../../../scripts/rooms/speechPool.mjs'
 const model = 'qwen4:35b-a3b'
 const digest = '26a6ecb4f76f4cd753660a0f4d54556ae3d123e7305c86cab58f8eceaab1a3f1'
 const endpoint = '/run/ci-june-qwen.sock'
-const speech = '/run/user/' + process.getuid() + '/companion-avatar-speech/speech.sock'
+const speech = () => '/run/user/' + process.getuid() + '/companion-avatar-speech/speech.sock'
 
 function check(ok) {
   if (!ok) throw Error('Invalid local response')
@@ -87,7 +87,7 @@ export async function* lines(stream, signal) {
   if (buffer.trim()) yield JSON.parse(buffer)
 }
 
-export function localHost(call = local, speaker = () => museumSpeech(speech)) {
+export function localHost(call = local, speaker = () => museumSpeech(speech())) {
   const verify = async (signal) => {
     const body = await call(signal)
     const parts = []

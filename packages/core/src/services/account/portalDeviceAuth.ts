@@ -8,6 +8,8 @@ const DEVICE_CODE_URL = `${PORTAL_ORIGIN}/api/auth/device/code`;
 const DEVICE_TOKEN_URL = `${PORTAL_ORIGIN}/api/auth/device/token`;
 const USERINFO_URL = `${PORTAL_ORIGIN}/api/auth/oauth2/userinfo`;
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+/** The longest pause between two requests while no answer comes. */
+const MAX_PAUSE_MS = 30_000;
 
 interface DeviceAuthorization {
   deviceCode: string;
@@ -94,26 +96,60 @@ function errorMessage(payload: TokenResponse | null, status: number): string {
   }
 }
 
+/** Waits. With `untilSeen`, no longer than until the person comes back to the page, and says whether they did. */
 function abortableDelay(
   milliseconds: number,
   signal: AbortSignal,
-): Promise<void> {
+  untilSeen = false,
+): Promise<boolean> {
+  const page =
+    untilSeen && typeof document !== "undefined" ? document : undefined;
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
       reject(new DOMException("Sign-in cancelled.", "AbortError"));
       return;
     }
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", abort);
-      resolve();
-    }, milliseconds);
-    const abort = () => {
+    const stop = () => {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
+      page?.removeEventListener("visibilitychange", seen);
+    };
+    const done = (back: boolean) => {
+      stop();
+      resolve(back);
+    };
+    const seen = () => {
+      if (page?.visibilityState === "visible") done(true);
+    };
+    const abort = () => {
+      stop();
       reject(new DOMException("Sign-in cancelled.", "AbortError"));
     };
+    const timer = setTimeout(() => done(false), milliseconds);
     signal.addEventListener("abort", abort, { once: true });
+    page?.addEventListener("visibilitychange", seen);
   });
+}
+
+/**
+ * Sends a request. Undefined when no answer came: a phone may cut the
+ * connection while the approval page is in front of the app.
+ */
+async function send(
+  url: string,
+  init: RequestInit & { signal: AbortSignal },
+): Promise<Response | undefined> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if (init.signal.aborted) throw error;
+    return undefined;
+  }
+}
+
+/** Whether an answer without a result is worth another request: half an answer, or a server in trouble. */
+function mayPass({ ok, status }: Response, result: unknown): boolean {
+  return (ok && !result) || status === 408 || status === 429 || status >= 500;
 }
 
 async function readJson<T>(response: Response): Promise<T | null> {
@@ -173,8 +209,8 @@ function runtimePlatformName(): string {
 async function exchangeDeviceCode(
   deviceCode: string,
   signal: AbortSignal,
-): Promise<TokenResponse> {
-  const response = await fetch(DEVICE_TOKEN_URL, {
+): Promise<TokenResponse | undefined> {
+  const response = await send(DEVICE_TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     credentials: "omit",
@@ -186,19 +222,21 @@ async function exchangeDeviceCode(
       client_id: AVATAR_CLIENT_ID,
     }),
   });
+  if (!response) return undefined;
   const result = await readJson<TokenResponse>(response);
   if (response.ok && result?.access_token) return result;
   if (result?.error === "authorization_pending")
     return { error: "authorization_pending" };
   if (result?.error === "slow_down") return { error: "slow_down" };
+  if (mayPass(response, result)) return undefined;
   throw new Error(errorMessage(result, response.status));
 }
 
 async function readProfile(
   accessToken: string,
   signal: AbortSignal,
-): Promise<PortalProfile> {
-  const response = await fetch(USERINFO_URL, {
+): Promise<PortalProfile | undefined> {
+  const response = await send(USERINFO_URL, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: "application/json",
@@ -207,7 +245,9 @@ async function readProfile(
     cache: "no-store",
     signal,
   });
+  if (!response) return undefined;
   const result = await readJson<UserInfoResponse & TokenResponse>(response);
+  if (mayPass(response, result)) return undefined;
   if (!response.ok || !result?.sub)
     throw new Error(errorMessage(result, response.status));
   return {
@@ -235,13 +275,41 @@ export async function signInWithPortalDeviceCode(
     expiresIn: code.expiresIn,
     interval: code.interval,
   };
-  onProgress({ prompt, status: "Waiting for approval in the Portal." });
+  const waiting = "Waiting for approval in the Portal.";
+  onProgress({ prompt, status: waiting });
   const expiresAt = Date.now() + code.expiresIn * 1000;
   let intervalMs = code.interval * 1000;
 
+  /** Asks until an answer comes, less and less often (RFC 8628, section 3.5). */
+  const answered = async <T>(
+    ask: () => Promise<T | undefined>,
+    until: number,
+  ): Promise<T> => {
+    let answer = await ask();
+    if (answer) return answer;
+    onProgress({ prompt, status: "No answer from the Portal. Trying again." });
+    let pause = intervalMs;
+    while (!answer) {
+      const left = until - Date.now();
+      if (left <= 0)
+        throw new Error(
+          "The Portal did not answer. Check your connection and start again.",
+        );
+      // The connection may take a moment longer to come back than the person does.
+      const back = await abortableDelay(Math.min(pause, left), signal, true);
+      pause = back ? intervalMs : Math.min(pause * 2, MAX_PAUSE_MS);
+      answer = await ask();
+    }
+    onProgress({ prompt, status: waiting });
+    return answer;
+  };
+
   while (Date.now() < expiresAt) {
     await abortableDelay(intervalMs, signal);
-    const token = await exchangeDeviceCode(code.deviceCode, signal);
+    const token = await answered(
+      () => exchangeDeviceCode(code.deviceCode, signal),
+      expiresAt,
+    );
     if (token.error === "slow_down") {
       intervalMs += 5_000;
       onProgress({
@@ -251,12 +319,19 @@ export async function signInWithPortalDeviceCode(
       continue;
     }
     if (token.error === "authorization_pending") continue;
-    if (!token.access_token)
+    const accessToken = token.access_token;
+    if (!accessToken)
       throw new Error("The Portal did not return an access token.");
-    const profile = await readProfile(token.access_token, signal);
+    const tokenExpiresAt =
+      Date.now() + Math.max(1, token.expires_in || 900) * 1000;
+    // The code works only once, so a lost profile must not cost the person the sign-in.
+    const profile = await answered(
+      () => readProfile(accessToken, signal),
+      tokenExpiresAt,
+    );
     return {
-      accessToken: token.access_token,
-      expiresAt: Date.now() + Math.max(1, token.expires_in || 900) * 1000,
+      accessToken,
+      expiresAt: tokenExpiresAt,
       refreshToken:
         typeof token.refresh_token === "string" && token.refresh_token
           ? token.refresh_token

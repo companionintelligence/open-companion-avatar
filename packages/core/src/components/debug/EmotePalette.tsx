@@ -31,19 +31,19 @@ export const EMOTIONS: EmotionType[] = [
 ]
 
 /**
- * A representative accent per emotion, expressed as an oklch hue drift off the
+ * A representative accent per emotion, picked as a hue drift off the
  * teal `--primary` so the whole palette stays inside the CI token family rather
  * than introducing raw brand-foreign colors.
  */
 const EMOTION_TINT: Record<EmotionType, string> = {
   neutral: 'var(--muted-foreground)',
-  happy: 'oklch(82% 0.14 95)',
-  angry: 'oklch(63% 0.2 25)',
-  sad: 'oklch(62% 0.12 255)',
-  fear: 'oklch(70% 0.13 300)',
-  disgust: 'oklch(70% 0.15 140)',
-  love: 'oklch(72% 0.16 5)',
-  sleep: 'oklch(60% 0.06 265)',
+  happy: '#e1c34b',
+  angry: '#e94646',
+  sad: '#5188cd',
+  fear: '#ab8be3',
+  disgust: '#68b457',
+  love: '#f57597',
+  sleep: '#6f80a5',
   alert: 'var(--primary)'
 }
 
@@ -93,8 +93,8 @@ export const EmotePalette = ({ selected, onSelect, title = 'Emotes' }: EmotePale
                 borderRadius: 'var(--radius-md)',
                 cursor: onSelect ? 'pointer' : 'default',
                 background: isSelected
-                  ? 'color-mix(in srgb, var(--primary) 18%, transparent)'
-                  : 'color-mix(in srgb, var(--card) 40%, transparent)',
+                  ? 'var(--primary-18)'
+                  : 'var(--card-40)',
                 border: isSelected
                   ? '0.0625rem solid var(--primary)'
                   : '0.0625rem solid var(--xr-glass-border)',

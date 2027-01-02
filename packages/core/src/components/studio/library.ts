@@ -1,4 +1,4 @@
-import { createSimpleStore } from '@hexafield/simple-store'
+import { createSimpleStore, type SimpleStore } from '@hexafield/simple-store'
 import type { Character } from '../../services/characters/characters'
 import { isDesign, roles, voices, type Design } from './design'
 
@@ -46,7 +46,8 @@ function readLibrary(): SavedAvatar[] {
   return []
 }
 
-export const library = createSimpleStore(readLibrary())
+// The type is written out so that packages/harbour can emit its declarations.
+export const library: SimpleStore<SavedAvatar[]> = createSimpleStore(readLibrary())
 const idOf = (source: string) => source.split(':')[1]
 export const savedAvatar = (source: string) =>
   isStudio(source) ? library.get().find((item) => idOf(item.source) === idOf(source)) : undefined

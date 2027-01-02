@@ -177,8 +177,9 @@ Each other build is named **Avatar**, plus what sets it apart from the other Ava
 | | **Avatar server** | Linux, Apple silicon Macs | `apps/proxy` and the web app, as containers | [Docker / CI Hub](#docker--ci-hub) |
 
 App IDs did not change with the names: `com.companionintelligence.avatar` (phones, Vision Pro),
-`computer.ci.avatar` (desktop) and `com.companionintelligence.avatar.unity` (Unity). The desktop installers keep
-upgrading an installed "Avatar Companion" 0.2.0, and the release files, the snap and the package-manager names
+`computer.ci.avatar` (desktop) and `com.companionintelligence.avatar.unity` (Unity). The MSI, deb and rpm packages
+replace an installed "Avatar Companion" 0.2.0 ([test](apps/desktop/tests/native-config.test.mjs)). `setup.exe` and the
+macOS DMG install beside it, so remove the old app yourself. The release files, the snap and the package-manager names
 stay `avatar-companion`.
 
 ## Documentation
@@ -291,6 +292,10 @@ web build comes first.
 What you need installed:
 
 - **Everything:** Node 26 and pnpm 10.28.2, as in the [candidate workflow](.github/workflows/june-candidate.yml) and the [package manifest](package.json). The phone apps need at least Node 22. Install once from the root with `pnpm install --frozen-lockfile`.
+- **Windows:** Git for Windows. Its Git Bash takes the commands below as they are written. In PowerShell run what `&&` joins
+  one after the other, and set a variable first, which stays until the window closes:
+  `$env:VITE_XR_PACKAGE = 'desktop'; pnpm --filter @ci-avatar/desktop build`. In both, type `python` where a command says
+  `python3`.
 - **Desktop:** rustup. `apps/desktop/src-tauri/rust-toolchain.toml` pins Rust **1.99.1**, and rustup installs it
   the first time the build runs cargo there. Rust 1.94.0 and 1.95.0 cannot build the macOS app on macOS 27.2.1
   with Xcode 27.2: their proc-macro libraries fail to load. Linux needs `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`,
@@ -339,7 +344,7 @@ More in [apps/desktop/README.md](apps/desktop/README.md).
 ### iOS
 
 ```bash
-VITE_XR_PACKAGE=mobile pnpm --filter @ci-avatar/mobile build:web:store
+pnpm --filter @ci-avatar/mobile build:web:store
 pnpm --filter @ci-avatar/mobile sync:ios      # cap sync, and the third-party notices into the app
 cd apps/mobile/ios/App
 
@@ -363,7 +368,7 @@ app's. Details and the App Store checklist: [apps/mobile/STORE-PREP-IOS.md](apps
 ### Android
 
 ```bash
-VITE_XR_PACKAGE=mobile pnpm --filter @ci-avatar/mobile build:web:store
+pnpm --filter @ci-avatar/mobile build:web:store
 pnpm --filter @ci-avatar/mobile exec cap sync android
 cd apps/mobile/android
 ./gradlew assembleDebug                   # app/build/outputs/apk/debug/app-debug.apk
@@ -461,8 +466,9 @@ can name a report server of its own. With any other choice nobody receives it, a
   (Android). `APP_ALLOW_NATIVE_APPS=false` turns that off. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 - The desktop app reaches servers over HTTPS, or over plain HTTP on the same computer (`localhost`, `127.0.0.1`).
   The Android app reaches HTTPS servers only.
-- Ollama must allow the app's origin. Its defaults already cover `tauri://localhost` and `https://localhost`; for
-  the Windows app set `OLLAMA_ORIGINS=http://tauri.localhost`.
+- Ollama must allow the app's origin. Its defaults already cover `tauri://localhost` and `https://localhost`. For
+  the Windows app set `OLLAMA_ORIGINS=http://tauri.localhost`, and for the iPhone app `OLLAMA_ORIGINS=capacitor://*`.
+  When Ollama does not answer, the app names the origin to add ([test](packages/core/src/services/connection/connectionHealth.app.dom.test.ts)).
 - Compare two reviewed room visits in **Settings → Compare room visits** or open `/?visits`. See [Companion Memory](docs/DEPLOYMENT.md#companion-memory) for sign-in and the change to per-request chat permissions.
 
 **Safety.** In **Chat**, select **About this session** to see whether replies are [scripted](tests/scenarios/safety.spec.ts)
@@ -544,13 +550,18 @@ docker network create avatar-demo
 docker run -d --name avatar-backend --network avatar-demo --network-alias proxy \
   --add-host=host.docker.internal:host-gateway -e APP_UPSTREAM=ollama \
   -e APP_OLLAMA_URL=http://host.docker.internal:11434 \
-  -e APP_OLLAMA_MODEL=gemma3:1b \
+  -e APP_OLLAMA_MODEL=gemma3:1b -e CI_TELEMETRY=off \
   ghcr.io/companionintelligence/ci-spatial-companion-proxy:$AVATAR_TAG
 docker run --rm --network avatar-demo -p 127.0.0.1:8080:5173 \
   -e APP_LLM_PROVIDER=proxy \
   -e APP_LLM_MODEL=gemma3:1b \
   ghcr.io/companionintelligence/ci-spatial-companion-webxr:$AVATAR_TAG
 ```
+
+`CI_TELEMETRY=off` keeps the proxy from sending crash reports to Companion Intelligence. Some of the published proxy
+images do that unless it is set, `latest` among them. A report has the error text and its stack, the last lines the proxy
+logged and the addresses it called, without request bodies or cookies. [More about its
+settings](docs/operations/error-reporting.md#separate-proxy-and-legacy-sdk-settings).
 
 The example assumes Ollama is reachable from the proxy with the named model installed.
 nginx routes `/api/chat` on the web origin to `proxy:8787`. Keep upstream credentials

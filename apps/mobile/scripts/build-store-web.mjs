@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process'
+import { runPnpm } from '../../../scripts/pnpm.mjs'
 
-const command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
-const result = spawnSync(command, ['--filter', '@ci-avatar/web', 'build'], {
-  env: { ...process.env, VITE_MOBILE_STORE_BUILD: 'true' },
+const result = runPnpm(['--filter', '@ci-avatar/web', 'build'], {
+  env: { ...process.env, VITE_MOBILE_STORE_BUILD: 'true', VITE_XR_PACKAGE: 'mobile' },
   stdio: 'inherit'
 })
 
