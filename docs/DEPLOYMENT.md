@@ -587,6 +587,14 @@ OLLAMA_ORIGINS="https://opencompanion.org,https://your-tunnel.trycloudflare.com"
 OLLAMA_HOST_URL="http://localhost:11434" pnpm ollama:tunnel
 ```
 
+On Windows the two commands are the same ([test](../scripts/ollama.test.mjs)). Set a variable on a line of its own first. It
+stays until the window closes:
+```powershell
+$env:OLLAMA_ORIGINS = "https://opencompanion.org,https://your-tunnel.trycloudflare.com"
+pnpm ollama:serve
+```
+In `cmd` that line is `set OLLAMA_ORIGINS=https://opencompanion.org,https://your-tunnel.trycloudflare.com`.
+
 ## Notes
 - `cloudflared` must be installed and authenticated.
 - Use HTTPS for WebXR on headsets.

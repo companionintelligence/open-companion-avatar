@@ -11,6 +11,8 @@ import { voiceGuide } from './liveVoice.mjs'
 beforeEach(() => { vi.stubEnv('AVATAR_EXPECTED_NODE', 'museum-test') })
 afterEach(() => { vi.unstubAllEnvs() })
 
+// The worker is reached through a Unix socket whose owner is checked. Node has neither these sockets nor user ids on Windows.
+const unix = test.skipIf(typeof process.getuid !== 'function')
 const signal = new AbortController().signal
 const routes = { 'X-June-Host': 'museum-test', 'X-June-Route': 'dedicated', 'X-June-Backend': 'ollama' }
 const delta = { model: guideModel, message: { content: 'Which Mac?' }, done: false }
@@ -34,7 +36,7 @@ afterEach(async () => {
 const room = { id: 'test', label: 'Test', things: [], guide: { setting: 'demo', topics: [] } }
 const visitor = { room: 'test', session: 'v', question: 'Could I use my laptop?' }
 const line = (x) => JSON.stringify(x) + '\n'
-test('uses a verified private worker and begins a question before the terminal event', async () => {
+unix('uses a verified private worker and begins a question before the terminal event', async () => {
   let body, auth, end
   const name = await fake(async (req, res) => {
     let s = ''
@@ -63,7 +65,7 @@ test('uses a verified private worker and begins a question before the terminal e
   expect(speak).toHaveBeenCalledWith('Which Mac?', expect.anything())
   expect(result.at(-1)).toMatchObject({ done: true, live: true, connection: 'dedicated', served: 'museum-test' })
 })
-test.each([
+unix.each([
   [{ 'X-June-Host': 'other' }, delta],
   [{ 'X-June-Backend': 'other' }, delta],
   [{ 'X-June-Route': 'pool' }, delta],
@@ -80,7 +82,7 @@ test.each([
   await expect(run(visitor, vi.fn(), signal)).rejects.toThrow()
   expect(speak).not.toHaveBeenCalled()
 })
-test('rejects permissive sockets before transmitting a question', async () => {
+unix('rejects permissive sockets before transmitting a question', async () => {
   const handle = vi.fn()
   const name = await fake(handle)
   await chmod(name, 0o660)
@@ -88,7 +90,7 @@ test('rejects permissive sockets before transmitting a question', async () => {
   await expect(run(visitor, vi.fn(), signal)).rejects.toThrow('owner-only')
   expect(handle).not.toHaveBeenCalled()
 })
-test('interrupted speech never enters the next turn', async () => {
+unix('interrupted speech never enters the next turn', async () => {
   const sizes = []
   const name = await fake(async (req, res) => {
     let s = ''

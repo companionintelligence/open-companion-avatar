@@ -17,9 +17,10 @@
  * Rewritten from a generic shadcn-default light theme with only --primary
  * patched in (plus a pre-v0.3.0 --font-sans/--gradient-brand/ramp still on
  * the retired teal/Montserrat) to the actual current canon — every value
- * below round-trips to `styles/colors.md` in CI-Common. --primary's oklch
- * strings were already correct (tokens.json stores them natively); the rest
- * were shadcn defaults or pre-rework leftovers, not CI's palette.
+ * below round-trips to `styles/colors.md` in CI-Common. tokens.json stores
+ * oklch() strings. Here the same colours are in hex, because the app runs from
+ * Chrome and Android System WebView 93 on, and oklch() came with 111. An older
+ * one drops each background and colour that refers to such a token.
  */
 
 :root {
@@ -31,38 +32,38 @@
   --radius: 5px;
 
   /* Light theme (default) */
-  --background: oklch(97.901% 0.0084 168.758); /* #f3faf7 */
-  --foreground: oklch(23.937% 0.0375 233.156); /* #0a222e */
-  --card: oklch(97.427% 0.0109 167.806); /* #f0f9f5 */
-  --card-foreground: oklch(23.937% 0.0375 233.156); /* #0a222e */
-  --popover: oklch(98.650% 0.0103 174.282); /* #f4fdfa */
-  --popover-foreground: oklch(23.937% 0.0375 233.156); /* #0a222e */
-  --primary: oklch(44.962% 0.0779 181.548); /* #0a6358 phthalo */
-  --primary-foreground: oklch(98.193% 0.0181 155.826); /* #f0fdf4 */
-  --secondary: oklch(95.197% 0.0132 159.912); /* #e8f2ec */
-  --secondary-foreground: oklch(23.937% 0.0375 233.156); /* #0a222e */
-  --muted: oklch(95.197% 0.0132 159.912); /* #e8f2ec */
-  --muted-foreground: oklch(41.662% 0.0316 174.745); /* #3a524b */
-  --accent: oklch(96.472% 0.0124 157.002); /* #edf6f0 */
-  --accent-foreground: oklch(23.937% 0.0375 233.156); /* #0a222e */
-  --destructive: oklch(62.054% 0.2205 26.968); /* #ee3533 */
-  --destructive-foreground: oklch(98.415% 0.0034 247.858); /* #f8fafc */
-  --border: oklch(93.165% 0.0160 166.709); /* #dfece6 */
-  --input: oklch(93.165% 0.0160 166.709); /* #dfece6 */
-  --ring: oklch(44.962% 0.0779 181.548); /* #0a6358, equals --primary */
-  --chart-1: oklch(65.512% 0.2335 34.359); /* #ff3f00 — aliases heat, not the ramp */
-  --chart-2: oklch(44.962% 0.0779 181.548); /* #0a6358 */
-  --chart-3: oklch(49.030% 0.0860 216.772); /* #066c80 */
-  --chart-4: oklch(82.902% 0.1712 81.038); /* #ffb900 */
-  --chart-5: oklch(66.458% 0.1138 193.272); /* #00a9a7 */
-  --sidebar: oklch(97.901% 0.0084 168.758); /* #f3faf7 */
-  --sidebar-foreground: oklch(23.937% 0.0375 233.156); /* #0a222e */
-  --sidebar-primary: oklch(44.962% 0.0779 181.548); /* #0a6358, equals --primary */
-  --sidebar-primary-foreground: oklch(98.193% 0.0181 155.826); /* #f0fdf4 */
-  --sidebar-accent: oklch(95.197% 0.0132 159.912); /* #e8f2ec */
-  --sidebar-accent-foreground: oklch(23.937% 0.0375 233.156); /* #0a222e */
-  --sidebar-border: oklch(93.165% 0.0160 166.709); /* #dfece6 */
-  --sidebar-ring: oklch(44.962% 0.0779 181.548); /* #0a6358 */
+  --background: #f3faf7;
+  --foreground: #0a222e;
+  --card: #f0f9f5;
+  --card-foreground: #0a222e;
+  --popover: #f4fdfa;
+  --popover-foreground: #0a222e;
+  --primary: #0a6358; /* phthalo */
+  --primary-foreground: #f0fdf4;
+  --secondary: #e8f2ec;
+  --secondary-foreground: #0a222e;
+  --muted: #e8f2ec;
+  --muted-foreground: #3a524b;
+  --accent: #edf6f0;
+  --accent-foreground: #0a222e;
+  --destructive: #ee3533;
+  --destructive-foreground: #f8fafc;
+  --border: #dfece6;
+  --input: #dfece6;
+  --ring: #0a6358; /* equals --primary */
+  --chart-1: #ff3f00; /* aliases heat, not the ramp */
+  --chart-2: #0a6358;
+  --chart-3: #066c80;
+  --chart-4: #ffb900;
+  --chart-5: #00a9a7;
+  --sidebar: #f3faf7;
+  --sidebar-foreground: #0a222e;
+  --sidebar-primary: #0a6358; /* equals --primary */
+  --sidebar-primary-foreground: #f0fdf4;
+  --sidebar-accent: #e8f2ec;
+  --sidebar-accent-foreground: #0a222e;
+  --sidebar-border: #dfece6;
+  --sidebar-ring: #0a6358;
 
   /* CI enriched palette — brand teal ramp + accent hues + radius scale (mode-independent) */
   --teal-50: #eef7f8;
@@ -111,47 +112,47 @@
  * leftover with nothing consuming it.
  */
 .dark {
-  --background: oklch(19.008% 0.0321 234.379); /* #041620 */
-  --foreground: oklch(95.422% 0.0110 211.038); /* #e8f2f4 */
+  --background: #041620;
+  --foreground: #e8f2f4;
 
-  --card: oklch(29.574% 0.0452 218.869); /* #0c323c */
-  --card-foreground: oklch(95.422% 0.0110 211.038); /* #e8f2f4 */
-  --popover: oklch(33.948% 0.0488 216.326); /* #143e48 */
-  --popover-foreground: oklch(95.422% 0.0110 211.038); /* #e8f2f4 */
+  --card: #0c323c;
+  --card-foreground: #e8f2f4;
+  --popover: #143e48;
+  --popover-foreground: #e8f2f4;
 
-  --primary: oklch(90.245% 0.0401 172.646); /* #c5e8dc sage */
-  --primary-foreground: oklch(19.008% 0.0321 234.379); /* #041620 */
+  --primary: #c5e8dc; /* sage */
+  --primary-foreground: #041620;
 
-  --secondary: oklch(28.610% 0.0453 213.908); /* #073038 */
-  --secondary-foreground: oklch(95.422% 0.0110 211.038); /* #e8f2f4 */
+  --secondary: #073038;
+  --secondary-foreground: #e8f2f4;
 
-  --muted: oklch(28.610% 0.0453 213.908); /* #073038 */
-  --muted-foreground: oklch(77.305% 0.0262 212.266); /* #a3babf */
+  --muted: #073038;
+  --muted-foreground: #a3babf;
 
-  --accent: oklch(28.107% 0.0436 220.120); /* #0a2e38 */
-  --accent-foreground: oklch(95.422% 0.0110 211.038); /* #e8f2f4 */
+  --accent: #0a2e38;
+  --accent-foreground: #e8f2f4;
 
-  --destructive: oklch(69.638% 0.1573 21.990); /* #ef7070 */
-  --destructive-foreground: oklch(97.742% 0.0042 236.496); /* #f5f8fa */
+  --destructive: #ef7070;
+  --destructive-foreground: #f5f8fa;
 
-  --border: oklch(28.610% 0.0453 213.908); /* #073038 */
-  --input: oklch(28.107% 0.0436 220.120); /* #0a2e38 */
-  --ring: oklch(90.245% 0.0401 172.646); /* #c5e8dc, equals --primary */
+  --border: #073038;
+  --input: #0a2e38;
+  --ring: #c5e8dc; /* equals --primary */
 
-  --chart-1: oklch(90.245% 0.0401 172.646); /* #c5e8dc — stays sage, heat doesn't flip with theme */
-  --chart-2: oklch(63.553% 0.0856 195.215); /* #409b9b */
-  --chart-3: oklch(62.919% 0.1072 191.566); /* #079d99 */
-  --chart-4: oklch(69.074% 0.0582 208.988); /* #70a6af */
-  --chart-5: oklch(49.030% 0.0860 216.772); /* #066c80 */
+  --chart-1: #c5e8dc; /* stays sage, heat doesn't flip with theme */
+  --chart-2: #409b9b;
+  --chart-3: #079d99;
+  --chart-4: #70a6af;
+  --chart-5: #066c80;
 
-  --sidebar: oklch(19.008% 0.0321 234.379); /* #041620 */
-  --sidebar-foreground: oklch(95.422% 0.0110 211.038); /* #e8f2f4 */
-  --sidebar-primary: oklch(90.245% 0.0401 172.646); /* #c5e8dc, equals --primary */
-  --sidebar-primary-foreground: oklch(19.008% 0.0321 234.379); /* #041620 */
-  --sidebar-accent: oklch(28.107% 0.0436 220.120); /* #0a2e38 */
-  --sidebar-accent-foreground: oklch(95.422% 0.0110 211.038); /* #e8f2f4 */
-  --sidebar-border: oklch(28.610% 0.0453 213.908); /* #073038 */
-  --sidebar-ring: oklch(90.245% 0.0401 172.646); /* #c5e8dc */
+  --sidebar: #041620;
+  --sidebar-foreground: #e8f2f4;
+  --sidebar-primary: #c5e8dc; /* equals --primary */
+  --sidebar-primary-foreground: #041620;
+  --sidebar-accent: #0a2e38;
+  --sidebar-accent-foreground: #e8f2f4;
+  --sidebar-border: #073038;
+  --sidebar-ring: #c5e8dc;
 
   /* enriched — semantic status + gradients + elevation (dark) */
   --success: #34d399;
@@ -168,6 +169,60 @@
 }
 
 /*
+ * Mixed colours. A name says how much of a colour lies over what is behind it, or over the card. Mix colours here
+ * and nowhere else: color-mix() came with Chrome and Android System WebView 111, and an older one drops the whole
+ * declaration, even with a plain colour in the line before, because the var() in it is only filled in later. The
+ * second list has the same colours for those, worked out from the dark theme, which every page has.
+ * oldWebViews.node.test.ts compares the two.
+ */
+:root {
+  --background-86: color-mix(in srgb, var(--background) 86%, transparent);
+  --background-90: color-mix(in srgb, var(--background) 90%, transparent);
+  --background-92: color-mix(in srgb, var(--background) 92%, transparent);
+  --background-94: color-mix(in srgb, var(--background) 94%, transparent);
+  --foreground-8: color-mix(in srgb, var(--foreground) 8%, transparent);
+  --card-40: color-mix(in srgb, var(--card) 40%, transparent);
+  --card-foreground-18: color-mix(in srgb, var(--card-foreground) 18%, transparent);
+  --card-foreground-35: color-mix(in srgb, var(--card-foreground) 35%, transparent);
+  --muted-foreground-20: color-mix(in srgb, var(--muted-foreground) 20%, transparent);
+  --popover-75: color-mix(in srgb, var(--popover) 75%, transparent);
+  --primary-9: color-mix(in srgb, var(--primary) 9%, transparent);
+  --primary-18: color-mix(in srgb, var(--primary) 18%, transparent);
+  --primary-22: color-mix(in srgb, var(--primary) 22%, transparent);
+  --card-primary-18: color-mix(in srgb, var(--primary) 18%, var(--card));
+  --card-primary-26: color-mix(in srgb, var(--primary) 26%, var(--card));
+  --settings-top: color-mix(in srgb, var(--card) 78%, var(--background));
+  --settings-bottom: color-mix(in srgb, var(--accent) 40%, var(--background));
+  --xr-glass-tint: color-mix(in srgb, var(--card) 92%, var(--chart-2));
+  --xr-glass-top: color-mix(in srgb, var(--xr-glass-tint) 94%, transparent);
+  --xr-glass-bottom: color-mix(in srgb, var(--xr-glass-tint) 90%, transparent);
+}
+@supports not (color: color-mix(in srgb, red, blue)) {
+  :root {
+    --background-86: rgba(4, 22, 32, 0.86);
+    --background-90: rgba(4, 22, 32, 0.9);
+    --background-92: rgba(4, 22, 32, 0.92);
+    --background-94: rgba(4, 22, 32, 0.94);
+    --foreground-8: rgba(232, 242, 244, 0.08);
+    --card-40: rgba(12, 50, 60, 0.4);
+    --card-foreground-18: rgba(232, 242, 244, 0.18);
+    --card-foreground-35: rgba(232, 242, 244, 0.35);
+    --muted-foreground-20: rgba(163, 186, 191, 0.2);
+    --popover-75: rgba(20, 62, 72, 0.75);
+    --primary-9: rgba(197, 232, 220, 0.09);
+    --primary-18: rgba(197, 232, 220, 0.18);
+    --primary-22: rgba(197, 232, 220, 0.22);
+    --card-primary-18: #2d5359;
+    --card-primary-26: #3c6166;
+    --settings-top: #0a2c36;
+    --settings-bottom: #06202a;
+    --xr-glass-tint: #103a44;
+    --xr-glass-top: rgba(16, 58, 68, 0.94);
+    --xr-glass-bottom: rgba(16, 58, 68, 0.9);
+  }
+}
+
+/*
  * XR surface extension (local to this repo — not org canon). The overlay chrome
  * uses a translucent "glass" surface derived from the canonical tokens so it
  * stays headset-legible over the 3D scene, also over a lit ceiling or a sunny
@@ -180,13 +235,8 @@
  * The tint is close to the colour the frosted panels had over the machine room.
  */
 :root {
-  --xr-glass-tint: color-mix(in srgb, var(--card) 92%, var(--chart-2));
-  --xr-glass-bg: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--xr-glass-tint) 94%, transparent) 0%,
-    color-mix(in srgb, var(--xr-glass-tint) 90%, transparent) 100%
-  );
-  --xr-glass-border: color-mix(in srgb, var(--primary) 22%, transparent);
+  --xr-glass-bg: linear-gradient(180deg, var(--xr-glass-top) 0%, var(--xr-glass-bottom) 100%);
+  --xr-glass-border: var(--primary-22);
   --xr-elevation: var(--shadow-lg);
 
   /* The chat log, and what a sheet such as Settings puts between itself and the page */
@@ -202,7 +252,7 @@
  */
 @media (hover: hover) and (pointer: fine) {
   :root {
-    --xr-rail-bg: color-mix(in srgb, var(--background) 86%, transparent);
+    --xr-rail-bg: var(--background-86);
     --xr-rail-filter: blur(1.25rem);
     --xr-scrim-bg: rgba(4, 22, 32, 0.6);
     --xr-scrim-filter: blur(6px);
@@ -606,7 +656,7 @@
   padding: 0.5rem 0.75rem;
   border: 0.0625rem solid var(--xr-glass-border);
   border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  background: var(--foreground-8);
   overflow-wrap: anywhere;
 }
 .chat-bubble[data-chat-message='user'] > div {
@@ -878,7 +928,7 @@
 }
 .control-bar [aria-pressed='true'] {
   border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 22%, transparent);
+  background: var(--primary-22);
 }
 @media (max-width: 768px) and (min-height: 501px), (max-width: 768px) and (orientation: portrait) {
   /* Four to a row, or three of the six or fewer that an app without XR has. A phone on its side has them all in one. */
@@ -1049,7 +1099,7 @@
   padding: 0.375rem;
   border: 0.0625rem solid var(--xr-glass-border);
   border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--background) 90%, transparent);
+  background: var(--background-90);
   color: var(--foreground);
 }
 .move-panel button {
@@ -1074,7 +1124,7 @@
   border-color: var(--primary);
 }
 .move-panel button:active {
-  background: color-mix(in srgb, var(--primary) 26%, var(--card));
+  background: var(--card-primary-26);
 }
 .move-panel button:focus-visible {
   outline: 0.125rem solid var(--ring);
@@ -1095,7 +1145,7 @@
   color: var(--muted-foreground);
 }
 .move-panel [role='tab'][aria-selected='true'] {
-  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  background: var(--primary-18);
   color: var(--foreground);
 }
 .move-commands {
@@ -1274,7 +1324,7 @@
   }
 }
 .gallery button:active {
-  background: color-mix(in srgb, var(--primary) 26%, var(--card));
+  background: var(--card-primary-26);
 }
 .gallery button:disabled {
   opacity: 0.5;
@@ -1288,7 +1338,7 @@
 .gallery [aria-pressed='true'],
 .gallery [aria-current] {
   border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 18%, var(--card));
+  background: var(--card-primary-18);
 }
 .gallery [aria-pressed='true'] small,
 .gallery [aria-current] small {
@@ -1774,7 +1824,7 @@
   border-color: var(--primary);
 }
 .settings-scenes [aria-current] {
-  background: color-mix(in srgb, var(--primary) 18%, var(--card));
+  background: var(--card-primary-18);
 }
 .settings-scenes a:focus-visible,
 .switch-row:focus-visible {
@@ -2086,7 +2136,7 @@
   padding: 0.375rem;
   border: 0.0625rem solid var(--xr-glass-border);
   border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--background) 92%, transparent);
+  background: var(--background-92);
   color: var(--foreground);
 }
 .camera-bar p {
@@ -2126,7 +2176,7 @@
   cursor: pointer;
 }
 .camera-bar button:active {
-  background: color-mix(in srgb, var(--primary) 26%, var(--card));
+  background: var(--card-primary-26);
 }
 .camera-bar button:focus:not(:focus-visible) {
   outline: none;
@@ -2154,7 +2204,7 @@
   gap: 0.375rem;
   min-height: 2.75rem;
   padding: 0.25rem 0;
-  border-bottom: 0.0625rem solid color-mix(in srgb, var(--card-foreground) 18%, transparent);
+  border-bottom: 0.0625rem solid var(--card-foreground-18);
 }
 .helplines span {
   flex: 1 1 7rem;

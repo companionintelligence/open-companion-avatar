@@ -183,7 +183,7 @@ export function MemoryHistorySection({
           padding: "0.8rem",
           borderRadius: "var(--radius-md)",
           border: "0.0625rem solid var(--border)",
-          background: "color-mix(in srgb, var(--popover) 75%, transparent)",
+          background: "var(--popover-75)",
         }}
       >
         {view.status !== "ready" ? (

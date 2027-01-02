@@ -178,7 +178,7 @@ describe('scanDist and assertNoDistSecrets', () => {
       message = e.message
     }
     expect(message).toMatch(/^Secret check failed \(scripts\/check-dist-secrets\.mjs\): 1 problem\(s\)/)
-    expect(message).toContain('assets/index-abc.js: the value of VITE_LLM_OPENAI_API_KEY (from the build environment) is in the output')
+    expect(message).toContain(`${join('assets', 'index-abc.js')}: the value of VITE_LLM_OPENAI_API_KEY (from the build environment) is in the output`)
     expect(message).not.toContain(KEY)
   })
 
@@ -198,7 +198,7 @@ describe('scanDist and assertNoDistSecrets', () => {
     put(dist, 'assets/u.js', `fetch("/x?k=${encodeURIComponent(value)}")`)
     const { problems } = scanDist({ dist, env: { SERVICE_PASSWORD: value } })
     expect(problems.sort()).toEqual([
-      'assets/u.js: the value of SERVICE_PASSWORD (from the build environment) is in the output',
+      `${join('assets', 'u.js')}: the value of SERVICE_PASSWORD (from the build environment) is in the output`,
       'config.json: the value of SERVICE_PASSWORD (from the build environment) is in the output'
     ])
   })
@@ -213,7 +213,7 @@ describe('scanDist and assertNoDistSecrets', () => {
     } catch (e) {
       message = e.message
     }
-    expect(message).toContain('assets/index-abc.js: a string shaped like a credential (provider-key (sk-...))')
+    expect(message).toContain(`${join('assets', 'index-abc.js')}: a string shaped like a credential (provider-key (sk-...))`)
     expect(message).not.toContain(token)
   })
 

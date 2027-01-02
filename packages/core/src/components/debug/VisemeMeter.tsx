@@ -74,7 +74,7 @@ export const VisemeMeter = ({ values, title = 'Visemes', stripPrefix = 'viseme_'
                 flex: 1,
                 height: '0.5rem',
                 borderRadius: '9999px',
-                background: 'color-mix(in srgb, var(--muted-foreground) 20%, transparent)',
+                background: 'var(--muted-foreground-20)',
                 overflow: 'hidden'
               }}
             >

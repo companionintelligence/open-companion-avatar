@@ -11,7 +11,7 @@
  * Called at the end of gen-webp.mjs; runnable standalone: node e2e/capture/gallery-md.mjs
  */
 import { readFileSync, writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join, resolve } from 'node:path'
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'visual-tests')
@@ -110,7 +110,7 @@ _Generated from \`manifest.json\` by \`e2e/capture/gallery-md.mjs\`._
   return ok.length
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const n = writeGalleryReadme()
   console.log(`wrote gallery sub-pages (${n} clips)`)
 }

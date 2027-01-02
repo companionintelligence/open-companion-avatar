@@ -346,11 +346,15 @@ it.each(['timeout', 'disconnect', 'hidden', 'pagehide', 'hashchange', 'account',
   }
 )
 
-it('rejects a review without a direct opener', async () => {
+it('rejects a review without a direct opener', () => {
+  vi.useFakeTimers()
   vi.stubGlobal('opener', null)
   history.replaceState(null, '', '/?visits' + route(origin))
   render(<RoomVisits />)
-  await screen.findByText(/This review has ended/)
+  advance(449)
+  expect(screen.queryByText(/This review has ended/)).toBeNull()
+  advance(1)
+  expect(screen.getByText(/This review has ended/)).toBeTruthy()
 })
 
 it.each([

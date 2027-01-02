@@ -37,7 +37,7 @@ test('capture colours take precedence, unconsented and stale jobs stop before re
   expect(() => readProfile(dir)).toThrow(/colour/)
 })
 
-test('an existing export cannot be replaced, and only a confident local portrait is read', async (t) => {
+test('an existing export cannot be replaced, and an uncertain portrait is not read', async (t) => {
   const { dir } = job(t)
   const folder = join(dir, 'export')
   mkdirSync(folder)
@@ -53,7 +53,17 @@ test('an existing export cannot be replaced, and only a confident local portrait
       ]
     })
   ).toBeUndefined()
-  symlinkSync(file, join(dir, 'fit', 'face.jpg'))
+})
+
+test('a portrait that is a link to another file is not read', async (t) => {
+  const { dir } = job(t)
+  try {
+    symlinkSync(join(dir, 'job.json'), join(dir, 'fit', 'face.jpg'))
+  } catch (error) {
+    // Windows lets only administrators and people with Developer Mode on make a link to a file.
+    if (process.platform !== 'win32' || error.code !== 'EPERM') throw error
+    t.skip('Windows did not allow a link to a file')
+  }
   await expect(
     faceDetail(dir, {
       pupils: [

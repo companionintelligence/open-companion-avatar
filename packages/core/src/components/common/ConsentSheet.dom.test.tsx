@@ -58,6 +58,26 @@ describe('ConsentSheet', () => {
     await expect(answered!).resolves.toBe(false)
   })
 
+  it.each(['localhost:11434', '127.0.0.1:18435', '[::1]:8787', 'localhost'])(
+    'does not warn about the network for a server on this device: %s',
+    (name) => {
+      render(<ConsentSheet />)
+      act(() => {
+        void askConsent({ id: `http://${name}`, name }, 'chat')
+      })
+      expect(screen.getByRole('alertdialog')).toHaveAccessibleName(`Send your chat to ${name}?`)
+      expect(screen.getByRole('alertdialog')).not.toHaveTextContent('not encrypted')
+    }
+  )
+
+  it.each(['localhost.example', '127.0.0.10:8787'])('warns about %s, which is another computer', (name) => {
+    render(<ConsentSheet />)
+    act(() => {
+      void askConsent({ id: `http://${name}`, name }, 'chat')
+    })
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('This address is not encrypted')
+  })
+
   it('waits while the sheet with the numbers to call is open', () => {
     render(<ConsentSheet />)
     act(() => {
