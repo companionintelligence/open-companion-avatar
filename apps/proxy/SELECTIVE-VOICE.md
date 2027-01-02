@@ -17,3 +17,15 @@ Each utterance gets a new session and a one-use ticket. If the transcript needs 
 The selective client keeps the instructions and current question. It sends up to eight recent complete exchanges in order. A question interrupted before the first answer stays in the local chat and is left out of subsequent requests. The browser checks byte limits and estimates space for optional history. The worker tokenizes the actual wire input. See [client history tests](../../packages/core/src/services/llm/models/selectiveHistory.node.test.ts).
 
 When a user explicitly enables Memory and grants access, the proxy combines recalled context and the original instructions into the worker’s single system message. This changes the prompt and makes it ineligible for exact fixed-profile reuse. See [Memory adapter tests](test/upstream.ciServer.test.ts) and [the speech control restrictions](test/speech.test.ts).
+
+## Keep the Hub connection ready between replies
+
+Set `APP_PRECONNECT_HUB_POOL=true` on the proxy to let it contact the configured Hub during speech recognition and briefly after successful chat. Leave it unset to disable both. This works with HTTPS pool endpoints ending in `/api/inference/pool` for Ollama or `/api/inference/pool/v1` for OpenAI-compatible chat. The latter also requires a configured key for generation. See [preconnection tests](test/pool-preconnect.test.ts).
+
+This option sends a credential-free GET to the Hub’s public `/api/inference/pool/identify` endpoint. The Hub can observe the proxy’s network address and timing. The probe has no message, user identifier, model, cookies or authorization headers. The runtime may reuse the connection for another turn. The probe leaves model loading and pool routing to the usual generation request.
+
+After delivering a complete reply with text, the proxy can send up to eight checks, spaced three seconds apart, starting none after 27 seconds. The schedule is shared across conversations in that process. A new streaming turn or recognition upload replaces pending work. An error, an unrecognized Hub marker or a disabled option stops further checks. The proxy never repeats a chat request to test the connection. See [follow-up tests](test/pool-followup.test.ts).
+
+## Chat endpoint configuration
+
+Configure the final chat endpoint on the proxy. For OpenAI-compatible providers and AIAvatarKit, set the base URL before `/chat/completions`. For Ollama, set the base URL before `/api/chat`. Chat POSTs reject HTTP redirects to prevent forwarding the conversation. If an installation used an address that redirects from HTTP to HTTPS, configure the final HTTPS address directly. [Chat redirect tests](test/chat-redirect.test.ts)

@@ -113,3 +113,77 @@ describe('A visitor’s conversation with one Locus guide', () => {
     expect(localStorage.getItem(session.key)).toBeNull()
   })
 })
+
+describe('The guide’s notebook', () => {
+  it('remembers a corrected choice and a plan beyond the rolling history, only on opt-in', async () => {
+    const session = begin(true)
+    await session.ask('Save me a pink cup for my cocoa, please.', false, signal())
+    await session.ask('I changed my mind. Use a yellow mug instead of the pink one for my cocoa.', false, signal())
+    await session.ask('Next time let’s sketch the harbour together.', false, signal())
+    session.hear('We turned on the signal.') // dialogue is not evidence
+    for (let i = 0; i < 8; i++) await session.ask('How are you?', false, signal())
+    await begin(false).ask('What did we plan?', false, signal())
+    expect(JSON.parse(post.mock.lastCall![1].body).memory).toBeUndefined()
+    await begin(true).ask('Which mug did I pick and what did we plan?', false, signal())
+    const { memory, recent } = JSON.parse(post.mock.lastCall![1].body)
+    expect(memory).toEqual({ notes: ['Use a yellow mug for my cocoa', 'Next time let’s sketch the harbour together'] })
+    expect(JSON.stringify(recent)).not.toContain('mug')
+    expect(localStorage.getItem(session.key)).not.toContain('pink')
+    localStorage.removeItem(session.key)
+    await begin(true).ask('Which mug?', false, signal())
+    expect(JSON.parse(post.mock.lastCall![1].body).memory).toBeUndefined()
+  })
+
+  it('upgrades six-turn saves only when used, and never recreates a forgotten visit with an in-flight answer', async () => {
+    const { key } = begin(true)
+    const original = JSON.stringify([{ visitor: 'Call me June.', guide: line }])
+    localStorage.setItem(key, original)
+    await begin(false).ask('Hello', false, signal())
+    expect(localStorage.getItem(key)).toEqual(original)
+    const chat = begin(true)
+    await chat.ask('Call me Sunny.', false, signal())
+    expect(JSON.parse(localStorage.getItem(key)!).notes).toEqual(['Call me Sunny'])
+    const pending = chat.ask('Remember this', false, signal())
+    localStorage.removeItem(key)
+    await pending
+    expect(localStorage.getItem(key)).toBeNull()
+  })
+})
+
+it('stores actual visits to the view and lamp and keeps the present state separate on returning', async () => {
+  const { stories } = await import('../../components/scene/environment/locus/stories')
+  const session = begin(true)
+  session.hear(stories.reef.clue)
+  session.hear(stories['ocean-line'].clue)
+  session.hear(stories['ocean-line'].response)
+  LocusLive.set({})
+  await begin(true).ask('Where did we leave off?', false, signal())
+  expect(JSON.parse(post.mock.lastCall![1].body)).toMatchObject({
+    memory: { view: true, signal: true, notes: [] }, recent: [], lit: false
+  })
+})
+
+it('bounds the notebook and ranks an older relevant fact ahead of newer unrelated ones', async () => {
+  const session = begin(true)
+  for (let i = 0; i < 9; i++) await session.ask('I like souvenir ' + i, false, signal())
+  await session.ask('My favourite colour is violet.', false, signal())
+  for (let i = 0; i < 18; i++) await session.ask('I enjoy trail ' + i, false, signal())
+  await begin(true).ask('Which colour do I like? What else do you remember?', false, signal())
+  const { memory } = JSON.parse(post.mock.lastCall![1].body)
+  expect(memory.notes).toHaveLength(4)
+  expect(memory.notes).toContain('My favourite colour is violet')
+  const data = JSON.parse(localStorage.getItem(session.key)!)
+  expect(data.notes).toHaveLength(24)
+  expect(data.notes.join(' ')).not.toMatch(/Indigo|souvenir 0/)
+})
+
+it('sends choices and preferences for a recall question, not an unrelated story detail', async () => {
+  const session = begin(true)
+  await session.ask('Use a yellow mug instead of the pink one for my cocoa.', false, signal())
+  await session.ask('I like cardamom.', false, signal())
+  for (let i = 0; i < 7; i++) await session.ask('Which trail do your cousins take?', false, signal())
+  await session.ask('Who gets the seat closest to the fire?', false, signal())
+  expect(post.mock.lastCall![1].body).not.toMatch(/yellow|cardamom/)
+  await begin(true).ask('Which mug did I choose, and which spice did I say I like?', false, signal())
+  expect(JSON.parse(post.mock.lastCall![1].body).memory.notes).toEqual(['Use a yellow mug for my cocoa', 'I like cardamom'])
+})

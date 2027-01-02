@@ -220,10 +220,20 @@ export function availableBeats(scene: SceneSpec, state: Props): Beat[] {
 
 /** Anchor direct recall in the visitor’s own words. A model can riff on a
  * favourite object, but should not quietly rename the visitor or the object. */
+const asksNote = (text: string) =>
+  /\b(?:what (?:did I (?:tell you|ask you to remember)|do you remember about me)|my (?:name|favou?rite)|what do I|who am I)\b/i.test(
+    text
+  )
+
 function recallLine(note: string, question: string) {
   if (!note || !/^[\p{L}\p{N} ,’'-]{1,108}$/u.test(note)) return
+  const general = /\bwhat (?:did I (?:tell you|ask you to remember)|do you remember about me)\b/i.test(question)
+  if (general && /^The guest says they /i.test(note)) return note.replace(/^The guest says they /i, 'You ') + '.'
+  if (general && /^The guest is /i.test(note)) return note.replace(/^The guest is /i, 'You’re ') + '.'
+  if (general && /^The guest's /i.test(note)) return note.replace(/^The guest's /i, 'Your ') + '.'
   const name = note.match(/^The guest(?:'s name is| wants to be called) (.+)$/i)
-  if (name && /\b(my name|call me|who am i)\b/i.test(question)) return 'You asked me to call you ' + name[1] + '.'
+  if (name && (general || /\b(my name|call me|who am i)\b/i.test(question)))
+    return 'You asked me to call you ' + name[1] + '.'
   const fact = note.match(/^The guest says they (\w+) (.+)$/i)
   if (
     fact &&
@@ -281,6 +291,21 @@ export function turnCast(id: JourneyScene['id'], cast: Cast, away: boolean, reas
       ? builder === 2
       : reason === 'join' && (life.news[0]?.owner ?? chooseProject(life, true)) === 2)
   return speakingCast(id, cast, away, hostStarts ? encounters[id].person.name : reason === 'visitor' ? text : '')
+}
+
+function storyCue(
+  arc: ReturnType<typeof chapter>,
+  progress: Progress,
+  next: Beat,
+  options: string[] | undefined,
+  status: boolean
+) {
+  const lower = (s: string) => s[0].toLowerCase() + s.slice(1)
+  if (arc.travel) return progress.away ? 'Shall we head home together?' : 'Shall we head to ' + arc.episode.place + '?'
+  if (options) return 'Shall we ' + options.map(lower).join(' or ') + '?'
+  if ((status && arc.narrative) || !arc.target) return arc.narrative
+  if (next.key === 'talk') return 'Give me a moment before we carry on.'
+  return (status ? 'Next, we can ' : 'I’ll ') + lower(next.label) + '.'
 }
 
 export function prepareTurn(
@@ -357,6 +382,7 @@ export function prepareTurn(
     )
   const previous = consequences(scene.id, past)
   const remembering =
+    !asksNote(visitor) &&
     !askingNews &&
     reason === 'visitor' &&
     /\b(last time|previous visit|what (?:did|have) (?:we|i|you) (?:choose|decide|promise|chosen|decided|promised)|our (?:promise|decision)|remember (?:our|what we))\b/i.test(
@@ -428,16 +454,53 @@ export function prepareTurn(
     (b) => b.key === 'stand' || (b.key.startsWith('stop-') && intention.includes('start-' + b.key.slice(5)))
   )
   const recommended = goals.length ? goals : repair ? [repair] : beats.slice(0, 1)
-  const menu = arc && autonomous ? recommended : errand ? [errand] : actions.length ? actions : beats
+  // An invitation to continue means the one *current* story beat. Never
+  // choose a branch, move to another set or repeat the finale on their behalf.
+  const resume =
+    !commanded &&
+    reason === 'visitor' &&
+    !!arc &&
+    /^(?:(?:let['’]s|can we|could we|please|go ahead and) )?(?:pick up where we left off|keep going|continue(?: the story)?|do the next (?:step|part)|carry on|show me what['’]s next)[.!?]*$/i.test(
+      visitor.trim()
+    )
+  const status =
+    reason === 'visitor' &&
+    /\b(?:where (?:did we leave off|were we)|what(?:['’]s| is) (?:our |the )?next(?: step)?)[.!?]*$/i.test(
+      visitor.trim()
+    ) &&
+    !resume
+  const declined = reason === 'visitor' && /\b(?:don['’]t|do not|not yet|hold off|wait a moment)\b/i.test(visitor)
+  const branches = arc?.homeFork
+    ? arc.returnStory.options.map((o) => o.label)
+    : arc?.assignment
+      ? arc.plans
+      : arc?.fork
+        ? arc.episode.routes.map((r) => r[0])
+        : undefined
+  const proceed = resume && !branches && arc?.target && !arc.travel
+  const menu =
+    status || declined || (reason === 'visitor' && branches) || (resume && !proceed)
+      ? beats.slice(0, 1)
+      : proceed || (arc && autonomous)
+        ? recommended
+        : errand
+          ? [errand]
+          : actions.length
+            ? actions
+            : beats
+  const next =
+    (resume || status) && arc && progress ? storyCue(arc, progress, recommended[0], branches, status) : undefined
   const note = recap ? '' : memory.notes[first]
   const anchor =
+    (next && next.length <= 145 ? next : undefined) ??
     lifeLead ??
     (callback && callback.length <= 145
       ? callback
       : reason === 'visitor' && !remembering
         ? request
           ? acknowledgeNote(request.detail)
-          : recallLine(note, visitor)
+          : (recallLine(note, visitor) ??
+            (!note && asksNote(visitor) ? 'I don’t have a note about that yet. What should I remember?' : undefined))
         : undefined)
   const system = [
     'Return JSON containing two lines of spoken English dialogue plus one action key. Both lead and reply must be the exact words someone says aloud, in first person, no narration, names as labels, actions in text or stage directions. Under 18 words per speaker.',
@@ -535,10 +598,14 @@ export function prepareTurn(
     placed: [...(state.placements ?? [])],
     seated: state.seated,
     lastEvent: event.slice(0, 240),
-    people: cast.people.map(({ name }, i) => ({ name, note: recap ? undefined : memory.notes[i] })),
-    recent: recap
-      ? []
-      : memory.turns.slice(-4).map((t) => [t.visitor, names[t.first], t.lead, names[1 - t.first], t.reply])
+    people: cast.people.map(({ name }, i) => ({
+      name,
+      note: recap || (personal && i !== first) ? undefined : memory.notes[i]
+    })),
+    recent:
+      recap || personal
+        ? []
+        : memory.turns.slice(-4).map((t) => [t.visitor, names[t.first], t.lead, names[1 - t.first], t.reply])
   })
   const label = (id: string) => scene.stage.things.find((t) => t.id === id)?.label ?? id
   const context = [
@@ -581,6 +648,14 @@ export function prepareTurn(
             n.partner === undefined ? 'directly' : people[n.partner].name
           ])
         }),
+    reason === 'join' &&
+      !!progress?.step &&
+      arc?.narrative &&
+      'This is a return. Your reply should reconnect the visitor to the last confirmed story event: ' +
+        arc.narrative +
+        ' Refer to that event in your own words. Wait for their decision before taking another step.',
+    (resume || status) &&
+      'Use the current story step. Do not choose for the visitor or claim a planned action already happened.',
     lifeLead &&
       'Respond to this person’s actual news or request. Propose a specific next step, never answer for the visitor.',
     past.latest &&

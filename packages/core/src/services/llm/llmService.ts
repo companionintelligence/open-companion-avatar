@@ -45,6 +45,7 @@ import { llmOllama } from './models/llmOllama'
 import { llmProxy } from './models/llmProxy'
 import { SelectiveInputError } from './models/selectiveHistory'
 import { ollamaAddress } from '../connection/connectionHealth'
+import { VoiceSlotBusyError } from './models/speechTurn'
 import { askToSend, ConsentDeclinedError, consentApplies, serverDestination } from '../consent/remoteConsent'
 import { createCueParser } from '../cues/inlineCues'
 import { inRealRoom, RealRoomState } from '../stage/realRoom'
@@ -567,9 +568,9 @@ export const useLLMService = ({ config: configPartial = {}, onStatus, onResponse
       const surfaceBackendFailure = (backend: string, error: Error) => {
         // An adapter reports a cancelled request as a failure. The backend did nothing wrong.
         if (signal.aborted) return
-        if (error instanceof SelectiveInputError) {
+        if (error instanceof SelectiveInputError || error instanceof VoiceSlotBusyError) {
           turn.record = undefined
-          onStatus?.({ color: 'error', text: 'Message too long' })
+          onStatus?.({ color: 'error', text: error instanceof VoiceSlotBusyError ? 'Voice server busy' : 'Message too long' })
           concludeUnanswered(error.message)
           return
         }

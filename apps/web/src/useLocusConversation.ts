@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect } from 'react'
 import { useSimpleStore } from '@hexafield/simple-store/react'
 import {
-  LocusLive, conversationOwner, guideKey, isNativeShell, knownGuide,
+  LocusLive, conversationOwner, guideKey, isNativeShell, knownGuide, onStageEvent,
   useConversationOwner, type LocusChat, type SceneSpec
 } from '@ci-avatar/core'
 import { hosted } from './ensemble/inference'
@@ -38,6 +38,9 @@ export function useLocusConversation(
       change()
       return
     }
+    const stopListening = onStageEvent(event => {
+      if (event.type === 'say') session.hear(event.line)
+    })
     const end = () => change()
     const storage = (event: StorageEvent) => {
       if (session.remember && (event.key === key || event.key === null)) end()
@@ -45,6 +48,7 @@ export function useLocusConversation(
     window.addEventListener('pagehide', end)
     window.addEventListener('storage', storage)
     return () => {
+      stopListening()
       window.removeEventListener('pagehide', end)
       window.removeEventListener('storage', storage)
     }

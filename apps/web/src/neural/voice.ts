@@ -1,4 +1,4 @@
-import type { Face } from './pocket'
+import type { Face, SpeechClip } from './pocket'
 import type { measureLips } from '../presenter/measureLips'
 import { voice } from '../ensemble/voices'
 
@@ -16,7 +16,9 @@ export function playLine(
   name: string,
   neural: boolean,
   animate: (speech: Speech | null) => void,
-  finished: (problem?: string) => void
+  finished: (problem?: string) => void,
+  prepared?: ArrayBuffer,
+  following?: SpeechClip
 ) {
   let done = false
   let timer: number
@@ -28,7 +30,7 @@ export function playLine(
     finished(problem)
   }
   if (face) {
-    void face.speak(text).then(
+    void (prepared ? face.speak(text, prepared, following) : face.speak(text)).then(
       () => finish(),
       () => finish('Voice unavailable. Try playing the line again.')
     )
@@ -47,7 +49,7 @@ export function playLine(
     const cast = { people: [{ voice: Object.values(voicesByHead)[index] }] }
     const speak = async () => {
       await context.resume()
-      const audio = await voice(cast, 0, text, signal)
+      const audio = prepared ?? await voice(cast, 0, text, signal)
       signal.throwIfAborted()
       const buffer = await context.decodeAudioData(audio)
       signal.throwIfAborted()

@@ -115,8 +115,10 @@ export function neuralHost({ config, hardware, launch = start, keepMs = KEEP_MS 
     if (ws.readyState !== 1) return rest(entry)
     let speech
     let turn
+    let openSamples = 0
+    const appendable = typeof worker.append === 'function'
 
-    const ready = ({ side, still }) => send({ op: 'ready', build, side, fps: FPS }, still)
+    const ready = ({ side, still }) => send({ op: 'ready', build, side, fps: FPS, appendable }, still)
     const frame = ({ id, index, jpeg }) => {
       if (id === turn && ws.bufferedAmount < MAX_BACKLOG) send({ op: 'frame', id, index }, jpeg)
     }
@@ -132,21 +134,34 @@ export function neuralHost({ config, hardware, launch = start, keepMs = KEEP_MS 
       try {
         if (binary) {
           if (!speech || data.length !== 2 * speech.samples || !entry.ready) return fail('protocol')
-          turn = speech.id
+          const { id, more, append, total } = speech
           speech = undefined
-          return worker.speak(turn, data)
+          turn = id
+          openSamples = more ? total : 0
+          return append ? worker.append(id, data, more) : worker.speak(id, data, more)
         }
-        const { op, id, samples } = JSON.parse(data.toString())
+        if (speech) return fail('protocol')
+        const { op, id, samples, more = false } = JSON.parse(data.toString())
         if (typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return fail('protocol')
         if (op === 'stop') {
-          if (turn === id) turn = undefined
+          if (turn === id) {
+            turn = undefined
+            openSamples = 0
+          }
           return worker.stop(id)
         }
-        if (op !== 'speech' || speech || !Number.isInteger(samples) || samples < 1 || 2 * samples > MAX_SPEECH)
+        const append = op === 'append'
+        // The original 30 second limit applies to the entire stream, not each packet.
+        if ((op !== 'speech' && !append) || typeof more !== 'boolean' || (more && !appendable) ||
+          (append && (!openSamples || turn !== id)) || !Number.isSafeInteger(samples) || samples < 1)
           return fail('protocol')
-        if (turn) worker.stop(turn)
-        turn = undefined
-        speech = { id, samples }
+        const total = (append ? openSamples : 0) + samples
+        if (2 * total > MAX_SPEECH) return fail('protocol')
+        if (!append && turn) {
+          worker.stop(turn)
+          turn = undefined
+        }
+        speech = { id, samples, append, more, total }
       } catch {
         fail('protocol')
       }

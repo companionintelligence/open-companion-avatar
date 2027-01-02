@@ -1,7 +1,14 @@
 // Minimal boundary for the optional, pinned Pocket Avatar ESM distribution.
 // Local chat and portrait rendering only. The optional microphone has its own consent path.
+// Holds generated voice only. At most one future WAV is synthesized during playback.
+export interface SpeechClip {
+  wav: Promise<ArrayBuffer | undefined>
+  next?: SpeechClip
+}
+
 export interface Face {
-  speak(text: string): Promise<void>
+  speak(text: string, prepared?: ArrayBuffer, following?: SpeechClip): Promise<void>
+  readonly usesPhonon?: boolean
   stop(): void
   destroy(): void
 }
@@ -55,7 +62,7 @@ export async function pocketSDK(): Promise<SDK> {
 export class LocalChat {
   private readonly brain: Brain
   private history: Turn[] = []
-  private active = false
+  private active?: { signal: AbortSignal; settled: Promise<void> }
   private frame?: ImageBitmap
 
   constructor(sdk: SDK, name: string, role?: string) {
@@ -78,19 +85,28 @@ export class LocalChat {
     signal.throwIfAborted()
   }
 
-  async reply(question: string, signal: AbortSignal, frame?: ImageBitmap) {
+  async reply(question: string, signal: AbortSignal, frame?: ImageBitmap, emit?: (text: string) => void) {
+    // A stopped worker can still be unwinding its async iterator. Only
+    // wait for a cancelled turn. Two live requests must never share the SDK.
+    if (!signal.aborted && this.active?.signal.aborted) await this.active.settled
     if (signal.aborted || this.active) {
       frame?.close()
       signal.throwIfAborted()
       throw new Error('A reply is in progress')
     }
-    this.active = true
+    let settle!: () => void
+    const settled = new Promise<void>((resolve) => {
+      settle = resolve
+    })
+    this.active = { signal, settled }
     this.frame = frame
     try {
       const prompt = frame ? 'Look at this! ' + question : question
       const lines: string[] = []
       for await (const line of this.brain(prompt, frame ? [] : this.history, signal)) {
         signal.throwIfAborted()
+        // A photo is never voiced before the SDK confirms it consumed the frame.
+        if (!frame && line) emit?.((lines.length ? ' ' : '') + line)
         lines.push(line)
       }
       signal.throwIfAborted()
@@ -102,7 +118,8 @@ export class LocalChat {
       if (!frame) this.history = [...this.history, { q: question, a: answer }].slice(-4)
       return answer
     } finally {
-      this.active = false
+      this.active = undefined
+      settle()
       this.frame?.close()
       this.frame = undefined
     }

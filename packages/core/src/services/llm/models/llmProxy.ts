@@ -17,7 +17,7 @@ import { hostedJune } from '../../../config/runtimeConfig'
 import { createBreathSplitter, hostedBreaths } from './breathSplit'
 import { createProxyAnswer } from './proxyAnswer'
 import { selectiveHistory, SelectiveInputError } from './selectiveHistory'
-import { speechModel } from './speechTurn'
+import { speechModel, VoiceSlotBusyError } from './speechTurn'
 import { spokenOpening } from './spokenOpening'
 import { proxyOpeningEnd } from './proxyOpening'
 
@@ -36,7 +36,10 @@ function hostedHistory(rows: LLMMessage[]) {
   return keep
 }
 
-export async function llmProxy(params: LLMParams): Promise<LLMResult> {
+export async function llmProxy(params: LLMParams & {
+  /** Consumers with their own playback queue require an explicit end event. */
+  onVisibleText?: (fragment: string) => void
+}): Promise<LLMResult> {
   const {
     userMessage,
     interrupt,
@@ -138,6 +141,11 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
       ? await params.speechTurn.claim(llmUrl, llmModel, allMessages.slice(0, -1), requestSignal)
       : undefined
     if (requestSignal.aborted || latest() > interrupt) return { success: false, error: new Error('interrupted') }
+    if (voice instanceof VoiceSlotBusyError) {
+      setThinking?.(false)
+      return { success: false, error: voice }
+    }
+    const speechSession = params.speechTurn?.loadSession ?? (params.onVisibleText ? sessionId : undefined)
     const response = await fetch(llmUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -145,12 +153,12 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
         messages: (hosted ? hostedHistory(allMessages) : allMessages).map((m) => ({ role: m.role, content: m.content })),
         model: llmModel || undefined,
         sessionId,
-        ...(llmModel === 'qwen4:35b-a3b' && params.speechTurn?.loadSession && { speechSession: params.speechTurn.loadSession }),
+        ...(llmModel === 'qwen4:35b-a3b' && speechSession && { speechSession }),
         voice
       }),
       signal: requestSignal,
       // A redirect would pass the conversation on to a host the person was not asked about.
-      ...((voice || params.speechTurn || consentApplies()) && { redirect: 'error' as const })
+      ...((voice || params.speechTurn || params.onVisibleText || consentApplies()) && { redirect: 'error' as const })
     })
 
     if (!response.ok || !response.body) {
@@ -161,6 +169,7 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
+    let complete = false
     const stop = () => { void reader.cancel().catch(() => {}) }
     requestSignal.addEventListener('abort', stop, { once: true })
     try {
@@ -183,6 +192,7 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
             try {
               event = JSON.parse(data)
             } catch {
+              if (params.onVisibleText) throw Error('Malformed reply')
               continue
             }
 
@@ -191,11 +201,15 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
               const fragment = answer(event.content)
               if (!fragment) continue
               fullResponse += fragment
-              breathHelper(fragment, false)
+              if (params.onVisibleText) {
+                if (fullResponse.length > 4096) throw Error('Reply too long')
+                params.onVisibleText(fragment)
+              } else breathHelper(fragment, false)
             } else if (event.type === 'error') {
               setThinking?.(false)
               return { success: false, error: new Error(event.message || 'proxy error') }
             } else if (event.type === 'done') {
+              complete = true
               break readStream
             }
           }
@@ -211,7 +225,7 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
       setThinking?.(false)
       return { success: false, error: new Error('interrupted') }
     }
-    if (!fullResponse) {
+    if (!fullResponse || (params.onVisibleText && !complete)) {
       setThinking?.(false)
       // A stream that completed without visible speech is not a failed connection.
       // Let the conversation service handle its normal empty-answer recovery.
@@ -219,7 +233,7 @@ export async function llmProxy(params: LLMParams): Promise<LLMResult> {
     }
     updateMessages?.(userMessage, fullResponse)
     setThinking?.(false)
-    breathHelper(null, true)
+    if (!params.onVisibleText) breathHelper(null, true)
 
     return { success: true, fullResponse }
   } catch (err) {

@@ -2,7 +2,7 @@ import { apiUrl } from '@ci-avatar/core/apiBase'
 import { CATALOG, findBuild, type HostHardware } from '@ci-avatar/neural'
 import { measureLips } from '../presenter/measureLips'
 import { voice, warmVoices } from '../ensemble/voices'
-import { CapabilityError, type Face } from './pocket'
+import { CapabilityError, type Face, type SpeechClip } from './pocket'
 import { voicesByHead, type Speech } from './voice'
 
 /** scripts/neural-host listens here when it runs on the visitor's own computer. */
@@ -15,6 +15,8 @@ const PICTURE_MS = 40
  * head speaks the opening. Keep offsets on the same 25 Hz grid as the returned pictures. */
 const LEAD_MS = 1200
 const MIN_JOIN_MS = 520
+/** After starvation, wait for most of a 24-frame render block before switching back. */
+const RECOVERY_MS = 800
 const SAMPLES_PER_FRAME = (RATE * PICTURE_MS) / 1000
 /** A non-progressive renderer (Ditto) may still ask for a buffered start. */
 const WAIT_MS = 3000
@@ -98,6 +100,7 @@ interface Header {
   index?: number
   side?: number
   code?: string
+  appendable?: boolean
 }
 
 interface Turn {
@@ -105,6 +108,8 @@ interface Turn {
   offset: number
   pictures: Map<number, ImageBitmap>
   changed(): void
+  recovering?: boolean
+  next?: { audio: ArrayBuffer; buffer: AudioBuffer; startSample: number; more: boolean }
 }
 
 export type Renderer = 'Gaussian · connecting' | 'Gaussian · FlashHead ready' | 'Gaussian · offline' | 'FlashHead'
@@ -129,6 +134,9 @@ class HostedFace implements Face {
   private job?: AbortController
   private online = true
   private leadMs = LEAD_MS
+  private appendable = false
+  private displayed?: ImageBitmap
+  readonly usesPhonon = true
   readonly automatic: boolean
   readonly loaded: Promise<void>
 
@@ -136,6 +144,7 @@ class HostedFace implements Face {
     this.options = options
     this.automatic = findBuild(CATALOG, options.build)?.plugin.id === 'flashhead'
     this.canvas.hidden = true
+    if (this.automatic) this.canvas.classList.add('nw-flash')
     element.append(this.canvas)
     this.socket = new WebSocket(base.replace(/^http/, 'ws') + 'live?build=' + encodeURIComponent(options.build))
     this.socket.binaryType = 'arraybuffer'
@@ -163,7 +172,8 @@ class HostedFace implements Face {
         }
         const { op, id, index = 0, side } = this.header ?? { op: '' }
         if (op === 'frame') void this.receive(id, index, data)
-        if (op === 'ready')
+        if (op === 'ready') {
+          this.appendable = this.automatic && this.header?.appendable === true
           void decode(data).then(
             (still) => {
               window.clearTimeout(timer)
@@ -176,11 +186,15 @@ class HostedFace implements Face {
             },
             () => fail('The render host sent a portrait this browser can’t read.')
           )
+        }
       }
     })
   }
 
   private show(image: ImageBitmap | undefined) {
+    // Display refresh can run at 120 Hz. Paint a 25 Hz picture only once.
+    if (this.displayed === image) return
+    this.displayed = image
     if (this.automatic && this.online && this.canvas.hidden === !!image)
       this.options.renderer?.(image ? 'FlashHead' : 'Gaussian · FlashHead ready')
     this.canvas.hidden = !image
@@ -208,7 +222,7 @@ class HostedFace implements Face {
     turn.changed()
   }
 
-  private flash(id: string, buffer: AudioBuffer, elapsedMs: number) {
+  private flash(id: string, buffer: AudioBuffer, elapsedMs: number, following?: SpeechClip) {
     if (!this.online || !this.still || this.turn || this.socket.readyState !== WebSocket.OPEN) return
     const offset = flashStart(elapsedMs, buffer.length, this.leadMs)
     if (offset === undefined) return
@@ -221,16 +235,35 @@ class HostedFace implements Face {
     const changed = () => {
       if (measured || !pictures.size) return
       measured = true
-      this.leadMs = Math.min(2400, Math.max(640, performance.now() - asked + 5 * PICTURE_MS))
+      // The four-step 24-frame ROCm worker needs one block of lead, even after a fast first batch.
+      const floor = this.options.build === 'flashhead-rocm-384' ? 25 * PICTURE_MS : 640
+      this.leadMs = Math.min(2400, Math.max(floor, performance.now() - asked + 5 * PICTURE_MS))
     }
-    this.turn = { id, offset, pictures, changed }
+    const turn = (this.turn = { id, offset, pictures, changed })
     try {
-      this.socket.send(JSON.stringify({ op: 'speech', id, samples: samples.length }))
+      this.socket.send(JSON.stringify({ op: 'speech', id, samples: samples.length, more: !!following }))
       this.socket.send(samples)
+      return turn
     } catch {
       // The local source is already playing. Never restart it on a lost connection.
       this.socket.close()
     }
+  }
+
+  /** Append only the next generated clip, while this clip plays. An interrupted
+   * turn can finish decoding, but must neither send nor display another frame. */
+  private async append(turn: Turn, clip: SpeechClip, context: AudioContext, startSample: number) {
+    const audio = await clip.wav
+    if (!audio || this.turn !== turn) return
+    // Keep the original available for ordinary playback if the host disconnects.
+    const buffer = await context.decodeAudioData(audio.slice(0))
+    const total = startSample + buffer.length - turn.offset * SAMPLES_PER_FRAME
+    if (this.turn !== turn || !buffer.length || total > 30 * RATE || this.socket.readyState !== WebSocket.OPEN) return
+    const samples = pcm16(buffer.getChannelData(0))
+    const more = !!clip.next
+    this.socket.send(JSON.stringify({ op: 'append', id: turn.id, samples: samples.length, more }))
+    this.socket.send(samples)
+    turn.next = { audio, buffer, startSample, more }
   }
 
   /** Waits for a safe lead, the deadline, or the host going away. The voice plays in every case. */
@@ -259,18 +292,22 @@ class HostedFace implements Face {
     })
   }
 
-  async speak(text: string) {
-    this.stop()
+  async speak(text: string, prepared?: ArrayBuffer, following?: SpeechClip) {
+    // Identity, not text equality, joins a prepared clip to the preceding voice.
+    const next = prepared && this.turn?.next?.audio === prepared ? this.turn.next : undefined
+    if (next && this.turn) this.turn.next = undefined
+    else this.stop()
     const controller = (this.job = new AbortController())
     const { signal } = controller
     const { head, animate } = this.options
     const context = new AudioContext({ sampleRate: RATE })
     const id = crypto.randomUUID()
     let frame = 0
+    let finished = false
     try {
       await context.resume()
-      const audio = await voice({ people: [{ voice: voicesByHead[head] }] }, 0, text, signal)
-      const buffer = await context.decodeAudioData(audio)
+      const audio = prepared ?? await voice({ people: [{ voice: voicesByHead[head] }] }, 0, text, signal)
+      const buffer = next?.buffer ?? await context.decodeAudioData(audio)
       signal.throwIfAborted()
       if (!this.automatic && this.online) await this.lead(id, pcm16(buffer.getChannelData(0)), signal)
       signal.throwIfAborted()
@@ -285,21 +322,43 @@ class HostedFace implements Face {
       const begun = context.currentTime
       source.start(begun)
       animate({ text, start: performance.now(), duration: buffer.duration, lips })
+      const startSample = next?.startSample ?? 0
+      const endSample = startSample + buffer.length
+      const more = !next || next.more ? following : undefined
+      const prepare = (turn: Turn) => {
+        // Lookahead is optional. Playback must never wait for it or depend on its success.
+        if (more && this.appendable) void this.append(turn, more, context, endSample).catch(() => {})
+      }
+      if (next && this.turn) prepare(this.turn)
       const draw = () => {
         frame = requestAnimationFrame(draw)
-        const elapsed = (context.currentTime - begun) * 1000
-        if (this.automatic) this.flash(id, buffer, elapsed)
-        const pictures = this.turn?.pictures
-        if (!pictures) return
+        const local = (context.currentTime - begun) * 1000
+        const elapsed = (startSample * 1000) / RATE + local
+        if (this.automatic && !next && !(following && !this.appendable && buffer.duration < 4)) {
+          const started = this.flash(id, buffer, local, this.appendable ? more : undefined)
+          if (started) prepare(started)
+        }
+        const turn = this.turn
+        if (!turn) return
+        const { pictures } = turn
         const index = pictureFor(pictures, elapsed)
-        // One isolated frame shouldn't cause a visible switch. Require a short run to enter
-        // or re-enter FlashHead. The running stream keeps the normal 85 ms expiry.
-        const waiting = this.automatic && this.canvas.hidden
-        // Keep an established stream to the end, but don't pop back in for a final syllable.
-        const ready = index !== undefined && (!waiting || (
-          buffer.duration * 1000 - elapsed >= MIN_JOIN_MS && pictures.has(index + 1) && pictures.has(index + 2)
-        ))
-        this.show(ready ? pictures.get(index) : undefined)
+        const remaining = (buffer.duration + (turn.next?.buffer.duration ?? 0)) * 1000 - local
+        let ready = index !== undefined
+        if (this.automatic && !this.canvas.hidden && !ready) turn.recovering = true
+        if (this.automatic && this.canvas.hidden && index !== undefined) {
+          // Enter quickly on the first three pictures. After a stall, a partial block
+          // would flash the face briefly before starving again. Check for holes even
+          // when JPEG decoding finishes out of order, including across appended clips.
+          ready = remaining >= MIN_JOIN_MS
+          const until = turn.recovering
+            ? Math.ceil((elapsed + Math.min(RECOVERY_MS, remaining)) / PICTURE_MS)
+            : index + 3
+          for (let i = index + 1; ready && i < until; i++) ready = pictures.has(i)
+          if (ready) turn.recovering = false
+        }
+        if (this.automatic && ready)
+          this.canvas.style.opacity = remaining < 80 ? String(Math.max(0, remaining / 80)) : ''
+        this.show(ready && index !== undefined ? pictures.get(index) : undefined)
         for (const [old, picture] of pictures)
           if (old * PICTURE_MS < elapsed - STALE_MS || (index !== undefined && old < index)) {
             picture.close()
@@ -308,13 +367,22 @@ class HostedFace implements Face {
       }
       draw()
       await ended
+      finished = true
     } catch (error) {
       if (!signal.aborted) throw error
     } finally {
       cancelAnimationFrame(frame)
       void context.close()
       // A newer line may already own the canvas.
-      if (this.job === controller) this.rest()
+      if (this.job === controller) {
+        if (finished && this.turn?.next) {
+          // Normally consumed in the next microtask. Do not leave a paused
+          // queue holding an abandoned frame or an open server request.
+          window.setTimeout(() => {
+            if (this.job === controller) this.rest()
+          }, PICTURE_MS)
+        } else this.rest()
+      }
     }
   }
 

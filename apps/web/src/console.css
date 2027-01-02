@@ -327,6 +327,38 @@
   overscroll-behavior: contain;
 }
 .locus-talk::backdrop { background: #03141db3; }
+/* A text-only reply and the explanation for it must both stay readable.
+   Reuse the caption clearance until the visitor dismisses the notice. */
+.viewport-container:has([data-guide]):has(> .notice) .chat-panel[data-docked] {
+  bottom: calc(var(--above-notice) + 0.5rem);
+}
+@media (orientation: landscape) and (max-width: 1000px) {
+  .viewport-container:has([data-guide]):has(.chat-panel[data-open='true']) > .notice {
+    max-width: calc(100% - var(--chat-width) - 1rem);
+    translate: calc(var(--chat-width) / -2) 0;
+  }
+}
+.locus-talk[open] {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+@media (max-width: 480px), (max-height: 500px) {
+  .bay-switches .locus-talk {
+    width: min(30rem, 100vw - 1rem - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-height: calc(100dvh - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 0.875rem;
+  }
+  .locus-talk .locus-heading {
+    position: sticky;
+    top: -0.875rem;
+    padding-block: 0.5rem;
+    margin-block: -0.5rem;
+    background: #0b202b;
+  }
+  .viewport-container:has([data-guide], .cast-live):has(> .notice) .touch-controls {
+    visibility: hidden;
+  }
+}
 .locus-heading, .locus-talk label, .locus-actions {
   display: flex;
   align-items: center;

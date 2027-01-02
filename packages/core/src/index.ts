@@ -347,6 +347,8 @@ export {
   type LatencyTrace
 } from './services/telemetry/latency'
 
-export { LocusLive, LocusChat, guideKey, savedVisit } from './services/llm/locusChat'
+export { portraitServer, portraitSafety, PortraitChat } from './services/llm/models/portraitChat'
+export { proxyOpeningEnd } from './services/llm/models/proxyOpening'
+export { LocusLive, LocusChat, guideKey, savedVisit, savedNotebook } from './services/llm/locusChat'
 export { knownGuide } from './components/scene/environment/locus/dialogue'
 export { conversationOwner, useConversationOwner } from './services/account/useConversationOwner'

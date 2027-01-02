@@ -1,11 +1,10 @@
 import { Hono } from 'hono'
 
 import { resolveConfig } from '../config.js'
-import { createPoolPreconnector } from '../upstreams/poolPreconnect.js'
+import { preconnectPool } from '../upstreams/poolPreconnect.js'
 import { selectSttUpstream } from '../upstreams/whisper.js'
 
 export const sttRoutes = new Hono()
-const preconnectPool = createPoolPreconnector()
 
 /**
  * POST /api/stt — transcribe an utterance locally.

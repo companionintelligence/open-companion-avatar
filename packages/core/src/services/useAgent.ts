@@ -39,9 +39,11 @@ import { AvatarState } from '../components/scene/avatar/avatarState'
 import { floatsWithoutBody } from '../components/scene/avatar/orb/orbCatalog'
 import { usePageHidden } from '../utils/usePageHidden'
 import { characterName } from './characters'
+import { LocusActions } from './stage/locusActions'
 import {
   acknowledge,
   asksToStop,
+  direct,
   director,
   helpLine,
   onStageEvent,
@@ -394,6 +396,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
 
   // Initialize conversation service
   const conversation = useConversationService()
+  const locus = useMemo(() => new LocusActions(), [])
 
   // Initialize viseme and emote services
   const visemes = useVisemeService()
@@ -541,6 +544,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
       if (breath) reply.text += breath
       if (response.final) {
         const replyText = reply.text.trim()
+        locus.said(response.notice ? '' : replyText, avatar, llmConfig.llm_provider)
         reply.text = ''
         if (replyText) {
           // Analyze the reply for emotional content and trigger the matching emote
@@ -621,6 +625,7 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     // By the sentence, as replies are spoken, so a recorded one is found by its text.
     for (const sentence of sentencesOf(line)) void tts.actions.speak(sentence)
     conversation.actions.streamMessage(line, true)
+    locus.said(line, avatar, llmConfig.llm_provider)
   }
 
   /** Agree to the order just given, unless that has been done or the order has come to nothing. */
@@ -668,7 +673,22 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
     const danger = dangersIn(text).length > 0
     // A guide selection must stay local, even if a cast or another scene started during the tap.
     const guided = roomFactId !== undefined
-    const heard = guided ? undefined : takeOrders((!callbacks.castHere?.() && takenUp(text, name)) || text, name, danger)
+    const cast = callbacks.castHere?.()
+    const previous = conversation.state.messages.at(-1)
+    if (guided || cast) locus.clear()
+    const choice = !guided && !cast ? locus.next(
+      text, avatar, llmConfig.llm_provider, previous ? conversation.actions.getMessagebyId(previous) : undefined, danger
+    ) : undefined
+    if (choice && choice !== 'conversation' && 'line' in choice) {
+      conversation.actions.addMessage(text, true)
+      sayLine(choice.line)
+      return
+    }
+    let heard: ReturnType<typeof takeOrders>
+    if (choice === 'conversation') director.listen()
+    else if (choice) {
+      if (direct(choice.action)) heard = { actions: [choice.action], question: '' }
+    } else if (!guided) heard = takeOrders((!cast && takenUp(text, name)) || text, name, danger)
     if (!guided && callbacks.onCastTurn?.(text, heard, danger) && !danger) return
     if (!guided && !danger && !heard && callbacks.onStoryTurn?.(text)) return
     conversation.actions.addMessage(text, true)
@@ -971,9 +991,10 @@ export const useAgent = (config: AgentConfig = {}, callbacks: AgentCallbacks = {
   // The status pill's Stop calls this instead of a barge-in. It cancels the turn, and also drops what the
   // user has said that has not become a turn yet. The mic is stopped separately (stopVADListening).
   const stopSpeaking = useCallback(() => {
+    locus.clear()
     turnsRef.current.discardVoiceInput()
     turnsRef.current.cancelTurn()
-  }, [])
+  }, [locus])
 
   useConversationOwner(() => {
     // Discarding both the displayed and the model history also rotates the proxy session ID.

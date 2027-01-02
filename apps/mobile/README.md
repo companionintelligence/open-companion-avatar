@@ -81,9 +81,9 @@ repository.
 
 ### Versions
 
-The [release candidate](../../release/candidate.json) selects Android 1.3.0 (504006) and Apple 1.3 (504006). Run `node apps/mobile/scripts/check-release.mjs` from the repository root. The [native release tests](tests/release-candidate.test.mjs) check for stale metadata across platforms. Both iOS configurations target iPhone and iPad. Confirm a fresh build number in each store before uploading. Update the candidate, Android and Xcode build numbers together.
+The [release candidate](../../release/candidate.json) selects Android 1.4.0 (504012) and Apple 1.4 (504012). Run `node apps/mobile/scripts/check-release.mjs` from the repository root. The [native release tests](tests/release-candidate.test.mjs) check for stale metadata across platforms. Both iOS configurations target iPhone and iPad. Confirm a fresh build number in each store before uploading. Update the candidate, Android and Xcode build numbers together.
 
-Version 1.2, build 504004, has been in the App Store for iPhone and iPad since December 21, 2026. Apple received [iOS 1.3](STORE-PREP-IOS.md#13-review) for review on December 25, 2026. Its iOS build override was 504007. Both 504006 and 504007 have been used on iOS. Choose an unused build number before another upload. Run `pnpm --filter @ci-avatar/mobile build:web:store` before syncing the web client into either mobile project. From the root, check the resulting files with `node apps/desktop/scripts/store-payload.mjs --assets`. The [manual workflow](../../.github/workflows/mobile-release.yml) defaults to a throwaway Android key and an unsigned iOS archive with both uploads disabled.
+[Version 1.3](STORE-PREP-IOS.md#13-review), build 504007, has been in the App Store for iPhone and iPad since December 30, 2026. Builds 504004 to 504007 have been uploaded to Apple, and local test builds used 504009 to 504011. Choose an unused build number before another upload. Run `pnpm --filter @ci-avatar/mobile build:web:store` before syncing the web client into either mobile project. From the root, check the resulting files with `node apps/desktop/scripts/store-payload.mjs --assets`. The [manual workflow](../../.github/workflows/mobile-release.yml) defaults to a throwaway Android key and an unsigned iOS archive with both uploads disabled.
 
 ### Optional diagnostics
 

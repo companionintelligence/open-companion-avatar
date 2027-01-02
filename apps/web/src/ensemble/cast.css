@@ -54,6 +54,17 @@
   min-width: 0;
   margin: 0 auto 0 0.5rem;
 }
+.cast-names {
+  flex: 1;
+  min-width: 0;
+  padding-left: 0.45rem;
+}
+.cast-names strong {
+  margin-left: 0;
+}
+.cast-bar .cast-names small {
+  padding: 0.1rem 0 0;
+}
 .cast-invite button,
 .cast-bar button {
   color: inherit;
@@ -85,8 +96,50 @@
   box-sizing: border-box;
   max-width: min(21rem, calc(100vw - 2rem));
   padding: 1rem;
-  max-height: 51dvh;
+  max-height: min(43rem, 100dvh - 9rem - var(--caption-bottom) - env(safe-area-inset-top));
   overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.cast-intro details {
+  margin-bottom: 0.75rem;
+}
+.cast-intro summary,
+.cast-history label,
+.cast-remember {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+.cast-intro summary {
+  display: list-item;
+  line-height: 44px;
+}
+.cast-remember,
+.cast-intro summary {
+  font-weight: 650;
+  color: #9cf2d8;
+}
+.cast-remember {
+  border-top: 1px solid #ffffff33;
+}
+.cast-remember + p {
+  margin-top: 0;
+}
+.cast-remember input,
+.cast-history label input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  flex: none;
+  accent-color: #9cf2d8;
+}
+.cast-intro details button {
+  background: #fff1;
+  border-radius: 0.65rem;
+  border: 1px solid #ffffff36;
 }
 .cast-intro p,
 .cast-history p {
@@ -288,11 +341,6 @@
     min-width: 44px;
     min-height: 44px;
   }
-  .cast-bar.cast-open {
-    max-width: calc(100% - 1rem);
-    z-index: 12;
-    top: calc(3.85rem + env(safe-area-inset-top));
-  }
   .cast-choices {
     flex-direction: column;
   }
@@ -304,10 +352,6 @@
   .cast-bar {
     max-height: calc(100dvh - 1.5rem);
     overflow: auto;
-  }
-  .cast-bar.cast-open {
-    top: 0.4rem;
-    max-width: min(22rem, 100% - 7.35rem);
   }
   .cast-open .cast-rehearsal {
     max-height: calc(100dvh - 9.6rem);
@@ -517,25 +561,6 @@
 @media (max-width: 640px), (pointer: coarse) {
   .cast-life {
     max-height: min(54dvh, calc(100dvh - 18.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
-  }
-}
-@media (max-width: 480px) {
-  .cast-bar:not(.cast-open) .cast-tools-three {
-    margin-inline: 0;
-    gap: 0.18rem;
-  }
-  .cast-bar:not(.cast-open) .cast-tools-three button {
-    font-size: 0.75rem;
-    padding-inline: 0.12rem;
-    min-width: 0;
-  }
-}
-@media (max-height: 500px) {
-  .cast-life {
-    max-height: none;
-  }
-  .cast-bar.cast-open:has(.cast-life) {
-    max-height: calc(100dvh - 1.3rem);
   }
 }
 .life-next {
@@ -791,3 +816,113 @@
   width: 100%;
 }
 .cast-invite .cast-preview { margin-bottom: .8rem; }
+
+/* On phones the cast starts as two rows. Keep the upper right free for Chat
+   and scroll just the active view between those rows and the composer. */
+@media (max-width: 800px), (max-height: 540px) {
+  /* The scripted guide's log is unrelated. Cast memory has the live transcript. */
+  .viewport-container:has(.cast-bar, .cast-pill[aria-expanded='true']) > .transcript {
+    display: none;
+  }
+  .cast-invite:has(.cast-pill[aria-expanded='true']) {
+    /* TouchControls positions the closed button underneath the tour console. */
+    top: calc(0.5rem + env(safe-area-inset-top)) !important;
+    left: calc(0.5rem + env(safe-area-inset-left));
+    right: auto;
+    align-items: flex-start;
+  }
+  .viewport-container:has(.cast-pill[aria-expanded='true']) > :is(.bay-console, .world-controls, .world-dialogue) {
+    visibility: hidden;
+  }
+  .cast-invite .cast-intro {
+    width: min(23rem, 100vw - 1rem - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-width: none;
+    max-height: calc(100dvh - 4.25rem - var(--caption-bottom) - env(safe-area-inset-top));
+  }
+  .cast-live, .cast-live.cast-open {
+    top: calc(0.5rem + env(safe-area-inset-top));
+    left: calc(0.5rem + env(safe-area-inset-left));
+    width: min(22rem, 100vw - 1rem - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-width: none;
+    max-height: calc(100dvh - 1rem - var(--caption-bottom) - env(safe-area-inset-top));
+    overflow: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+  }
+  .cast-live > :is(.cast-row, .cast-tools-row, button) {
+    flex-shrink: 0;
+  }
+  .cast-live .cast-tabs {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    margin: 0.32rem 0 0;
+    gap: 0.25rem;
+  }
+  .cast-tabs + :is(.cast-chapter, .cast-rehearsal, .cast-life, .cast-history) {
+    margin-top: 0.36rem;
+  }
+  .cast-live .cast-tabs button {
+    font-size: 0.8rem;
+    padding: 0.25rem 0.12rem;
+    min-height: 44px;
+    background: #ffffff16;
+    color: inherit;
+  }
+  .cast-live .cast-tabs button[aria-expanded='true'] {
+    color: #082722;
+    background: #9cf2d8;
+  }
+  .cast-live.cast-open :is(.cast-chapter, .cast-life, .cast-rehearsal, .cast-history) {
+    box-sizing: border-box;
+    max-height: 48dvh;
+    min-height: 4rem;
+    overscroll-behavior: contain;
+  }
+  .cast-live.cast-open:not(:has(.life-errand, .gathering)) ~ .cast-line {
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
+  .viewport-container:has(.touch-controls) .cast-live:not(.cast-open) ~ .cast-line {
+    max-height: min(8.5rem, 30dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .cast-live ~ .cast-line p {
+    font-size: 0.875rem;
+    line-height: 1.25;
+  }
+  .cast-live ~ .cast-line {
+    padding: 0.38rem 0.6rem;
+  }
+}
+@media (max-width: 460px) {
+  .cast-live, .cast-live.cast-open {
+    width: calc(100% - 1rem - env(safe-area-inset-left) - env(safe-area-inset-right));
+  }
+}
+@media (max-width: 460px), (max-height: 540px) {
+  .cast-live .cast-names small {
+    font-size: 0.72rem;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) and (min-width: 540px) {
+  .cast-live:not(.cast-open):has(.cast-tabs) {
+    display: grid;
+    width: min(39rem, 100vw - 1rem - env(safe-area-inset-left) - env(safe-area-inset-right));
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+    column-gap: 0.35rem;
+  }
+  .cast-live .cast-tabs {
+    grid-area: 1 / 2;
+    margin: 0;
+  }
+  .cast-live > small {
+    grid-column: 1 / -1;
+  }
+  .cast-live:not(.cast-open) .cast-tabs button {
+    font-size: 0.76rem;
+    padding-block: 0.1rem;
+  }
+}

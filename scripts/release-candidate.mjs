@@ -129,6 +129,9 @@ const sounds =
 // too, as sound files usually have. A recording saved as text, such as base64, would pass.
 const visitorProgram = /^assets\/Visitor-[\w-]{8}\.js$/;
 
+// Rose's two prerecorded answers, which apps/web/src/room-replay plays. Vite adds the hash. Only the web app has them.
+const replay = /^assets\/(?:kitchen|studio)-[\w-]{8}\.mp3$/;
+
 // Walk explicitly so a symlink can never pull in a file outside the payload.
 export function auditFiles(dir, prefix = "") {
   const files = [];
@@ -153,7 +156,7 @@ export function auditFiles(dir, prefix = "") {
     else {
       if (!stat.isFile())
         throw Error("Unexpected link or special file " + local);
-      if (/\.(?:mp3|wav)$/i.test(name) && !sounds.test(local))
+      if (/\.(?:mp3|wav)$/i.test(name) && !sounds.test(local) && !replay.test(local))
         throw Error("Unexpected audio " + local);
       files.push({
         path: local,
@@ -177,7 +180,8 @@ function verify(app, candidate) {
   assertNoDistSecrets({ dist, envDirs: [root, project] });
   if (app === "web") {
     assertPwa({ publicDir: join(project, "public"), dist });
-    if (files.some((x) => x.bytes > 25 * 1024 * 1024))
+    // pages-poststrip.mjs cuts the offline Workshop into pieces when Cloudflare builds the site.
+    if (files.some((x) => x.bytes > 25 * 1024 * 1024 && x.path !== "assets/studio-v1/avatar-workshop.html"))
       throw Error("Pages file size limit exceeded");
   } else if (
     parse("apps/vision-pro/dist/manifest.json").version !== candidate.version

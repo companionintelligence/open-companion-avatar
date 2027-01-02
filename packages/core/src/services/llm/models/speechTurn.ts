@@ -1,6 +1,12 @@
 import type { LLMMessage } from '../llmTypes'
 
 export const speechModel = 'ci-avatar-selective-35b-a3b'
+export class VoiceSlotBusyError extends Error {
+  constructor() {
+    super('The voice server is busy. Please try again in a moment.')
+  }
+}
+
 type Receipt = { action: 'commit'; ticket: string; session: string }
 
 /** No microphone data or new transcript. Snapshot only the fields serialized for chat. */
@@ -23,6 +29,12 @@ export function prepareSpeech(url: string, system: string, previous: readonly LL
       }),
       signal: AbortSignal.timeout(action === 'start' ? 3000 : 1500)
     })
+    // A refused reservation must not fall through to an unreserved chat request.
+    if (action === 'start' && res.status === 409) {
+      const result = await res.json()
+      if (result?.error?.code === 'voice_slot_busy') return new VoiceSlotBusyError()
+      return
+    }
     if (res.ok && action === 'start') {
       const result = await res.json()
       if (typeof result?.ticket === 'string' && /^[a-f0-9]{64}$/.test(result.ticket)) return result.ticket as string
@@ -38,12 +50,12 @@ export function prepareSpeech(url: string, system: string, previous: readonly LL
     if (closed) return
     closed = true
     const ticket = await receipt
-    if (ticket) await control('cancel', ticket).catch(() => undefined)
+    if (typeof ticket === 'string') await control('cancel', ticket).catch(() => undefined)
   }
 
   return {
     cancel,
-    async claim(endpoint: string, model: string | undefined, history: LLMMessage[], signal: AbortSignal): Promise<Receipt | undefined> {
+    async claim(endpoint: string, model: string | undefined, history: LLMMessage[], signal: AbortSignal): Promise<Receipt | VoiceSlotBusyError | undefined> {
       if (closed) return
       if (endpoint !== url || model !== speechModel || history.length !== prefix.length ||
           prefix.some((m, i) => m.role !== history[i].role || m.content !== history[i].content) || Date.now() >= expires) {
@@ -63,6 +75,7 @@ export function prepareSpeech(url: string, system: string, previous: readonly LL
         void cancel()
         return
       }
+      if (ticket instanceof VoiceSlotBusyError) return ticket
       closed = true
       return { action: 'commit', session, ticket }
     }

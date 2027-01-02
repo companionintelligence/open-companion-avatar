@@ -1,6 +1,6 @@
 # Companion Avatar for visionOS
 
-The [v1.3.0-rc.1 candidate](../../release/candidate.json) sets the app version to 1.3.0, Apple marketing version to 1.3 and build to 504006. A visionOS update needs a build number of its own in `XR_BUILD_NUMBER`: 504005 belongs to the Mac draft. Check availability on that platform and match the registered identifier before signing. The iPhone and iPad release is separate. Check the visionOS listing independently.
+The [v1.4.0-rc.1 candidate](../../release/candidate.json) sets the app version to 1.4.0, Apple marketing version to 1.4 and build to 504012. A visionOS update needs a build number of its own in `XR_BUILD_NUMBER`: 504005 belongs to the Mac draft. Check availability on that platform and match the registered identifier before signing. The iPhone and iPad release is separate. Check the visionOS listing independently.
 
 ## Check the native room
 

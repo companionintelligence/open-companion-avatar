@@ -1,8 +1,8 @@
 {
-  "version": "1.3.0",
-  "appleVersion": "1.3",
-  "build": 504006,
-  "tag": "v1.3.0-rc.1",
+  "version": "1.4.0",
+  "appleVersion": "1.4",
+  "build": 504012,
+  "tag": "v1.4.0-rc.1",
   "stage": "preparation",
   "releaseMode": "manual",
   "experience": "retrofutura",

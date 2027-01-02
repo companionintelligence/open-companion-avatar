@@ -83,6 +83,11 @@ export async function voiceControl(cfg: ResolvedConfig, voice: Exclude<Voice, Vo
     },
     body: JSON.stringify({ model: selectiveModel, temperature: 0, max_tokens: selectiveResponseLimit(), ci_voice, messages })
   })
+  if (voice.action === 'start' && res.status === 409) {
+    const refusal = await res.json() as { error?: { code?: unknown } }
+    if (refusal?.error?.code === 'voice_slot_busy') return { error: { code: 'voice_slot_busy' } }
+    return
+  }
   if (!res.ok) {
     await res.body?.cancel()
     return
