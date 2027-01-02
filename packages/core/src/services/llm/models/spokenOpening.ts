@@ -21,7 +21,16 @@ export function spokenOpening() {
         cut = text.slice(0, word.index + word[0].length)
         break
       }
-      const boundary = cut && !/[.\d:/]$/u.test(cut) && !cut.includes('[') ? cut.length : 0
+      let boundary = cut && !/[.\d:/]$/u.test(cut) && !cut.includes('[') ? cut.length : 0
+      // The numeric part of a room name can arrive in a later event. Leave
+      // punctuation and decimal boundaries to proxyOpeningEnd.
+      if (boundary && /\bbay$/iu.test(cut)) {
+        const rest = text.slice(boundary)
+        if (/^\s*(?:\d|$)/u.test(rest)) {
+          const number = /^\s+\d+(?=\s)/u.exec(rest)
+          boundary = number ? boundary + number[0].length : 0
+        }
+      }
       let end = stop && boundary ? Math.min(stop, boundary) : stop || boundary
       if (!end && !done) break
       if (!end) end = text.length
@@ -29,7 +38,8 @@ export function spokenOpening() {
       out.push(breath)
       text = text.slice(end)
       count++
-      words = count === 1 ? (breath.trim().split(/\s+/u).length <= 2 ? 3 : 4) : 10
+      // One-word exclamations give the synthesizer very little runway.
+      words = count === 1 ? Math.min(4, breath.trim().split(/\s+/u).length + 1) : 10
     }
     return out
   }

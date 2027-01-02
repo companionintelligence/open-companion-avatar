@@ -1,6 +1,6 @@
 import { proxyOpeningEnd } from '@ci-avatar/core'
 import { voice } from '../ensemble/voices'
-import type { Face } from './pocket'
+import type { Face, SpeechClip } from './pocket'
 import { playLine, voicesByHead, type Speech } from './voice'
 
 /** Look across token boundaries. Prefer a complete phrase and bound a long
@@ -56,18 +56,20 @@ export function replySpeech(
   }
   signal.addEventListener('abort', stop, { once: true })
   if (signal.aborted) stop()
-  let queued = 0
+  let last: SpeechClip | undefined
   let playing = Promise.resolve()
   let preparing = Promise.resolve()
   function push(fragment: string, done = false) {
     if (controller.signal.aborted) return
     for (const text of split(fragment, done)) {
-      const index = ++queued
       const prior = playing
       const wav = preparing.then(async () => {
         controller.signal.throwIfAborted()
         if (phonon && speaker) return voice({ people: [{ voice: speaker }] }, 0, text, controller.signal)
       })
+      const clip: SpeechClip = { wav }
+      if (last) last.next = clip
+      last = clip
       // The next synthesis waits for this WAV and the previous playback, never for this playback.
       preparing = Promise.all([prior, wav]).then(
         () => {},
@@ -92,7 +94,7 @@ export function replySpeech(
                 resolve()
               },
               audio,
-              index < queued
+              clip.next
             )
           })
         })

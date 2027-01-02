@@ -131,12 +131,17 @@ export class LinesWorker extends Worker {
     this.write(JSON.stringify(packet) + '\n')
   }
 
-  speak(id, pcm) {
+  speak(id, pcm, more = false) {
     this.begin(id)
     this.#send({ op: 'start', id })
+    this.append(id, pcm, more)
+  }
+
+  append(id, pcm, more) {
+    if (this.current !== id) throw Error('inactive speech')
     // The worker starts drawing after the first few pictures' worth, and takes at most 4 MB a line.
     for (let at = 0; at < pcm.length; at += 2 * RATE) this.#send({ op: 'audio', id, pcm: pcm.subarray(at, at + 2 * RATE).toString('base64') })
-    this.#send({ op: 'end', id })
+    if (!more) this.#send({ op: 'end', id })
   }
 
   stop(id) {

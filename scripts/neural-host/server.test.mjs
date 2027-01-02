@@ -93,6 +93,32 @@ describe.each([['flashhead-cuda-512', 512], ['flashhead-rocm-384', 384]])('%s', 
   })
 })
 
+it('appends partial audio frames to one continuous ROCm picture clock', async () => {
+  const { port } = await serve()
+  const page = open(port, 'flashhead-rocm-384')
+  expect((await page.until('ready')).appendable).toBe(true)
+  for (const [op, samples, more] of [['speech', 200, true], ['append', 760, true], ['append', 960, false]]) {
+    page.ws.send(JSON.stringify({ op, id: 'line', samples, more }))
+    page.ws.send(Buffer.alloc(samples * 2))
+  }
+  expect(await page.until('done', 'line')).toMatchObject({ frames: 2 })
+  expect(page.seen.filter(({ op }) => op === 'frame').map(({ body }) => body)).toEqual(['line:0', 'line:1'])
+  page.ws.send(JSON.stringify({ op: 'append', id: 'line', samples: 1 }))
+  expect(await page.until('failed')).toMatchObject({ code: 'protocol' })
+})
+
+it.each(['wrong turn', 'cancelled turn', 'excess duration'])('rejects append for %s', async (reason) => {
+  const { port } = await serve()
+  const page = open(port, 'flashhead-rocm-384')
+  await page.until('ready')
+  page.ws.send(JSON.stringify({ op: 'speech', id: 'line', samples: 960, more: true }))
+  page.ws.send(Buffer.alloc(1920))
+  if (reason === 'cancelled turn') page.stop('line')
+  const id = reason === 'wrong turn' ? 'other' : 'line'
+  page.ws.send(JSON.stringify({ op: 'append', id, samples: reason === 'excess duration' ? 30 * 24000 : 960 }))
+  expect(await page.until('failed')).toMatchObject({ code: 'protocol' })
+})
+
 it('keeps a loaded model for the next window, and serves one window at a time', async () => {
   const { port, launched } = await serve()
   const first = open(port, 'flashhead-cuda-512')
@@ -189,6 +215,7 @@ it('answers only the pages in its config', async () => {
 })
 
 it.each([
+  ['streaming on a non-streaming driver', (page) => page.ws.send(JSON.stringify({ op: 'speech', id: 'a', samples: 2, more: true }))],
   ['speech without a length', (page) => page.ws.send(JSON.stringify({ op: 'speech', id: 'a' }))],
   ['more than thirty seconds', (page) => page.ws.send(JSON.stringify({ op: 'speech', id: 'a', samples: 24000 * 31 }))],
   ['sound it did not announce', (page) => page.ws.send(Buffer.alloc(1920))],

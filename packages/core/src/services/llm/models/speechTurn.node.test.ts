@@ -23,6 +23,18 @@ describe('Hub voice reservations', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    [409, 'other'],
+    [503, 'voice_slot_busy']
+  ] as const)('keeps the normal chat fallback on unrelated refusals (%s, %s)', async (status, code) => {
+    const send = vi.fn(async () => Response.json({ error: { code } }, { status }))
+    vi.stubGlobal('fetch', send)
+    const turn = start()
+    expect(await turn.claim(url, speechModel, history, new AbortController().signal)).toBeUndefined()
+    await turn.cancel()
+    expect(send).toHaveBeenCalledOnce()
+  })
+
   it('never blocks a recognized turn on an unresponsive worker and releases the late ticket', async () => {
     vi.useFakeTimers()
     let finish!: () => void

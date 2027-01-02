@@ -6,7 +6,7 @@ import { sceneFor } from '../../components/scene/environment/scenes'
 import { AI_NOTICE, aiNoticeTold } from '../safety/aiNotice'
 import { director } from '../stage'
 import { useLLMService } from './llmService'
-import { speechModel } from './models/speechTurn'
+import { prepareSpeech, speechModel } from './models/speechTurn'
 import type { LLMResponse } from './llmTypes'
 
 const request = {
@@ -240,6 +240,35 @@ describe('useLLMService with the proxy', () => {
     const wire = JSON.parse(String(post.mock.calls[1][1].body))
     expect(wire.messages).toEqual([expect.objectContaining({ role: 'system' }), { role: 'user', content: text }])
     expect(result.current.state.messages.slice(1).map(m => m.content)).toEqual([request.text, text, 'Green.'])
+  })
+
+  it('keeps a refused speech transcript out of chat and later history until the user retries', async () => {
+    const post = vi.fn()
+      .mockResolvedValueOnce(Response.json({ error: { code: 'voice_slot_busy', message: 'private' } }, { status: 409 }))
+      .mockResolvedValue(new Response('data: {"type":"chunk","content":"OK."}\n\ndata: {"type":"done"}\n\n'))
+    vi.stubGlobal('fetch', post)
+    const onResponse = vi.fn()
+    const { result } = renderHook(() =>
+      useLLMService({ config: { llm_provider: 'proxy', activation_state: 'chat-only', proxy_model: speechModel }, onResponse })
+    )
+    await waitFor(() => expect(result.current.state.ready).toBe(true))
+    const speechTurn = prepareSpeech('/api/chat', result.current.state.messages[0].content)
+    const text = 'Private unsent speech'
+    await act(async () => {
+      await result.current.actions.processUserInput({ ...request, text, speechTurn })
+      await speechTurn.cancel()
+    })
+    expect(post).toHaveBeenCalledOnce()
+    expect(JSON.parse(post.mock.calls[0][1].body).voice.action).toBe('start')
+    expect(post.mock.calls[0][1].body).not.toContain(text)
+    expect(onResponse).toHaveBeenCalledWith(expect.objectContaining({ notice: true, breath: expect.stringMatching(/busy.*try again/i) }))
+    expect(result.current.state.thinking).toBe(false)
+    expect(result.current.state.messages).toHaveLength(1)
+    await act(async () => {
+      await result.current.actions.processUserInput({ ...request, interrupt: 2 })
+    })
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(post.mock.calls[1][1].body).not.toContain(text)
   })
 
   it('explains an oversized selective question locally and keeps it out of future requests', async () => {

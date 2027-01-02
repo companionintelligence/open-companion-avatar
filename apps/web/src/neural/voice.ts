@@ -1,4 +1,4 @@
-import type { Face } from './pocket'
+import type { Face, SpeechClip } from './pocket'
 import type { measureLips } from '../presenter/measureLips'
 import { voice } from '../ensemble/voices'
 
@@ -18,7 +18,7 @@ export function playLine(
   animate: (speech: Speech | null) => void,
   finished: (problem?: string) => void,
   prepared?: ArrayBuffer,
-  opening = false
+  following?: SpeechClip
 ) {
   let done = false
   let timer: number
@@ -30,7 +30,7 @@ export function playLine(
     finished(problem)
   }
   if (face) {
-    void (prepared ? face.speak(text, prepared, opening) : face.speak(text)).then(
+    void (prepared ? face.speak(text, prepared, following) : face.speak(text)).then(
       () => finish(),
       () => finish('Voice unavailable. Try playing the line again.')
     )

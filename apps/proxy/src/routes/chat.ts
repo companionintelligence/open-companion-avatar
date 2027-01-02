@@ -59,6 +59,7 @@ chatRoutes.post('/chat', async (c) => {
     }
     if (voice.action !== 'commit') {
       const result = await voiceControl(cfg, voice, body.messages).catch(() => undefined)
+      if (result?.error) return c.json(result, 409)
       return result ? c.json(result) : c.json({ error: 'Voice worker unavailable' }, 503)
     }
   }
