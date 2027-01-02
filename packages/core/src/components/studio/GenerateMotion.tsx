@@ -3,9 +3,12 @@ import { Download, Sparkles } from 'lucide-react'
 import type { TakeReview } from './takeReview'
 import { MotionFiles } from './MotionFiles'
 import type { HandClip } from './handcraft'
+import { forWorker } from '../../services/downloads'
 import { planMotion, type Goal } from './motionPlan'
 import type { Performance } from './motionInference'
 import type { Pose } from './preview'
+
+const modelFiles = ['/assets/studio-v1/motion-0.bin', '/assets/studio-v1/motion-1.bin']
 
 function timing(goal: Goal, ticks: number) {
   const items = [ticks / 10 + ' s']
@@ -163,6 +166,7 @@ export function GenerateMotion({
     showTake('')
     wait(true)
     try {
+      const ready = !!worker.current
       const task = (worker.current ??= new Worker(new URL('./motion.worker.ts', import.meta.url), { type: 'module' }))
       task.onerror = task.onmessageerror = failed
       task.onmessage = ({ data }: MessageEvent<Performance | { current: number; total: number } | null>) => {
@@ -175,7 +179,19 @@ export function GenerateMotion({
         preview({ ...data, fingers: result?.fingers })
         wait(false)
       }
-      task.postMessage({ prompt: prompt.trim(), seconds, precise, seed: Math.floor(Math.random() * 2147483647) })
+      const request = { prompt: prompt.trim(), seconds, precise, seed: Math.floor(Math.random() * 2147483647) }
+      const model = ready ? undefined : forWorker(modelFiles)
+      if (!model) task.postMessage(request)
+      else
+        void model.then(
+          (files) => task === worker.current && task.postMessage({ ...request, model: files }),
+          () => {
+            if (task !== worker.current) return
+            stop()
+            fail('This needs the motion model. Choose Generate again to download it.')
+            wait(false)
+          }
+        )
     } catch {
       failed()
     }

@@ -377,7 +377,7 @@ describe('no shipped code comes from a CDN', () => {
   const coreDependencies = JSON.parse(read('packages/core/package.json')).dependencies as Record<string, string>
 
   it.each([
-    ['the on-device model (WebLLM)', 'packages/core/src/services/llm/llmService.ts', 'webllm.worker.ts', '@mlc-ai/web-llm'],
+    ['the on-device model (WebLLM)', 'packages/core/src/services/llm/webllmWorker.ts', 'webllm.worker.ts', '@mlc-ai/web-llm'],
     ['local text-to-speech (vits-web)', 'packages/core/src/services/tts/ttsService.ts', 'vits.worker.ts', '@diffusionstudio/vits-web']
   ])('%s runs in a worker that is bundled with the app', (_name, service, worker, library) => {
     const code = read(service)

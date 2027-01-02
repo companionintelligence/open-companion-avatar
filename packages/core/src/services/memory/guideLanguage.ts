@@ -1,3 +1,4 @@
+import { startWebLlmWorker } from '../llm/webllmWorker'
 import { needsInterpretation, replyToGuide, separation, spacing } from './guideDialogue'
 import { uploadNotice, usesUploadTimes, type Comparison } from './spatialVisits'
 
@@ -162,7 +163,7 @@ export async function openGuideLanguage({
   )
     throw Error('Insufficient storage for the on-device model')
   signal.throwIfAborted()
-  const worker = new Worker(new URL('../llm/webllm.worker.ts', import.meta.url), { type: 'module' })
+  const worker = startWebLlmWorker()
   let closed = false
   let busy = false
   let cancel: (() => void) | undefined

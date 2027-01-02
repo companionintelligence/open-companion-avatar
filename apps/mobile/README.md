@@ -136,6 +136,21 @@ chat). For a language model, open Settings, pick **Proxy** with your BFF's `http
 servers only: cleartext traffic is off and the page is HTTPS. The BFF in `apps/proxy` allows
 `https://localhost` by default, and so does Ollama.
 
+### Files that download on first use
+
+To keep the apps small, `build:web:store` leaves 268 MB of data on `https://opencompanion.org`: most avatars, the
+live cast's voice model, the Studio's motion model and the camera tracking models. The hosts and guests of the rooms
+stay in the app, so the demo works without a connection. An app downloads a file when it is first used, checks it
+against the checksum in the build, and keeps it. Above 20 MB it asks first, unless it knows it is on Wi-Fi.
+
+- [`scripts/phone-files.mjs`](../../scripts/phone-files.mjs) says which files download. Only data may: the stores do not
+  allow an app to download programs, WebAssembly included.
+- [`scripts/trim-phone.mjs`](scripts/trim-phone.mjs) takes them out of the build and fails when the rest is above
+  195 MB zipped.
+- [`website-files.json`](website-files.json) lists every file that an app may ask the website for. Installed apps go on
+  asking for the files of their version, so never delete or change one: give a changed file a new name. After adding
+  one, run `pnpm --filter @ci-avatar/mobile build:web:store --write`. Deploy the website before you release the app.
+
 Store preparation (Play listing, data safety, upload key and Play App Signing) is in
 `STORE-PREP-ANDROID.md`. Nothing here uploads to Google Play.
 

@@ -6,8 +6,11 @@ async function read(file: string) {
   return response.arrayBuffer()
 }
 
-async function open() {
-  const [simd, first, last] = await Promise.all([read('sprongmotion.wasm'), read('motion-0.bin'), read('motion-1.bin')])
+async function open(model?: ArrayBuffer[]) {
+  const [simd, [first, last]] = await Promise.all([
+    read('sprongmotion.wasm'),
+    model ?? Promise.all([read('motion-0.bin'), read('motion-1.bin')])
+  ])
   return loadGenerator(WebAssembly.validate(simd) ? simd : await read('sprongmotion-plain.wasm'), [
     new Uint8Array(first),
     new Uint8Array(last)
@@ -15,9 +18,9 @@ async function open() {
 }
 
 let generator: ReturnType<typeof open> | undefined
-self.onmessage = async ({ data }: MessageEvent<Generation>) => {
+self.onmessage = async ({ data }: MessageEvent<Generation & { model?: ArrayBuffer[] }>) => {
   try {
-    const run = await (generator ??= open())
+    const run = await (generator ??= open(data.model))
     const motion = run(data, (current, total) => self.postMessage({ current, total }))
     self.postMessage(motion, { transfer: [motion.joints.buffer, motion.rotations.buffer, motion.contacts.buffer] })
   } catch {

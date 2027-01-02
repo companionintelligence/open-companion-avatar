@@ -1,4 +1,5 @@
 import { matte, type Photo } from '../src/human'
+import { hostFile } from './hostFile'
 
 type WorldJoint = { x: number; y: number; z: number; visibility?: number }
 type Detection = {
@@ -34,6 +35,7 @@ export async function detect(
   const data = JSON.parse(document.getElementById('pose-data')!.textContent!)
   if (!data[kind]) return
   async function expand(field: string, type: string) {
+    if (data[field].file) return new Blob([await hostFile(data[field].file)], { type })
     const chars = atob(data[field]),
       compressed = Uint8Array.from(chars, (c) => c.charCodeAt(0))
     const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))

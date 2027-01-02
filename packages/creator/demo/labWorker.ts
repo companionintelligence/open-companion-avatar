@@ -12,7 +12,7 @@ self.onmessage = async ({ data }) => {
       const simd = bytes(data.simd)
       run = localGenerator(
         WebAssembly.validate(simd) ? simd.buffer : bytes(data.plain).buffer,
-        bytes(data.model),
+        typeof data.model === 'string' ? bytes(data.model) : data.model,
       )
     }
     const generate = await run

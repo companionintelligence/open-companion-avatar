@@ -62,7 +62,10 @@ it('hands pnpm every argument whole', () => {
 it('starts the web build of the store apps', () => {
   const result = run('apps/mobile/scripts/build-store-web.mjs')
   expect(result.stderr).toBe('')
-  expect(calls()).toEqual([{ args: ['--filter', '@ci-avatar/web', 'build'], storeBuild: 'true', config: '' }])
+  expect(calls()).toEqual([
+    { args: ['--filter', '@ci-avatar/web', 'build'], storeBuild: 'true', config: '' },
+    { args: ['--filter', '@ci-avatar/mobile', 'exec', 'node', 'scripts/trim-phone.mjs'], storeBuild: 'true', config: '' }
+  ])
   expect(result.status).toBe(0)
 })
 

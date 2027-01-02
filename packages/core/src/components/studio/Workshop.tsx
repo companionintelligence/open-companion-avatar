@@ -21,6 +21,7 @@ import {
 } from '@ci-avatar/creator/recipes'
 import { Camera, Download } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { downloadOrigin } from '../../services/downloads'
 
 const portraits: Record<Family, string> = {
   person: new URL('./portraits/person.webp', import.meta.url).href,
@@ -61,7 +62,39 @@ async function pagesEditor(parts: string, signal?: AbortSignal) {
   return new Blob(buffers, { type: 'text/html;charset=utf-8' })
 }
 
+/** What the phone app's editor does not carry a second copy of (scripts/phone-files.mjs). */
+const hostFiles = [
+  'vision_wasm_internal.wasm',
+  'pose_landmarker_lite.task',
+  'face_landmarker.task',
+  'motion-0.bin',
+  'motion-1.bin',
+]
+async function handOver(file: unknown, port?: MessagePort) {
+  if (!port) return
+  try {
+    if (!hostFiles.includes(file as string)) throw Error('Not a Workshop file')
+    const response = await fetch('/assets/studio-v1/' + file, { mode: 'same-origin' })
+    if (!response.ok) throw Error('Missing ' + file)
+    const bytes = await response.arrayBuffer()
+    port.postMessage(bytes, [bytes])
+  } catch {
+    port.postMessage(null)
+  }
+}
+
 function EditorDownload() {
+  const website = downloadOrigin()
+  return website ? (
+    <a href={website + '/?studio=1'} target="_blank" rel="noopener noreferrer">
+      Get the offline editor on the website
+    </a>
+  ) : (
+    <EditorFile />
+  )
+}
+
+function EditorFile() {
   const [message, setMessage] = useState('')
   const parts = pagesParts()
   const busy = useRef(false)
@@ -142,6 +175,7 @@ function CaptureWindow({
       )
         return
       if (e.data?.type === 'workshop-close') close()
+      if (e.data?.type === 'workshop-file') void handOver(e.data.file, e.ports[0])
       if (design) {
         if (e.data?.type === 'workshop-ready')
           frame.current.contentWindow?.postMessage(
