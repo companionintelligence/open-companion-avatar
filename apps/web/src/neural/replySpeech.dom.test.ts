@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { voice } from '../ensemble/voices'
+import type { Face } from './pocket'
 import { clauses, replySpeech } from './replySpeech'
 
 vi.mock('@ci-avatar/core', () => import('../../../../packages/core/src/services/llm/models/proxyOpening'))
@@ -74,4 +75,17 @@ it('does not speak only the tail of an answer after playback fails', async () =>
   await q.finish()
   expect(speak).toHaveBeenCalledOnce()
   expect(notice).toHaveBeenCalledOnce()
+})
+
+it('hands the renderer the very same following WAV that playback will consume', async () => {
+  const spoken = vi.fn<Face['speak']>(async () => {})
+  const face = { usesPhonon: true, speak: spoken, stop: vi.fn(), destroy: vi.fn() }
+  vi.mocked(voice).mockImplementation(async () => new ArrayBuffer(123))
+  const q = replySpeech(face, 'sasha', false, vi.fn(), new AbortController().signal, vi.fn())
+  q.push('Morning coffee. Fresh every day.', true)
+  await q.finish()
+  expect(spoken).toHaveBeenCalledTimes(2)
+  expect(await spoken.mock.calls[0][2]?.wav).toBe(spoken.mock.calls[1][1])
+  expect(spoken.mock.calls[1][2]).toBeUndefined()
+  expect(voice).toHaveBeenCalledTimes(2)
 })

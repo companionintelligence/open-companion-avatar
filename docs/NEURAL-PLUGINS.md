@@ -116,9 +116,11 @@ A phone or another computer can’t reach `127.0.0.1` on the Hub. Avatar’s own
 Choose **Portraits → Find a render host**, then select a FlashHead portrait. Selecting a hosted portrait allows its generated voice to travel to that render host. The client sends 24 kHz audio only. It keeps text, photos and microphone recordings on the device.
 
 1. The matching Gaussian head speaks as soon as the local voice is ready. It continues animating under the video. FlashHead can finish loading during a line.
-2. The browser sends a later portion of the synthesized line to FlashHead. The first line gives the renderer 1.2 seconds to prepare. Subsequent lines use the measured first picture delay with two frames of margin. Short replies can stay entirely Gaussian.
+2. The browser sends a later portion of the synthesized line to FlashHead. The first line gives the renderer 1.2 seconds to prepare. Subsequent lines use the measured first picture delay with five frames of margin and a minimum lead for the renderer. Short replies can stay entirely Gaussian.
 3. The browser shows FlashHead when a picture matches the current audio time and the next two pictures are ready. A picture more than 85 ms late gives way to Gaussian. Each recovery follows the same rule. Audio keeps playing once through either face.
 4. **Stop** returns to Gaussian and cancels the turn. A disconnected host leaves the conversation local. Reselect the hosted portrait to reconnect. Ditto keeps its original buffered playback with a three-second limit.
+
+On a compatible ROCm host, the [speech queue](../apps/web/src/neural/replySpeech.dom.test.ts) can prepare one more generated clip during playback. The browser appends that audio to the same portrait request when available. Camera time follows the exact cumulative sample count, including clips that end between pictures. The host caps the combined request at 30 seconds. Late synthesis, a disconnect or an older host can leave the next clip to use the ordinary playback path. [Host protocol tests](../scripts/neural-host/server.test.mjs) cover continuation, length limits and cancellation.
 
 [FlashHead transition tests](../apps/web/src/neural/hosted.dom.test.ts) · [Timing tests](../apps/web/src/neural/hosted.node.test.ts) · [Host selection tests](../apps/web/src/neural/frontEnds.dom.test.tsx)
 
